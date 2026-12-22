@@ -1,0 +1,5 @@
+/* 11/12/2026 — «Có gì mới»: Cập nhật & Phục hồi hệ thống (cài tại chỗ + quyền nhóm Hệ thống).
+   Ghi qua sp_HT_PhienBan_GhiThayDoi (SP tự vào nháp mới nhất). Đã chạy: DEV 11/12/2026 (nháp v2026.12.11-b1); PROD 11/12/2026 (chủ dự án «chạy PROD», vào nháp v2026.12.11-b2). */
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay = 'v2026.12.06-b23', @Muc = N'Hệ thống',
+  @NoiDung = N'**Cập nhật & Phục hồi hệ thống**: admin cập nhật phần mềm ngay trên màn, không cần vào máy chủ — tải lên đúng phần cần đổi (tệp .zip, tệp lẻ hoặc cả thư mục; loại BE / FE / wwwroot), bấm Cài đặt; chỉ các tệp tải lên được chép đè, tệp khác và cấu hình kết nối giữ nguyên; tệp cũ được sao lưu để Hoàn tác / Rollback, lỗi giữa chừng tự trả lại; có dll mới thì tự khởi động lại vài giây, không đăng xuất người dùng. Chức năng thuộc nhóm quyền Hệ thống (Xem · Thêm = tải lên · Cập nhật = cài / rollback / sửa chữa), admin có quyền mặc định, người khác do admin cấp ở Phân quyền — [/CauHinhHeThong/CapNhatHeThong](/CauHinhHeThong/CapNhatHeThong)',
+  @Nguoi = 'claude:capnhat-taicho';

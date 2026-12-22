@@ -1,0 +1,175 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    // Khung DÙNG CHUNG cho các màn của controller khác khi đặt trong phân hệ Kế toán (Views/KeToan/PhanHe/*)
+    // và các phân hệ Quản lý dự án, Nhân sự, Tài sản, Chấm công, Công việc (thư mục PhanHe/ của controller gốc phân hệ; ViewBag.KtPhanHe = tên phân hệ).
+    // - Dữ liệu: nạp NGUYÊN view gốc (KtGoc) → mọi lệnh đọc/ghi vẫn qua endpoint sẵn có của controller gốc (dùng chung dữ liệu).
+    // - Quyền: Model = quyền của phân hệ Kế toán (KeToanController, ngữ cảnh sbph=ketoan) → phân quyền theo phân hệ.
+    // - Tiêu đề: 1 thanh mảnh (icon · tên nghiệp vụ · chip tài khoản chính · chú thích thu gọn); khi nhúng ẩn tiêu đề lớn của màn gốc.
+    // - Chú thích nghiệp vụ: thuật ngữ kế toán VN (TT133/TT200): tài khoản, mẫu chứng từ, sổ sách.
+    string goc = ViewBag.KtGoc as string ?? "";
+    string tieuDe = ViewBag.KtTieuDe as string ?? "";
+    string icon = ViewBag.KtIcon as string ?? "fa-calculator";
+    string phanHe = ViewBag.KtPhanHe as string ?? "Kế toán";   // tên phân hệ đang nhúng (Kế toán / Quản lý dự án)
+    string loi = ViewBag.KtLoi as string ?? "";
+    object mGoc = (object?)ViewBag.KtGocModel ?? Model;   // view gốc khác model (vd Dashboard nhân sự nhận MODELHome)
+    var chuThich = ViewBag.KtChuThich as string[][] ?? Array.Empty<string[]>();
+    // Chip tài khoản: lấy "TK xxx" ở đầu các dòng chú thích (vd "TK 111 – Tiền mặt" → "TK 111")
+    var chip = new List<(string Ma, string Ten)>();
+    foreach (var d in chuThich)
+    {
+        var mm = System.Text.RegularExpressions.Regex.Match(d[0], @"^TK\s+(\d{3,4})(?:\s*[–-]\s*(.+))?$");
+        if (mm.Success) chip.Add(("TK " + mm.Groups[1].Value, mm.Groups[2].Success ? mm.Groups[2].Value : d[1]));
+    }
+}
+<style>
+    .ktph-bar { margin: 0 0 var(--sb-cach-duoi, 26px); border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; background: var(--color-white, #fff); font-size: 13px; }
+    .ktph-bar > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 8px; user-select: none; }
+    .ktph-bar > summary::-webkit-details-marker { display: none; }
+    .ktph-ic { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: var(--primary-color-soft, #eef2ff); color: var(--primary-color, #4a5bd4); font-size: 12px; flex: 0 0 auto; }
+    .ktph-tt { font-weight: 600; font-size: 13.5px; color: var(--text-title-color, #1f2d3d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .ktph-chips { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; min-width: 0; }
+    .ktph-chip { font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 9px; background: var(--bg-color, #f3f5f8); color: var(--text-color, #495057); border: 1px solid var(--border-color, #e5e9ef); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ktph-sp { flex: 1 1 auto; }
+    .ktph-nut { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 7px; color: var(--primary-color, #4a5bd4); font-size: 12px; white-space: nowrap; }
+    .ktph-bar > summary:hover .ktph-nut { background: var(--primary-color-soft, #eef2ff); }
+    .ktph-nut i { font-size: 11px; transition: transform .15s; }
+    .ktph-bar[open] .ktph-nut i { transform: rotate(180deg); }
+    .ktph-act { display: flex; align-items: center; gap: var(--sb-cach-phai, 13px); flex: 0 0 auto; }
+    .ktph-act .btn, .ktph-act button { height: var(--btn-height, 41px) !important; min-height: var(--btn-height, 41px) !important; padding: 0 13px !important; font-size: 13px !important; line-height: 1 !important; margin: 0 !important; display: inline-flex; align-items: center; gap: 6px; }
+    .ktph-bar dl { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 3px 14px; margin: 0; padding: 8px 14px 10px 40px; border-top: 1px dashed var(--border-color, #e5e9ef); }
+    .ktph-bar dt { font-weight: 600; color: var(--text-title-color, #1f2d3d); }
+    .ktph-bar dd { margin: 0; color: var(--text-color, #495057); }
+    /* Nhúng trong cửa sổ phân hệ: thanh này là tiêu đề duy nhất → ẩn tiêu đề lớn của màn gốc */
+    html.sb-embed .ktph-than h1.header-title, html.sb-embed .ktph-than .content-header h1 { display: none !important; }
+    /* 04/12/2026: màn gốc nạp trong khung — section.content bị đặt cao 100% vùng cuộn nhưng vẫn giữ lề dưới 26px (quy tắc chung theme)
+       + đệm trên/dưới → trang dư đúng 26px phải cuộn. Thanh .ktph-bar đã có khoảng cách dưới nên bỏ lề/đệm này. «:not(#_)» để thắng quy tắc theme. */
+    .ktph-than > section.content:not(#_) { margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+    .ktph-than > section.content:not(#_) > .container-fluid { padding-bottom: 0 !important; }
+    @@media (max-width: 575.98px) {
+        .ktph-chips, .ktph-nut span { display: none; }
+        .ktph-bar dl { grid-template-columns: 1fr; padding-left: 12px; }
+        .ktph-bar dd { margin-bottom: 4px; }
+    }
+</style>
+@if (!string.IsNullOrEmpty(tieuDe))
+{
+    <details class="ktph-bar">
+        <summary title="@(chuThich.Length > 0 ? "Bấm để xem chú thích nghiệp vụ" : tieuDe)">
+            <span class="ktph-ic"><i class="fas @icon"></i></span>
+            <span class="ktph-tt">@tieuDe</span>
+            @if (chip.Count > 0)
+            {
+                <span class="ktph-chips">
+                    @foreach (var c in chip)
+                    {
+                        <span class="ktph-chip" title="@c.Ten">@c.Ma</span>
+                    }
+                </span>
+            }
+            <span class="ktph-sp"></span>
+            @if (chuThich.Length > 0)
+            {
+                <span class="ktph-nut"><span>Chú thích</span> <i class="fas fa-chevron-down"></i></span>
+            }
+        </summary>
+        @if (chuThich.Length > 0)
+        {
+            <dl>
+                @foreach (var d in chuThich)
+                {
+                    <dt>@d[0]</dt>
+                    <dd>@d[1]</dd>
+                }
+            </dl>
+        }
+    </details>
+}
+@if (!Model.IsXem)
+{
+    <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này trong phân hệ @phanHe.</div></div>
+}
+else if (!string.IsNullOrEmpty(goc))
+{
+    @if (!string.IsNullOrEmpty(loi))
+    {
+        <div class="alert alert-warning py-2 mb-2">Không tải được dữ liệu: @loi</div>
+    }
+    <div class="ktph-than">
+        @await Html.PartialAsync(goc, mGoc)
+    </div>
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script>
+        // 30/11/2026: nút «Xuất Excel» chung trên thanh tiêu đề — xuất lưới Kendo đang hiện (toàn bộ dữ liệu đang lọc, không chỉ trang hiện tại).
+        // Màn gốc đã có thêm/sửa/xóa, đính kèm, nhập theo nghiệp vụ riêng; khung chỉ bổ sung phần còn thiếu, không đổi BE.
+        $(function () {
+            var than = document.querySelector(".ktph-than"), sp = document.querySelector(".ktph-bar > summary .ktph-sp");
+            if (!than || !sp || !window.SBKT) return;
+            var tenMan = (document.querySelector(".ktph-tt") || {}).textContent || "Du_lieu";
+            var lan = 0, t = setInterval(function () {
+                var luoi = Array.prototype.filter.call(than.querySelectorAll(".k-grid"), function (g) { return $(g).data("kendoGrid"); });
+                if (!luoi.length && ++lan < 40) return;
+                clearInterval(t); if (!luoi.length) return;
+                // 06/12 tối: màn gốc đã có nút Xuất Excel riêng (vd Khấu hao) → không thêm nút thứ hai trên thanh tiêu đề
+                if (Array.prototype.some.call(than.querySelectorAll("button, a.btn, a.kt-btn"), function (b) { var t = b.textContent || ""; return b.getClientRects().length && /xuất/i.test(t) && (/excel/i.test(t) || b.querySelector(".fa-file-excel")); })) return;
+                var nut = document.createElement("span"); nut.className = "ktph-act";
+                nut.innerHTML = '<button type="button" class="btn btn-light" title="Xuất lưới đang xem ra Excel"><i class="fas fa-file-excel"></i> Xuất Excel</button>';
+                nut.addEventListener("click", function (e) {
+                    e.preventDefault(); e.stopPropagation();
+                    var g = Array.prototype.filter.call(than.querySelectorAll(".k-grid"), function (x) { return $(x).data("kendoGrid") && x.getClientRects().length; })[0] || luoi[0];
+                    SBKT.xuatLuoi($(g), tenMan.trim().replace(/\s+/g, "_"));
+                });
+                sp.after(nut);
+            }, 250);
+        });
+    </script>
+    <script>
+        // Nhúng trong cửa sổ phân hệ: thanh .ktph-bar là tiêu đề duy nhất. Ẩn cụm tiêu đề lớn của màn gốc (icon/tên/nhãn/mô tả)
+        // nhưng GIỮ nút thao tác (lọc, làm mới, thêm mới…); khối nào chỉ còn trống cũng ẩn để không tốn diện tích.
+        $(function () {
+            if (!document.documentElement.classList.contains("sb-embed")) return;
+            var than = document.querySelector(".ktph-than"); if (!than) return;
+            var coNut = function (el) { return !!el.querySelector("button, a.btn, .btn, input, select, .k-widget, [onclick]"); };
+            var h = than.querySelector("h1, h2.receipt-title, h2.page-title, .payroll-box-caption-title"); if (!h) return;
+            var khoi = h;
+            var thuan = function (cha, con) { return !coNut(cha) && !cha.querySelector(".card, .info-box, .row .row, ul, ol, iframe, canvas, table, .k-grid") && (cha.textContent || "").trim().length <= (con.textContent || "").trim().length + 160; };
+            while (khoi.parentElement && khoi.parentElement !== than && thuan(khoi.parentElement, khoi)) khoi = khoi.parentElement;
+            khoi.style.setProperty("display", "none", "important");
+            // Nút thao tác nhanh nằm cùng khối tiêu đề gốc (chỉ nút đơn, không có ô nhập/widget) → đưa lên thanh tiêu đề, bên phải
+            var A = khoi.parentElement;
+            var bar = document.querySelector(".ktph-bar > summary .ktph-sp");
+            if (A && A !== than && bar && !A.querySelector("input, select, .k-widget")) {
+                var nut = Array.prototype.filter.call(A.querySelectorAll("button, a.btn"), function (b) { return !khoi.contains(b) && b.getClientRects().length > 0; });
+                if (nut.length && nut.length <= 6) {
+                    var act = document.createElement("span"); act.className = "ktph-act";
+                    nut.forEach(function (b) { act.appendChild(b); });
+                    bar.after(act);
+                    // Bấm nút trên thanh không bật/tắt phần chú thích
+                    act.addEventListener("click", function (e) { if (!e.target.closest("a[href]:not([href='#']):not([href^='javascript'])")) e.preventDefault(); });
+                    if (!Array.prototype.some.call(A.querySelectorAll("*"), function (c) { return c.tagName !== "SCRIPT" && c.tagName !== "STYLE" && c.getClientRects().length > 0; })) { A.style.setProperty("display", "none", "important"); khoi = A; }
+                }
+            }
+            for (var p = khoi.parentElement; p && p !== than; p = p.parentElement) {
+                if (Array.prototype.some.call(p.children, function (c) { return c.tagName !== "SCRIPT" && c.tagName !== "STYLE" && c.getClientRects().length > 0; })) break;
+                p.style.setProperty("display", "none", "important");
+            }
+        });
+    </script>
+}
+<script>
+    // Trong cửa sổ phân hệ: link tới màn khác CỦA PHÂN HỆ (kể cả URL màn gốc như /KeHoachChiPhi/Index, /ChucVu/Index) mở đúng mục menu
+    // của cửa sổ (giữ thanh tiêu đề, chú thích, breadcrumb). Cửa sổ cha khai báo window["sbMoNeuCo_" + sbph] (Dự án: sbDuAnMoNeuCo).
+    // Link ngoài phân hệ, tab mới, Ctrl/Cmd+click chạy như thường; cửa sổ không khai báo hàm (vd Kế toán) thì không đổi gì.
+    document.addEventListener("click", function (e) {
+        if (!document.documentElement.classList.contains("sb-embed") || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        var a = e.target.closest && e.target.closest("a[href]");
+        if (!a || a.target === "_blank" || a.origin !== location.origin) return;
+        var h = a.getAttribute("href") || "";
+        if (h.charAt(0) === "#" || /^javascript:/i.test(h)) return;
+        try {
+            var ph = (new URLSearchParams(location.search).get("sbph") || "").toLowerCase(), cha = window.parent;
+            if (!ph || cha === window) return;
+            var mo = cha["sbMoNeuCo_" + ph] || (ph === "duan" ? cha.sbDuAnMoNeuCo : null);
+            if (mo && mo(a.pathname + a.search + a.hash)) e.preventDefault();
+        } catch (ex) { }
+    });
+</script>

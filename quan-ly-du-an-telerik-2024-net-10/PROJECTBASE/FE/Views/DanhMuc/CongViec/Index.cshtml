@@ -1,0 +1,263 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+<script>
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function gridDataFilter() {
+        filter = {
+            TextSearch: $("#TextSearch").val()
+        }
+        return filter;
+    }
+
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) {
+            $("#btnXoaThongTin").css("display", "block");
+        } else {
+            $("#btnXoaThongTin").css("display", "none");
+        }
+    }
+</script>
+<section class="content">
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title">Công việc dự án &amp; quy đổi</h1>
+            @* 06/12/2026: danh mục không cần lối tắt «Chấm công dự án» (sb-bm12.js tự chèn khi chưa có .b12-mo) *@
+            <span class="b12-mo" hidden></span>
+        </div>
+    </div>
+    @if (Model.IsXem)
+    {
+        @(Html.Kendo().Grid<MODELS.DANHMUC.CONGVIEC.Dtos.MODELCongViec>()
+            .Name("gridData")
+            .HtmlAttributes(new { @class = "table table-hover" })
+            .Columns(columns =>
+            {
+                columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(68);
+                columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Chức năng")
+                    .HtmlAttributes(new { style = "text-align:center" })
+                    .Hidden(SoLuongNut > 0 ? false : true)
+                    .Width(SoLuongNut == 3 ? 175 : (SoLuongNut == 2 ? 150 : 100));
+                columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(72).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "", @style = "text-align: center!important" });
+                columns.Bound(c => c.Ma).Title("Mã").Width(130);
+                columns.Bound(c => c.TenGoi).Title("Tên công việc").Width(260);
+                @* 06/12/2026 (thiết kế lại): hiện định mức + mức công ngay trên lưới (trước chỉ thấy khi mở popup) *@
+                columns.Bound(c => c.DinhMuc).Title("Đơn vị tính").Width(120).HtmlAttributes(new { @class = "text-center" });
+                columns.Bound(c => c.DonVi).Title("Định mức / ngày").Format("{0:n0}").Width(130).HtmlAttributes(new { @class = "text-right" });
+                columns.Bound(c => c.MucCongMin).Title("Mức công / ngày (đ)").Format("{0:n0}").Width(160).HtmlAttributes(new { @class = "text-right" });
+                @* columns.Bound(c => c.DonVi).Title("Số lượng định mức").Format("{0:n0}").Width(150).HtmlAttributes(new { @class = "text-right" });
+                columns.Bound(c => c.MucCongMin).Title("Mức công tối thiểu (đ)").Format("{0:n0}").Width(170).HtmlAttributes(new { @class = "text-right" });
+                columns.Bound(c => c.Theo01h).Title("Lương 01h (đ)").Format("{0:n0}").Width(140).HtmlAttributes(new { @class = "text-right" });
+                columns.Bound(c => c.DinhMucSaiSot).Title("Sai sót cho phép (%)").ClientTemplate("#= DinhMucSaiSot != null ? kendo.toString(DinhMucSaiSot, 'n1').concat(' %') : '' #").Width(160).HtmlAttributes(new { @class = "text-center" }); *@
+                columns.Bound(c => c.YeuCauSp).Title("Yêu cầu sản phẩm").Width(300);
+            })
+            .Sortable()
+            .ToolBar(toolbar =>
+            {
+                toolbar.ClientTemplateId("GridToolbarTemplate");
+            })
+            .Resizable(x => x.Columns(true))
+            .Pageable()
+            .EnableCustomBinding(true)
+            .PersistSelection()
+            .Scrollable()
+            .DataSource(dataSource => dataSource
+                .Ajax()
+                .Model(model => model.Id(p => p.Id))
+                .Read(read => read.Action("GetList", "CongViec").Data("gridDataFilter"))
+                .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                .Events(e => e.Error("xoFunc.onErrorGrid"))
+            )
+            .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange"); })
+            .Pageable(pager => pager
+                .Refresh(true).Input(true).Numeric(false)
+                .PageSizes(SYS_CONFIG.PAGE_SIZES))
+            .NoRecords(n => n.Template("Không có dữ liệu"))
+            .Excel(excel =>
+                excel.FileName("DanhSachDanhMucCongViec.xlsx")
+                .Filterable(true)
+                .AllPages(true)
+            )
+        )
+    }
+</section>
+
+<script src="~/js/sb-quydoi.js?v=20261210h"></script>
+<link rel="stylesheet" href="~/css/sb-duan-dinhmuc.css" asp-append-version="true" />
+<script src="~/js/sb-duan-dinhmuc.js" asp-append-version="true"></script>
+<script>
+    function cvNhomMo() { SBDinhMuc.nhomCv({ sua: @(Model.IsCapNhat ? "true" : "false") }); }
+    function cvNhomGan() { SBDinhMuc.ganNhom(getListIdSelected(), function () { var g = $("#gridData").data("kendoGrid"); if (g) g.clearSelection(); }); }
+</script>
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+@{
+    <div class="row">
+        @{
+            if (Model.IsThem)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-primary" onclick="themThongTin()"><i class="fas fa-layer-plus"></i>&nbsp; Thêm</a>
+                </div>
+            }
+            if (Model.IsXoa)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-light mr-auto" onclick="xoaThongTin()" id="btnXoaThongTin" style="display: none"><i class="fa fa-trash" aria-hidden="true"></i>&nbsp; Xóa </a>
+                </div>
+            }
+        }
+        <div class="col-sm-auto">
+            <a class="btn btn-light" onclick="SBQuyDoi.moBaoCao({})" title="Quy đổi ra công, chi phí nhân công và khoản chi theo dự án × công việc"><i class="fas fa-exchange-alt" style="color:var(--primary-color)"></i>&nbsp; Quy đổi chi phí</a>
+        </div>
+        @* 12/12/2026 đặc tả định mức: Hạng mục (loại dự án) = NHÓM CÔNG VIỆC — gom / gán ngay tại danh mục (sb-duan-dinhmuc.js) *@
+        <div class="col-sm-auto">
+            <a class="btn btn-light" onclick="cvNhomMo()" title="Gom công việc theo hạng mục (nhóm công việc) — tỷ lệ chi phí do Kế toán đặt"><i class="fas fa-layer-group" style="color:var(--primary-color)"></i>&nbsp; Nhóm công việc</a>
+        </div>
+        @if (Model.IsCapNhat)
+        {
+            <div class="col-sm-auto">
+                <a class="btn btn-light" onclick="cvNhomGan()" title="Gán các công việc đang chọn vào một nhóm"><i class="fas fa-folder-plus" style="color:var(--primary-color)"></i>&nbsp; Gán nhóm</a>
+            </div>
+        }
+        <div class="col-sm-auto">
+            <a class="btn btn-success" onclick="xuatExcel()"><i class="fa fa-file-excel" aria-hidden="true"></i>&nbsp; Xuất excel </a>
+        </div>
+        <div class="col-12 col-sm-3 cv-tim">
+            <div class="input-group">
+                <input id="TextSearch" type="text" class="form-control" placeholder="Tìm kiếm mã, tên..." onchange="refreshGrid()">
+                <button onclick="refreshGrid()" class="btn btn-light mr-auto" type="button"><i class="fas fa-search"></i></button>
+            </div>
+        </div>
+    </div>
+}
+</script>
+
+@*ROWDATA TEMPLATE*@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+@{
+    if (Model.IsXem)
+    {
+        <a class="btn btn-info mr-1 btn-xem" onclick="xemThongTinNew('#=Id#')" title="Xem"><i class="fa fa-eye"></i> </a>
+    }
+    if (Model.IsCapNhat)
+    {
+        <a class="btn btn-success mr-1 btn-capnhat" onclick="suaThongTinNew('#=Id#')" title="Cập nhật"><i class="fas fa-wrench"></i> </a>
+    }
+    if (Model.IsXoa)
+    {
+        <a class="btn btn-light mr-auto" onclick="xoaThongTinNew('#=Id#')" title="Xóa"><i class="fas fa-trash"></i> </a>
+    }
+}
+</script>
+
+<script>
+    // Xem thông tin
+    function xemThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowViewPopup", "CongViec")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    // Thêm thông tin
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "CongViec")';
+        showModal(url, "lg");
+    }
+
+    // Sửa thông tin
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "CongViec")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    // Xóa nhiều thông tin
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "CongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // Xóa 1 bản ghi
+    function xoaThongTinNew(id) {
+        if (!id) return;
+        var myList = [id];
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "CongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: myList
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // Xuất excel
+    function xuatExcel() {
+        var gridExcel = $("#gridData").data("kendoGrid");
+        gridExcel.saveAsExcel();
+    }
+
+    // Refresh grid
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        grid.clearSelection();
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+</script>

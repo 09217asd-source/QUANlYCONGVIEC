@@ -1,0 +1,37 @@
+@* 06/12/2026 — nút «Tệp đính kèm (n)» dùng chung cho popup chứng từ (SBKT.dinhKem, kho KT_DINHKEM): tải lên / xem / xoá / tệp đã xoá + phục hồi.
+   Gọi: @await Html.PartialAsync("~/Views/Shared/Components/_NutDinhKem.cshtml", new ViewDataDictionary(ViewData) {
+            ["DkLoai"] = "KTKL", ["DkDuong"] = "/KhenThuongKyLuat/KtklDinhKem/", ["DkId"] = Model.IsEdit ? (object)Model.Id : null, ["DkTieuDe"] = Model.SoQuyetDinh, ["DkTen"] = "Quyết định…" })
+   07/12/2026: tuỳ chọn ["DkNhan"] (chữ trên nút, mặc định «Tệp đính kèm») + ["DkIcon"] (biểu tượng FA5) — để một popup có nhiều mục đính kèm riêng.
+   DkId rỗng (chứng từ chưa lưu) → bấm thì nhắc lưu trước. Cầu nối DkDuong ép đúng RefType và kiểm quyền màn gốc. *@
+@{
+    var dkId = ViewData["DkId"]?.ToString() ?? "";
+    if (dkId == Guid.Empty.ToString()) dkId = "";
+}
+<button type="button" class="btn btn-outline-secondary btn-sm sb-nut-dk mr-auto" style="min-width:max-content"
+        data-loai="@ViewData["DkLoai"]" data-duong="@ViewData["DkDuong"]" data-id="@dkId" data-tieude="@ViewData["DkTieuDe"]" data-ten="@ViewData["DkTen"]"
+        title="Bản scan, tài liệu kèm…">
+    <i class="fas fa-@(ViewData["DkIcon"] ?? "paperclip") mr-1"></i> @(ViewData["DkNhan"] ?? "Tệp đính kèm")<span class="sb-nut-dk-so"></span>
+</button>
+<script>
+    (function () {
+        function coSBKT(xong) {
+            if (window.SBKT) { xong(); return; }
+            $.ajax({ url: '/js/sb-kt-congcu.js?v=1112m6', dataType: 'script', cache: true }).done(xong).fail(function () { showErrorNotify('Không tải được công cụ đính kèm.'); });
+        }
+        function dem($n) {
+            var id = $n.data('id'); if (!id) return;
+            coSBKT(function () {
+                SBKT.api('dinh-kem-dem', { RefType: $n.data('loai'), Ids: [id] }, $n.data('duong')).then(function (m) {
+                    var n = 0; $.each(m || {}, function (k, v) { if (String(k).toLowerCase() === String(id).toLowerCase()) n = v; });
+                    $n.find('.sb-nut-dk-so').text(n ? ' (' + n + ')' : '');
+                }).catch(function () { });
+            });
+        }
+        $(document).off('click.sbnutdk').on('click.sbnutdk', '.sb-nut-dk', function () {
+            var $n = $(this), id = $n.data('id');
+            if (!id) { showErrorNotify('Hãy lưu trước khi đính kèm tệp.'); return; }
+            coSBKT(function () { SBKT.dinhKem($n.data('loai'), id, $n.data('tieude') || $n.data('ten') || '', function () { dem($n); }, $n.data('duong')); });
+        });
+        $(function () { $('.sb-nut-dk').each(function () { dem($(this)); }); });
+    })();
+</script>

@@ -1,0 +1,898 @@
+﻿@using MODELS.DUAN.QUANLYDUAN.Dtos
+@model ProjectInfoVm
+
+@{
+    var duAnId = Model.Id.ToString();
+    var viewId = "project_analytics_" + Guid.NewGuid().ToString("N");
+}
+
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+
+<div id="@viewId" class="pa-page" data-duanid="@duAnId">
+    <div class="pa-shell">
+        <div class="pa-header">
+            <div class="pa-header-left">
+                <div class="pa-breadcrumb">Dự án / Dashboard thống kê</div>
+                <div class="pa-title" id="paProjectName_@viewId" style="display:none">Đang tải...</div>
+                <div class="pa-meta" id="paProjectMeta_@viewId"></div>
+            </div>
+
+            <div class="pa-header-right">
+                <a id="btnReloadAnalytics_@viewId" class="pa-icon-btn" title="Tải lại">
+                    <i class="fas fa-sync-alt"></i>
+                </a>
+            </div>
+        </div>
+
+        <div class="pa-kpis" id="paKpis_@viewId">
+            <div class="pa-kpi">
+                <div class="pa-kpi-label">Tổng việc</div>
+                <div class="pa-kpi-value">0</div>
+            </div>
+            <div class="pa-kpi success">
+                <div class="pa-kpi-label">Hoàn thành</div>
+                <div class="pa-kpi-value">0</div>
+            </div>
+            <div class="pa-kpi danger">
+                <div class="pa-kpi-label">Trễ hạn</div>
+                <div class="pa-kpi-value">0</div>
+            </div>
+            <div class="pa-kpi info">
+                <div class="pa-kpi-label">Giờ thực tế</div>
+                <div class="pa-kpi-value">0</div>
+            </div>
+        </div>
+
+        <div class="pa-body-scroll">
+            <div class="pa-grid">
+                <div class="pa-card pa-span-8 pa-card-chart">
+                    <div class="pa-card-head">
+                        <div class="pa-card-title">Khối lượng theo nhân sự</div>
+                    </div>
+                    <div class="pa-card-body pa-chart-wrap lg">
+                        <canvas id="chartEmployee_@viewId"></canvas>
+                    </div>
+                </div>
+
+                <div class="pa-card pa-span-4 pa-card-chart">
+                    <div class="pa-card-head">
+                        <div class="pa-card-title">Số việc theo trạng thái</div>
+                    </div>
+                    <div class="pa-card-body pa-chart-wrap md">
+                        <canvas id="chartStatus_@viewId"></canvas>
+                    </div>
+                </div>
+
+                <div class="pa-card pa-span-6 pa-card-chart">
+                    <div class="pa-card-head">
+                        <div class="pa-card-title">Theo giai đoạn</div>
+                    </div>
+                    <div class="pa-card-body pa-chart-wrap md">
+                        <canvas id="chartStage_@viewId"></canvas>
+                    </div>
+                </div>
+
+                <div class="pa-card pa-span-6 pa-card-chart">
+                    <div class="pa-card-head">
+                        <div class="pa-card-title">Phòng ban làm nhiều nhất</div>
+                    </div>
+                    <div class="pa-card-body pa-chart-wrap md">
+                        <canvas id="chartDepartment_@viewId"></canvas>
+                    </div>
+                </div>
+
+                <div class="pa-card pa-span-12 pa-card-list">
+                    <div class="pa-card-head">
+                        <div class="pa-card-title">Việc nhiều khối lượng nhất</div>
+                        <div class="pa-card-sub">Danh sách công việc có giờ thực tế cao nhất</div>
+                    </div>
+                    <div class="pa-card-body pa-list-wrap" id="paHeavyTasks_@viewId">
+                        <div class="pa-empty">Đang tải dữ liệu...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script>
+    (function () {
+        const rootId = "@viewId";
+        const duAnId = "@duAnId";
+        const charts = {};
+
+        function formatNumber(value) {
+            return Number(value || 0).toLocaleString("vi-VN", {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return "";
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function destroyChart(name) {
+            if (charts[name]) {
+                charts[name].destroy();
+                charts[name] = null;
+            }
+        }
+
+        function getValue(obj, keys, defaultValue = null) {
+            if (!obj) return defaultValue;
+            for (const key of keys) {
+                if (obj[key] !== undefined && obj[key] !== null) {
+                    return obj[key];
+                }
+            }
+            return defaultValue;
+        }
+
+        function renderProject(project) {
+            const tenDuAn = getValue(project, ["TenDuAn", "tenDuAn"], "---");
+            const maDuAn = getValue(project, ["MaDuAn", "maDuAn"], "---");
+            const chuDauTu = getValue(project, ["ChuDauTu", "chuDauTu"], "---");
+            const phienBan = getValue(project, ["PhienBan", "phienBan"], "---");
+
+            $("#paProjectName_" + rootId).text(tenDuAn);
+            $("#paProjectMeta_" + rootId).html(`
+                <span><b>Mã:</b> ${escapeHtml(maDuAn)}</span>
+                <span><b>Chủ đầu tư:</b> ${escapeHtml(chuDauTu)}</span>
+                <span><b>Phiên bản:</b> ${escapeHtml(phienBan)}</span>
+            `);
+        }
+
+        function renderKpis(summary) {
+            const tongCongViec = getValue(summary, ["TongCongViec", "tongCongViec"], 0);
+            const hoanThanh = getValue(summary, ["HoanThanh", "hoanThanh"], 0);
+            const treHan = getValue(summary, ["TreHan", "treHan"], 0);
+            const tongGioThucTe = getValue(summary, ["TongGioThucTe", "tongGioThucTe"], 0);
+
+            $("#paKpis_" + rootId).html(`
+                <div class="pa-kpi">
+                    <div class="pa-kpi-label">Tổng việc</div>
+                    <div class="pa-kpi-value">${formatNumber(tongCongViec)}</div>
+                </div>
+                <div class="pa-kpi success">
+                    <div class="pa-kpi-label">Hoàn thành</div>
+                    <div class="pa-kpi-value">${formatNumber(hoanThanh)}</div>
+                </div>
+                <div class="pa-kpi danger">
+                    <div class="pa-kpi-label">Trễ hạn</div>
+                    <div class="pa-kpi-value">${formatNumber(treHan)}</div>
+                </div>
+                <div class="pa-kpi info">
+                    <div class="pa-kpi-label">Giờ thực tế</div>
+                    <div class="pa-kpi-value">${formatNumber(tongGioThucTe)}</div>
+                </div>
+            `);
+        }
+
+        function baseChartOptions() {
+            return {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: {
+                    duration: 500
+                },
+                plugins: {
+                    legend: {
+                        labels: {
+                            boxWidth: 12,
+                            usePointStyle: true
+                        }
+                    }
+                }
+            };
+        }
+
+        function renderEmployeeChart(items) {
+            destroyChart("employee");
+
+            const labels = (items || []).map(x => getValue(x, ["TenNguoiThucHien", "tenNguoiThucHien"], "---"));
+            const data = (items || []).map(x => Number(getValue(x, ["TongGioThucTe", "tongGioThucTe"], 0)));
+
+            const ctx = document.getElementById("chartEmployee_" + rootId);
+            if (!ctx) return;
+
+            charts.employee = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Giờ thực tế",
+                        data: data,
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        maxBarThickness: 38
+                    }]
+                },
+                options: {
+                    ...baseChartOptions(),
+                    scales: {
+                        x: {
+                            ticks: {
+                                autoSkip: false,
+                                maxRotation: 35,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: false
+                            }
+                        },
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderStatusChart(items) {
+            destroyChart("status");
+
+            const labels = (items || []).map(x => getValue(x, ["TenTrangThai", "tenTrangThai"], "---"));
+            const data = (items || []).map(x => Number(getValue(x, ["SoLuong", "soLuong"], 0)));
+
+            const ctx = document.getElementById("chartStatus_" + rootId);
+            if (!ctx) return;
+
+            charts.status = new Chart(ctx, {
+                type: "doughnut",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    ...baseChartOptions(),
+                    cutout: "62%"
+                }
+            });
+        }
+
+        function renderStageChart(items) {
+            destroyChart("stage");
+
+            const labels = (items || []).map(x => getValue(x, ["TenGiaiDoan", "tenGiaiDoan"], "---"));
+            const data = (items || []).map(x => Number(getValue(x, ["TongCongViec", "tongCongViec"], 0)));
+
+            const ctx = document.getElementById("chartStage_" + rootId);
+            if (!ctx) return;
+
+            charts.stage = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Tổng công việc",
+                        data: data,
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        maxBarThickness: 40
+                    }]
+                },
+                options: {
+                    ...baseChartOptions(),
+                    scales: {
+                        x: {
+                            ticks: {
+                                autoSkip: false,
+                                maxRotation: 30,
+                                minRotation: 0
+                            },
+                            grid: {
+                                display: false
+                            }
+                        },
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderDepartmentChart(items) {
+            destroyChart("department");
+
+            const labels = (items || []).map(x => getValue(x, ["TenPhongBan", "tenPhongBan"], "---"));
+            const data = (items || []).map(x => Number(getValue(x, ["TongCongViec", "tongCongViec"], 0)));
+
+            const ctx = document.getElementById("chartDepartment_" + rootId);
+            if (!ctx) return;
+
+            charts.department = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Tổng công việc",
+                        data: data,
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        maxBarThickness: 40
+                    }]
+                },
+                options: {
+                    ...baseChartOptions(),
+                    indexAxis: "y",
+                    scales: {
+                        x: {
+                            beginAtZero: true
+                        },
+                        y: {
+                            grid: {
+                                display: false
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderHeavyTasks(items) {
+            let html = "";
+
+            for (const x of (items || [])) {
+                const tenCongViec = getValue(x, ["TenCongViec", "tenCongViec"], "---");
+                const tenNguoiThucHien = getValue(x, ["TenNguoiThucHien", "tenNguoiThucHien"], "---");
+                const tenPhongBan = getValue(x, ["TenPhongBan", "tenPhongBan"], "---");
+                const soGioThucTe = Number(getValue(x, ["SoGioThucTe", "soGioThucTe"], 0));
+                const isTreHan = !!getValue(x, ["IsTreHan", "isTreHan"], false);
+
+                html += `
+                    <div class="pa-heavy-item">
+                        <div class="pa-heavy-top">
+                            <div class="pa-heavy-name" title="${escapeHtml(tenCongViec)}">${escapeHtml(tenCongViec)}</div>
+                            <div class="pa-heavy-badge ${isTreHan ? "danger" : "success"}">
+                                ${isTreHan ? "Trễ hạn" : "Đúng tiến độ"}
+                            </div>
+                        </div>
+
+                        <div class="pa-heavy-meta">
+                            <span><i class="fas fa-user"></i> ${escapeHtml(tenNguoiThucHien)}</span>
+                            <span><i class="fas fa-building"></i> ${escapeHtml(tenPhongBan)}</span>
+                            <span><i class="fas fa-clock"></i> ${formatNumber(soGioThucTe)} giờ</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            $("#paHeavyTasks_" + rootId).html(html || "<div class='pa-empty'>Chưa có dữ liệu</div>");
+        }
+
+        function setLoadingState() {
+            $("#paProjectName_" + rootId).text("Đang tải...");
+            $("#paProjectMeta_" + rootId).html("");
+            $("#paHeavyTasks_" + rootId).html("<div class='pa-empty'>Đang tải dữ liệu...</div>");
+        }
+
+        async function loadAnalytics() {
+            try {
+                setLoadingState();
+
+                const res = await fetch(`/QuanLyDuAn/GetAnalyticsDashboard?id=${duAnId}`, {
+                    method: "GET",
+                    headers: {
+                        "X-Requested-With": "XMLHttpRequest"
+                    }
+                });
+
+                const rs = await res.json();
+
+                if (!rs || !rs.success) {
+                    alert((rs && rs.message) || "Không tải được dashboard");
+                    return;
+                }
+
+                const data = rs.data || {};
+
+                renderProject(data.Project || data.project || {});
+                renderKpis(data.Summary || data.summary || {});
+                renderEmployeeChart(data.EmployeeWorkloads || data.employeeWorkloads || []);
+                renderStatusChart(data.StatusCounts || data.statusCounts || []);
+                renderStageChart(data.StageAnalytics || data.stageAnalytics || []);
+                renderDepartmentChart(data.DepartmentWorkloads || data.departmentWorkloads || []);
+                renderHeavyTasks(data.TopHeavyTasks || data.topHeavyTasks || []);
+            } catch (e) {
+                console.error(e);
+                $("#paHeavyTasks_" + rootId).html("<div class='pa-empty'>Có lỗi khi tải dữ liệu</div>");
+                alert("Có lỗi khi tải dashboard thống kê");
+            }
+        }
+
+        $(document).ready(function () {
+            $("#btnReloadAnalytics_" + rootId).on("click", function (e) {
+                e.preventDefault();
+                loadAnalytics();
+            });
+
+            loadAnalytics();
+                moveProjectTitleToKendoWindow("#" + rootId);
+
+        });
+    })();
+
+    function moveProjectTitleToKendoWindow(rootSelector) {
+        const $root = $(rootSelector);
+        if (!$root.length) return;
+
+        function getProjectTitleElement() {
+            return $root.find(".dt-title, .pa-title").first();
+        }
+
+        function getKendoWindowTitlebar() {
+            const $windowContent = $root.closest(".k-window-content");
+            if (!$windowContent.length) return $();
+
+            const $window = $windowContent.closest(".k-window");
+            if (!$window.length) return $();
+
+            return $window.find(".k-window-titlebar").first();
+        }
+
+        function ensureCustomTitleNode($titlebar) {
+            let $customTitle = $titlebar.find(".js-project-window-title");
+
+            if (!$customTitle.length) {
+                const $defaultTitle = $titlebar.find(".k-window-title").first();
+
+                $customTitle = $("<span class='k-window-title js-project-window-title'></span>");
+
+                if ($defaultTitle.length) {
+                    $defaultTitle.replaceWith($customTitle);
+                } else {
+                    $titlebar.prepend($customTitle);
+                }
+            }
+
+            return $customTitle;
+        }
+
+        function syncTitle() {
+            const $sourceTitle = getProjectTitleElement();
+            const $titlebar = getKendoWindowTitlebar();
+
+            if (!$sourceTitle.length || !$titlebar.length) return;
+
+            const titleText = $.trim($sourceTitle.text()) || "Chi tiết dự án";
+            const $customTitle = ensureCustomTitleNode($titlebar);
+
+            $customTitle.text(titleText);
+            $sourceTitle.addClass("is-window-title-moved");
+        }
+
+        syncTitle();
+
+        const titleEl = getProjectTitleElement().get(0);
+        if (!titleEl) return;
+
+        const observer = new MutationObserver(function () {
+            syncTitle();
+        });
+
+        observer.observe(titleEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        $root.data("projectTitleObserver", observer);
+    }
+</script>
+<style>
+    .pa-page {
+        --pa-border: #e5e7eb;
+        --pa-card-bg: #f9f9f9;
+        --pa-item-bg: #ffffff;
+        --pa-text-muted: #6b7280;
+        --pa-title-color: #111827;
+        --pa-success: #16a34a;
+        --pa-danger: #dc2626;
+        --pa-info: #2563eb;
+        --pa-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+        background: var(--bg-color);
+        color: var(--text-color);
+        height: calc(100vh - 60px);
+        min-height: calc(100vh - 60px);
+        overflow: hidden;
+        padding: 14px;
+        box-sizing: border-box;
+    }
+
+    .pa-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        gap: 14px;
+    }
+
+    .pa-header {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 15.3px;
+        padding: 2px 2px 0 2px;
+    }
+
+    .pa-header-left {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .pa-header-right {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .pa-breadcrumb {
+        font-size: 13px;
+        color: var(--pa-text-muted);
+        margin-bottom: 6px;
+    }
+
+    .pa-title {
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 1.15;
+        color: var(--pa-title-color);
+        word-break: break-word;
+    }
+
+    .pa-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 13px 19.4px;
+        font-size: 13px;
+        color: var(--pa-text-muted);
+        margin-top: 8px;
+    }
+
+    .pa-icon-btn {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        border: 1px solid var(--pa-border);
+        background: var(--bg-card, #fff);
+        color: var(--text-color);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all .2s ease;
+        box-shadow: var(--pa-shadow);
+    }
+
+        .pa-icon-btn:hover {
+            transform: translateY(-1px);
+            background: var(--bg-body, #f3f4f6);
+        }
+
+    .pa-kpis {
+        flex: 0 0 auto;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(160px, 1fr));
+        gap: 13px;
+    }
+
+    .pa-kpi {
+        background: var(--pa-card-bg);
+        border: 1px solid var(--pa-border);
+        border-radius: 14px;
+        padding: 14px 15.3px;
+        box-shadow: var(--pa-shadow);
+        min-height: 68px;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+    }
+
+    .pa-kpi-label {
+        font-size: 13px;
+        color: var(--pa-text-muted);
+        margin-bottom: 8px;
+    }
+
+    .pa-kpi-value {
+        font-size: 28px;
+        line-height: 1.1;
+        font-weight: 800;
+        color: var(--pa-title-color);
+    }
+
+    .pa-kpi.success .pa-kpi-value {
+        color: var(--pa-success);
+    }
+
+    .pa-kpi.danger .pa-kpi-value {
+        color: var(--pa-danger);
+    }
+
+    .pa-kpi.info .pa-kpi-value {
+        color: var(--pa-info);
+    }
+
+    .pa-body-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding-right: 4px;
+    }
+
+    .pa-grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 14px;
+        min-height: min-content;
+    }
+
+    .pa-card {
+        background: var(--pa-card-bg);
+        border: 1px solid var(--pa-border);
+        border-radius: 14px;
+        box-shadow: var(--pa-shadow);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+    }
+
+    .pa-card-head {
+        flex: 0 0 auto;
+        padding: 14px 15.3px 10px 15.3px;
+        border-bottom: 1px solid rgba(229, 231, 235, 0.7);
+    }
+
+    .pa-card-title {
+        font-size: 15.3px;
+        font-weight: 800;
+        color: var(--pa-title-color);
+        line-height: 1.2;
+    }
+
+    .pa-card-sub {
+        margin-top: 4px;
+        font-size: 13px;
+        color: var(--pa-text-muted);
+    }
+
+    .pa-card-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 13px 15.3px 15.3px 15.3px;
+    }
+
+    .pa-card-chart {
+        height: 340px;
+    }
+
+    .pa-card-list {
+        height: 380px;
+    }
+
+    .pa-chart-wrap {
+        position: relative;
+        min-height: 0;
+        width: 100%;
+    }
+
+        .pa-chart-wrap.lg {
+            height: 255px;
+        }
+
+        .pa-chart-wrap.md {
+            height: 250px;
+        }
+
+    .pa-list-wrap {
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding-right: 4px;
+    }
+
+    .pa-span-12 {
+        grid-column: span 12;
+    }
+
+    .pa-span-8 {
+        grid-column: span 8;
+    }
+
+    .pa-span-6 {
+        grid-column: span 6;
+    }
+
+    .pa-span-4 {
+        grid-column: span 4;
+    }
+
+    .pa-heavy-item {
+        background: var(--pa-item-bg);
+        border: 1px solid var(--pa-border);
+        border-radius: 13px;
+        padding: 13px 14px;
+        margin-bottom: 10px;
+    }
+
+        .pa-heavy-item:last-child {
+            margin-bottom: 0;
+        }
+
+    .pa-heavy-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 13px;
+        margin-bottom: 8px;
+    }
+
+    .pa-heavy-name {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--pa-title-color);
+        line-height: 1.45;
+        word-break: break-word;
+    }
+
+    .pa-heavy-badge {
+        flex: 0 0 auto;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid currentColor;
+        white-space: nowrap;
+        background: var(--bg-card, #fff);
+    }
+
+        .pa-heavy-badge.success {
+            color: var(--pa-success);
+        }
+
+        .pa-heavy-badge.danger {
+            color: var(--pa-danger);
+        }
+
+    .pa-heavy-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 14px;
+        font-size: 13px;
+        color: var(--pa-text-muted);
+    }
+
+        .pa-heavy-meta span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+    .pa-empty {
+        color: var(--pa-text-muted);
+        font-style: italic;
+        padding: 6px 2px;
+    }
+
+    .pa-body-scroll::-webkit-scrollbar,
+    .pa-list-wrap::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .pa-body-scroll::-webkit-scrollbar-thumb,
+    .pa-list-wrap::-webkit-scrollbar-thumb {
+        background: #d1d5db;
+        border-radius: 20px;
+    }
+
+    .pa-body-scroll::-webkit-scrollbar-track,
+    .pa-list-wrap::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    @@media (max-width: 1300px) {
+        .pa-card-chart {
+            height: 320px;
+        }
+
+        .pa-card-list {
+            height: 360px;
+        }
+    }
+
+    @@media (max-width: 1200px) {
+        .pa-span-8,
+        .pa-span-6,
+        .pa-span-4 {
+            grid-column: span 12;
+        }
+
+        .pa-kpis {
+            grid-template-columns: repeat(2, minmax(160px, 1fr));
+        }
+
+        .pa-card-chart {
+            height: 330px;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .pa-page {
+            padding: 10px;
+            height: calc(100vh - 52px);
+            min-height: calc(100vh - 52px);
+        }
+
+        .pa-header {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .pa-header-right {
+            justify-content: flex-end;
+        }
+
+        .pa-title {
+            font-size: 22px;
+        }
+
+        .pa-meta {
+            gap: 8px 13px;
+            font-size: 13px;
+        }
+
+        .pa-kpis {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .pa-kpi {
+            min-height: 82px;
+            padding: 13px 14px;
+        }
+
+        .pa-kpi-value {
+            font-size: 26px;
+        }
+
+        .pa-card-chart {
+            height: 300px;
+        }
+
+        .pa-card-list {
+            height: 340px;
+        }
+
+        .pa-chart-wrap.lg,
+        .pa-chart-wrap.md {
+            height: 220px;
+        }
+    }
+
+    @@media (max-width: 560px) {
+        .pa-kpis {
+            grid-template-columns: 1fr;
+        }
+
+        .pa-heavy-top {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+    }
+</style>

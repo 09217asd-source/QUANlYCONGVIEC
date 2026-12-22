@@ -1,0 +1,113 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  11/12/2026 khuya — «Chấm công – Thu nhập» CHỨC NĂNG RIÊNG, ĐỘC LẬP (chủ dự án: «tạo thành view khác», «tránh nhúng tùm lum»),
+  theo «Mô tả smartbee» 3.3.2 Thu nhập (chủ dự án 11/12 khuya):
+   · Cá nhân không có quyền nào → hình 1: thu nhập của mình, không «Xem theo», không thanh tab.
+   · Trưởng phòng → hình 2: «Xem theo» Cá nhân | Phòng, combobox chọn nhân viên trong phòng mình quản lý, OT chờ duyệt; KHÔNG có các tab khác.
+   · BGĐ / quản lý tài chính → thêm «Toàn công ty» (hình 3; tài chính kèm quy trình lương 6 bước hình 4) và thấy tất cả các tab còn lại.
+  Thẩm quyền: /Luong/TncnApi/tn-phamvi (BE/Helper/ThuNhapPhamVi.cs), BE kiểm lại từng lệnh. Không thanh tab dùng chung, không iframe.
+  JS: wwwroot/js/sb-cc-thunhap.js · CSS: sb-tongthunhap.css.
+*@
+@{
+    ViewData["Title"] = ViewData["Title"] ?? "Chấm công – Thu nhập";   // 13/12: /Luong/ThuNhap đặt «Thu nhập»
+}
+<link href="~/css/sb-tongthunhap.css" asp-append-version="true" rel="stylesheet" />
+<link href="~/css/sb-thunhap.css" asp-append-version="true" rel="stylesheet" />
+<section class="content ttn cctn" id="cctn" data-xem="@(Model.IsXem ? "1" : "0")" data-tk="@ViewBag.CctnTk">
+    <div class="ttn-dau">
+        <div class="ttn-tieude">
+            <i class="fas fa-calendar-alt ttn-ic" aria-hidden="true"></i>
+            <div>
+                <h1>@ViewData["Title"]</h1>
+                <p id="cctnPhu">Tra cứu thu nhập, tiền lương, tiền công và bảo hiểm cá nhân</p>
+            </div>
+        </div>
+        <a class="btn btn-light ttn-nut" id="cctnOtLk" href="/Luong/GioOT?sbph=luong&tt=CHO" hidden><i class="far fa-clock" aria-hidden="true"></i><span>Duyệt OT</span><b class="cctn-dem" id="cctnOtDem" hidden></b></a>
+    </div>
+
+    @* Thanh tab theo hình 1–2 (chủ dự án 11/12 khuya): mọi người Tổng thu nhập · Tiền lương · Tiền công · Bảo hiểm · Giờ công OT (một tab: nhập giờ OT của mình; trưởng phòng thêm khối duyệt OT của phòng ngay trong tab). Quản lý tài chính (TK KT) thêm tab «Quản lý tiền lương»: quy trình 6 bước (hình 4), mỗi bước gọi các màn gốc sẵn có.
+       Cá nhân / trưởng phòng: tab mở NGAY TRONG MÀN phần tương ứng (thu nhập của mình / người đang chọn, OT chờ duyệt của phòng).
+       BGĐ / quản lý tài chính («xem tất cả các tab còn lại»): tab mở màn gốc sẵn có (data-goc → href, link không nhúng). *@
+    <nav class="ttn-tabs cctn-tabs" id="cctnTabs" aria-label="Chấm công – Thu nhập">
+        <a href="#tong" data-tab="tong" aria-current="page"><i class="fas fa-coins" aria-hidden="true"></i>Tổng thu nhập</a>
+        <a href="#luong" data-tab="luong" data-goc="/Luong/TienLuong"><i class="fas fa-wallet" aria-hidden="true"></i>Tiền lương</a>
+        <a href="#cong" data-tab="cong" data-goc="/ChamCongNhanVien/TienCongChamCong"><i class="far fa-credit-card" aria-hidden="true"></i>Tiền công</a>
+        <a href="#bh" data-tab="bh" data-goc="/Luong/PBaoHiem?sbph=luong"><i class="fas fa-shield-alt" aria-hidden="true"></i>Bảo hiểm</a>
+        <a href="#ql" data-tab="ql" id="cctnTabQl" hidden><i class="fas fa-tasks" aria-hidden="true"></i>Quản lý tiền lương</a>
+        <a href="#ot" data-tab="ot" data-goc="/Luong/GioOT?sbph=luong" id="cctnTabOt"><i class="far fa-clock" aria-hidden="true"></i>Giờ công OT<b class="cctn-dem" id="cctnTabOtDem" hidden></b></a>
+        @* 16/12/2026 — chủ dự án «Gộp rồi bỏ»: tab «Tài chính cá nhân» của Dashboard tài chính chuyển về đây (thưởng dự án của tôi: kế hoạch / đã nhận / còn lại
+           + «Phòng quản lý»). Không data-tab → sb-cc-thunhap.js không xử lý; khung riêng #cctnThuong, mô-đun SBTaiChinhCaNhan (sb-taichinh-duan.js) nạp khi bấm.
+           BE taichinh-ca-nhan / taichinh-phong: ai cũng xem của mình, người khác cần quyền xem tài chính. Liên kết cũ: /Luong/ThuNhap#thuong. *@
+        <a href="#thuong" id="cctnTabThuong"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i>Thưởng dự án</a>
+    </nav>
+    <div id="cctnThuong" hidden></div>
+
+    <div class="ttn-loc">
+        <label class="ttn-o" id="cctnKyO"><span class="ttn-nhan">Kỳ xem</span><select id="cctnKy" aria-label="Kỳ xem"></select></label>
+        @* 13/12/2026 «Thu nhập» hình 1: Dự án (tiền công theo dự án) + Theo tháng / Luỹ kế năm — sb-cc-thunhap.js, CSS sb-thunhap.css *@
+        <label class="ttn-o" id="cctnDaO" hidden><span class="ttn-nhan">Dự án</span><select id="cctnDa" aria-label="Dự án"><option value="">Tất cả</option></select></label>
+        <div class="ttn-gat" id="cctnLk" role="group" aria-label="Cách cộng số" hidden>
+            <button type="button" data-lk="0" aria-pressed="true"><i class="far fa-calendar" aria-hidden="true"></i>Theo tháng</button>
+            <button type="button" data-lk="1" aria-pressed="false"><i class="fas fa-layer-group" aria-hidden="true"></i>Luỹ kế năm</button>
+        </div>
+        <div class="ttn-gat" id="cctnXem" role="group" aria-label="Xem theo" hidden>
+            <button type="button" data-x="canhan" aria-pressed="true"><i class="far fa-user" aria-hidden="true"></i>Cá nhân</button>
+            <button type="button" data-x="phong" aria-pressed="false"><i class="fas fa-user-friends" aria-hidden="true"></i>Phòng</button>
+            <button type="button" data-x="cty" aria-pressed="false" hidden><i class="fas fa-city" aria-hidden="true"></i>Toàn công ty</button>
+        </div>
+        <label class="ttn-o" id="cctnNamO" hidden><span class="ttn-nhan">Năm</span><select id="cctnNam" aria-label="Năm"></select></label>
+        <label class="ttn-o" id="cctnPbO" hidden><span class="ttn-nhan">Phòng ban</span><select id="cctnPb" aria-label="Phòng ban"></select></label>
+        <label class="ttn-o" id="cctnNsO" hidden><span class="ttn-nhan">Nhân sự</span><select id="cctnNs" aria-label="Nhân sự"><option value="">Tôi</option></select></label>
+    </div>
+
+
+    <div id="cctnBuoc" hidden></div>
+    <div class="cctn-luoi-chinh">
+        <div id="cctnNoi" aria-live="polite"><div class="ttn-cho"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Đang tải…</div></div>
+        <aside class="ttn-khoi cctn-ot" id="cctnOt" hidden>
+            <div class="ttn-khoi-dau"><h2><i class="far fa-clock" aria-hidden="true"></i>Đề nghị OT chờ duyệt</h2><a href="/Luong/GioOT?sbph=luong&tt=CHO" id="cctnOtTatCa">Xem tất cả</a></div>
+            <div id="cctnOtDs"></div>
+        </aside>
+    </div>
+</section>
+<script src="~/js/sb-cc-thunhap.js" asp-append-version="true"></script>
+<link rel="stylesheet" href="~/css/sb-tn-morong.css?v=1712b" />
+<script src="~/js/sb-tn-morong.js?v=1712b"></script>
+<style>
+    .cctn--thuong .ttn-loc, .cctn--thuong #cctnBuoc, .cctn--thuong .cctn-luoi-chinh { display: none !important; }
+    /* Thu nhập lương hằng tháng đã có ở tab «Tổng thu nhập» → chỉ giữ phần thưởng dự án */
+    #cctnThuong .tcn { grid-template-columns: minmax(0, 1fr); } #cctnThuong .tcn-trai { display: none; } #cctnThuong .tcd { margin-right: 0; }
+</style>
+<script>
+    (function () {
+        var R = document.getElementById("cctn"), T = document.getElementById("cctnTabThuong"), K = document.getElementById("cctnThuong"), daNap = false;
+        if (!R || !T || !K) return;
+        function nap(url, css) {
+            return new Promise(function (ok, loi) {
+                var e = document.createElement(css ? "link" : "script");
+                if (css) { e.rel = "stylesheet"; e.href = url; } else e.src = url;
+                e.onload = ok; e.onerror = loi; document.head.appendChild(e);
+            });
+        }
+        function mo() {
+            R.classList.add("cctn--thuong"); K.hidden = false;
+            document.querySelectorAll("#cctnTabs a").forEach(function (a) { if (a === T) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+            history.replaceState(null, "", location.pathname + location.search + "#thuong");
+            if (daNap) return; daNap = true;
+            K.innerHTML = "<div class='ttn-cho'><i class='fas fa-spinner fa-spin' aria-hidden='true'></i> Đang tải…</div>";
+            Promise.all([nap("/css/sb-taichinh-duan.css?v=1612tn", true), window.SBTaiChinhCaNhan ? 0 : nap("/js/sb-taichinh-duan.js?v=1612tn")])
+                .then(function () { window.SBTaiChinhCaNhan.mount("#cctnThuong", { tenCaNhan: "Thưởng dự án của tôi" }); })
+                .catch(function () { daNap = false; K.innerHTML = "<div class='ttn-cho'>Không tải được, hãy thử lại.</div>"; });
+        }
+        T.addEventListener("click", function (e) { e.preventDefault(); mo(); });
+        document.getElementById("cctnTabs").addEventListener("click", function (e) {
+            if (e.target.closest("a[data-tab]")) { R.classList.remove("cctn--thuong"); K.hidden = true; T.removeAttribute("aria-current"); }
+        }, true);   // pha bắt: chạy trước bộ xử lý của sb-cc-thunhap.js để bộ theo dõi bên dưới không gỡ gạch chân tab vừa bấm
+        // sb-cc-thunhap.js vẽ lại (tải xong phạm vi, đổi kỳ…) tự gạch chân tab của nó → khi đang ở «Thưởng dự án» thì bỏ đi, giữ gạch chân ở tab này
+        if (window.MutationObserver) new MutationObserver(function () {
+            if (!R.classList.contains("cctn--thuong")) return;
+            document.querySelectorAll("#cctnTabs a[data-tab][aria-current]").forEach(function (a) { a.removeAttribute("aria-current"); });
+        }).observe(document.getElementById("cctnTabs"), { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+        if (location.hash === "#thuong") { mo(); setTimeout(function () { try { T.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) { } }, 300); }
+    })();
+</script>

@@ -1,0 +1,510 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    ViewData["Title"] = "Cấu hình lương nhân sự";
+}
+
+<style>
+    .salary-page {
+        background: var(--bg-body, #f8f9fa);
+        min-height: calc(100vh - 70px);
+    }
+
+    .salary-card {
+        border-radius: .75rem;
+        overflow: hidden;
+    }
+
+    .salary-empty-cell {
+        display: block;
+        min-height: 28px;
+        line-height: 28px;
+        border-radius: .25rem;
+        color: #adb5bd;
+        text-align: center;
+        font-size: 13px;
+        background: repeating-linear-gradient( -45deg, var(--bg-card, #fff), var(--bg-card, #fff) 6px, #f1f3f5 6px, #f1f3f5 13px );
+    }
+
+    .salary-name {
+        font-weight: 600;
+        color: var(--text-main, #212529);
+    }
+
+    .salary-code,
+    .salary-sub {
+        font-size: 13px;
+        color: var(--text-muted, #6c757d);
+    }
+
+    .salary-money {
+        font-weight: 600;
+    }
+
+    .k-grid td {
+        vertical-align: middle;
+    }
+
+    .k-grid-header th.k-header {
+        text-align: center;
+        font-weight: 700;
+        background: var(--bg-body, #f8f9fa);
+        vertical-align: middle;
+    }
+
+    .salary-type-1 {
+        border-left: 4px solid var(--success-color, #28a745);
+    }
+
+    .salary-type-2 {
+        border-left: 4px solid var(--warning-color, #ffc107);
+    }
+
+    .salary-type-3 {
+        border-left: 4px solid #17a2b8;
+    }
+
+    .salary-type-7 {
+        border-left: 4px solid var(--primary-color, #007bff);
+    }
+
+    .salary-type-8 {
+        border-left: 4px solid #6f42c1;
+    }
+
+    #salaryLoading {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(255,255,255,.65);
+        z-index: 99999;
+    }
+</style>
+<script>
+    function getSalaryGridFilter() {
+        var pb = $("#fPhongBanId").data("kendoComboBox") || $("#fPhongBanId").data("kendoDropDownList");   // 04/12: gửi cả phòng ban (SP đã nhận tham số phòng ban)
+        return {
+            Keyword: $("#fKeyword").val(),
+            PhongBanId: pb && pb.value() ? pb.value() : null
+        };
+    }
+
+    function reloadCurrentGrid() {
+        var grid = $("#gridCauHinhLuongNhanSu").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.read();
+        }
+    }
+
+    function clearSalaryFilter() {
+        $("#fKeyword").val("");
+        reloadCurrentGrid();
+    }
+
+    function onSalaryGridDataBound(e) {
+        var grid = e.sender;
+
+        grid.tbody.find("tr").each(function () {
+            var item = grid.dataItem(this);
+            if (!item) return;
+
+            $(this)
+                .removeClass("salary-type-1 salary-type-2 salary-type-3 salary-type-7 salary-type-8")
+                .addClass("salary-type-" + item.LoaiNhanVienId);
+        });
+
+        resizeSalaryGrid();
+    }
+        function onSalaryGridEdit(e) {
+        var model = e.model;
+        var field = e.container.find("input,select").attr("name");
+
+        if (field === "MucLuongCoSo") {
+            closeCurrentCell();
+            return;
+        }
+
+        if (field === "IsChamCong") {
+            setTimeout(function () {
+                var select = e.container.find("select[name='IsChamCong']");
+
+                select.off("change.salary").on("change.salary", function () {
+                    var value = $(this).val();
+
+                    model.set("IsChamCong", value === "true");
+                });
+            }, 50);
+
+            return;
+        }
+
+        var loai = parseInt(model.LoaiNhanVienId || 0);
+
+        if (loai === 1 && field === "MucLuong") {
+            closeCurrentCell();
+            return;
+        }
+
+        if (loai !== 1 && (field === "BacLuong" || field === "HeSoLuong" || field === "MucLuongCoSo")) {
+            closeCurrentCell();
+            return;
+        }
+
+        setTimeout(function () {
+            var loaiDrop = e.container.find("[name='LoaiNhanVienId']").data("kendoDropDownList");
+
+            if (loaiDrop) {
+                loaiDrop.unbind("change");
+                loaiDrop.bind("change", function () {
+                    var newType = parseInt(this.value() || 0);
+
+                    model.set("LoaiNhanVienId", newType);
+
+                    if (newType === 1) {
+                        model.set("MucLuong", null);
+                    } else {
+                        model.set("BacLuong", null);
+                        model.set("HeSoLuong", null);
+                        model.set("MucLuongCoSo", null);
+                    }
+                });
+            }
+        }, 100);
+    }
+
+    function onSalaryGridCellSave(e) {
+        var item = e.model;
+
+        setTimeout(function () {
+            var loai = parseInt(item.LoaiNhanVienId || 0);
+
+            if (loai === 1) {
+                item.set("MucLuong", null);
+            } else if ([2, 3, 7, 8, 9].indexOf(loai) >= 0) {
+                item.set("BacLuong", null);
+                item.set("HeSoLuong", null);
+                item.set("MucLuongCoSo", null);
+            }
+        }, 80);
+    }
+
+    function closeCurrentCell() {
+        var grid = $("#gridCauHinhLuongNhanSu").data("kendoGrid");
+
+        if (grid) {
+            setTimeout(function () {
+                grid.closeCell();
+            }, 10);
+        }
+    }
+
+    function saveSalaryRow(btn) {
+        var grid = $("#gridCauHinhLuongNhanSu").data("kendoGrid");
+        var tr = $(btn).closest("tr");
+
+        if (!grid || !tr.length) {
+            alert("Không xác định được grid.");
+            return;
+        }
+
+        grid.closeCell();
+
+        setTimeout(function () {
+            var item = grid.dataItem(tr);
+
+            if (!item || !item.NhanSuId) {
+                alert("Không xác định được nhân sự.");
+                return;
+            }
+
+            var loai = parseInt(item.LoaiNhanVienId || 0);
+
+              var data = {
+        NhanSuId: item.NhanSuId,
+        LoaiNhanVienId: parseInt(item.LoaiNhanVienId || 0),
+        BacLuong: null,
+        HeSoLuong: null,
+        MucLuongCoSo: null,
+        MucLuong: null,
+        IsChamCong: item.IsChamCong === false ? false : true
+    };
+
+            if (loai === 1) {
+                data.BacLuong = item.BacLuong;
+                data.HeSoLuong = item.HeSoLuong;
+                data.MucLuongCoSo = item.MucLuongCoSo;
+
+                if (data.BacLuong == null || data.BacLuong === "") {
+                    alert("Vui lòng nhập bậc lương.");
+                    return;
+                }
+
+                if (data.HeSoLuong == null || data.HeSoLuong === "") {
+                    alert("Vui lòng nhập hệ số lương.");
+                    return;
+                }
+
+                if (data.MucLuongCoSo == null || data.MucLuongCoSo === "") {
+                    alert("Vui lòng nhập mức lương cơ sở.");
+                    return;
+                }
+            }
+            else if ([2, 3, 7, 8, 9].indexOf(loai) >= 0) {
+                data.MucLuong = item.MucLuong == null ? 0 : item.MucLuong;
+            }
+            else {
+                alert("Loại nhân sự không hợp lệ.");
+                return;
+            }
+
+            $("#salaryLoading").show();
+
+            $.ajax({
+                url: "/Luong/UpdateCauHinhLuongNhanSu",
+                type: "POST",
+                data: data,
+                success: function (res) {
+                    $("#salaryLoading").hide();
+
+                    if (res && !res.Error) {
+                        if (typeof xoMessage !== "undefined") {
+                            xoMessage.success(res.Message || "Cập nhật thành công.");
+                        }
+
+                        grid.dataSource.read();
+                    } else {
+                        var msg = res && res.Message ? res.Message : "Cập nhật thất bại.";
+
+                        if (typeof xoMessage !== "undefined") {
+                            xoMessage.error(msg);
+                        } else {
+                            alert(msg);
+                        }
+                    }
+                },
+                error: function () {
+                    $("#salaryLoading").hide();
+
+                    if (typeof xoMessage !== "undefined") {
+                        xoMessage.error("Không thể kết nối máy chủ.");
+                    } else {
+                        alert("Không thể kết nối máy chủ.");
+                    }
+                }
+            });
+        }, 150);
+    }
+
+    function resizeSalaryGrid() {
+        var gridElement = $("#gridCauHinhLuongNhanSu");
+        var grid = gridElement.data("kendoGrid");
+
+        if (!grid) return;
+
+        var windowHeight = $(window).height();
+        var top = gridElement.offset().top;
+        var bottomSpace = 25;
+        var newHeight = windowHeight - top - bottomSpace;
+
+        if (newHeight < 430) {
+            newHeight = 430;
+        }
+
+        gridElement.height(newHeight);
+        grid.resize();
+    }
+
+    $(document).ready(function () {
+        $("#fKeyword").on("keypress", function (e) {
+            if (e.which === 13) {
+                reloadCurrentGrid();
+            }
+        });
+
+        $(window).on("resize", function () {
+            resizeSalaryGrid();
+        });
+    });
+</script>
+<div id="salaryLoading">
+    <div class="d-flex justify-content-center align-items-center h-100">
+        <div class="spinner-border text-primary"></div>
+    </div>
+</div>
+
+<div class="salary-page p-3">
+    <div class="card border-0 shadow-sm salary-card">
+        <div class="card-body p-0">
+            @(Html.Kendo().Grid<HRCauHinhLuongNhanSuModel>()
+                        .Name("gridCauHinhLuongNhanSu").HtmlAttributes(new Dictionary<string, object> { ["data-hn-thanh"] = "" })   /* 04/12: thanh lọc nhanh + gom nhóm (site.js) */
+                        .Columns(columns =>
+                        {
+                            columns.Bound(x => x.STT)
+                            .Title("STT")
+                            .Width(65)
+                            .Editable("false")
+                            .HtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound(x => x.MaNhanSu)
+                            .Title("Nhân sự")
+                            .Width(268)
+                            .Editable("false")
+                            .ClientTemplate(
+                            "<div class='salary-name'>#= HoTen || '' #</div>" +
+                            "<div><span class='salary-code'>#= MaNhanSu || '' #</span> || " +
+                            "<span class='salary-sub'>#= TenChucVu || '' #</span> || " +
+                            "<span class='salary-sub'>#= TenPhongBan || '' #</span></div>"
+                            );
+                            columns.Bound(x => x.LoaiNhanVienId)
+                            .Title("Loại nhân sự")
+                            .Width(190)
+                            .EditorTemplateName("LoaiNhanVienIdEditor")
+                            .ClientTemplate(
+                            "# if(LoaiNhanVienId == 1){ #" +
+                            "<span class='badge badge-success'>Chính thức</span>" +
+                            "# } else if(LoaiNhanVienId == 2){ #" +
+                            "<span class='badge badge-warning'>Thử việc</span>" +
+                            "# } else if(LoaiNhanVienId == 3){ #" +
+                            "<span class='badge badge-info'>Cộng tác viên</span>" +
+                            "# } else if(LoaiNhanVienId == 7){ #" +
+                            "<span class='badge badge-primary'>Lương ngày</span>" +
+                            "# } else if(LoaiNhanVienId == 8){ #" +
+                            "<span class='badge badge-secondary'>Khoán tháng</span>" +
+                            "# } else if(LoaiNhanVienId == 9){ #" +
+                            "<span class='badge badge-dark'>Thời vụ</span>" +
+                            "# } else { #" +
+                            "<span class='badge badge-light'>Khác</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-center" });
+                           
+
+                            columns.Bound(x => x.BacLuong)
+                            .Title("Bậc lương")
+                            .Width(120)
+                            .ClientTemplate(
+                            "# if(LoaiNhanVienId == 1 && BacLuong != null){ #" +
+                            "<span class='font-weight-bold'>#= BacLuong #</span>" +
+                            "# } else { #" +
+                            "<span class='salary-empty-cell'>---</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound(x => x.HeSoLuong)
+                            .Title("Hệ số")
+                            .Width(115)
+                            .Format("{0:n4}")
+                            .ClientTemplate(
+                            "# if(LoaiNhanVienId == 1 && HeSoLuong != null){ #" +
+                            "<span class='font-weight-bold'>#= kendo.toString(HeSoLuong, 'n4') #</span>" +
+                            "# } else { #" +
+                            "<span class='salary-empty-cell'>---</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-right" });
+
+                            columns.Bound(x => x.MucLuongCoSo)
+                            .Title("Lương cơ sở")
+                            .Width(150)
+                            .Format("{0:n0}")
+                            .ClientTemplate(
+                            "# if(LoaiNhanVienId == 1 && MucLuongCoSo != null){ #" +
+                            "<span class='salary-money'>#= kendo.toString(MucLuongCoSo, 'n0') #</span>" +
+                            "# } else { #" +
+                            "<span class='salary-empty-cell'>---</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-right" });
+
+                            columns.Bound(x => x.MucLuong)
+                            .Title("Mức lương")
+                            .Width(150)
+                            .Format("{0:n0}")
+                            .ClientTemplate(
+                            "# if(LoaiNhanVienId != 1 && MucLuong != null){ #" +
+                            "<span class='salary-money'>#= kendo.toString(MucLuong, 'n0') #</span>" +
+                            "# } else { #" +
+                            "<span class='salary-empty-cell'>---</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-right" });
+                            columns.Bound(x => x.IsChamCong)
+                            .Title("Chấm công")
+                            .Width(134)
+                            .EditorTemplateName("IsChamCongEditor")
+                            .ClientTemplate(
+                            "# if(IsChamCong === false){ #" +
+                            "<span class='badge badge-danger'>Không</span>" +
+                            "# } else { #" +
+                            "<span class='badge badge-success'>Có</span>" +
+                            "# } #"
+                            )
+                            .HtmlAttributes(new { @class = "text-center" });
+                          
+                            columns.Bound(x => x.NhanSuId)
+                            .Title("")
+                            .Width(70)
+                            .Sortable(false)
+                            .Filterable(false)
+                            .ClientTemplate(
+                            "<button type='button' " +
+                            "class='btn  btn-success' " +
+                            "onclick='saveSalaryRow(this)' " +
+                            "title='Lưu cấu hình lương'>" +
+                            "<i class='fa fa-save'></i>" +
+                            "</button>"
+                            )
+                            .HtmlAttributes(new { @class = "text-center" });
+                        })
+                        .Pageable(pageable => pageable
+                        .Refresh(true)
+                        .PageSizes(new int[] { 20, 50, 100, 200 })
+                        .ButtonCount(5)
+                        )
+                        .Sortable()
+                        .Scrollable()
+                        .Resizable(x => x.Columns(true))
+                        .Editable(editable => editable.Mode(GridEditMode.InCell))
+                        .NoRecords(n => n.Template("<div class='no-detail-message p-3'>Chưa có dữ liệu</div>"))
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .PageSize(20)
+                        .Batch(false)
+                        .Model(model =>
+                        {
+                            model.Id(x => x.NhanSuId);
+
+                            model.Field(x => x.STT).Editable(false);
+                            model.Field(x => x.NhanSuId).Editable(false);
+                            model.Field(x => x.MaNhanSu).Editable(false);
+                            model.Field(x => x.HoTen).Editable(false);
+                            model.Field(x => x.TenChucVu).Editable(false);
+                            model.Field(x => x.TenPhongBan).Editable(false);
+
+                            model.Field(x => x.LoaiNhanVienId).Editable(true);
+                            model.Field(x => x.BacLuong).Editable(true);
+                            model.Field(x => x.HeSoLuong).Editable(true);
+                            model.Field(x => x.MucLuongCoSo).Editable(false);
+                            model.Field(x => x.MucLuong).Editable(true);
+                            model.Field(x => x.IsChamCong).Editable(true);
+                        })
+                        .Read(read => read
+                        .Action("ReadLuongCoBan", "Luong")
+                        .Data("getSalaryGridFilter")
+                        .Type(HttpVerbs.Post)
+                        )
+                        .ServerOperation(true)
+                        )
+                        .Events(events => events
+                        .DataBound("onSalaryGridDataBound")
+                        .Edit("onSalaryGridEdit")
+                        .Save("onSalaryGridCellSave")
+                        )
+                        )
+        </div>
+    </div>
+</div>
+

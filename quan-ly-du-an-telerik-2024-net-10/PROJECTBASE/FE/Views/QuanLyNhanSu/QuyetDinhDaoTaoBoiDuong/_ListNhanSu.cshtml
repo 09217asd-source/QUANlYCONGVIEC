@@ -1,0 +1,214 @@
+@using MODELS.HETHONG
+@using MODELS.QUANLYNHANSU.QUYETDINHDAOTAOBOIDUONG.Dtos;
+@model MODELTongHopQuyetDinhDaoTaoBoiDuong
+@{
+    var isView = Model.IsView != null ? (bool)Model.IsView : false;
+}
+
+<style>
+    #gridDataNhanSuForQuyetDinhDaoTaoBoiDuong tbody tr {
+        cursor: pointer;
+    }
+
+    #gridDataNhanSuForQuyetDinhDaoTaoBoiDuong.view-mode tbody tr {
+        cursor: default;
+    }
+</style>
+
+<script>
+    var initialSelectedNhanSuIds = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.POST.listNhanSuId ?? new List<Guid>()));
+
+    function disableCheckboxWhenView() {
+        var grid = $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").data("kendoGrid");
+        if (!grid) return;
+        $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").addClass("view-mode");
+        grid.tbody.find("input.k-checkbox").prop("disabled", true).css("cursor", "not-allowed");
+    }
+
+    function getListIdSelectedForDaoTaoBoiDuong() {
+        var g = $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").getKendoGrid();
+        return g ? g.selectedKeyNames() : [];
+    }
+
+    function gridDataNhanSuForQuyetDinhDaoTaoBoiDuongFilter() {
+        var isEdit = @(Model.POST.IsEdit.ToString().ToLower());
+        var ddlDonVi = $("#ddlDonViFilter").data("kendoDropDownList");
+        var ddlChucDanh = $("#ddlChucDanhFilter").data("kendoDropDownList");
+        var ddlPhongBan = $("#ddlPhongBanFilter").data("kendoDropDownList");
+        return {
+            DonViId: ddlDonVi && ddlDonVi.value() ? ddlDonVi.value() : null,
+            ChucDanhId: ddlChucDanh && ddlChucDanh.value() ? ddlChucDanh.value() : null,
+            QuyetDinhDaoTaoBoiDuongId: isEdit ? '@Model.POST.Id' : null,
+            PhongBanId: ddlPhongBan && ddlPhongBan.value() ? ddlPhongBan.value() : null,
+            TextSearch: $("#txtTextSearchNhanSu").val()
+        };
+    }
+
+    function onDataNhanSuGridBound(e) {
+        var grid = $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").data("kendoGrid");
+        if (!grid) return;
+
+        grid.unbind("change");
+        grid.bind("change", function () {
+            var count = grid.selectedKeyNames().length;
+            $("#lblCountNhanSu").text(count);
+        });
+
+        if (initialSelectedNhanSuIds && initialSelectedNhanSuIds.length > 0) {
+            var items = grid.dataSource.view();
+            for (var i = 0; i < items.length; i++) {
+                var item = items[i];
+                if (initialSelectedNhanSuIds.indexOf(item.Id) !== -1 || (item.NhanSuId && item.NhanSuId !== "00000000-0000-0000-0000-000000000000")) {
+                    var row = grid.tbody.find("tr[data-uid='" + item.uid + "']");
+                    grid.select(row);
+                }
+            }
+        }
+
+        var isViewMode = @(isView.ToString().ToLower());
+        if (isViewMode) {
+            disableCheckboxWhenView();
+        }
+        $("#lblCountNhanSu").text(grid.selectedKeyNames().length);
+    }
+
+    function refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong() {
+        var grid = $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").data("kendoGrid");
+        if (!grid) return;
+        grid.dataSource.page(1);
+    }
+
+    $(function () {
+        $("#ddlDonViFilter").kendoDropDownList({
+            optionLabel: "Chọn đơn vị (tất cả)",
+            dataTextField: "Text",
+            dataValueField: "Value",
+            filter: "contains",
+            autoWidth: true,
+            dataSource: {
+                transport: {
+                    read: {
+                        url: "/DonVi/GetList_Combobox",
+                        dataType: "json"
+                    }
+                }
+            },
+            change: function () {
+                refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong();
+            }
+        });
+
+        $("#ddlChucDanhFilter").kendoDropDownList({
+            optionLabel: "Chọn chức danh (tất cả)",
+            dataTextField: "Text",
+            dataValueField: "Value",
+            filter: "contains",
+            autoWidth: true,
+            dataSource: {
+                transport: {
+                    read: {
+                        url: "/ChucDanh/GetList_Combobox",
+                        dataType: "json"
+                    }
+                }
+            },
+            change: function () {
+                refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong();
+            }
+        });
+
+        $("#ddlPhongBanFilter").kendoDropDownList({
+            optionLabel: "Chọn phòng ban (tất cả)",
+            dataTextField: "Text",
+            dataValueField: "Value",
+            filter: "contains",
+            autoWidth: true,
+            dataSource: {
+                transport: {
+                    read: {
+                        url: "/PhongBan/GetList_Combobox",
+                        dataType: "json"
+                    }
+                }
+            },
+            change: function () {
+                refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong();
+            }
+        });
+
+        // Click vào bất kỳ ô nào trên dòng cũng tự động toggle chọn dòng nhân sự đó
+        $(document).off("click.nhansuRowSelect", "#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong tbody tr");
+        $(document).on("click.nhansuRowSelect", "#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong tbody tr", function (e) {
+            var isViewMode = @(isView.ToString().ToLower());
+            if (isViewMode) return;
+
+            // Nếu click trực tiếp vào checkbox thì để Kendo tự xử lý
+            if ($(e.target).is("input.k-checkbox") || $(e.target).closest(".k-checkbox-wrapper, input.k-checkbox").length > 0) {
+                return;
+            }
+
+            var uid = $(this).attr("data-uid");
+            if (!uid) return;
+
+            // Tìm checkbox (kể cả ở cột locked) theo data-uid của dòng
+            var chk = $("#gridDataNhanSuForQuyetDinhDaoTaoBoiDuong").find("tr[data-uid='" + uid + "'] input.k-checkbox");
+            if (chk.length) {
+                chk.trigger("click");
+            }
+        });
+    });
+</script>
+
+<div class="row mb-2">
+    <div class="col-md-3 mb-1">
+        <input id="ddlDonViFilter" class="form-control" style="width: 100%;" />
+    </div>
+    <div class="col-md-3 mb-1">
+        <input id="ddlPhongBanFilter" class="form-control" style="width: 100%;" />
+    </div>
+    <div class="col-md-3 mb-1">
+        <input id="ddlChucDanhFilter" class="form-control" style="width: 100%;" />
+    </div>
+    <div class="col-md-3 mb-1">
+        <div class="input-group">
+            <input type="text" id="txtTextSearchNhanSu" class="form-control form-control-sm" placeholder="Tìm theo mã, họ tên, CCCD..." onchange="refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong()">
+            <button class="btn btn-sm btn-light border" type="button" onclick="refreshGrid_NhanSuForQuyetDinhDaoTaoBoiDuong()"><i class="fas fa-search"></i></button>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        @(Html.Kendo().Grid<MODELNhanSuForDaoTao>()
+            .Name("gridDataNhanSuForQuyetDinhDaoTaoBoiDuong")
+            .HtmlAttributes(new { @class = "table table-hover table-striped" })
+            .Columns(columns =>
+            {
+                columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(50).Locked(true);
+                columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" }).Locked(true);
+                columns.Bound(c => c.MaNhanSu).Title("Mã nhân sự").Width(110).HtmlAttributes(new { @style = "text-align:center;" }).Locked(true);
+                columns.Bound(c => c.HoTen).Title("Họ tên").Width(160).HtmlAttributes(new { @style = "text-align:left;" }).Locked(true);
+                columns.Bound(c => c.DonViStr).Title("Đơn vị").Width(250).HtmlAttributes(new { @style = "text-align:left;" });
+                columns.Bound(c => c.PhongBanStr).Title("Phòng ban").Width(200).HtmlAttributes(new { @style = "text-align:left;" });
+                columns.Bound(c => c.ChucDanhStr).Title("Chức danh").Width(200).HtmlAttributes(new { @style = "text-align:left;" });
+            })
+            .Resizable(x => x.Columns(true))
+            .Pageable()
+            .EnableCustomBinding(true)
+            .PersistSelection()
+            .Scrollable()
+            .DataSource(dataSource => dataSource
+                .Ajax()
+                .Model(model => model.Id(p => p.Id))
+                .Read(read => read.Action("GetListNhanSuForQuaTrinhDaoTaoBoiDuong", "QuyetDinhDaoTaoBoiDuong").Data("gridDataNhanSuForQuyetDinhDaoTaoBoiDuongFilter"))
+                .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                .Events(e => e.Error("xoFunc.onErrorGrid"))
+            )
+            .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onDataNhanSuGridBound"))
+            .Pageable(pager => pager
+            .Refresh(true).Input(true).Numeric(false)
+            .PageSizes(SYS_CONFIG.PAGE_SIZES))
+            .NoRecords(n => n.Template("Không có dữ liệu"))
+        )
+    </div>
+</div>

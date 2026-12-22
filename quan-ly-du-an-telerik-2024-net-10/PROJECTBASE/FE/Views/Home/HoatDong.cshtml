@@ -1,0 +1,69 @@
+@{
+    ViewBag.Title = "Hoạt động của tôi";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — «Hoạt động của tôi» (Odoo Activities): việc được giao / tự tạo trên mọi bản ghi (HT_HOATDONG), lọc Quá hạn · Hôm nay · Sắp tới · Đã xong.
+    // Bấm tên bản ghi để mở lại màn gốc; 💬 mở cửa sổ hoạt động của bản ghi đó (sb-hoatdong.js).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Hoạt động của tôi<span class="kt-sub">Ghi chú, lịch gọi/họp, việc cần làm trên dự án, khách hàng, tài sản…</span></h1></div></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar">
+                <div class="kt-seg" role="group" aria-label="Lọc hoạt động" id="hdLoc">
+                    <button type="button" data-loc="qua-han">Quá hạn <b data-dem="QuaHan"></b></button>
+                    <button type="button" data-loc="hom-nay">Hôm nay <b data-dem="HomNay"></b></button>
+                    <button type="button" data-loc="sap-toi">Sắp tới <b data-dem="SapToi"></b></button>
+                    <button type="button" class="active" data-loc="cho">Tất cả đang chờ <b data-dem="Cho"></b></button>
+                    <button type="button" data-loc="xong">Đã xong</button>
+                </div>
+                <div class="kt-spacer"></div>
+                <input type="text" id="hdTim" class="kt-input" style="min-width:240px" placeholder="🔍 Tìm tiêu đề, nội dung, bản ghi…" />
+            </div>
+            <div id="hdDs" class="hd-ds"><div class="sbhd-rong">Đang tải…</div></div>
+        </div>
+    </div>
+</section>
+<style>
+    .hd-ds .hd-nhom { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-size: .8rem; font-weight: 700; color: var(--text-muted, #6b778c); text-transform: uppercase; letter-spacing: .04em; }
+    .hd-ds .hd-ref { font-size: .82rem; }
+    #hdLoc b { margin-left: 4px; font-size: .75rem; background: rgba(0,0,0,.08); border-radius: 9px; padding: 0 6px; }
+    #hdLoc b:empty { display: none; }
+</style>
+<script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+<script>
+    $(function () {
+        var LOC = 'cho', TEN = { DUAN: 'Dự án', KHACHHANG: 'Khách hàng', HOPDONG: 'Hợp đồng', TAISAN: 'Tài sản', BAOTRI: 'Phiếu bảo trì', HOADON: 'Hoá đơn', NHANSU: 'Nhân sự', CONGVIEC: 'Công việc' };
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function nap() {
+            SBHD.api('cua-toi', { Loc: LOC, TuKhoa: $('#hdTim').val() }).then(function (d) {
+                var dem = (d && d.Dem) || {}; $('#hdLoc [data-dem]').each(function () { var v = dem[this.dataset.dem]; this.textContent = v ? v : ''; });
+                var rows = (d && d.Rows) || [];
+                if (!rows.length) { $('#hdDs').html('<div class="sbhd-rong">Không có hoạt động nào.</div>'); return; }
+                // Gom theo bản ghi gốc
+                var nhom = {}, thuTu = [];
+                rows.forEach(function (r) { var k = r.RefType + '|' + r.RefId; if (!nhom[k]) { nhom[k] = []; thuTu.push(k); } nhom[k].push(r); });
+                $('#hdDs').html(thuTu.map(function (k) {
+                    var r0 = nhom[k][0], ten = (TEN[r0.RefType] || r0.RefType) + (r0.RefTen ? ': ' + r0.RefTen : '');
+                    return '<div class="hd-nhom"><span>' + (r0.RefUrl ? '<a class="hd-ref" href="' + esc(r0.RefUrl) + '">' + esc(ten) + '</a>' : esc(ten)) + '</span>' +
+                        SBHD.nut(r0.RefType, r0.RefId, r0.RefTen, r0.RefUrl) + '</div>' + nhom[k].map(SBHD.dong).join('');
+                }).join(''));
+            }).catch(function (e) { $('#hdDs').html('<div class="sbhd-rong text-danger">' + esc(e.message) + '</div>'); });
+        }
+        $('#hdLoc').on('click', 'button', function () { LOC = this.dataset.loc; $('#hdLoc button').removeClass('active'); $(this).addClass('active'); nap(); });
+        var t; $('#hdTim').on('input', function () { clearTimeout(t); t = setTimeout(nap, 300); });
+        // Thao tác nhanh ngay trên danh sách: xong / huỷ / xoá (sửa: mở cửa sổ của bản ghi)
+        $('#hdDs').on('click', '.sbhd-xong,.sbhd-huy', function () {
+            var id = $(this).closest('.sbhd-dong').data('id'), xong = $(this).hasClass('sbhd-xong');
+            var kq = xong ? prompt('Kết quả (không bắt buộc):', '') : null; if (xong && kq === null) return;
+            SBHD.api(xong ? 'xong' : 'huy', { Id: id, KetQua: kq || null }).then(nap).catch(function (e) { alert(e.message); });
+        }).on('click', '.sbhd-xoa', function () {
+            if (!confirm('Xoá hoạt động này?')) return;
+            SBHD.api('xoa', { Id: $(this).closest('.sbhd-dong').data('id') }).then(nap).catch(function (e) { alert(e.message); });
+        }).on('click', '.sbhd-sua', function () {
+            var $n = $(this).closest('.sbhd-dong').prevAll('.hd-nhom').first().find('.sbhd-nut'); if ($n.length) $n.trigger('click');
+        });
+        $(document).on('click', '.k-window .k-i-close, .k-window [aria-label=Close]', function () { setTimeout(nap, 300); });
+        nap();
+    });
+</script>

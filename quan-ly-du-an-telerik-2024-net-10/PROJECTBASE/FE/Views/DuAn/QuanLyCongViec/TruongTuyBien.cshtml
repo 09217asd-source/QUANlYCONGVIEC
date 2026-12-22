@@ -1,0 +1,57 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Trường tuỳ biến";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Trường tuỳ biến (ClickUp, Jira, Base): quản trị định nghĩa thêm ô thông tin cho công việc; người dùng nhập trong popup công việc
+    // (tab «Checklist · Theo dõi», khối «Thông tin thêm» — sb-congviec-morong.js). Bảng HT_TRUONG_TUYBIEN / _GIATRI (phase30).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Trường tuỳ biến<span class="kt-sub">Thêm ô thông tin riêng cho công việc (văn bản, số, ngày, danh sách chọn, có/không)</span></h1></div></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar"><span class="kt-tlabel">Áp dụng cho: Công việc</span><div class="kt-spacer"></div><button type="button" class="kt-btn kt-btn-primary" id="ttThem" hidden><i class="fas fa-plus"></i> Thêm trường</button></div>
+            <div id="ttLuoi"></div>
+            <p class="text-muted mt-3" id="ttGhiChu"></p>
+        </div>
+    </div>
+</section>
+<script>
+    $(function () {
+        var KIEU = { TEXT: 'Văn bản', SO: 'Số', NGAY: 'Ngày', CHON: 'Danh sách chọn', CO: 'Có / không' }, DS = [], QT = false;
+        function api(id, o) {
+            return fetch('/QuanLyCongViec/MoRongApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+        }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        $('#ttLuoi').kendoGrid({
+            dataSource: { data: [] }, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Chưa có trường tuỳ biến.</div>' },
+            columns: [
+                { field: 'ThuTu', title: 'Thứ tự', width: 80 }, { field: 'Ten', title: 'Tên trường', width: 220 },
+                { field: 'Kieu', title: 'Kiểu', width: 150, template: function (r) { return KIEU[r.Kieu] + (r.Kieu === 'CHON' ? '<br><small class="text-muted">' + esc(r.LuaChon) + '</small>' : ''); } },
+                { field: 'BatBuoc', title: 'Bắt buộc', width: 90, template: function (r) { return r.BatBuoc ? '✓' : ''; } },
+                { field: 'IsActived', title: 'Đang dùng', width: 100, template: function (r) { return r.IsActived ? '✓' : '—'; } },
+                { title: '', width: 100, template: function (r) { return QT ? '<button class="kt-btn kt-btn-ghost tt-sua" data-id="' + r.Id + '"><i class="fas fa-pen"></i></button>' : ''; } }
+            ]
+        });
+        function nap() { api('truong', { RefType: 'CONGVIEC' }).then(function (d) { DS = d.Truong || []; QT = !!d.QuanTri; $('#ttThem').prop('hidden', !QT); $('#ttGhiChu').text(QT ? 'Trường mới hiện ngay trong popup công việc, tab «Checklist · Theo dõi», khối «Thông tin thêm».' : 'Chỉ quản trị (admin/ceo) được thêm/sửa trường.'); $('#ttLuoi').data('kendoGrid').dataSource.data(DS); }).catch(function (e) { alert(e.message); }); }
+        function mo(t) {
+            t = t || { Kieu: 'TEXT', ThuTu: (DS.length + 1) * 10, IsActived: true };
+            var $w = $('<div class="ok-form"></div>').html('<div class="form-row">' +
+                '<div class="col-md-8"><label>Tên trường *</label><input class="form-control f-ten" maxlength="100" value="' + esc(t.Ten || '') + '" placeholder="VD: Mức độ ưu tiên khách, Số hợp đồng, Ngày bàn giao"></div>' +
+                '<div class="col-md-4"><label>Thứ tự</label><input type="number" class="form-control f-tt" value="' + (t.ThuTu || 100) + '"></div>' +
+                '<div class="col-md-6"><label>Kiểu</label><select class="form-control f-k">' + Object.keys(KIEU).map(function (k) { return '<option value="' + k + '"' + (t.Kieu === k ? ' selected' : '') + '>' + KIEU[k] + '</option>'; }).join('') + '</select></div>' +
+                '<div class="col-md-6 o-lc"><label>Lựa chọn (cách nhau dấu ;)</label><input class="form-control f-lc" value="' + esc(t.LuaChon || '') + '" placeholder="Thấp;Trung bình;Cao"></div>' +
+                '<div class="col-12"><label><input type="checkbox" class="f-bb"' + (t.BatBuoc ? ' checked' : '') + '> Bắt buộc</label> &nbsp; <label><input type="checkbox" class="f-act"' + (t.IsActived ? ' checked' : '') + '> Đang dùng</label></div></div>' +
+                '<div style="display:flex;gap:13px;justify-content:flex-end;margin-top:13px">' + (t.Id ? '<button class="kt-btn kt-btn-ghost f-xoa" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i> Xoá trường</button>' : '') + '<button class="kt-btn kt-btn-primary f-luu"><i class="fas fa-save"></i> Lưu</button></div>').appendTo('body');
+            var w = $w.kendoWindow({ title: t.Id ? 'Sửa trường' : 'Thêm trường', modal: true, width: 560, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow'); w.center().open();
+            $w.find('.f-k').on('change', function () { $w.find('.o-lc').toggle(this.value === 'CHON'); }).trigger('change');
+            function luu(xoa) { return api('truong-dinh-nghia', { TruongId: t.Id || null, RefType: 'CONGVIEC', Ten: $w.find('.f-ten').val(), Kieu: $w.find('.f-k').val(), LuaChon: $w.find('.f-lc').val(), BatBuoc: $w.find('.f-bb').prop('checked'), ThuTu: Number($w.find('.f-tt').val()) || 100, IsActived: $w.find('.f-act').prop('checked'), TrangThai: xoa ? -1 : null }).then(function () { w.close(); nap(); }).catch(function (e) { alert(e.message); }); }
+            $w.on('click', '.f-luu', function () { luu(false); });
+            $w.on('click', '.f-xoa', function () { if (confirm('Xoá trường này? Giá trị đã nhập sẽ không còn hiện.')) luu(true); });
+        }
+        $('#ttThem').on('click', function () { mo(null); });
+        $('#ttLuoi').on('click', '.tt-sua', function () { var id = this.dataset.id; mo(DS.filter(function (x) { return String(x.Id) === String(id); })[0]); });
+        nap();
+    });
+</script>

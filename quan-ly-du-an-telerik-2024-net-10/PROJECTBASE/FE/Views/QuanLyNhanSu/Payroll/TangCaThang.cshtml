@@ -1,0 +1,565 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    var nam = DateTime.Now.Year;
+    var thang = DateTime.Now.Month;
+    var canEdit = Model != null && (Model.IsCapNhat || Model.IsThem);
+}
+<script>
+    var tangCaCanEdit = @Html.Raw(canEdit ? "true" : "false");
+
+    function getTangCaFilter() {
+     var nam = $("#fNam").data("kendoNumericTextBox");
+        var thangNumber = $("#fThang").data("kendoNumericTextBox");
+        var thangDrop = $("#fThang").data("kendoDropDownList");
+
+        return {
+               Nam: nam ? nam.value() : $("#fNam").val(),
+            Thang: thangDrop ? thangDrop.value() : (thangNumber ? thangNumber.value() : $("#fThang").val()),
+            Keyword: $("#fKeyword").val()
+        };
+    }
+
+    function reloadCurrentGrid() {
+        updateTangCaTitle();
+
+        var grid = $("#gridDataTangCaThang").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.read();
+        }
+    }
+
+    function tangCaCalculate() {
+        var data = getTangCaFilter();
+
+        $.post("/Luong/CalculateTangCa", data, function (res) {
+            if (res && res.IsSuccess) {
+                reloadCurrentGrid();
+                showMessageSuccess(res.Message || "Tính phụ cấp làm thêm giờ thành công.");
+            } else {
+                showMessageError((res && res.Message) || "Không tính được dữ liệu.");
+            }
+        });
+    }
+
+    function tangCaApprove(id) {
+        if (!id) {
+            showMessageError("Không xác định được dữ liệu cần duyệt.");
+            return;
+        }
+
+        if (!confirm("Duyệt khoản phụ cấp làm thêm giờ này?")) {
+            return;
+        }
+
+        $.post("/Luong/ApproveTangCa", { id: id }, function (res) {
+            if (res && res.IsSuccess) {
+                reloadCurrentGrid();
+                showMessageSuccess(res.Message || "Duyệt thành công.");
+            } else {
+                showMessageError((res && res.Message) || "Không duyệt được dữ liệu.");
+            }
+        });
+    }
+
+    function tangCaDelete(id) {
+        if (!id) {
+            showMessageError("Không xác định được dữ liệu cần xóa.");
+            return;
+        }
+
+        if (!confirm("Xóa khoản phụ cấp làm thêm giờ này?")) {
+            return;
+        }
+
+        $.post("/Luong/DeleteTangCa", { id: id }, function (res) {
+            if (res && res.IsSuccess) {
+                reloadCurrentGrid();
+                showMessageSuccess(res.Message || "Xóa thành công.");
+            } else {
+                showMessageError((res && res.Message) || "Không xóa được dữ liệu.");
+            }
+        });
+    }
+
+    function showMessageSuccess(message) {
+        if (window.toastr) {
+            toastr.success(message);
+        } else {
+            alert(message);
+        }
+    }
+
+    function showMessageError(message) {
+        if (window.toastr) {
+            toastr.error(message);
+        } else {
+            alert(message);
+        }
+    }
+
+    function updateTangCaTitle() {
+        var data = getTangCaFilter();
+
+        $("#otReportTitle").text(
+            "BẢNG THANH TOÁN TIỀN PHỤ CẤP LÀM THÊM GIỜ THÁNG " +
+            data.Thang + "/" + data.Nam
+        );
+    }
+
+    function money(value) {
+        value = Number(value || 0);
+        return value === 0 ? "0" : kendo.toString(value, "n0");
+    }
+
+    function moneyDash(value) {
+        value = Number(value || 0);
+        return value === 0 ? "-" : kendo.toString(value, "n0");
+    }
+
+    function hourText(value) {
+        value = Number(value || 0);
+        return value === 0 ? "-" : kendo.toString(value, "n0");
+    }
+
+    function buildCellHour(value) {
+        var numberValue = Number(value || 0);
+
+        if (numberValue > 0 && numberValue <= 6) {
+            return "<td class='ot-text-center ot-highlight'>" + hourText(numberValue) + "</td>";
+        }
+
+        return "<td class='ot-text-center'>" + hourText(numberValue) + "</td>";
+    }
+
+    function buildActionCell(item) {
+        if (!tangCaCanEdit) {
+            return "";
+        }
+
+        var id = item.Id || "";
+        var trangThai = Number(item.TrangThaiDuyet || 0);
+
+        var html = "<td class='ot-text-center ot-action-cell'>";
+
+        html += "<div class='btn-group btn-group-sm'>";
+
+        if (trangThai !== 2) {
+            html += "<button type='button' class='btn btn-outline-success' title='Duyệt' onclick=\"tangCaApprove('" + id + "')\">";
+            html += "<i class='fa fa-check'></i>";
+            html += "</button>";
+        }
+
+        html += "<button type='button' class='btn btn-outline-danger' title='Xóa' onclick=\"tangCaDelete('" + id + "')\">";
+        html += "<i class='fa fa-trash'></i>";
+        html += "</button>";
+
+        html += "</div>";
+        html += "</td>";
+
+        return html;
+    }
+
+    function onTangCaReportDataBound(e) {
+        var grid = e.sender;
+        var data = grid.dataSource.view();
+
+        var html = "";
+
+        var sumMucLuongCB = 0;
+        var sumSoGioOT = 0;
+        var sumThanhTienOTThuong = 0;
+        var sumTangThemOTThuong = 0;
+        var sumSoGioOTWeekend = 0;
+        var sumThanhTienOTWeekend = 0;
+        var sumTangThemOTWeekend = 0;
+        var sumTongThanhTien = 0;
+        var sumTongTangThem = 0;
+        var sumTongThucLanh = 0;
+
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i];
+
+            var soGioOT = Number(item.SoGioOT || 0);
+            var soGioOTWeekend = Number(item.SoGioOTWeekend || 0);
+            var rowClass = soGioOT > 0 || soGioOTWeekend > 0 ? "ot-row-soft" : "";
+
+            sumMucLuongCB += Number(item.MucLuongCB || 0);
+            sumSoGioOT += soGioOT;
+            sumThanhTienOTThuong += Number(item.ThanhTienOTThuong || 0);
+            sumTangThemOTThuong += Number(item.TangThemOTThuong || 0);
+            sumSoGioOTWeekend += soGioOTWeekend;
+            sumThanhTienOTWeekend += Number(item.ThanhTienOTWeekend || 0);
+            sumTangThemOTWeekend += Number(item.TangThemOTWeekend || 0);
+            sumTongThanhTien += Number(item.TongThanhTien || 0);
+            sumTongTangThem += Number(item.TongTangThem || 0);
+            sumTongThucLanh += Number(item.TongThucLanh || 0);
+
+            html += "<tr class='" + rowClass + "'>";
+            html += "<td class='ot-text-center'>" + (item.MaNhanSu || (i + 1)) + "</td>";
+            html += "<td>" + (item.HoTen || "") + "</td>";
+            html += "<td class='ot-text-right'>" + money(item.MucLuongCB) + "</td>";
+            html += "<td class='ot-text-right'>" + money(item.MucLuongGio) + "</td>";
+
+            html += buildCellHour(item.SoGioOT);
+            html += "<td class='ot-text-right'>" + money(item.ThanhTienOTThuong) + "</td>";
+            html += "<td class='ot-text-right'>" + money(item.TangThemOTThuong) + "</td>";
+
+            html += buildCellHour(item.SoGioOTWeekend);
+            html += "<td class='ot-text-right'>" + money(item.ThanhTienOTWeekend) + "</td>";
+            html += "<td class='ot-text-right'>" + money(item.TangThemOTWeekend) + "</td>";
+
+            html += "<td class='ot-text-right'>" + moneyDash(item.TongThanhTien) + "</td>";
+            html += "<td class='ot-text-right'>" + moneyDash(item.TongTangThem) + "</td>";
+            html += "<td class='ot-text-right'>" + moneyDash(item.TongThucLanh) + "</td>";
+
+            html += buildActionCell(item);
+
+            html += "</tr>";
+        }
+
+        $("#otReportBody").html(html);
+
+        $("#sumMucLuongCB").text(kendo.toString(sumMucLuongCB, "n0"));
+        $("#sumSoGioOT").text(kendo.toString(sumSoGioOT, "n0"));
+        $("#sumThanhTienOTThuong").text(money(sumThanhTienOTThuong));
+        $("#sumTangThemOTThuong").text(money(sumTangThemOTThuong));
+        $("#sumSoGioOTWeekend").text(kendo.toString(sumSoGioOTWeekend, "n0"));
+        $("#sumThanhTienOTWeekend").text(money(sumThanhTienOTWeekend));
+        $("#sumTangThemOTWeekend").text(money(sumTangThemOTWeekend));
+        $("#sumTongThanhTien").text(money(sumTongThanhTien));
+        $("#sumTongTangThem").text(money(sumTongTangThem));
+        $("#sumTongThucLanh").text(money(sumTongThucLanh));
+    }
+
+    $(document).on("keypress", "#fKeyword", function (e) {
+        if (e.which === 13) {
+            reloadCurrentGrid();
+        }
+    });
+
+    $(document).ready(function () {
+        updateTangCaTitle();
+        reloadCurrentGrid();
+    });
+</script>
+<style>
+    .ot-report-wrap {
+        background: var(--bg-card, #fff);
+        color: var(--text-main, #000);
+        font-family: "Times New Roman", serif;
+        font-size: 15px;
+        overflow-x: auto;
+    }
+
+    .ot-toolbar {
+        font-family: Arial, sans-serif;
+        border: 1px solid var(--border-color, #dee2e6);
+        background: var(--bg-card, #fff);
+        padding: 10px 13px;
+        margin-bottom: 8px;
+    }
+
+    .ot-company-title {
+        font-weight: 700;
+        font-size: 15.4px;
+        text-transform: uppercase;
+    }
+
+    .ot-company-address {
+        font-size: 15px;
+    }
+
+    .ot-logo {
+        max-height: 70px;
+        object-fit: contain;
+    }
+
+    .ot-report-title {
+        font-weight: 700;
+        text-align: center;
+        text-transform: uppercase;
+        font-size: 22px;
+        margin: 13px 0 4px;
+    }
+
+    .ot-unit {
+        font-style: italic;
+        margin-bottom: 6px;
+    }
+
+    .ot-table {
+        width: 100%;
+        min-width: 1280px;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+
+        .ot-table th,
+        .ot-table td {
+            border: 1px solid #000;
+            padding: 3px 4px;
+            vertical-align: middle;
+            line-height: 1.15;
+        }
+
+        .ot-table th {
+            text-align: center;
+            font-weight: 700;
+        }
+
+        .ot-table td {
+            font-size: 15px;
+        }
+
+    .ot-text-center {
+        text-align: center;
+    }
+
+    .ot-text-right {
+        text-align: right;
+    }
+
+    .ot-total-row td {
+        font-weight: 700;
+        background: var(--bg-body, #f8f9fa);
+    }
+
+    .ot-highlight {
+        background: #ffff00;
+        color: red;
+    }
+
+    .ot-row-soft {
+        background: #fdf0e6;
+    }
+
+    .ot-signature {
+        margin-top: 10px;
+        font-size: 15px;
+    }
+
+    .ot-sign-title {
+        font-weight: 700;
+        text-align: center;
+        text-transform: uppercase;
+    }
+
+    .ot-sign-note {
+        text-align: center;
+        font-style: italic;
+    }
+
+    .ot-action-cell {
+        font-family: Arial, sans-serif;
+    }
+
+    @@media print {
+        .ot-toolbar,
+        .ot-action-col,
+        .ot-action-cell,
+        .k-pager-wrap,
+        .btn {
+            display: none !important;
+        }
+
+        .ot-report-wrap {
+            padding: 0 !important;
+            overflow: visible !important;
+        }
+
+        .ot-table {
+            min-width: 100% !important;
+        }
+
+        @@page {
+            size: A4 landscape;
+            margin: 8mm;
+        }
+    }
+</style>
+
+<div class="ot-toolbar rounded">
+    @* Bộ lọc kỳ (Năm/Tháng/Từ khóa): trước đây nằm lọt trong khối ẩn của lưới in → không chọn được kỳ (sửa 30/11/2026) *@
+    <div class="pf-wrap mb-2">
+        @{ ViewData["reloadFn"] = "reloadCurrentGrid"; ViewData["showKeyword"] = true; }
+        @await Html.PartialAsync("~/Views/QuanLyNhanSu/Payroll/_PeriodFilter.cshtml")
+    </div>
+    <div class="d-flex justify-content-between align-items-center flex-wrap">
+        <div class="mb-2 mb-md-0">
+            <button type="button" class="btn btn-outline-primary " onclick="reloadCurrentGrid()">
+                <i class="fa fa-search mr-1"></i> Xem dữ liệu
+            </button>
+
+            @if (canEdit)
+            {
+                <button type="button" class="btn btn-success " onclick="tangCaCalculate()">
+                    <i class="fa fa-calculator mr-1"></i> Tính lại
+                </button>
+            }
+
+            <button type="button" class="btn btn-outline-secondary " onclick="window.print()">
+                <i class="fa fa-print mr-1"></i> In
+            </button>
+        </div>
+
+        <div class="small text-muted">
+            Chọn Năm/Tháng rồi bấm Xem dữ liệu
+        </div>
+    </div>
+</div>
+
+<div id="otReportArea" class="ot-report-wrap p-2">
+    <div class="d-flex justify-content-between align-items-start">
+        <div>
+            <div class="ot-company-address">
+                Đ/c: 25/33/15/9 đường Lê Văn Duyệt, khu phố 9, phường Trấn Biên, Tỉnh Đồng Nai
+            </div>
+        </div>
+
+        <div class="text-right">
+            <img src="~/img/do-an-tot-nghiep.svg" alt="Đồ án tốt nghiệp" class="ot-logo" onerror="this.style.display='none'" />
+        </div>
+    </div>
+
+    <div id="otReportTitle" class="ot-report-title">
+        BẢNG THANH TOÁN TIỀN PHỤ CẤP LÀM THÊM GIỜ THÁNG @thang/@nam
+    </div>
+
+    <div class="ot-unit">Đơn vị: đồng</div>
+
+    <table class="ot-table" id="tblTangCaReport">
+        <thead>
+            <tr>
+                <th rowspan="2" style="width:68px;">STT</th>
+                <th rowspan="2" style="width:210px;">Họ và tên</th>
+                <th rowspan="2" style="width:131px;">Mức lương<br />CB</th>
+                <th rowspan="2" style="width:90px;">Mức<br />lương<br />giờ</th>
+
+                <th colspan="3">Tăng ca ngày thường</th>
+                <th colspan="3">Tăng ca ngày nghỉ</th>
+                <th colspan="3">THỰC LÃNH</th>
+
+                @if (canEdit)
+                {
+                    <th rowspan="2" class="ot-action-col" style="width:90px;">Thao tác</th>
+                }
+            </tr>
+            <tr>
+                <th style="width:55px;">Số<br />giờ</th>
+                <th style="width:120px;">Thành tiền<br />thường</th>
+                <th style="width:110px;">Tăng<br />thêm</th>
+
+                <th style="width:55px;">Số<br />giờ</th>
+                <th style="width:120px;">Thành tiền<br />thường</th>
+                <th style="width:110px;">Tăng thêm</th>
+
+                <th style="width:120px;">Thành tiền<br />thường</th>
+                <th style="width:110px;">Tăng thêm</th>
+                <th style="width:120px;">TỔNG</th>
+            </tr>
+        </thead>
+
+        <tbody id="otReportBody"></tbody>
+
+        <tfoot>
+            <tr class="ot-total-row">
+                <td colspan="2" class="ot-text-center">TỔNG CỘNG</td>
+                <td class="ot-text-right" id="sumMucLuongCB"></td>
+                <td></td>
+                <td class="ot-text-center" id="sumSoGioOT"></td>
+                <td class="ot-text-right" id="sumThanhTienOTThuong"></td>
+                <td class="ot-text-right" id="sumTangThemOTThuong"></td>
+                <td class="ot-text-center" id="sumSoGioOTWeekend"></td>
+                <td class="ot-text-right" id="sumThanhTienOTWeekend"></td>
+                <td class="ot-text-right" id="sumTangThemOTWeekend"></td>
+                <td class="ot-text-right" id="sumTongThanhTien"></td>
+                <td class="ot-text-right" id="sumTongTangThem"></td>
+                <td class="ot-text-right" id="sumTongThucLanh"></td>
+
+                @if (canEdit)
+                {
+                    <td class="ot-action-col"></td>
+                }
+            </tr>
+        </tfoot>
+    </table>
+
+    <div class="ot-signature">
+        <div class="row">
+            <div class="col-4"></div>
+            <div class="col-8 text-center font-italic" id="otReportDate">
+                Đồng Nai, ngày @DateTime.Now.Day tháng @DateTime.Now.Month năm @DateTime.Now.Year
+            </div>
+        </div>
+
+        <div class="row mt-2">
+            <div class="col-4">
+                <div class="ot-sign-title">NGƯỜI LẬP BIỂU</div>
+                <div class="ot-sign-note">(Ký, ghi rõ họ tên)</div>
+                <div style="height:70px"></div><b class="nk-lapbieu"></b>
+            </div>
+            <div class="col-4">
+                <div class="ot-sign-title">KẾ TOÁN</div>
+                <div class="ot-sign-note">(Ký, ghi rõ họ tên)</div>
+                <div style="height:70px"></div><b class="nk-ketoan"></b>
+            </div>
+            <div class="col-4">
+                <div class="ot-sign-title">TỔNG GIÁM ĐỐC</div>
+                <div class="ot-sign-note">(Ký, ghi rõ họ tên)</div>
+                <div style="height:70px"></div><b class="nk-thutruong"></b>
+            </div>
+        </div>
+    </div>
+
+    <div style="display:none;">
+        @(Html.Kendo().Grid<TangCaThangModel>()
+                .Name("gridDataTangCaThang")
+                .Columns(columns =>
+                {
+                    columns.Bound(x => x.Id);
+                    columns.Bound(x => x.MaNhanSu);
+                    columns.Bound(x => x.HoTen);
+                    columns.Bound(x => x.MucLuongCB).Encoded(false)
+                    .Width(153);
+                    columns.Bound(x => x.MucLuongGio);
+                    columns.Bound(x => x.SoGioOT);
+                    columns.Bound(x => x.ThanhTienOTThuong);
+                    columns.Bound(x => x.TangThemOTThuong);
+                    columns.Bound(x => x.SoGioOTWeekend);
+                    columns.Bound(x => x.ThanhTienOTWeekend);
+                    columns.Bound(x => x.TangThemOTWeekend);
+                    columns.Bound(x => x.TongThanhTien);
+                    columns.Bound(x => x.TongTangThem);
+                    columns.Bound(x => x.TongThucLanh);
+                    columns.Bound(x => x.TrangThaiDuyet);
+                    columns.Bound(x => x.TrangThaiDuyetText);
+                })
+                .DataSource(ds => ds.Ajax()
+                .PageSize(200)
+                .ServerOperation(false)
+                .Read(read => read.Action("ReadTangCaThang", "Luong").Data("getTangCaFilter"))
+                )
+                .Events(e => e.DataBound("onTangCaReportDataBound"))
+                )
+    </div>
+</div>
+
+<script>
+    function nkFillChuKyTC() {
+        var f = (typeof getTangCaFilter === 'function') ? getTangCaFilter() : {};
+        var nam = parseInt(f.Nam) || new Date().getFullYear();
+        var thang = parseInt(f.Thang) || (new Date().getMonth() + 1);
+        var last = new Date(nam, thang, 0);
+        var ngay = nam + "-" + ("0" + thang).slice(-2) + "-" + ("0" + last.getDate()).slice(-2);
+        $.getJSON("/NguoiKy/GetHieuLuc", { ngay: ngay }, function (r) {
+            if (!r || !r.data) return; var m = {}; r.data.forEach(function (x) { m[x.VaiTro] = x.HoTen; });
+            if (m.LAPBIEU) $(".nk-lapbieu").text(m.LAPBIEU);
+            if (m.KETOAN) $(".nk-ketoan").text(m.KETOAN);
+            if (m.THUTRUONG) $(".nk-thutruong").text(m.THUTRUONG);
+        });
+    }
+    $(function () { nkFillChuKyTC(); $(document).on("change", "#fThang, #fNam", nkFillChuKyTC); });
+</script>

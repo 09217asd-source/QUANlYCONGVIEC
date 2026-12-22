@@ -1,0 +1,100 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // Template nhúng DÙNG CHUNG cho các module kế toán ở controller khác — thiết kế lại gọn, dùng lại endpoint sẵn có.
+    // Cấu hình truyền qua ViewBag: TieuDe, Icon, ReadUrl (POST, Kendo DataSourceRequest), FullUrl (mở form đầy đủ), MauDoc (nếu endpoint GET).
+    string tieuDe = ViewBag.TieuDe as string ?? "Dữ liệu";
+    string icon = ViewBag.Icon as string ?? "fa-table";
+    string readUrl = ViewBag.ReadUrl as string ?? "";
+    string fullUrl = ViewBag.FullUrl as string ?? "";
+    bool docGet = ViewBag.DocGet == true;
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<style>
+    .ke-wrap { padding: 0; }
+    .ke-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .ke-head .ke-ic { width: 36px; height: 36px; border-radius: 9px; background: var(--primary-color-soft); color: var(--primary-color); display: flex; align-items: center; justify-content: center; font-size: 16px; flex: 0 0 auto; }
+    .ke-head h2 { font-size: 15px; font-weight: 700; margin: 0; color: var(--text-title-color); }
+    .ke-head .ke-sp { flex: 1 1 auto; }
+    .ke-tool { display: flex; gap: 8px; }
+    .ke-btn { border: 1px solid var(--border-color); background: var(--color-white); color: var(--text-color); font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+    .ke-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+    .ke-btn.prim { background: var(--primary-color); border-color: var(--primary-color); color: var(--primary-color-contrast, #fff); }
+    .ke-empty { padding: 40px; text-align: center; color: var(--font-color); }
+    .ke-empty i { font-size: 34px; color: var(--primary-color); opacity: .4; display: block; margin-bottom: 10px; }
+    #keGrid .k-grid { border: 1px solid var(--border-color); border-radius: 10px; }
+</style>
+
+<section class="content">
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="ke-wrap">
+            <div class="ke-head">
+                <span class="ke-ic"><i class="fas @icon"></i></span>
+                <h2>@tieuDe</h2>
+                <span class="ke-sp"></span>
+                <div class="ke-tool">
+                    <button type="button" class="ke-btn" id="keReload"><i class="fas fa-sync-alt"></i> Làm mới</button>
+                </div>
+            </div>
+            <div id="keGrid"></div>
+            <div class="ke-empty" id="keEmpty" hidden><i class="fas fa-inbox"></i> Chưa có dữ liệu trong danh mục này.</div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <script>
+        $(function () {
+            var readUrl = '@Html.Raw(readUrl)';
+            var docGet = @(docGet ? "true" : "false");
+            if (!readUrl) { $("#keGrid").hide(); $("#keEmpty").prop("hidden", false).html('<i class="fas fa-info-circle"></i> Màn hình này mở trực tiếp trong cửa sổ phân hệ.'); return; }
+            // Ẩn field nội bộ + GUID khỏi lưới tự sinh
+            var AN = /(^id$|Id$|guid|^stt$|^rn$|^rowNum|password|token|isdelete|dagXoa|trangThaiXoa)/i;
+            function laSo(v) { return typeof v === "number" || (typeof v === "string" && /^-?[\d.,]+$/.test(v) && v.length < 18 && v.replace(/[^\d]/g, "").length > 0); }
+            function nhan(k) { return k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, function (c) { return c.toUpperCase(); }); }
+            function sinhCot(row) {
+                var keys = Object.keys(row || {});
+                var coText = {}; keys.forEach(function (k) { if (/Text$/.test(k)) coText[k.replace(/Text$/, "")] = true; });
+                var cols = [];
+                keys.forEach(function (k) {
+                    if (AN.test(k)) return;
+                    if (coText[k]) return; // có bản ...Text dễ đọc -> ẩn bản thô
+                    var v = row[k];
+                    if (v && typeof v === "object") return;
+                    var col = { field: k, title: nhan(k.replace(/Text$/, "")) };
+                    if (typeof v === "boolean") { col.template = "#= " + k + " ? '<i class=\'fas fa-check text-success\'></i>' : '' #"; col.attributes = { "class": "text-center" }; col.width = 90; }
+                    else if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)) { col.template = "#= " + k + " ? kendo.toString(kendo.parseDate(" + k + "),'dd/MM/yyyy') : '' #"; col.width = 108; }
+                    else if (laSo(v) && String(v).replace(/[^\d]/g, "").length >= 4) { col.attributes = { "class": "text-right" }; col.format = "{0:n0}"; col.width = 130; }
+                    cols.push(col);
+                });
+                return cols.slice(0, 11);
+            }
+            var grid = $("#keGrid").kendoGrid({
+                dataSource: {
+                    type: "aspnetmvc-ajax",
+                    transport: { read: { url: readUrl, type: docGet ? "GET" : "POST", dataType: "json" } },
+                    schema: { data: function (r) { return (r && (r.Data || r.data)) || (Array.isArray(r) ? r : []); }, total: function (r) { return (r && (r.Total || r.total)) || (Array.isArray(r) ? r.length : 0); } },
+                    serverPaging: true, serverSorting: true, pageSize: 20,
+                    requestEnd: function (e) {
+                        var data = (e.response && (e.response.Data || e.response.data)) || (Array.isArray(e.response) ? e.response : []);
+                        if (e.type === "read") {
+                            var g = $("#keGrid").data("kendoGrid");
+                            if (data && data.length && (!g.columns || !g.columns.length)) { g.setOptions({ columns: sinhCot(data[0]) }); }
+                            $("#keEmpty").prop("hidden", !!(data && data.length));
+                            $("#keGrid").prop("hidden", !(data && data.length));
+                        }
+                    }
+                },
+                autoBind: true, scrollable: true, sortable: true, resizable: true, pageable: { pageSize: 20, buttonCount: 5 },
+                columns: []
+            }).data("kendoGrid");
+            $("#keReload").on("click", function () { grid.dataSource.read(); });
+        });
+    </script>
+}

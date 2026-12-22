@@ -1,0 +1,1867 @@
+﻿@using Newtonsoft.Json
+@using Kendo.Mvc.UI
+@model MODELS.DUAN.QUANLYCONGVIEC.Requests.PostQuanLyCongViecRequest
+@{
+	if (Model.listCongViecChiTiet != null)
+	{
+		foreach (var x in Model.listCongViecChiTiet)
+		{
+			x.Weight ??= 1.0;
+			x.Priority ??= 2;
+			x.ReturnCount ??= 0;
+			x.BlockedFlag ??= false;
+		}
+	}
+	var subTaskNameHeader = "<div class='subtask-column-header'>" +
+		"<div class='subtask-column-title'>" +
+		"<span class='subtask-column-icon'><i class='fas fa-tasks'></i></span>" +
+		"<span>Tên chi tiết công việc</span>" +
+		"</div></div>";
+	var subTaskActionHeader = "";   // 15/12/2026: nút thêm dòng chuyển lên thanh công cụ (cột 68px cắt mất nút, điện thoại ẩn đầu bảng) — sb-qlcv-viecon-nhanh.js
+}
+
+<link href="~/css/views/DuAn/QuanLyCongViec/ListChiTietCongViec.css" rel="stylesheet" asp-append-version="true" />
+@if (Model.IsEdit)
+{
+	@* 02/12/2026: xử lý việc con nhanh — chọn nhiều, thao tác hàng loạt, dán danh sách *@
+	<script src="~/js/sb-qlcv-viecon-nhanh.js" asp-append-version="true"></script>
+	<script src="~/js/sb-goiy-dong-gio.js" asp-append-version="true"></script>@* 12/12/2026 Đợt 3–4 rà soát công việc: gợi ý dòng > 8 giờ «Chia đều theo ngày» + nhắc trùng (không chặn) *@
+}
+<style>
+	/* =====================================================================
+				   HINOVA THEME – Chi tiết công việc (thống kê, lưới, kế hoạch & tiến độ).
+				   Nạp sau ListChiTietCongViec.css. Chỉ ghi đè trình bày; id/JS giữ nguyên.
+				   Màu chữ đồng bộ view Quản lý công việc (PhanViec).
+				   ===================================================================== */
+	:root {
+		--st-primary: var(--hn-primary);
+		--st-ink: var(--hn-primary-ink);
+		--st-grad: linear-gradient(135deg,var(--primary-color-light) 0%,var(--hn-primary) 50%,var(--hn-primary-hover) 100%);
+		--st-soft: var(--hn-primary-soft-2);
+		--st-line: var(--hn-line);
+		--st-line-2: var(--hn-line-soft);
+		--st-title: var(--hn-title);
+		--st-text: var(--hn-text);
+		--st-text-2: var(--color-label);
+		--st-muted: var(--hn-muted);
+		--st-head: var(--hn-head);
+	}
+
+	/* ---------- Cảnh báo giờ công ---------- */
+	#subTaskHoursLimitWarning {
+		border: 1px solid color-mix(in srgb, var(--hn-warning) 35%, var(--hn-surface)) !important;
+		border-radius: 12px !important;
+		background: linear-gradient(135deg,var(--hn-surface) 0%,var(--hn-warning-bg) 100%) !important;
+		color: var(--hn-warning-ink) !important;
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	/* ---------- Thẻ thống kê ---------- */
+	.subtask-summary {
+		display: grid !important;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+		gap: 12px !important;
+		margin-bottom: 16px !important;
+	}
+
+		.subtask-summary .subtask-summary-item {
+			--tone: var(--hn-primary);
+			--tone-ink: var(--hn-primary-ink);
+			position: relative;
+			display: flex !important;
+			align-items: center !important;
+			justify-content: space-between !important;
+			gap: 10px;
+			min-width: 0;
+			min-height: 64px;
+			padding: 12px 14px 12px 16px !important;
+			overflow: hidden;
+			border: 1px solid var(--st-line) !important;
+			border-radius: 14px !important;
+			background: linear-gradient(135deg,var(--hn-surface) 0%,var(--hn-surface) 55%,color-mix(in srgb, var(--tone) 7%, var(--hn-surface)) 100%) !important;
+			box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 3%, transparent) !important;
+			transition: box-shadow .18s ease, transform .18s ease;
+		}
+
+			.subtask-summary .subtask-summary-item::before {
+				content: "" !important;
+				position: absolute;
+				top: 12px;
+				bottom: 12px;
+				left: 0;
+				width: 3px;
+				border-radius: 0 3px 3px 0;
+				background: var(--tone) !important;
+			}
+
+			.subtask-summary .subtask-summary-item:hover {
+				box-shadow: 0 8px 18px color-mix(in srgb, var(--tone) 14%, transparent) !important;
+				transform: translateY(-1px);
+			}
+
+			.subtask-summary .subtask-summary-item.is-hours {
+				--tone: var(--hn-info);
+				--tone-ink: var(--hn-info-ink);
+			}
+
+			.subtask-summary .subtask-summary-item.is-done {
+				--tone: var(--hn-success);
+				--tone-ink: var(--hn-success-ink);
+			}
+
+			.subtask-summary .subtask-summary-item.is-progress {
+				--tone: var(--color-purple);
+				--tone-ink: color-mix(in srgb, var(--color-purple) 75%, var(--color-dark));
+			}
+
+			.subtask-summary .subtask-summary-item.is-ot {
+				--tone: var(--hn-warning);
+				--tone-ink: var(--hn-warning-ink);
+			}
+
+			.subtask-summary .subtask-summary-item.is-blocked {
+				--tone: var(--hn-danger);
+				--tone-ink: var(--hn-danger-ink);
+			}
+
+		.subtask-summary .subtask-summary-label {
+			display: inline-flex !important;
+			align-items: center;
+			gap: 9px;
+			min-width: 0;
+			color: var(--st-text-2) !important;
+			font-size: 13px !important;
+			font-weight: 600 !important;
+			line-height: 1.25;
+		}
+
+			.subtask-summary .subtask-summary-label i {
+				display: inline-flex !important;
+				align-items: center;
+				justify-content: center;
+				flex: 0 0 30px;
+				width: 30px;
+				height: 30px;
+				margin: 0 !important;
+				border-radius: 9px;
+				background: color-mix(in srgb, var(--tone) 12%, var(--hn-surface)) !important;
+				color: var(--tone) !important;
+				font-size: 12px !important;
+			}
+
+		.subtask-summary .subtask-summary-value {
+			flex: 0 0 auto;
+			color: var(--st-text) !important;
+			font-size: 20px !important;
+			font-weight: 800 !important;
+			letter-spacing: -.02em;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.subtask-summary .subtask-summary-item.is-progress .subtask-summary-value {
+			color: var(--tone-ink) !important;
+		}
+
+		.subtask-summary .subtask-summary-item.is-blocked .subtask-summary-value {
+			color: var(--tone-ink) !important;
+		}
+
+	/* ---------- Lưới chi tiết ---------- */
+	#gridDataSubTask {
+		overflow: hidden;
+		border: 1px solid var(--st-line) !important;
+		border-radius: 14px !important;
+		background: var(--hn-surface) !important;
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 3%, transparent), 0 8px 22px color-mix(in srgb, var(--hn-primary) 4%, transparent) !important;
+	}
+
+		#gridDataSubTask .k-grid-header,
+		#gridDataSubTask .k-grid-header th,
+		#gridDataSubTask .k-grid-header .k-header {
+			border-color: var(--st-line-2) !important;
+			background: var(--hn-surface-2) !important;
+			color: var(--st-head) !important;
+		}
+
+			#gridDataSubTask .k-grid-header th {
+				font-size: 12px !important;
+				font-weight: 700 !important;
+				letter-spacing: .35px;
+				text-transform: uppercase;
+				vertical-align: middle;
+			}
+
+				#gridDataSubTask .k-grid-header th .k-link {
+					color: inherit !important;
+				}
+
+		#gridDataSubTask .subtask-column-title {
+			display: inline-flex;
+			align-items: center;
+			gap: 9px;
+			color: var(--st-head);
+		}
+
+		#gridDataSubTask .subtask-column-icon {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			width: 28px;
+			height: 28px;
+			border-radius: 8px;
+			background: var(--st-soft) !important;
+			color: var(--st-primary) !important;
+			font-size: 12px;
+		}
+
+		/* Nút thêm trên tiêu đề cột */
+		#gridDataSubTask .subtask-header-add {
+			display: inline-flex !important;
+			align-items: center;
+			justify-content: center;
+			width: 34px;
+			height: 34px;
+			border: 0 !important;
+			border-radius: 10px !important;
+			background: var(--st-grad) !important;
+			color: var(--hn-on-primary) !important;
+			text-decoration: none !important;
+			box-shadow: 0 6px 14px color-mix(in srgb, var(--hn-primary) 28%, transparent) !important;
+			transition: filter .15s ease, transform .15s ease;
+		}
+
+			#gridDataSubTask .subtask-header-add:hover {
+				filter: brightness(1.08);
+				transform: translateY(-1px);
+			}
+
+			#gridDataSubTask .subtask-header-add i {
+				color: var(--hn-on-primary) !important;
+			}
+
+		#gridDataSubTask tbody td {
+			border-color: var(--hn-line-soft) !important;
+			color: var(--st-text-2);
+			font-size: 13.5px;
+			vertical-align: middle;
+		}
+
+			#gridDataSubTask tbody td.line-clamp {
+				color: var(--st-text) !important;
+				font-weight: 600;
+			}
+
+		#gridDataSubTask tbody tr.k-alt td {
+			background: var(--hn-surface-2);
+		}
+
+		#gridDataSubTask tbody tr:hover td {
+			background: var(--hn-row-hover) !important;
+		}
+
+		#gridDataSubTask tbody tr.k-state-selected td,
+		#gridDataSubTask tbody tr.k-selected td,
+		#gridDataSubTask tbody tr.st-time-highlight td {
+			background: var(--hn-row-selected) !important;
+		}
+
+		/* Nút xóa dòng */
+		#gridDataSubTask .subtask-action-col .btn,
+		#gridDataSubTask .k-command-cell .btn {
+			display: inline-flex !important;
+			align-items: center;
+			justify-content: center;
+			width: 34px;
+			height: 32px;
+			padding: 0 !important;
+			border: 0 !important;
+			border-radius: 8px !important;
+			background: var(--hn-danger-bg) !important;
+			color: var(--hn-danger) !important;
+			box-shadow: none !important;
+			transition: background .15s ease, color .15s ease;
+		}
+
+			#gridDataSubTask .subtask-action-col .btn:hover,
+			#gridDataSubTask .k-command-cell .btn:hover {
+				background: color-mix(in srgb, var(--hn-danger) 18%, var(--hn-surface)) !important;
+				color: var(--hn-danger-ink) !important;
+			}
+
+		#gridDataSubTask .k-grid-norecords,
+		#gridDataSubTask .k-grid-norecords-template {
+			color: var(--st-muted) !important;
+			font-weight: 600;
+		}
+
+		#gridDataSubTask input[type="checkbox"] {
+			accent-color: var(--st-primary);
+		}
+
+	/* Nhãn trạng thái */
+	.subtask-status-color {
+		display: inline-flex !important;
+		align-items: center;
+		gap: 6px;
+		height: 26px;
+		padding: 0 10px !important;
+		border: 0 !important;
+		border-radius: 999px !important;
+		font-size: 12px !important;
+		font-weight: 700 !important;
+		white-space: nowrap;
+	}
+
+		.subtask-status-color::before {
+			content: "";
+			width: 6px;
+			height: 6px;
+			border-radius: 50%;
+			background: currentColor;
+		}
+
+	.subtask-status-color-new {
+		background: var(--hn-bg) !important;
+		color: var(--hn-head) !important;
+	}
+
+	.subtask-status-color-assigned {
+		background: var(--st-soft) !important;
+		color: var(--st-ink) !important;
+	}
+
+	.subtask-status-color-progress {
+		background: var(--hn-info-bg) !important;
+		color: var(--hn-info-ink) !important;
+	}
+
+	.subtask-status-color-review {
+		background: var(--hn-warning-bg) !important;
+		color: var(--hn-warning-ink) !important;
+	}
+
+	.subtask-status-color-error {
+		background: var(--hn-danger-bg) !important;
+		color: var(--hn-danger-ink) !important;
+	}
+
+	.subtask-status-color-done {
+		background: var(--hn-success-bg) !important;
+		color: var(--hn-success-ink) !important;
+	}
+
+	.subtask-status-color-default {
+		background: var(--hn-bg) !important;
+		color: var(--st-text-2) !important;
+	}
+
+	/* ---------- Kế hoạch & tiến độ ---------- */
+	.subtask-plan-progress,
+	.subtask-meta-panel {
+		border: 1px solid var(--st-line) !important;
+		border-radius: 16px !important;
+		background: var(--hn-surface) !important;
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 3%, transparent), 0 8px 22px color-mix(in srgb, var(--hn-primary) 4%, transparent) !important;
+	}
+
+	.subtask-plan-progress-heading {
+		border-bottom-color: var(--st-line-2) !important;
+		color: var(--st-title) !important;
+	}
+
+		.subtask-plan-progress-heading > i {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			width: 30px;
+			height: 30px;
+			border-radius: 9px;
+			background: var(--st-soft) !important;
+			color: var(--st-primary) !important;
+			font-size: 12px;
+		}
+
+		.subtask-plan-progress-heading > strong {
+			color: var(--st-title) !important;
+			font-size: 15px;
+			font-weight: 800 !important;
+		}
+
+	.subtask-plan-progress .st-plan-hours {
+		border: 1px solid var(--hn-line-soft) !important;
+		border-radius: 999px !important;
+		background: var(--hn-primary-soft) !important;
+		color: var(--st-muted) !important;
+		font-weight: 600;
+	}
+
+		.subtask-plan-progress .st-plan-hours i {
+			color: var(--st-primary) !important;
+		}
+
+		.subtask-plan-progress .st-plan-hours strong {
+			color: var(--st-ink) !important;
+			font-weight: 800 !important;
+		}
+
+	/* Trục thời gian */
+	#subtaskTimeProgress .st-time-axis {
+		border-radius: 999px !important;
+		background: var(--hn-primary-soft-2) !important;
+	}
+
+		#subtaskTimeProgress .st-time-axis > span {
+			border-radius: 999px !important;
+			background: var(--st-grad) !important;
+		}
+
+	#subtaskTimeProgress .st-time-point {
+		border: 2px solid var(--hn-surface) !important;
+		box-shadow: 0 2px 6px color-mix(in srgb, var(--hn-title) 16%, transparent) !important;
+	}
+
+	#subtaskTimeProgress .st-time-edge {
+		background: var(--st-grad) !important;
+		color: var(--hn-on-primary) !important;
+	}
+
+	#subtaskTimeProgress .st-time-now-icon {
+		background: var(--hn-surface) !important;
+		color: var(--hn-warning) !important;
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--hn-warning) 18%, transparent), 0 2px 6px color-mix(in srgb, var(--hn-title) 12%, transparent) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-done {
+		background: var(--hn-success) !important;
+		color: var(--hn-on-color) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-open {
+		background: var(--st-primary) !important;
+		color: var(--hn-on-primary) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-outside {
+		background: var(--hn-danger) !important;
+		color: var(--hn-on-color) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark-stem {
+		background: color-mix(in srgb, var(--hn-primary) 35%, var(--hn-surface)) !important;
+	}
+
+	#subtaskTimeProgress .st-time-plan-icon {
+		background: var(--hn-surface) !important;
+		color: var(--st-primary) !important;
+	}
+
+	#subtaskTimeProgress :is(.st-time-actual-label, .st-time-plan-item > span) {
+		color: var(--st-muted) !important;
+		font-weight: 600;
+	}
+
+		#subtaskTimeProgress :is(.st-time-actual-label, .st-time-plan-item > span) small {
+			color: var(--st-text) !important;
+			font-weight: 800 !important;
+		}
+
+	#subtaskTimeProgress .st-time-note,
+	#subtaskTimeProgress p {
+		color: var(--st-muted) !important;
+	}
+
+	.st-time-hover-tip {
+		border-radius: 10px !important;
+		background: var(--color-dark) !important;
+		color: var(--hn-on-color) !important;
+		font-family: "Be Vietnam Pro", Inter, "Segoe UI", sans-serif;
+		box-shadow: 0 10px 26px color-mix(in srgb, var(--hn-title) 25%, transparent) !important;
+	}
+
+	/* ---------- Tiến độ thực tế ---------- */
+	.subtask-meta-heading {
+		border-bottom-color: var(--st-line-2) !important;
+	}
+
+		.subtask-meta-heading h6 {
+			color: var(--st-title) !important;
+			font-size: 15px !important;
+			font-weight: 800 !important;
+		}
+
+		.subtask-meta-heading small {
+			color: var(--st-muted) !important;
+		}
+
+	.subtask-meta-icon {
+		border: 0 !important;
+		border-radius: 10px !important;
+		background: var(--st-grad) !important;
+		color: var(--hn-on-primary) !important;
+		box-shadow: 0 4px 10px color-mix(in srgb, var(--hn-primary) 25%, transparent);
+	}
+
+		.subtask-meta-icon i {
+			color: var(--hn-on-primary) !important;
+		}
+
+	.subtask-meta-panel label {
+		color: var(--st-text-2) !important;
+		font-weight: 700 !important;
+	}
+
+		.subtask-meta-panel label.text-danger {
+			color: var(--hn-danger-ink) !important;
+		}
+
+	@@media (max-width: 1399.98px) {
+		.subtask-summary {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
+	@@media (max-width: 575.98px) {
+		.subtask-summary {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+			.subtask-summary .subtask-summary-value {
+				font-size: 17px !important;
+			}
+	}
+
+	/* ---------- SỬA: thẻ thống kê không bị co, chữ không vỡ dòng ---------- */
+	/* Số cột theo bề rộng thực của vùng chứa: 6 → 3 → 2 (không để thẻ lẻ hàng) */
+	/* 12/12: bỏ :has(> .subtask-summary) (bộ chọn :has không chủ thể = quét mọi phần tử) — JS gắn lớp .subtask-summary-cha cho khung cha */
+	.subtask-summary-cha {
+		container-type: inline-size;
+	}
+
+	.subtask-summary {
+		grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+	}
+
+	@@container (max-width: 1239.98px) {
+		.subtask-summary {
+			grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+		}
+	}
+
+	@@container (max-width: 619.98px) {
+		.subtask-summary {
+			grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+		}
+	}
+
+	.subtask-summary .subtask-summary-item {
+		position: relative;
+		display: flex !important;
+		flex-direction: column !important;
+		align-items: flex-start !important;
+		justify-content: center !important;
+		gap: 4px !important;
+		min-height: 76px;
+		padding: 12px 14px 12px 66px !important;
+	}
+
+	/* Nhãn nằm trên, 1 dòng */
+	.subtask-summary .subtask-summary-label {
+		display: block !important;
+		max-width: 100%;
+		overflow: hidden;
+		color: var(--st-muted) !important;
+		font-size: 12px !important;
+		font-weight: 600 !important;
+		line-height: 1.3;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+		/* Icon tách ra góc trái, canh giữa theo chiều dọc */
+		.subtask-summary .subtask-summary-label i {
+			position: absolute;
+			top: 50%;
+			left: 14px;
+			width: 40px !important;
+			height: 40px !important;
+			border-radius: 11px !important;
+			font-size: 15px !important;
+			transform: translateY(-50%);
+		}
+
+	/* Số liệu nằm dưới, to & rõ */
+	.subtask-summary .subtask-summary-value {
+		font-size: 22px !important;
+		line-height: 1.1 !important;
+		white-space: nowrap;
+	}
+
+	/* ---------- SỬA: dữ liệu lưới nổi bật hơn ---------- */
+	#gridDataSubTask .k-grid-content,
+	#gridDataSubTask tbody tr td {
+		background: var(--hn-surface) !important;
+	}
+
+	#gridDataSubTask tbody tr.k-alt td {
+		background: var(--hn-surface-2) !important;
+	}
+
+	#gridDataSubTask tbody tr:hover td {
+		background: var(--hn-row-hover) !important;
+	}
+
+	#gridDataSubTask tbody td {
+		padding-top: 14px !important;
+		padding-bottom: 14px !important;
+		border-bottom: 1px solid var(--hn-line-soft) !important;
+		color: var(--hn-text) !important;
+		font-size: 14px !important;
+	}
+
+		/* Tên chi tiết: đậm, màu tiêu đề */
+		#gridDataSubTask tbody td.line-clamp {
+			color: var(--hn-title) !important;
+			font-size: 14.5px !important;
+			font-weight: 700 !important;
+			line-height: 1.4;
+		}
+
+		/* Số giờ công: số đậm, màu indigo, có đơn vị "h" */
+		#gridDataSubTask tbody td[style*="text-align:right"] {
+			color: var(--hn-primary-ink) !important;
+			font-size: 15px !important;
+			font-weight: 800 !important;
+			font-variant-numeric: tabular-nums;
+		}
+
+			#gridDataSubTask tbody td[style*="text-align:right"]:not(:empty)::after {
+				content: " h";
+				color: color-mix(in srgb, var(--hn-primary) 35%, var(--hn-surface));
+				font-size: 12px;
+				font-weight: 700;
+			}
+
+		/* Các cột căn giữa (Độ khó, Ưu tiên, Trả về, Trạng thái): dạng nhãn nhẹ */
+		#gridDataSubTask tbody td.col-center {
+			color: var(--color-label) !important;
+			font-weight: 600 !important;
+		}
+
+		/* Ngày hoàn thành */
+		#gridDataSubTask tbody td[style*="text-align:center"] > span:not(.subtask-status-color) {
+			color: var(--hn-text);
+			font-weight: 600;
+		}
+
+	/* Nhãn trạng thái to rõ hơn */
+	#gridDataSubTask .subtask-status-color {
+		height: 30px !important;
+		padding: 0 12px !important;
+		font-size: 12px !important;
+	}
+
+	/* Viền lưới & tiêu đề tách bạch hơn */
+	#gridDataSubTask .k-grid-header {
+		border-bottom: 2px solid var(--hn-line) !important;
+	}
+
+	#gridDataSubTask tbody td + td {
+		border-left-color: var(--hn-line-soft) !important;
+	}
+
+	/* ---------- Thống kê nằm dưới bảng ---------- */
+	.table-responsive + .subtask-summary {
+		margin-top: 14px !important;
+		margin-bottom: 16px !important;
+	}
+
+	/* ---------- Chiều cao bảng: tối thiểu đủ tập trung, dài thì cuộn trong bảng ---------- */
+	#gridDataSubTask {
+		display: flex !important;
+		flex-direction: column !important;
+	}
+
+		#gridDataSubTask > .k-grid-content {
+			min-height: 260px !important;
+			max-height: 460px !important;
+			overflow-y: auto !important;
+			scrollbar-width: thin;
+			scrollbar-color: color-mix(in srgb, var(--hn-primary) 35%, var(--hn-surface)) transparent;
+		}
+
+			/* Bảng trống: thông báo nằm giữa vùng */
+			#gridDataSubTask > .k-grid-content.sb-luoi-trong { /* 12/12: thay :has(.k-grid-norecords) — lớp gắn ở onSubTaskDataBound */
+				display: flex !important;
+				align-items: center;
+				justify-content: center;
+			}
+
+		#gridDataSubTask .k-grid-norecords {
+			width: 100%;
+			justify-content: center;
+			text-align: center;
+		}
+
+			#gridDataSubTask .k-grid-norecords::before {
+				content: "\f03a";
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				width: 46px;
+				height: 46px;
+				margin: 0 auto 10px;
+				border-radius: 14px;
+				background: var(--hn-primary-soft-2);
+				color: var(--hn-primary);
+				font-family: "Font Awesome 5 Free", "Font Awesome 6 Free", "Font Awesome 5 Pro";
+				font-weight: 900;
+				font-size: 18px;
+			}
+
+	@@media (max-width: 767.98px) {
+		#gridDataSubTask > .k-grid-content {
+			min-height: 200px !important;
+			max-height: 380px !important;
+		}
+	}
+
+	/* =====================================================================
+			   TONE NHẸ NHÀNG – SANG TRỌNG: giảm độ bão hòa, màu chỉ làm điểm nhấn
+			   ===================================================================== */
+	:root {
+		--st-primary: var(--hn-primary);
+		--st-ink: var(--hn-primary-ink);
+		--st-grad: linear-gradient(135deg,var(--primary-color-light) 0%,var(--hn-primary) 55%,var(--hn-primary-hover) 100%);
+		--st-soft: var(--hn-primary-soft-2);
+		--st-line: var(--hn-line);
+		--st-line-2: var(--hn-line-soft);
+	}
+
+	/* Thẻ thống kê: nền trắng tinh, vạch màu mảnh & dịu */
+	.subtask-summary .subtask-summary-item {
+		border-color: var(--hn-line) !important;
+		background: var(--hn-surface) !important;
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 2.5%, transparent) !important;
+	}
+
+		.subtask-summary .subtask-summary-item:hover {
+			box-shadow: 0 6px 16px color-mix(in srgb, var(--hn-title) 6%, transparent) !important;
+		}
+
+		.subtask-summary .subtask-summary-item::before {
+			width: 2px !important;
+			opacity: .55;
+		}
+
+		.subtask-summary .subtask-summary-item.is-total {
+			--tone: var(--hn-primary);
+			--tone-ink: var(--hn-primary-ink);
+		}
+
+		.subtask-summary .subtask-summary-item.is-hours {
+			--tone: var(--hn-info);
+			--tone-ink: var(--hn-info-ink);
+		}
+
+		.subtask-summary .subtask-summary-item.is-done {
+			--tone: var(--hn-success);
+			--tone-ink: var(--hn-success-ink);
+		}
+
+		.subtask-summary .subtask-summary-item.is-progress {
+			--tone: var(--color-purple);
+			--tone-ink: color-mix(in srgb, var(--color-purple) 75%, var(--color-dark));
+		}
+
+		.subtask-summary .subtask-summary-item.is-ot {
+			--tone: var(--hn-warning);
+			--tone-ink: var(--hn-warning-ink);
+		}
+
+		.subtask-summary .subtask-summary-item.is-blocked {
+			--tone: var(--hn-danger);
+			--tone-ink: var(--hn-danger-ink);
+		}
+
+	.subtask-summary .subtask-summary-label i {
+		background: color-mix(in srgb, var(--tone) 9%, var(--hn-surface)) !important;
+		color: var(--tone) !important;
+	}
+
+	.subtask-summary .subtask-summary-label {
+		color: var(--hn-muted) !important;
+		font-weight: 500 !important;
+	}
+
+	.subtask-summary .subtask-summary-value {
+		color: var(--hn-text) !important;
+		font-weight: 700 !important;
+	}
+
+	.subtask-summary .subtask-summary-item.is-progress .subtask-summary-value,
+	.subtask-summary .subtask-summary-item.is-blocked .subtask-summary-value {
+		color: var(--tone-ink) !important;
+	}
+
+	/* Lưới: tiêu đề nhạt, dữ liệu rõ nhưng không gắt */
+	#gridDataSubTask {
+		border-color: var(--hn-line) !important;
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 2.5%, transparent), 0 6px 18px color-mix(in srgb, var(--hn-title) 3.5%, transparent) !important;
+	}
+
+		#gridDataSubTask .k-grid-header,
+		#gridDataSubTask .k-grid-header th,
+		#gridDataSubTask .k-grid-header .k-header {
+			background: var(--hn-surface-2) !important;
+			color: var(--hn-muted) !important;
+		}
+
+		#gridDataSubTask .k-grid-header {
+			border-bottom: 1px solid var(--hn-line) !important;
+		}
+
+		#gridDataSubTask tbody td.line-clamp {
+			color: var(--hn-title) !important;
+			font-weight: 600 !important;
+		}
+
+		#gridDataSubTask tbody td[style*="text-align:right"] {
+			color: var(--hn-primary-ink) !important;
+			font-weight: 700 !important;
+		}
+
+			#gridDataSubTask tbody td[style*="text-align:right"]:not(:empty)::after {
+				color: color-mix(in srgb, var(--hn-primary) 35%, var(--hn-surface)) !important;
+			}
+
+		#gridDataSubTask tbody tr:hover td {
+			background: var(--hn-row-hover) !important;
+		}
+
+		#gridDataSubTask .subtask-header-add {
+			background: var(--st-grad) !important;
+			box-shadow: 0 4px 10px color-mix(in srgb, var(--hn-primary) 20%, transparent) !important;
+		}
+
+		#gridDataSubTask .subtask-column-icon {
+			background: var(--hn-primary-soft-2) !important;
+			color: var(--hn-primary) !important;
+		}
+
+		#gridDataSubTask .subtask-action-col .btn,
+		#gridDataSubTask .k-command-cell .btn {
+			background: var(--hn-danger-bg) !important;
+			color: var(--hn-danger) !important;
+		}
+
+			#gridDataSubTask .subtask-action-col .btn:hover,
+			#gridDataSubTask .k-command-cell .btn:hover {
+				background: color-mix(in srgb, var(--hn-danger) 18%, var(--hn-surface)) !important;
+				color: var(--hn-danger-ink) !important;
+			}
+
+	/* Nhãn trạng thái: pastel dịu */
+	.subtask-status-color-new {
+		background: var(--hn-bg) !important;
+		color: var(--hn-muted) !important;
+	}
+
+	.subtask-status-color-assigned {
+		background: var(--hn-primary-soft-2) !important;
+		color: var(--hn-primary-ink) !important;
+	}
+
+	.subtask-status-color-progress {
+		background: var(--hn-info-bg) !important;
+		color: var(--hn-info-ink) !important;
+	}
+
+	.subtask-status-color-review {
+		background: var(--hn-warning-bg) !important;
+		color: var(--hn-warning-ink) !important;
+	}
+
+	.subtask-status-color-error {
+		background: var(--hn-danger-bg) !important;
+		color: var(--hn-danger-ink) !important;
+	}
+
+	.subtask-status-color-done {
+		background: var(--hn-success-bg) !important;
+		color: var(--hn-success-ink) !important;
+	}
+
+	/* Kế hoạch & tiến độ */
+	.subtask-plan-progress,
+	.subtask-meta-panel {
+		border-color: var(--hn-line) !important;
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--hn-title) 2.5%, transparent), 0 6px 18px color-mix(in srgb, var(--hn-title) 3.5%, transparent) !important;
+	}
+
+	.subtask-plan-progress-heading > i,
+	.subtask-meta-icon {
+		background: var(--hn-primary-soft-2) !important;
+		color: var(--hn-primary) !important;
+		box-shadow: none !important;
+	}
+
+		.subtask-meta-icon i {
+			color: var(--hn-primary) !important;
+		}
+
+	.subtask-plan-progress .st-plan-hours {
+		border-color: var(--hn-line-soft) !important;
+		background: var(--hn-primary-soft) !important;
+	}
+
+		.subtask-plan-progress .st-plan-hours strong {
+			color: var(--hn-primary-ink) !important;
+		}
+
+	#subtaskTimeProgress .st-time-axis {
+		background: var(--hn-primary-soft-2) !important;
+	}
+
+		#subtaskTimeProgress .st-time-axis > span {
+			background: linear-gradient(90deg,color-mix(in srgb, var(--hn-primary) 35%, var(--hn-surface)) 0%,var(--primary-color-light) 100%) !important;
+		}
+
+	#subtaskTimeProgress .st-time-edge {
+		background: var(--hn-primary) !important;
+	}
+
+	#subtaskTimeProgress .st-time-now-icon {
+		color: var(--hn-warning) !important;
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--hn-warning) 14%, transparent), 0 2px 6px color-mix(in srgb, var(--hn-title) 10%, transparent) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-done {
+		background: var(--hn-success) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-open {
+		background: var(--primary-color-light) !important;
+	}
+
+	#subtaskTimeProgress .st-time-mark.is-outside {
+		background: var(--hn-danger) !important;
+	}
+
+	#subtaskTimeProgress .st-time-plan-icon {
+		color: var(--hn-primary) !important;
+	}
+
+	.subtask-meta-panel label.text-danger {
+		color: var(--hn-danger-ink) !important;
+	}
+
+	#subTaskHoursLimitWarning {
+		border-color: color-mix(in srgb, var(--hn-warning) 35%, var(--hn-surface)) !important;
+		background: var(--hn-warning-bg) !important;
+		color: var(--hn-warning-ink) !important;
+	}
+</style>
+
+
+<script>
+		// Ngày dự kiến kết thúc từ Model (nullable)
+		var duKienDenNgay = @Html.Raw(Model.DuKienDenNgay.HasValue
+																																								? "new Date('" + Model.DuKienDenNgay.Value.ToString("yyyy-MM-ddTHH:mm:ss") + "')"
+																																								: "null");
+
+		function formatDateVN(d) {
+			if (!d) return "";
+			var date = new Date(d);
+			var day = ("0" + date.getDate()).slice(-2);
+			var month = ("0" + (date.getMonth() + 1)).slice(-2);
+			var year = date.getFullYear();
+			return day + "/" + month + "/" + year;
+		}
+
+		// Chỉ định dạng hiển thị; không sửa giá trị Date trong dataSource.
+		function formatSubTaskCompletionVN(date) {
+			if (!date || isNaN(date.getTime())) return "";
+			var weekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+			// Chỉ hiển thị thứ + ngày (bỏ giờ:phút) theo bản cập nhật d19df51.
+			return weekdays[date.getDay()] + ", ngày " + formatDateVN(date);
+		}
+
+		function getNgayHoanThanhTemplate(dateVal) {
+			if (!dateVal) return "";
+
+			var d = new Date(dateVal);
+			if (isNaN(d.getTime())) return "";
+
+			/* 02/12: gọn 1 dòng «T3 · 31/03/26», quá hạn kế hoạch → đỏ ⚠ */
+			var thu = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][d.getDay()], p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+			var ngan = thu + " · " + p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + "/" + String(d.getFullYear()).slice(2);
+			var tre = duKienDenNgay && d > duKienDenNgay;
+			return "<span class='st-ngay" + (tre ? " is-tre" : "") + "' title='" + formatSubTaskCompletionVN(d) + (tre ? " — sau hạn kế hoạch" : "") + "'>" + (tre ? "<i class='fas fa-exclamation-triangle'></i>" : "<i class='far fa-calendar'></i>") + ngan + "</span>";
+		}
+
+	function renderSubTaskStatusColor(status, row) {
+		var text = status && status.Text != null ? String(status.Text) : "";
+		if (!text && row && row.TrangThaiId != null) {   /* 02/12: chưa có Text → tra theo danh sách trạng thái của form */
+			var dd = $("#TrangThaiId").data("kendoDropDownList"), it = dd && $.grep(dd.dataSource.data() || [], function (x) { return String(x.Value) === String(row.TrangThaiId); })[0];
+			text = it ? String(it.Text) : ({ 1: "Chưa phân công", 2: "Đã phân công", 3: "Đang thực hiện", 4: "Đang chờ duyệt/test", 6: "Hoàn thành", 7: "Lỗi" }[row.TrangThaiId] || "");
+		}
+		if (!text) return "";
+		var key = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().replace(/\s+/g, " ").trim();
+		var styles = { "chua phan cong": "new", "da phan cong": "assigned", "dang thuc hien": "progress", "dang cho duyet/test": "review", "loi": "error", "hoan thanh": "done" };
+		return '<span class="subtask-status-color subtask-status-color-' + (styles[key] || 'default') + '">' + kendo.htmlEncode(text) + '</span>';
+	}
+</script>
+
+
+<script>
+	// ================== GRID ACTIONS ==================
+	// Lấy list data gửi về server
+	function gridDataSusTask_GetListData() {
+		const listData = [];
+		const grid = $("#gridDataSubTask").data("kendoGrid");
+		if (!grid) return listData;
+
+		const data = grid.dataSource.data() || [];
+		for (let i = 0; i < data.length; i++) {
+			const item = data[i];
+
+			listData.push({
+				Id: item.Id,
+				DaSua: subTaskIsNew(item) || item.dirty === true,   // 15/12/2026: dòng cũ không sửa → máy chủ giữ nguyên, không đè bản vừa lưu từ nơi khác
+				CongViecId: "@(Model?.Id)",
+
+				TenCongViecCon: item.TenCongViecCon,
+				SoGioCong: item.SoGioCong,
+				NgayHoanThanh: item.NgayHoanThanh ? kendo.toString(kendo.parseDate(item.NgayHoanThanh), "yyyy-MM-ddT00:00:00") : null,   // 15/12/2026: gửi đúng NGÀY đã chọn (toJSON đổi sang UTC → nửa đêm giờ VN thành hôm trước)
+
+				// Trạng thái (combo) -> lấy Value
+				TrangThaiId: item.ClientTrangThaiCongViec ? item.ClientTrangThaiCongViec.Value : null,
+
+				IsOT: item.IsOT === true,
+				LyDoOT: item.LyDoOT,
+
+				// 4 cột mới
+				Weight: item.Weight,
+				ReturnCount: item.ReturnCount,
+				Priority: item.Priority,
+				BlockedFlag: item.BlockedFlag === true
+			});
+		}
+
+		return listData;
+	}
+
+	// Xóa row
+	function gridDataListSubTask_DeleteData(button) {
+		if (typeof qlcvGuardDetailWrite !== "function" || !qlcvGuardDetailWrite()) { return; }
+		const row = $(button).closest("tr")[0];
+		const grid = $("#gridDataSubTask").data("kendoGrid");
+		if (grid) {
+			grid.removeRow(row);
+			setTimeout(updateSubTaskSummary, 0);
+		}
+	}
+
+	// Thêm row
+	function gridDataSubTask_AddData(e) {
+		if (typeof qlcvGuardDetailWrite !== "function" || !qlcvGuardDetailWrite()) { e.preventDefault(); return; }
+		if (e) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+
+		const grid = $("#gridDataSubTask").data("kendoGrid");
+		if (!grid) return;
+
+		// tránh add khi đang edit row
+		if ($("#gridDataSubTask .k-grid-edit-row").length > 0) return;
+
+		// cancel edit các grid khác (giữ logic cũ)
+		$('div[data-role="grid"]').each(function () {
+			const g = $(this).data("kendoGrid");
+			if (g && $(this).attr("id") !== "gridDataSubTask") {
+				g.dataSource.cancelChanges();
+			}
+		});
+
+		// 15/12/2026 P0-6: điền sẵn hôm nay + Hoàn thành (95% dòng giờ thực tế như vậy) → chỉ còn gõ tên và giờ; con trỏ vào ô tên
+		if (grid.tbody.find(".k-edit-cell").length) grid.closeCell();
+		const homNay = new Date(); homNay.setHours(0, 0, 0, 0);
+		const dong = grid.dataSource.insert(0, {
+			Id: "00000000-0000-0000-0000-000000000000", CongViecId: "@(Model?.Id)", TenCongViecCon: "", SoGioCong: null, NgayHoanThanh: homNay,
+			TrangThaiId: 6, ClientTrangThaiCongViec: { Value: "6", Text: "Hoàn thành" }, Weight: 1, Priority: 2, ReturnCount: 0, BlockedFlag: false,
+			IsOT: false, LyDoOT: "", LAT: null, LON: null
+		});
+		setTimeout(updateSubTaskSummary, 0);
+		setTimeout(function () {
+			const $tr = grid.tbody.find("tr[data-uid='" + dong.uid + "']");
+			if (!$tr.length) return;
+			const iTen = grid.columns.findIndex(function (c) { return c.field === "TenCongViecCon"; });
+			grid.editCell($tr.children("td").eq(iTen));
+			$tr[0].scrollIntoView({ block: "center" });
+			$tr.find("textarea, input").filter(":visible").not("[type=checkbox]").first().trigger("focus");
+		}, 60);
+	}
+
+	var subTaskPlannedHours = Number(@Html.Raw(JsonConvert.SerializeObject(Model.GioCongDuKien))) || 0;
+	function subTaskIsNew(item) {
+		return item && (!item.Id || String(item.Id) === "00000000-0000-0000-0000-000000000000" || String(item.Id) === "0");
+	}
+	function subTaskRemainingHours(grid, current) {
+		var used = 0;
+		$.each(grid.dataSource.data(), function (_, item) {
+			if (item !== current && item.uid !== current.uid) used += Math.max(0, Number(item.SoGioCong) || 0);
+		});
+		return Math.max(0, Math.round((subTaskPlannedHours - used) * 1000000) / 1000000);
+	}
+	function subTaskHoursWarning(remaining) {
+		var message = "Tổng giờ công vượt giờ công dự kiến (" + kendo.toString(subTaskPlannedHours, "n2") + " giờ). Dòng mới chỉ được nhập tối đa " + kendo.toString(remaining, "n2") + " giờ còn lại.";
+		var $reviewer = $("#frmQuanLyCongViec #NguoiKiemTraId");
+		if (!$reviewer.length) $reviewer = $("#NguoiKiemTraId");
+		var reviewerWidget = $reviewer.data("kendoDropDownList");
+		var reviewerId = String(reviewerWidget ? reviewerWidget.value() || "" : $reviewer.val() || "").trim();
+		var reviewerName = reviewerWidget ? reviewerWidget.text() : $reviewer.find("option:selected").text();
+		if (reviewerId && reviewerId !== "00000000-0000-0000-0000-000000000000" && reviewerId !== "0") {
+			message += " Vui lòng thông báo cho Người kiểm tra" + (reviewerName ? " (" + reviewerName.trim() + ")" : " đang được chọn") + " để kiểm tra và xem xét điều chỉnh giờ công dự kiến.";
+		} else {
+			message += " Chưa chọn Người kiểm tra. Vui lòng chọn Người kiểm tra và thông báo để kiểm tra giờ công dự kiến.";
+		}
+		$("#subTaskHoursLimitWarning").text(message).prop("hidden", false);
+	}
+	function onEditSubTask(e) {
+		if (typeof qlcvGuardDetailWrite !== "function" || !qlcvGuardDetailWrite()) { e.preventDefault(); return; }
+		var $input = e.container.find("input[name='SoGioCong']").first();
+		if (!$input.length) return;
+		var grid = e.sender;
+		if (subTaskIsNew(e.model)) {
+			var remaining = subTaskRemainingHours(grid, e.model);
+			var numeric = $input.data("kendoNumericTextBox");
+			if (numeric) { numeric.min(0); numeric.max(remaining); }
+			$input.attr({ min: 0, max: remaining });
+			function clampHours() {
+				var raw = $input.val();
+				var value = kendo.parseFloat(raw);
+				if (value == null) value = Number(String(raw).replace(",", "."));
+				var limit = subTaskRemainingHours(grid, e.model);
+				if (value > limit + 0.0000001) {
+					subTaskHoursWarning(limit);
+					if (numeric) numeric.value(limit);
+					else $input.val(limit);
+				}
+			}
+			$input.on("input.subTaskHoursLimit change.subTaskHoursLimit", clampHours);
+		}
+		$input.on("change.subTaskQuickSave", function () { grid.saveChanges(); });
+	}
+
+
+</script>
+<script>
+	// ===== datasource (Text/Value) để HIỂN THỊ template =====
+	var dsWeight = [
+		{ Text: "0.5 (Rất nhỏ)", Value: 0.5 },
+		{ Text: "1 (Bình thường)", Value: 1.0 },
+		{ Text: "2 (Cao)", Value: 2.0 },
+		{ Text: "3 (Rất cao)", Value: 3.0 },
+		{ Text: "5 (Siêu cao)", Value: 5.0 }
+	];
+
+	var dsPriority = [
+		{ Text: "1 - Thấp", Value: 1 },
+		{ Text: "2 - Trung bình", Value: 2 },
+		{ Text: "3 - Cao", Value: 3 },
+		{ Text: "4 - Khẩn", Value: 4 },
+		{ Text: "5 - Rất khẩn", Value: 5 }
+	];
+
+	var dsReturnCount = (function () {
+		var a = [];
+		for (var i = 0; i <= 10; i++) a.push({ Text: i + " lần", Value: i });
+		return a;
+	})();
+
+	var dsBlockedFlag = [
+		{ Text: "Bình thường", Value: false },
+		{ Text: "Bị dừng", Value: true }
+	];
+
+	/* 02/12: nhãn màu gọn cho Độ khó / Ưu tiên / Trả về / Dừng (chữ đầy đủ ở title) */
+	function stNhan(loai, v, chu) {
+		var e = kendo.htmlEncode, t = String(chu || ""), muc = 0, ngan = t;
+		if (loai === "kho") { muc = v >= 3 ? 3 : v >= 2 ? 2 : v < 1 ? 0 : 1; ngan = t.replace(/^[\d.]+\s*\((.*)\)$/, "$1") || t; }
+		else if (loai === "uu") { muc = v >= 4 ? 3 : v >= 3 ? 2 : v >= 2 ? 1 : 0; ngan = t.replace(/^\d+\s*-\s*/, "") || t; return "<span class='st-nhan st-uu m" + muc + "' title='Ưu tiên: " + e(t) + "'><i class='fas fa-flag'></i>" + e(ngan) + "</span>"; }
+		else if (loai === "tv") { return +v > 0 ? "<span class='st-nhan st-tv' title='Bị trả về " + (+v) + " lần'><i class='fas fa-undo-alt'></i>" + (+v) + "</span>" : "<span class='st-mo' title='Chưa bị trả về'>0</span>"; }
+		else if (loai === "dung") { return (v === true || String(v) === "true") ? "<span class='st-nhan st-dung'><i class='fas fa-pause-circle'></i>Bị dừng</span>" : "<span class='st-mo' title='Bình thường'>—</span>"; }
+		return "<span class='st-nhan st-kho m" + muc + "' title='Độ khó: " + e(t) + "'>" + e(ngan) + "</span>";
+	}
+
+	// map Value -> Text (an toàn cho int/double/bool)
+	function getTextByValue(ds, v) {
+		if (v === null || v === undefined) return "";
+		for (var i = 0; i < ds.length; i++) {
+			// so sánh theo string để tránh lệch kiểu (1 vs "1", true vs "true")
+			if (String(ds[i].Value) === String(v)) return ds[i].Text;
+		}
+		return "";
+	}
+
+	function onSubTaskSaveComplete(e) {
+		if (typeof qlcvGuardDetailWrite !== "function" || !qlcvGuardDetailWrite()) { e.preventDefault(); return; }
+		// 13/12/2026 — chủ dự án (P0-E): trần chung một dòng giờ 16 giờ (máy chủ cũng chặn); dòng cũ đã vượt mà không tăng thì giữ
+		if (e.values && Object.prototype.hasOwnProperty.call(e.values, "SoGioCong")) {
+			var gMoi = Number(e.values.SoGioCong) || 0, gCu = subTaskIsNew(e.model) ? 0 : (Number(e.model.SoGioCong) || 0);
+			if (gMoi > 16 && gMoi > gCu) {
+				e.preventDefault();
+				try { showErrorNotify("Một dòng giờ tối đa 16 giờ. Việc nhiều ngày hãy ghi mỗi ngày một dòng.", 6000); } catch (x) { }
+				var $i16 = e.container.find("input[name='SoGioCong']"), n16 = $i16.data("kendoNumericTextBox");
+				var v16 = Math.max(gCu, 16); e.model.set("SoGioCong", v16); if (n16) n16.value(v16); else $i16.val(v16);
+				return;
+			}
+		}
+		if (subTaskIsNew(e.model) && e.values && Object.prototype.hasOwnProperty.call(e.values, "SoGioCong")) {
+			var remaining = subTaskRemainingHours(e.sender, e.model);
+			if (Number(e.values.SoGioCong) > remaining + 0.0000001) {
+				e.preventDefault();
+				subTaskHoursWarning(remaining);
+				e.model.set("SoGioCong", remaining);
+				var $input = e.container.find("input[name='SoGioCong']");
+				var numeric = $input.data("kendoNumericTextBox");
+				if (numeric) numeric.value(remaining);
+				else $input.val(remaining);
+			}
+		}
+		setTimeout(function () {
+			if (typeof calculateTongThoiGianThucHien === 'function') {
+				calculateTongThoiGianThucHien();
+			}
+			updateSubTaskSummary();
+		}, 50); // đợi 50ms để Kendo cập nhật dataSource
+	}
+
+	function normalizeSubTaskText(value) {
+		return String(value || "")
+			.normalize("NFD")
+			.replace(/[\u0300-\u036f]/g, "")
+			.toLowerCase()
+			.trim();
+	}
+
+	function isSubTaskCompleted(item) {
+		if (!item) return false;
+
+		const status = item.ClientTrangThaiCongViec || {};
+		const statusText = normalizeSubTaskText(status.Text);
+		const statusValue = Number(status.Value);
+
+		return statusValue === 6
+			|| statusText === "hoan thanh"
+			|| statusText === "da hoan thanh";
+	}
+
+	function normalizeSubTaskDate(value) {
+		if (!value) return null;
+
+		const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+		if (isNaN(date.getTime())) return null;
+
+		date.setHours(0, 0, 0, 0);
+		return date;
+	}
+
+	function isSubTaskBeyondProjectDeadline(item) {
+		const subTaskDate = normalizeSubTaskDate(item && item.NgayHoanThanh);
+		const projectDate = normalizeSubTaskDate(duKienDenNgay);
+		return !!(subTaskDate && projectDate && subTaskDate > projectDate);
+	}
+
+	function formatSubTaskNumber(value, maximumFractionDigits) {
+		return new Intl.NumberFormat("vi-VN", {
+			minimumFractionDigits: 0,
+			maximumFractionDigits: maximumFractionDigits == null ? 1 : maximumFractionDigits
+		}).format(Number(value) || 0);
+	}
+
+	function updateSubTaskTabBadge(summary) {
+		const $tab = $("#ctcv");
+		if (!$tab.length) return;
+		$tab.children(".qlcv-detail-stats-badge").remove();
+		// Cảnh báo do view cha render theo Model.listCongViecChiTiet, không theo trang/lọc grid.
+		if ($tab.attr("data-has-model-details") === "true")
+			$tab.children(".qlcv-detail-empty-warning").remove();
+		$(document).trigger("qlcv:subtask-summary-updated", [summary]);
+	}
+
+	function updateSubTaskSummary() {
+		const grid = $("#gridDataSubTask").data("kendoGrid");
+		if (!grid || !grid.dataSource) return;
+
+		const data = grid.dataSource.data() || [];
+		let totalHours = 0;
+		let completed = 0;
+		let otHours = 0;
+		let blocked = 0;
+		let deadlineWarnings = 0;
+
+		for (let i = 0; i < data.length; i++) {
+			const item = data[i];
+			const hours = Number(item.SoGioCong) || 0;
+
+			totalHours += hours;
+			if (isSubTaskCompleted(item)) completed++;
+			if (item.IsOT === true) otHours += hours;
+			if (item.BlockedFlag === true) blocked++;
+			if (isSubTaskBeyondProjectDeadline(item)) deadlineWarnings++;
+		}
+
+		const total = data.length;
+		const progress = total > 0 ? (completed * 100 / total) : 0;
+
+		$("#subTaskSummaryTotal").text(formatSubTaskNumber(total, 0));
+		$("#subTaskSummaryHours").text(formatSubTaskNumber(totalHours, 2) + "h");
+		$("#subTaskSummaryDone").text(formatSubTaskNumber(completed, 0));
+		$("#subTaskSummaryProgress").text(formatSubTaskNumber(progress, 1) + "%");
+		$("#subTaskSummaryOT").text(formatSubTaskNumber(otHours, 2) + "h");
+		$("#subTaskSummaryBlocked").text(formatSubTaskNumber(blocked, 0));
+		$("#subTaskSummaryRemaining").text(formatSubTaskNumber(Math.max(total - completed, 0), 0) + " chưa hoàn thành");
+
+		updateSubTaskTabBadge({
+			total: total,
+			completed: completed,
+			remaining: Math.max(total - completed, 0),
+			progress: progress,
+			totalHours: totalHours,
+			otHours: otHours,
+			blocked: blocked,
+			deadlineWarnings: deadlineWarnings
+		});
+	}
+
+	function onSubTaskDataBound(e) {
+		const dataSource = e.sender.dataSource;
+
+		dataSource.unbind("change", updateSubTaskSummary);
+		dataSource.bind("change", updateSubTaskSummary);
+		updateSubTaskSummary();
+		setTimeout(function () { initSubTaskCardLabels(); fitSubTaskGridToRows(); }, 0);
+		// 12/12 thống nhất thiết kế: thay 2 bộ chọn :has() bằng lớp
+		e.sender.wrapper.children(".k-grid-content").toggleClass("sb-luoi-trong", e.sender.dataSource.view().length === 0);
+		$(".subtask-summary").parent().addClass("subtask-summary-cha");
+	}
+
+
+	function initSubTaskCardLabels() {
+		var grid = $("#gridDataSubTask").data("kendoGrid");
+		if (!grid) return;
+		$("#gridDataSubTask").toggleClass("subtask-has-command", !!$("#gridDataSubTask .btn-subtask-del").length)
+			.toggleClass("subtask-no-command", !$("#gridDataSubTask .btn-subtask-del").length);
+		var labels = $.map(grid.columns || [], function (column) { return $("<div>").html(column.title || "").text().trim(); });   /* 02/12: tiêu đề cột là HTML (nút Thêm) → chỉ lấy chữ, tránh hiện nguyên mã trên thẻ điện thoại */
+		$("#gridDataSubTask .k-grid-content tbody > tr").each(function () {
+			$(this).children("td").each(function (index) {
+				$(this).attr("data-card-label", labels[index] || "");
+			});
+		});
+	}
+	$(function () { setTimeout(function () { initSubTaskCardLabels(); fitSubTaskGridToRows(); }, 0); });
+
+</script>
+
+<div class="">
+	@* 10/12/2026 — việc chính đã chia công việc con: giờ ghi ở đây không tính điểm tích luỹ (chỉ cảnh báo, không chặn) *@
+	<div id="sbViecConCbChiTiet" data-cv="@Model.Id"></div>
+	<script>window.sbViecConCanhBao && sbViecConCanhBao("@Model.Id", document.getElementById("sbViecConCbChiTiet"));</script>
+	<div id="subTaskHoursLimitWarning" class="alert alert-warning py-2 mb-2" role="alert" aria-live="polite" hidden></div>
+	<div class="table-responsive">
+		@(
+				Html.Kendo().Grid<MODELS.DUAN.QUANLICONGVIEC_CHITIET.Requests.PostQuanLiCongViec_ChiTietRequest>()
+				.Name("gridDataSubTask")
+				.HtmlAttributes(new { @class = "table table-hover", style = "background:transparent;" })
+
+				.Columns(columns =>
+				{
+					if (Model.IsEdit)
+					{
+						columns.Command(cmd =>
+						{
+							cmd.Custom("Delete")
+					.Template("<button type='button' class='btn' onclick='gridDataListSubTask_DeleteData(this)'><i class='fa fa-trash'></i></button>");
+						})
+						.Title(subTaskActionHeader)
+						.HeaderHtmlAttributes(new { @class = "subtask-action-header" })
+						.HtmlAttributes(new { @class = "subtask-action-col", style = "text-align:center" })
+						.Width(68);
+					}
+
+					columns.Bound(c => c.TenCongViecCon)
+					.ClientHeaderTemplate(subTaskNameHeader)
+					.HeaderHtmlAttributes(new { @class = "subtask-name-header" })
+					.HtmlAttributes(new { @class = "line-clamp" })
+					.Width(Model.IsEdit ? 340 : 260);
+
+					columns.Bound(c => c.LAT)
+					.Title("Vị trí")
+					.Width(80)
+					.Hidden(true)
+					.Editable("function () { return false; }")
+					.HtmlAttributes(new { style = "text-align:center" })
+					.ClientTemplate("#= window.sbViTri ? sbViTri.nut(data) : '' #");
+
+					columns.Bound(c => c.SoGioCong)
+					.Title("Giờ công")
+					.Width(92)
+					.HtmlAttributes(new { style = "text-align:right!important" });
+
+					columns.Bound(c => c.ClientTrangThaiCongViec)
+					.Title("Trạng thái")
+					.Width(172)
+					.HtmlAttributes(new { style = "text-align:center" })
+					.ClientTemplate("#= renderSubTaskStatusColor(ClientTrangThaiCongViec, data) #");
+
+					@* columns.Bound(c => c.NgayHoanThanh)
+            .Title("Ngày hoàn thành")
+            .Format("{0:dd/MM/yyyy}")
+            .Width(140)
+            .HtmlAttributes(new { style = "text-align:center" }); *@
+					columns.Bound(c => c.NgayHoanThanh)
+					.Title("Hoàn thành")
+					.Width(128)
+					.HtmlAttributes(new { style = "text-align:center" })
+					.ClientTemplate("#= getNgayHoanThanhTemplate(NgayHoanThanh) #");
+
+					// ✅ 4 cột mới dùng EditorTemplateName (MVC)
+					columns.Bound(c => c.Weight)
+					.Title("Độ khó")
+					.Width(118)
+					.HtmlAttributes(new { @class = "col-center" })
+					.EditorTemplateName("WeightEditor")
+					.ClientTemplate("#= stNhan('kho', Weight, getTextByValue(dsWeight, Weight)) #");
+
+					columns.Bound(c => c.Priority)
+					.Title("Ưu tiên")
+					.Width(122)
+					.HtmlAttributes(new { @class = "col-center" })
+					.EditorTemplateName("PriorityEditor")
+					.ClientTemplate("#= stNhan('uu', Priority, getTextByValue(dsPriority, Priority)) #");
+
+					columns.Bound(c => c.ReturnCount)
+					.Title("Trả về")
+					.Width(78)
+					.HtmlAttributes(new { @class = "col-center" })
+					.EditorTemplateName("ReturnCountEditor")
+					.ClientTemplate("#= stNhan('tv', ReturnCount, getTextByValue(dsReturnCount, ReturnCount)) #");
+
+					columns.Bound(c => c.BlockedFlag)
+					.Title("Dừng")
+					.Width(104)
+					.HtmlAttributes(new { @class = "col-center" })
+					.EditorTemplateName("BlockedFlagEditor")
+					.ClientTemplate("#= stNhan('dung', BlockedFlag, getTextByValue(dsBlockedFlag, BlockedFlag)) #");
+
+					columns.Bound(c => c.IsOT)
+					.Title("OT")
+					.Width(56)
+					.HtmlAttributes(new { style = "text-align:center" })
+					.ClientTemplate("<input type='checkbox' #= IsOT ? checked='checked' :'' # disabled='disabled' />");
+
+					columns.Bound(c => c.LyDoOT)
+					.Title("Lý do OT")
+					.HtmlAttributes(new { @class = "textWrapColumn" })
+					.Width(180);
+
+
+				})
+
+				.Editable(ed =>
+				{
+					if (Model.IsEdit)
+					{
+						ed.Mode(GridEditMode.InCell)
+						.DisplayDeleteConfirmation(false);
+					}
+				})
+
+				.Resizable(r => r.Columns(true))
+				.PersistSelection()
+				.Scrollable(s => s.Height("auto"))
+				.Navigatable(true)
+
+				.BindTo(Model.listCongViecChiTiet)
+
+				.DataSource(ds => ds
+				.Ajax()
+				.Batch(true)
+				.Model(m =>
+				{
+					m.Id(x => x.Id);
+					m.Field(x => x.Id).DefaultValue(Guid.Empty);
+
+					m.Field(x => x.CongViecId).DefaultValue(Model?.Id);
+
+					// ✅ default values cho 4 cột mới
+					m.Field(x => x.Weight).DefaultValue(1.0);
+					m.Field(x => x.Priority).DefaultValue(2);
+					m.Field(x => x.ReturnCount).DefaultValue(0);
+					m.Field(x => x.BlockedFlag).DefaultValue(false);
+
+					// Tránh null object khi bind
+					m.Field(x => x.ClientTrangThaiCongViec).DefaultValue(new MODELS.BASE.MODELCombobox());
+				})
+				)
+
+				.Events(e => e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onSubTaskDataBound").Edit("onEditSubTask").Save("onSubTaskSaveComplete"))
+				.NoRecords(n => n.Template("Không có dữ liệu"))
+				)
+	</div>
+	<script>window.SBGoiYDongGio && SBGoiYDongGio.gan();</script>
+	@if (Model.IsEdit && Model.Id != Guid.Empty)
+	{
+		@* ===== BẤM GIỜ (timesheet) trên công việc: kế thừa timesheet sẵn có =====
+		   Dừng → thêm 1 dòng "chi tiết công việc" (SoGioCong = giờ đo được, làm tròn 0,25h, trạng thái Hoàn thành) vào lưới,
+		   lưu cùng công việc theo luồng cũ (Json_ListSubTask) → cộng vào SoGioThucTe → P&L / phân bổ lương theo giờ dự án.
+		   Đồng hồ lưu ở localStorage theo công việc: đóng popup, tải lại trang vẫn chạy tiếp. *@
+		<div class="sb-bamgio" id="sbBamGio" data-cv="@Model.Id" data-ten="@(Model.TenCongViec)">
+			<span class="sb-bamgio-ic"><i class="fas fa-stopwatch"></i></span>
+			<span class="sb-bamgio-tt">Bấm giờ</span>
+			<span class="sb-bamgio-dh" id="sbBamGioDh">00:00:00</span>
+			<input type="text" class="sb-bamgio-nd" id="sbBamGioNd" maxlength="250" placeholder="Nội dung đang làm (ghi vào timesheet)" />
+			<button type="button" class="btn btn-sm btn-primary sb-bamgio-nut" id="sbBamGioNut"><i class="fas fa-play"></i><span>Bắt đầu</span></button>
+			<button type="button" class="btn btn-sm btn-light sb-bamgio-huy" id="sbBamGioHuy" title="Hủy lần bấm giờ này" hidden><i class="fas fa-times"></i></button>
+		</div>
+		<style>
+			.sb-bamgio { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; padding: 6px 8px 6px 10px; border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; background: var(--color-white, #fff); font-size: 13px; }
+			.sb-bamgio-ic { width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; background: var(--primary-color-soft, #eef2ff); color: var(--primary-color, #4a5bd4); flex: 0 0 auto; }
+			.sb-bamgio-tt { font-weight: 600; color: var(--text-title-color, #1f2d3d); }
+			.sb-bamgio-dh { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px; color: var(--text-color, #495057); min-width: 64px; }
+			.sb-bamgio.dang-chay .sb-bamgio-dh { color: var(--primary-color, #4a5bd4); }
+			.sb-bamgio.dang-chay .sb-bamgio-ic { animation: sbBamGioNhip 1.6s ease-in-out infinite; }
+			.sb-bamgio-nd { flex: 1 1 180px; min-width: 0; height: 30px; border: 1px solid var(--border-color, #e5e9ef); border-radius: 7px; padding: 0 9px; font: inherit; font-size: 13px; background: var(--bg-color, #f8f9fb); }
+			.sb-bamgio-nut, .sb-bamgio-huy { height: 30px; display: inline-flex !important; align-items: center; gap: 6px; padding: 0 12px !important; white-space: nowrap; }
+			@@keyframes sbBamGioNhip { 50% { opacity: .45; } }
+			@@media (max-width: 575.98px) { .sb-bamgio-nd { flex-basis: 100%; order: 9; } .sb-bamgio-nut { margin-left: auto; } }
+		</style>
+		<script>
+			(function () {
+				var box = document.getElementById("sbBamGio"); if (!box) return;
+				var cv = box.getAttribute("data-cv"), KHOA = "sbBamGio:" + cv, timer = null;
+				var dh = document.getElementById("sbBamGioDh"), nut = document.getElementById("sbBamGioNut"), huy = document.getElementById("sbBamGioHuy"), nd = document.getElementById("sbBamGioNd");
+				function doc() { try { return JSON.parse(localStorage.getItem(KHOA) || "null"); } catch (e) { return null; } }
+				function ghi(v) { try { v ? localStorage.setItem(KHOA, JSON.stringify(v)) : localStorage.removeItem(KHOA); } catch (e) { } }
+				function hh(n) { return (n < 10 ? "0" : "") + n; }
+				function ve() {
+					var st = doc(), giay = st ? Math.max(0, Math.floor((Date.now() - st.bd) / 1000)) : 0;
+					dh.textContent = hh(Math.floor(giay / 3600)) + ":" + hh(Math.floor(giay % 3600 / 60)) + ":" + hh(giay % 60);
+					box.classList.toggle("dang-chay", !!st); huy.hidden = !st;
+					nut.innerHTML = st ? '<i class="fas fa-stop"></i><span>Dừng & ghi giờ</span>' : '<i class="fas fa-play"></i><span>Bắt đầu</span>';
+					nut.classList.toggle("btn-danger", !!st); nut.classList.toggle("btn-primary", !st);
+				}
+				function chay() { clearInterval(timer); if (doc()) timer = setInterval(ve, 1000); ve(); }
+				var cu = doc(); if (cu && cu.nd) nd.value = cu.nd;
+				nd.addEventListener("input", function () { var st = doc(); if (st) { st.nd = nd.value; ghi(st); } });
+				huy.addEventListener("click", function () { if (!confirm("Hủy lần bấm giờ này? Thời gian đã chạy sẽ không được ghi.")) return; ghi(null); chay(); });
+				nut.addEventListener("click", function () {
+					var st = doc();
+					if (!st) { ghi({ bd: Date.now(), nd: nd.value }); chay(); return; }
+					var grid = $("#gridDataSubTask").data("kendoGrid"); if (!grid) return;
+					var gio = Math.round((Date.now() - st.bd) / 36e5 * 4) / 4;   // làm tròn 0,25h (15 phút)
+					if (gio < 0.25) { if (!confirm("Mới chạy dưới 8 phút — vẫn ghi 0,25 giờ?")) return; gio = 0.25; }
+					var bd = new Date(st.bd), kt = new Date(), f = function (d) { return hh(d.getHours()) + ":" + hh(d.getMinutes()); };
+					var ten = $.trim(nd.value) || ("Làm việc " + f(bd) + "–" + f(kt) + " " + hh(kt.getDate()) + "/" + hh(kt.getMonth() + 1));
+					grid.dataSource.add({ Id: "00000000-0000-0000-0000-000000000000", CongViecId: cv, TenCongViecCon: ten, SoGioCong: gio, NgayHoanThanh: kt,
+						ClientTrangThaiCongViec: { Value: 6, Text: "Hoàn thành" }, IsOT: false, Weight: 1, Priority: 2, ReturnCount: 0, BlockedFlag: false });
+					ghi(null); nd.value = ""; chay();
+					if (typeof updateSubTaskSummary === "function") setTimeout(updateSubTaskSummary, 0);
+					if (typeof calculateTongThoiGianThucHien === "function") setTimeout(calculateTongThoiGianThucHien, 0);
+					var thongBao = "Đã thêm " + String(gio).replace(".", ",") + " giờ vào chi tiết công việc. Bấm Lưu công việc để ghi nhận.";
+					if (window.Swal && Swal.fire) Swal.fire({ toast: true, position: "top-end", icon: "success", title: thongBao, timer: 3500, showConfirmButton: false }); else alert(thongBao);
+				});
+				chay();
+			})();
+		</script>
+	}
+	@* PopupDetail tự đặt khối thống kê này ở đầu popup (ViewData["ThongKeChiTietONgoai"]); các màn hình khác vẫn hiện tại đây *@
+	@if (!true.Equals(ViewData["ThongKeChiTietONgoai"]))
+	{
+	<div class="subtask-summary" aria-label="Thống kê chi tiết công việc">
+		<div class="subtask-summary-item is-total">
+			<span class="subtask-summary-label"><i class="fas fa-layer-group"></i>Tổng đầu việc</span>
+			<strong id="subTaskSummaryTotal" class="subtask-summary-value">0</strong>
+		</div>
+		<div class="subtask-summary-item is-hours">
+			<span class="subtask-summary-label"><i class="far fa-clock"></i>Tổng giờ công</span>
+			<strong id="subTaskSummaryHours" class="subtask-summary-value">0h</strong>
+		</div>
+		<div class="subtask-summary-item is-done">
+			<span class="subtask-summary-label"><i class="fas fa-check-circle"></i>Hoàn thành</span>
+			<strong id="subTaskSummaryDone" class="subtask-summary-value">0</strong>
+		</div>
+		<div class="subtask-summary-item is-progress">
+			<span class="subtask-summary-label"><i class="fas fa-chart-line"></i>Tiến độ</span>
+			<strong id="subTaskSummaryProgress" class="subtask-summary-value">0%</strong>
+		</div>
+		<div class="subtask-summary-item is-ot">
+			<span class="subtask-summary-label"><i class="fas fa-business-time"></i>Giờ OT</span>
+			<strong id="subTaskSummaryOT" class="subtask-summary-value">0h</strong>
+		</div>
+		<div class="subtask-summary-item is-blocked">
+			<span class="subtask-summary-label"><i class="fas fa-ban"></i>Đang bị dừng</span>
+			<strong id="subTaskSummaryBlocked" class="subtask-summary-value">0</strong>
+		</div>
+	</div>
+	<section class="subtask-plan-progress" aria-label="Kế hoạch và tiến độ công việc chính">
+		<div class="subtask-plan-progress-heading">
+			<i class="fas fa-calendar-alt" aria-hidden="true"></i><strong>Kế hoạch &amp; tiến độ</strong>
+			<span class="st-plan-hours"><i class="far fa-clock" aria-hidden="true"></i><span>Giờ công dự kiến</span><strong>@(string.IsNullOrWhiteSpace(Convert.ToString(Model.GioCongDuKien)) ? "Chưa có dữ liệu" : string.Format("{0:0.##} giờ", Model.GioCongDuKien))</strong></span>
+		</div>
+		<section id="subtaskTimeProgress" class="st-time-panel" aria-label="Tiến độ thời gian công việc chi tiết"></section>
+	</section>
+	}
+	<div class="subtask-meta-panel mt-3">
+		<div class="subtask-meta-heading">
+			<span class="subtask-meta-icon"><i class="far fa-calendar-check"></i></span>
+			<div><h6>Tiến độ thực tế</h6><small id="subTaskSummaryRemaining">0 chưa hoàn thành</small></div>
+		</div>
+		<div class="row">
+			<div class="col-md-6">
+				<div class="form-group">
+					<label>Thời gian thực tế từ ngày</label>
+					@(Html.Kendo().DatePicker()
+										.Name("ThucTeTuNgay").Value(Model.ThucTeTuNgay ?? Model.DuKienTuNgay)
+										.Popup(p => p.AppendTo("#frmQuanLyCongViec"))
+										.Format("dd/MM/yyyy")
+										.HtmlAttributes(new { @class = "form-control", @style = "width:100%;", data_original_datetime = Model.ThucTeTuNgay?.ToString("yyyy-MM-ddTHH:mm:ss.fffffff") ?? "" }))
+																																														 				</div>
+																																														 			</div>
+																																														 			<div class="col-md-6">
+																																														 				<div class="form-group">
+																																														 					<label>Thời gian thực tế đến ngày</label>
+					@(Html.Kendo().DatePicker()
+										.Name("ThucTeDenNgay").Value(Model.ThucTeDenNgay ?? Model.DuKienDenNgay)
+										.Popup(p => p.AppendTo("#frmQuanLyCongViec"))
+										.Format("dd/MM/yyyy")
+										.HtmlAttributes(new { @class = "form-control", @style = "width:100%;", data_original_datetime = Model.ThucTeDenNgay?.ToString("yyyy-MM-ddTHH:mm:ss.fffffff") ?? "" }))
+																																														  				</div>
+																																														  			</div>
+																																														  		</div>
+																																														  		<div class="row">
+																																														  			<div class="col-md-4">
+																																														  				<div class="form-group">
+																																														  					<label class="text-danger">Số giờ thực tế (giờ)</label>
+					@(Html.Kendo().NumericTextBoxFor(m => m.SoGioThucTe).Min(0)
+										.HtmlAttributes(new { @class = "form-control", @style = "width:100%;", @readonly = true })
+										.Events(e => e.Change("calculateTongThoiGianThucHien"))
+										)
+				</div>
+			</div>
+			<div class="col-md-4">
+				<div class="form-group">
+					<label>Tiến độ (%)</label>
+					@(Html.Kendo().NumericTextBoxFor(m => m.TienDo).Min(0).Max(100)
+										.HtmlAttributes(new { @class = "form-control", @style = "width:100%;" }))
+																							 				</div>
+																							 			</div>
+																							 			<div class="col-md-4">
+																							 				<div class="form-group">
+																							 					<label class="text-danger">Tổng thời gian thực hiện (giờ)</label>
+					@(Html.Kendo().NumericTextBoxFor(m => m.TongThoiGianThucHien)
+										.Min(0)
+										.HtmlAttributes(new { @class = "form-control", @style = "width:100%;", @readonly = true }))
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script>
+	function fitSubTaskGridToRows() {
+		var $grid = $("#gridDataSubTask");
+		if (!$grid.length || !$grid.is(":visible")) return;
+		$grid.closest(".subtask-wrap").css({height:"auto", minHeight:0, maxHeight:"none"});
+		$grid.css({height:"auto", minHeight:0, maxHeight:"none", flex:"0 0 auto"});
+		$grid.children(".k-grid-content").css({height:"auto", minHeight:0, maxHeight:"none", flex:"0 0 auto"});
+	}
+
+	$(function () {
+		var $grid = $("#gridDataSubTask"), grid = $grid.data("kendoGrid");
+		if (!grid) return;
+		var frame;
+		function scheduleFit() {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(function () {
+				if (!$grid[0].isConnected) return;
+				fitSubTaskGridToRows();
+			});
+		}
+		grid.dataSource.bind("change", scheduleFit);
+		grid.bind("edit", scheduleFit);
+		grid.bind("save", scheduleFit);
+		grid.bind("cancel", scheduleFit);
+		grid.bind("columnResize", scheduleFit);
+		$(window).off("resize.subtaskNaturalHeight").on("resize.subtaskNaturalHeight", scheduleFit);
+		$(document).off("shown.bs.tab.subtaskNaturalHeight").on("shown.bs.tab.subtaskNaturalHeight", "[data-toggle='tab']", scheduleFit);
+		scheduleFit();
+	});
+</script>
+
+
+<script>
+	(function () {
+		var frame;
+		function date(value) {
+			if (!value) return null;
+			var match = /^\/Date\((-?\d+)/.exec(String(value));
+			var parsed = value instanceof Date ? value : match ? new Date(Number(match[1])) : kendo.parseDate(value, ['dd/MM/yyyy HH:mm', 'dd/MM/yyyy', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd']) || kendo.parseDate(value);
+			return parsed && !isNaN(parsed.getTime()) ? parsed : null;
+		}
+		function inputDate(name) {
+			var $input = $('#frmQuanLyCongViec').find('[name="' + name + '"]').first();
+			if (!$input.length) $input = $('[name="' + name + '"]').first();
+			var widget = $input.data('kendoDatePicker') || $input.data('kendoDateTimePicker');
+			return date(widget ? widget.value() : $input.val());
+		}
+		function day(value) { return new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime(); }
+		function encode(value) { return kendo.htmlEncode(String(value == null ? '' : value)); }
+		function render() {
+			var grid = $('#gridDataSubTask').data('kendoGrid');
+			if (!grid) return;
+			var $panel = $('#subtaskTimeProgress');
+			if (!$panel.length) return;
+			var plannedStart = inputDate('DuKienTuNgay') || date(@Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.DuKienTuNgay)));
+			var plannedEnd = inputDate('DuKienDenNgay') || date(@Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.DuKienDenNgay)));
+			if (!plannedStart || !plannedEnd || day(plannedEnd) < day(plannedStart)) {
+				$panel.html('<strong>Tiến độ thời gian</strong><p>Vui lòng chọn khoảng ngày dự kiến hợp lệ để hiển thị các mốc.</p>'); return;
+			}
+			var start = inputDate('ThucTeTuNgay') || plannedStart;
+			var end = inputDate('ThucTeDenNgay') || plannedEnd;
+			var rows = Array.prototype.slice.call(grid.dataSource.data());
+			// Compare calendar dates only. UTC date keys avoid daylight-saving offsets.
+			function timeKey(value) { return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()); }
+			var first = day(plannedStart), last = day(plannedEnd);
+			// Keep the planned range fixed, even when actual/detail dates fall outside it.
+			var scaleStart = timeKey(plannedStart), scaleEnd = timeKey(plannedEnd), span = scaleEnd - scaleStart;
+			function position(value) {
+				var key = timeKey(value);
+				return span ? Math.max(0, Math.min(100, (key - scaleStart) / span * 100)) : key < scaleStart ? 0 : key > scaleEnd ? 100 : 50;
+			}
+			var now = new Date(), elapsed = span ? position(now) : timeKey(now) < scaleStart ? 0 : 100;
+			var count = 0, missing = 0;
+			var chartWidth = Math.max(300, $panel.width() - 40);
+			var markerLanes = [[position(start) / 100 * chartWidth, position(end) / 100 * chartWidth, position(now) / 100 * chartWidth]];
+			function markerLane(percent) {
+				var px = percent / 100 * chartWidth;
+				for (var lane = 0; ; lane++) {
+					var occupied = markerLanes[lane] || (markerLanes[lane] = []);
+					if (occupied.every(function (other) { return Math.abs(other - px) >= 26; })) {
+						occupied.push(px); return lane;
+					}
+				}
+			}
+			var html = '';
+			html += '<div class="st-time-scroll"><div class="st-time-chart"><div class="st-time-axis"><span style="width:' + elapsed + '%"></span></div>';
+			/* 02/12: mốc trùng/sát nhau GỘP thành 1 huy hiệu có số (không chồng dọc nhiều tầng làm cao thanh); sát mốc bắt đầu/kết thúc/hôm nay → dịch ngang */
+			var moc = [];
+			rows.forEach(function (row, index) {
+				var finish = date(row.NgayHoanThanh);
+				if (!finish) { missing++; return; }
+				count++;
+				var x = position(finish);
+				var status = row.ClientTrangThaiCongViec || {};
+				var done = typeof isSubTaskCompleted === 'function' ? isSubTaskCompleted(row) : Number(status.Value != null ? status.Value : row.TrangThaiId) === 6;
+				var outside = day(finish) > last ? ' · Sau ngày dự kiến kết thúc' : day(finish) < first ? ' · Trước ngày dự kiến bắt đầu' : '';
+				var tooltip = (index + 1) + '. ' + (row.TenCongViecCon || '') + '\nNgày hoàn thành: ' + kendo.toString(finish,'dd/MM/yyyy HH:mm') + '\nTrạng thái: ' + (status.Text || (done ? 'Hoàn thành' : 'Chưa hoàn thành')) + outside;
+				moc.push({ x: x, px: x / 100 * chartWidth, loai: outside ? 'is-outside' : done ? 'is-done' : 'is-open', tip: tooltip, uid: row.uid || '' });
+			});
+			moc.sort(function (m, n) { return m.px - n.px; });
+			var cum = [];
+			moc.forEach(function (m) { var c = cum[cum.length - 1]; if (c && m.px - c.ds[c.ds.length - 1].px < 26) c.ds.push(m); else cum.push({ ds: [m] }); });
+			var giu = markerLanes[0];
+			cum.forEach(function (c) {
+				var ds = c.ds, x = ds.reduce(function (t, m) { return t + m.x; }, 0) / ds.length, px = x / 100 * chartWidth;
+				var loai = ds.some(function (m) { return m.loai === 'is-outside'; }) ? 'is-outside' : ds.every(function (m) { return m.loai === 'is-done'; }) ? 'is-done' : 'is-open';
+				var lech = 0; giu.forEach(function (g) {
+					if (Math.abs(g - px) >= 26) return;
+					var moi = g >= px ? g - 26 : g + 26;            /* đặt sát bên cạnh mốc cố định */
+					if (moi < 0 || moi > chartWidth) moi = g >= px ? g + 26 : g - 26;   /* tràn mép → sang bên kia */
+					lech = Math.max(0, Math.min(chartWidth, moi)) - px;
+				});
+				var tip = ds.length > 1 ? ds.length + ' mốc:\n\n' + ds.map(function (m) { return m.tip; }).join('\n\n') : ds[0].tip;
+				var noi = ds.length > 1 ? '<b class="st-mk-so">' + ds.length + '</b>' : '<i class="fas ' + (loai === 'is-outside' ? 'fa-exclamation' : loai === 'is-done' ? 'fa-check' : 'fa-tasks') + '" aria-hidden="true"></i>';
+				html += '<button type="button" class="st-time-point st-time-mark ' + loai + (ds.length > 1 ? ' is-cum' : '') + '" style="left:calc(' + x + '% + ' + lech + 'px);top:4px" data-tip="' + encode(tip) + '" aria-label="' + encode(tip) + '" data-row-uid="' + encode(ds[0].uid) + '">' + noi + '</button>';
+			});
+			markerLanes.length = 1;
+			function plannedMarker(value, label, type) {
+				if (!value) return '';
+				var x = position(value);
+				var outside = '';
+				var format = 'dd/MM/yyyy';
+				var text = label + ': ' + kendo.toString(value, format);
+				return '<div class="st-time-plan-item st-time-plan-' + type + (x > 80 || (type === 'start' && x >= 20) ? ' is-right' : '') + '" style="left:' + x + '%"><button type="button" class="st-time-point st-time-plan-icon" data-tip="' + encode(text + outside) + '" aria-label="' + encode(text + outside) + '"><i class="fas ' + (type === 'start' ? 'fa-calendar-plus' : 'fa-flag-checkered') + '" aria-hidden="true"></i></button><span>' + encode(label) + '<small>' + encode(kendo.toString(value, format)) + '</small></span></div>';
+			}
+			html += plannedMarker(plannedStart, 'Dự kiến bắt đầu', 'start');
+			html += plannedMarker(plannedEnd, 'Dự kiến kết thúc', 'end');
+			html += '<button type="button" class="st-time-point st-time-now-icon" style="left:' + position(now) + '%" data-tip="Hôm nay: ' + encode(kendo.toString(now,'dd/MM/yyyy')) + '" aria-label="Hôm nay: ' + encode(kendo.toString(now,'dd/MM/yyyy')) + '"><i class="far fa-clock" aria-hidden="true"></i></button>';
+			function actualMarker(value, label, type) {
+				var x = position(value), format = 'dd/MM/yyyy';
+				var key = timeKey(value);
+				var outside = key < scaleStart ? ' · Trước khoảng dự kiến' : key > scaleEnd ? ' · Sau khoảng dự kiến' : '';
+				var text = label + ': ' + kendo.toString(value, format) + outside;
+				var closeLabels = Math.abs(position(start) - position(end)) < 20 && x >= 15 && x <= 85;
+				return '<div class="st-time-actual-label is-' + type + (x < 15 ? ' at-left' : x > 85 ? ' at-right' : '') + (closeLabels ? ' split-label' : '') + '" style="left:' + x + '%">' + encode(label) + '<small>' + encode(kendo.toString(value, format)) + '</small></div><button type="button" class="st-time-point st-time-edge is-' + type + '" style="left:' + x + '%" data-tip="' + encode(text) + '" aria-label="' + encode(text) + '"><i class="fas ' + (type === 'start' ? 'fa-play' : 'fa-flag') + '" aria-hidden="true"></i></button>';
+			}
+			html += actualMarker(start, 'Thực tế bắt đầu', 'start') + actualMarker(end, 'Thực tế kết thúc', 'end') + '</div></div>';
+			if (missing) html += '<p class="st-time-note">' + missing + ' chi tiết chưa có ngày hoàn thành nên chưa đặt mốc.</p>';
+			if (Number(grid.dataSource.total()) > rows.length) html += '<p class="st-time-note">Chưa tải đủ dữ liệu: thanh đang hiển thị ' + rows.length + '/' + grid.dataSource.total() + ' chi tiết.</p>';
+			$('.st-time-hover-tip').remove();
+			/* 01/12/2026 — Bản gọn: ngày dự kiến / thực tế / tình trạng đưa lên 1 dòng chip cạnh tiêu đề; thanh thời gian chỉ còn
+			   trục mảnh + biểu tượng mốc (chi tiết ngày xem khi rê chuột). Trước đây nhãn ngày trên/dưới trục chiếm ~200px. */
+			// 03/12/2026: ngày GỌN — bỏ năm nếu là năm hiện tại (đủ ngày vẫn có trong chú thích khi rê chuột)
+			var fmt = function (v) { return v && v.getFullYear && v.getFullYear() === new Date().getFullYear() ? kendo.toString(v, 'dd/MM') : kendo.toString(v, 'dd/MM/yy'); };
+			var fmtDu = function (v) { return kendo.toString(v, 'dd/MM/yyyy'); };
+			var soNgay = function (a, b) { return Math.round((timeKey(b) - timeKey(a)) / 864e5); };
+			var coTT = !!(inputDate('ThucTeTuNgay') || inputDate('ThucTeDenNgay'));
+			var xong = !!inputDate('ThucTeDenNgay');
+			var tinh = '', tone = 'info';
+			if (xong) { var tre = soNgay(plannedEnd, end); tinh = tre > 0 ? 'Trễ ' + tre + ' ngày' : 'Đúng hạn'; tone = tre > 0 ? 'warn' : 'ok'; }
+			else { var con = soNgay(now, plannedEnd); tinh = con < 0 ? 'Quá hạn ' + (-con) + ' ngày' : con === 0 ? 'Hạn hôm nay' : 'Còn ' + con + ' ngày'; tone = con < 0 ? 'bad' : con <= 1 ? 'warn' : 'info'; }
+			// 03/12/2026: chip GỌN — nhãn «Dự kiến / Thực tế» chuyển vào chú thích (title), icon phân biệt; tình trạng hạn = chấm màu
+			var chip = function (icon, nhan, giaTri, extra, chuThich) { return '<span class="st-chip' + (extra || '') + '"' + (chuThich ? ' title="' + encode(chuThich) + '"' : '') + '><i class="' + icon + '" aria-hidden="true"></i>' + (nhan ? '<span>' + encode(nhan) + '</span>' : '') + '<b>' + encode(giaTri) + '</b></span>'; };
+			var tomTat = chip('far fa-calendar', '', fmt(plannedStart) + ' → ' + fmt(plannedEnd) + ' · ' + (soNgay(plannedStart, plannedEnd) + 1) + ' ngày', ' is-kh',
+					'Dự kiến: ' + fmtDu(plannedStart) + ' → ' + fmtDu(plannedEnd) + ' (' + (soNgay(plannedStart, plannedEnd) + 1) + ' ngày)')
+				+ chip('fas fa-play', '', coTT ? fmt(start) + ' → ' + (xong ? fmt(end) : 'đang làm') : 'chưa bắt đầu', ' is-tt',
+					'Thực tế: ' + (coTT ? fmtDu(start) + ' → ' + (xong ? fmtDu(end) : 'đang làm') : 'chưa bắt đầu'))
+				+ chip('fas fa-circle', '', tinh, ' is-tinh is-' + tone, 'Tình trạng so với hạn dự kiến');
+			var $khung = $panel.closest('.subtask-plan-progress'), $dau = $khung.find('.subtask-plan-progress-heading').first();
+			if ($dau.length) { $dau.find('.st-time-tomtat').remove(); $dau.find('.st-plan-hours').before('<span class="st-time-tomtat">' + tomTat + '</span>'); }
+			else html = '<div class="st-time-tomtat">' + tomTat + '</div>' + html;
+			$panel.addClass('st-gon');
+			var extraHeight = Math.max(0, markerLanes.length - 1) * 24;
+			$panel.html(html).find('.st-time-chart').css({ height: (30 + extraHeight) + 'px', minWidth: chartWidth + 'px' });
+			$panel.off('.stTip').on('mouseenter.stTip focusin.stTip', '.st-time-point', function () {
+				$('.st-time-hover-tip').remove();
+				var $tip = $('<div class="st-time-hover-tip" role="tooltip" id="stTimelineTooltip"></div>').text($(this).attr('data-tip') || '').appendTo(document.body);
+				$(this).attr('aria-describedby', 'stTimelineTooltip');
+				var rect = this.getBoundingClientRect(), width = $tip.outerWidth(), height = $tip.outerHeight();
+				$tip.css({ left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2)), top: rect.top > height + 12 ? rect.top - height - 9 : Math.min(window.innerHeight - height - 8, rect.bottom + 9) });
+			}).on('mouseleave.stTip focusout.stTip', '.st-time-point', function () { $(this).removeAttr('aria-describedby'); $('.st-time-hover-tip').remove(); });
+			$(window).off('resize.stTip').on('resize.stTip', function () { $('.st-time-hover-tip').remove(); });
+			$panel.off('click.stTime').on('click.stTime', '.st-time-mark', function () {
+				var uid = $(this).attr('data-row-uid');
+				var $row = grid.tbody.children('tr').filter(function () { return $(this).attr('data-uid') === uid; }).first();
+				if ($row.length) { $row[0].scrollIntoView({block:'nearest',behavior:'smooth'}); $row.addClass('st-time-highlight'); setTimeout(function () { $row.removeClass('st-time-highlight'); }, 1800); }
+			});
+		}
+		function schedule() { cancelAnimationFrame(frame); frame = requestAnimationFrame(render); }
+		$(window).off('resize.stTimelineLayout').on('resize.stTimelineLayout', schedule);
+		$(function () {
+			var grid = $('#gridDataSubTask').data('kendoGrid'); if (!grid) return;
+			grid.bind('dataBound',schedule); grid.dataSource.bind('change',schedule); grid.bind('save',schedule); grid.bind('cancel',schedule);
+			['ThucTeTuNgay','ThucTeDenNgay','DuKienTuNgay','DuKienDenNgay'].forEach(function (name) {
+				var $input = $('[name="'+name+'"]').first(), widget = $input.data('kendoDatePicker') || $input.data('kendoDateTimePicker');
+				if (widget) widget.bind('change',schedule); $input.off('change.stTimeline').on('change.stTimeline',schedule);
+			});
+			$(document).off('shown.bs.tab.stTimeline').on('shown.bs.tab.stTimeline','[data-toggle="tab"]',schedule);
+			schedule();
+		});
+	})();
+
+</script>
+

@@ -1,0 +1,136 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "OKR · Mục tiêu";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — OKR (Base Goal, MISA AMIS, 1Office, ClickUp Goals): mục tiêu theo cây Công ty → Phòng ban → Cá nhân (HT_OKR_MUCTIEU),
+    // kết quả then chốt (HT_OKR_KETQUA) đo bằng số hoặc tự tính theo tỷ lệ công việc gắn NHÃN đã hoàn thành (nối với QLCV qua sb-congviec-morong.js).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">OKR · Mục tiêu<span class="kt-sub">Mục tiêu công ty → phòng ban → cá nhân; kết quả then chốt đo bằng số hoặc theo công việc gắn nhãn</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <label class="kt-tlabel">Kỳ</label>
+                    <input id="okKy" class="kt-input" style="width:120px" list="okKyDs" />
+                    <datalist id="okKyDs"></datalist>
+                    <div class="kt-spacer"></div>
+                    <button type="button" class="kt-btn kt-btn-primary" id="okThem"><i class="fas fa-bullseye"></i> Thêm mục tiêu</button>
+                </div>
+                <div id="okCay"></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <style>
+        .ok-mt { border: 1px solid var(--border-color, #e5e9ef); border-radius: 12px; padding: 14px 16px; margin-bottom: 13px; background: var(--bg-card, #fff); }
+        .ok-con { margin-left: 28px; border-left: 2px dashed var(--border-color-second, #d5deeb); padding-left: 13px; }
+        .ok-dau { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .ok-cap { font-size: .72rem; font-weight: 700; border-radius: 9px; padding: 2px 8px; color: #fff; }
+        .ok-cap.CONGTY { background: #7b1fa2; } .ok-cap.PHONGBAN { background: var(--primary-color, #3166B3); } .ok-cap.CANHAN { background: #00838f; }
+        .ok-dau b { font-size: 1rem; flex: 1; min-width: 200px; }
+        .ok-pt { font-weight: 700; min-width: 52px; text-align: right; }
+        .ok-thanh { height: 8px; background: #eef1f5; border-radius: 4px; overflow: hidden; margin: 8px 0; } .ok-thanh i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary-color, #3166B3), var(--success-color, #1e8e3e)); }
+        .ok-kr { display: grid; grid-template-columns: 1fr 160px 70px 90px; gap: 6px 13px; align-items: center; font-size: .88rem; padding: 6px 0; border-top: 1px dashed var(--border-color, #eef1f5); }
+        .ok-kr .ok-thanh { margin: 0; height: 6px; }
+        .ok-act button { border: 0; background: transparent; color: var(--primary-color, #3166B3); padding: 2px 6px; min-height: 0 !important; cursor: pointer; }
+        .ok-form label { font-size: .85rem; color: var(--text-muted, #6b778c); margin-bottom: 4px; } .ok-form .form-row > div { margin-bottom: 13px; }
+    </style>
+    <script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var CAP = { CONGTY: 'Công ty', PHONGBAN: 'Phòng ban', CANHAN: 'Cá nhân' }, MT = [], nam = new Date().getFullYear(), q = Math.floor(new Date().getMonth() / 3) + 1;
+            function api(id, o) {
+                return fetch('/QuanLyCongViec/MoRongApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                    .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+            }
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+            function so(v) { return kendo.toString(Number(v || 0), 'n0'); }
+            $('#okKy').val(nam + '-Q' + q);
+            $('#okKyDs').html([nam, nam + '-Q1', nam + '-Q2', nam + '-Q3', nam + '-Q4', nam + 1, (nam + 1) + '-Q1'].map(function (k) { return '<option value="' + k + '">'; }).join(''));
+            function veMt(m, cap) {
+                var con = MT.filter(function (x) { return String(x.ChaId || '') === String(m.Id); });
+                return '<div class="ok-mt" data-id="' + m.Id + '"><div class="ok-dau"><span class="ok-cap ' + m.CapDo + '">' + CAP[m.CapDo] + '</span><b>' + esc(m.TieuDe) + '</b>' +
+                    '<small class="text-muted">' + esc(m.NguoiPhuTrach || '') + '</small><span class="ok-pt">' + m.TienDo + '%</span>' +
+                    '<span class="ok-act"><button class="ok-kr-them" title="Thêm kết quả then chốt"><i class="fas fa-plus"></i> KR</button><button class="ok-con-them" title="Thêm mục tiêu con"><i class="fas fa-sitemap"></i></button>' +
+                    '<button class="ok-sua" title="Sửa"><i class="fas fa-pen"></i></button><button class="ok-xoa" title="Xoá" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i></button>' + SBHD.nut('OKR', m.Id, m.TieuDe, '/QuanLyCongViec/Okr') + '</span></div>' +
+                    '<div class="ok-thanh"><i style="width:' + m.TienDo + '%"></i></div>' + (m.MoTa ? '<small class="text-muted">' + esc(m.MoTa) + '</small>' : '') +
+                    (m.KetQua || []).map(function (k) {
+                        var moTa = k.CachDo === 'CONGVIEC' ? (k.SoViecXong + '/' + k.SoViec + ' việc nhãn «' + esc(k.TenNhan || '') + '»') : (so(k.GiaTriHienTai) + ' / ' + so(k.GiaTriDich) + ' ' + esc(k.DonVi || ''));
+                        return '<div class="ok-kr" data-kr="' + k.Id + '"><div>🎯 ' + esc(k.TieuDe) + (k.TrongSo != 1 ? ' <small class="text-muted">×' + k.TrongSo + '</small>' : '') + '</div><div><small>' + moTa + '</small><div class="ok-thanh"><i style="width:' + k.TienDo + '%"></i></div></div><b>' + k.TienDo + '%</b>' +
+                            '<span class="ok-act">' + (k.CachDo === 'SO' ? '<button class="ok-kr-cn" title="Cập nhật số"><i class="fas fa-sync-alt"></i></button>' : '') + '<button class="ok-kr-sua" title="Sửa"><i class="fas fa-pen"></i></button><button class="ok-kr-xoa" title="Xoá" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-times"></i></button></span></div>';
+                    }).join('') +
+                    (con.length ? '<div class="ok-con">' + con.map(function (c) { return veMt(c); }).join('') + '</div>' : '') + '</div>';
+            }
+            function nap() {
+                api('okr', { Ky: $('#okKy').val() }).then(function (d) {
+                    MT = d.MucTieu || [];
+                    var goc = MT.filter(function (m) { return !m.ChaId || !MT.some(function (x) { return String(x.Id) === String(m.ChaId); }); });
+                    $('#okCay').html(goc.length ? goc.map(function (m) { return veMt(m); }).join('') : '<div class="text-muted p-3">Kỳ này chưa có mục tiêu. Bấm «Thêm mục tiêu» để bắt đầu.</div>');
+                }).catch(function (e) { alert(e.message); });
+            }
+            function tim(id) { var r = null; MT.forEach(function (m) { if (String(m.Id) === String(id)) r = m; }); return r; }
+            function timKr(id) { var r = null; MT.forEach(function (m) { (m.KetQua || []).forEach(function (k) { if (String(k.Id) === String(id)) r = k; }); }); return r; }
+            function cuaSo(td, html, luu) {
+                var $w = $('<div class="ok-form"></div>').html(html + '<div class="text-right"><button type="button" class="kt-btn kt-btn-primary f-luu"><i class="fas fa-save"></i> Lưu</button></div>').appendTo('body');
+                var w = $w.kendoWindow({ title: td, modal: true, width: 620, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow');
+                w.center().open(); $w.on('click', '.f-luu', function () { luu($w).then(function () { w.close(); nap(); }).catch(function (e) { alert(e.message); }); }); return $w;
+            }
+            function nguoi($s, id) { SBHD.api('nguoi-dung', {}).then(function (nd) { $s.html('<option value="">— tôi —</option>' + nd.map(function (u) { return '<option value="' + u.Id + '"' + (String(id || '') === String(u.Id) ? ' selected' : '') + '>' + esc(u.HoTen || u.UserName) + '</option>'; }).join('')); }); }
+            function moMt(m, cha) {
+                m = m || {};
+                var $w = cuaSo(m.Id ? 'Sửa mục tiêu' : 'Thêm mục tiêu',
+                    '<div class="form-row"><div class="col-md-4"><label>Cấp</label><select class="form-control f-cap">' + Object.keys(CAP).map(function (k) { return '<option value="' + k + '"' + ((m.CapDo || (cha ? (cha.CapDo === 'CONGTY' ? 'PHONGBAN' : 'CANHAN') : 'CANHAN')) === k ? ' selected' : '') + '>' + CAP[k] + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-8"><label>Thuộc mục tiêu</label><select class="form-control f-cha"><option value="">— không —</option>' + MT.filter(function (x) { return String(x.Id) !== String(m.Id || ''); }).map(function (x) { return '<option value="' + x.Id + '"' + (String((cha && cha.Id) || m.ChaId || '') === String(x.Id) ? ' selected' : '') + '>' + CAP[x.CapDo] + ': ' + esc(x.TieuDe) + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-12"><label>Mục tiêu *</label><input class="form-control f-td" maxlength="500" value="' + esc(m.TieuDe || '') + '" placeholder="VD: Tăng doanh thu dịch vụ phần mềm 30%"></div>' +
+                    '<div class="col-12"><label>Mô tả</label><textarea class="form-control f-mt" rows="2">' + esc(m.MoTa || '') + '</textarea></div>' +
+                    '<div class="col-md-6"><label>Phụ trách</label><select class="form-control f-pt"></select></div><div class="col-md-6"><label>Kỳ</label><input class="form-control f-ky" value="' + esc(m.Ky || $('#okKy').val()) + '" list="okKyDs"></div></div>',
+                    function ($f) { return api('okr-muctieu-luu', { Id: m.Id || null, CapDo: $f.find('.f-cap').val(), ChaId: $f.find('.f-cha').val() || null, TieuDe: $f.find('.f-td').val(), MoTa: $f.find('.f-mt').val(), NguoiPhuTrachId: $f.find('.f-pt').val() || null, Ky: $f.find('.f-ky').val() }); });
+                nguoi($w.find('.f-pt'), m.NguoiPhuTrachId);
+            }
+            function moKr(mtId, k) {
+                k = k || { CachDo: 'SO', GiaTriDau: 0, GiaTriDich: 100, GiaTriHienTai: 0, TrongSo: 1 };
+                var $w = cuaSo(k.Id ? 'Sửa kết quả then chốt' : 'Thêm kết quả then chốt',
+                    '<div class="form-row"><div class="col-12"><label>Kết quả then chốt *</label><input class="form-control f-td" maxlength="500" value="' + esc(k.TieuDe || '') + '" placeholder="VD: Ký 5 hợp đồng thuê bao mới"></div>' +
+                    '<div class="col-md-6"><label>Cách đo</label><select class="form-control f-c"><option value="SO">Nhập số</option><option value="CONGVIEC"' + (k.CachDo === 'CONGVIEC' ? ' selected' : '') + '>Theo công việc gắn nhãn</option></select></div>' +
+                    '<div class="col-md-6"><label>Trọng số</label><input type="number" min="0.1" step="0.1" class="form-control f-ts" value="' + (k.TrongSo || 1) + '"></div>' +
+                    '<div class="col-md-3 o-so"><label>Ban đầu</label><input type="number" class="form-control f-dau" value="' + (k.GiaTriDau || 0) + '"></div><div class="col-md-3 o-so"><label>Đích</label><input type="number" class="form-control f-dich" value="' + (k.GiaTriDich || 100) + '"></div>' +
+                    '<div class="col-md-3 o-so"><label>Hiện tại</label><input type="number" class="form-control f-ht" value="' + (k.GiaTriHienTai || 0) + '"></div><div class="col-md-3 o-so"><label>Đơn vị</label><input class="form-control f-dv" value="' + esc(k.DonVi || '') + '" placeholder="HĐ, %, tr đ…"></div>' +
+                    '<div class="col-12 o-cv"><label>Nhãn công việc (tiến độ = việc gắn nhãn đã hoàn thành / tổng)</label><input class="form-control f-nh" list="okNhan" value="' + esc(k.TenNhan || '') + '" placeholder="VD: OKR-Q4-DoanhThu"><datalist id="okNhan"></datalist><small class="text-muted">Gắn nhãn này cho công việc trong popup công việc (khối Nhãn).</small></div>' +
+                    '<div class="col-md-6"><label>Phụ trách</label><select class="form-control f-pt"></select></div></div>',
+                    function ($f) {
+                        var cach = $f.find('.f-c').val(), ten = $f.find('.f-nh').val().trim();
+                        var buoc = cach === 'CONGVIEC' && ten ? api('nhan', { Ten: ten }).then(function (ds) { var n = (ds || []).filter(function (x) { return x.Ten.toLowerCase() === ten.toLowerCase(); })[0]; return n ? n.Id : api('nhan-gan', { RefType: 'OKR', RefId: mtId, Ten: ten }).then(function (g) { return g.NhanId; }); }) : Promise.resolve(null);
+                        return buoc.then(function (nhanId) {
+                            return api('okr-ketqua-luu', { Id: k.Id || null, MucTieuId: mtId, TieuDe: $f.find('.f-td').val(), CachDo: cach, GiaTriDau: Number($f.find('.f-dau').val()), GiaTriDich: Number($f.find('.f-dich').val()),
+                                GiaTriHienTai: Number($f.find('.f-ht').val()), DonVi: $f.find('.f-dv').val(), NhanId: nhanId, TrongSo: Number($f.find('.f-ts').val()) || 1, NguoiPhuTrachId: $f.find('.f-pt').val() || null });
+                        });
+                    });
+                $w.find('.f-c').on('change', function () { $w.find('.o-so').toggle(this.value === 'SO'); $w.find('.o-cv').toggle(this.value === 'CONGVIEC'); }).trigger('change');
+                api('nhan', {}).then(function (ds) { $w.find('#okNhan').html((ds || []).map(function (n) { return '<option value="' + esc(n.Ten) + '">'; }).join('')); });
+                nguoi($w.find('.f-pt'), k.NguoiPhuTrachId);
+            }
+            $('#okKy').on('change', nap);
+            $('#okThem').on('click', function () { moMt(null, null); });
+            $('#okCay').on('click', '.ok-sua', function () { moMt(tim($(this).closest('.ok-mt').data('id')), null); })
+                .on('click', '.ok-con-them', function () { moMt(null, tim($(this).closest('.ok-mt').data('id'))); })
+                .on('click', '.ok-kr-them', function () { moKr($(this).closest('.ok-mt').data('id'), null); })
+                .on('click', '.ok-xoa', function () { if (!confirm('Xoá mục tiêu này?')) return; api('okr-xoa', { MucTieuId: $(this).closest('.ok-mt').data('id') }).then(nap).catch(function (e) { alert(e.message); }); })
+                .on('click', '.ok-kr-sua', function () { var id = $(this).closest('.ok-kr').data('kr'); moKr($(this).closest('.ok-mt').data('id'), timKr(id)); })
+                .on('click', '.ok-kr-xoa', function () { if (!confirm('Xoá kết quả then chốt?')) return; api('okr-xoa', { Id: $(this).closest('.ok-kr').data('kr') }).then(nap).catch(function (e) { alert(e.message); }); })
+                .on('click', '.ok-kr-cn', function () {
+                    var k = timKr($(this).closest('.ok-kr').data('kr')), mtId = $(this).closest('.ok-mt').data('id'); var v = prompt('Giá trị hiện tại (' + (k.DonVi || '') + ', đích ' + so(k.GiaTriDich) + '):', k.GiaTriHienTai); if (v === null) return;
+                    api('okr-ketqua-luu', $.extend({}, k, { MucTieuId: mtId, GiaTriHienTai: Number(String(v).replace(',', '.')) || 0 })).then(nap).catch(function (e) { alert(e.message); });
+                });
+            nap();
+        });
+    </script>
+}

@@ -1,0 +1,762 @@
+﻿@using MODELS.BASE
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Header = "DỮ LIỆU CHẤM CÔNG";
+    var _listCaLamViec = ViewBag.CaLamViec != null ? (List<MODELCombobox>)ViewBag.CaLamViec : new List<MODELCombobox>();
+}
+
+<style>
+    /* ===== Chấm công tại hiện trường — giao diện điện thoại SÁNG, sạch ===== */
+    #frmChamCongMobile .modal-header, #frmChamCongMobile .modal-body, #frmChamCongMobile .modal-footer { padding: 0 !important; }
+    #frmChamCongMobile, #frmChamCongMobile .modal-body { height: 100%; }
+    #frmChamCongMobile .modal-body { background: linear-gradient(180deg, var(--bg-card, #ffffff) 0%, #eef3fb 100%); max-height: none; overflow: hidden; overflow-y: auto; }   /* 06/12: màn quá thấp vẫn cuộn được, không mất nút */
+    .ccm-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+
+    .ccm-top { padding: 16px 16px 4px; text-align: center; }
+    .ccm-clock-big b { font-size: 44px; font-weight: 800; color: var(--text-main, #1f2a3d); letter-spacing: 1px; font-variant-numeric: tabular-nums; line-height: 1; }
+    .ccm-clock-big small { display: block; color: #7a869c; font-size: 13.5px; margin-top: 5px; font-weight: 600; }
+
+    .ccm-seg { display: flex; gap: 6px; margin: 13px auto 2px; max-width: 330px; background: #e9eef7; border-radius: 14px; padding: 4px; }
+    .ccm-seg button { flex: 1; border: 0; background: transparent; color: var(--text-muted, #64718a); font-weight: 700; padding: 11px 0; border-radius: 11px; cursor: pointer; font-size: 14.5px; transition: .15s; }
+    .ccm-seg button.on { background: var(--primary-color, #2f80ed); color: #fff; box-shadow: 0 4px 12px rgba(47,128,237,.25); }
+    .ccm-seg button.on.out { background: var(--warning-color, #e67e22); box-shadow: 0 4px 12px rgba(230,126,34,.35); }
+
+    .ccm-status { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 11px 16px 8px; }
+    .ccm-gps { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; border-radius: 20px; padding: 7px 13px; font-weight: 700; max-width: 62%; }
+    .ccm-gps i { flex: 0 0 auto; }
+    .ccm-gps span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ccm-gps[data-state="dang"] { background: var(--warning-bg, #fff4de); color: var(--color-warning-text, #b4800f); }
+    .ccm-gps[data-state="ok"] { background: #e4f7ee; color: var(--color-success-text, #1f9d55); }
+    .ccm-gps[data-state="loi"] { background: #fdeaea; color: var(--color-danger-text, #c0392b); }
+    .ccm-cam { min-width: 0; }
+    #videoSource.form-control { max-width: 160px; height: 36px; font-size: 13px; background: var(--bg-card, #fff); color: var(--color-label, #46506a); border: 1px solid var(--border-color, #dbe2ee); border-radius: 10px; }
+
+    #video-container { position: relative; flex: 1 1 0; display: flex; justify-content: center; align-items: center; overflow: hidden; background: #0b0f17; min-height: 150px; margin: 2px 16px 0; border-radius: 20px; border: 1px solid var(--border-color, #e2e8f2); box-shadow: 0 12px 28px rgba(20,40,80,.14); }
+    #video { width: 100%; height: 100%; object-fit: cover; }
+    .ccm-frame { position: absolute; inset: 12px; border: 2px dashed rgba(255,255,255,.5); border-radius: 16px; pointer-events: none; }
+    .ccm-stamp { position: absolute; left: 12px; bottom: 12px; background: rgba(15,20,32,.6); color: #fff; font-size: 11.5px; padding: 5px 10px; border-radius: 10px; line-height: 1.35; max-width: 72%; backdrop-filter: blur(3px); }
+
+    /* 06/12/2026: khung camera chỉ lấy phần còn lại — mọi nút (Vào/Ra, nơi làm việc, Chấm, Điểm danh) luôn thấy, kể cả 320×568 */
+    .ccm-status { gap: 8px; }
+    .ccm-gps { flex: 0 1 auto; min-width: 0; }
+    .ccm-cam { flex: 0 0 auto; }
+    .ccm-cam .k-dropdown { width: 132px !important; max-width: 132px !important; height: 41px !important; min-height: 0 !important; margin: 0 !important; overflow: hidden !important; }
+    .ccm-cam .k-dropdown-wrap { height: 39px !important; min-height: 0 !important; padding: 0 !important; overflow: hidden !important; }
+    .ccm-cam .k-dropdown .k-input { display: block; max-width: 100%; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; height: 39px !important; line-height: 39px !important; padding: 0 4px 0 10px !important; font-size: 13px; }
+    @@media (max-height: 760px) {
+        .ccm-top { padding: 6px 12px 0; }
+        .ccm-clock-big b { font-size: 28px; }
+        .ccm-clock-big small { margin-top: 2px; font-size: 12.5px; }
+        .ccm-seg { margin: 8px auto 0; }
+        .ccm-seg button { padding: 8px 0; }
+        .ccm-noi { padding: 6px 12px 0; }
+        /* dòng GPS + chọn camera nổi trên mép trên khung hình */
+        .ccm-status { position: relative; z-index: 3; flex-wrap: nowrap; padding: 10px 22px 0; margin-bottom: -51px; pointer-events: none; }
+        .ccm-status > * { pointer-events: auto; }
+        .ccm-gps { min-height: 41px; padding: 6px 10px; }
+        #video-container { margin: 2px 12px 0; }
+        .ccm-foot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important; }
+        .ccm-foot .cn-mo { margin-top: 8px !important; }
+    }
+    @@media (max-width: 400px) {
+        .ccm-noi .ccm-noi-seg .ccm-dai { display: none; }
+        .ccm-foot .cn-mo { font-size: 13px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
+    .ccm-foot { padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+    #ccmBtn { width: 100%; border: 0; border-radius: 14px; padding: 15px; font-size: 18px; font-weight: 800; color: #fff; background: var(--primary-color, #2f80ed); box-shadow: 0 6px 16px rgba(47,128,237,.28); transition: .15s; }
+    #ccmBtn.out { background: linear-gradient(135deg,var(--warning-color, #e67e22),#d35400); box-shadow: 0 10px 24px rgba(230,126,34,.4); }
+    #ccmBtn:active { transform: translateY(1px); }
+    #ccmBtn:disabled { background: #e3e8f1 !important; color: #9aa6b8 !important; box-shadow: none !important; }
+    /* 04/12/2026: NƠI LÀM VIỆC — TH1 công ty (như cũ, báo trưởng phòng) · TH2 hiện trường dự án được phân công (như cũ + quản lý như lao động thời vụ của dự án) */
+    .ccm-noi { padding: 8px 16px 0; }
+    /* 06/12/2026: kiểu NÚT GẠT (tab cấp dưới): khung nền nhạt, mục chọn nền trắng chữ màu theme */
+    .ccm-noi .ccm-noi-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--primary-color-soft, #eef3fb); }
+    .ccm-noi .ccm-noi-seg button { flex: 1 1 0; min-width: 0; min-height: 41px; border: 0; border-radius: 9px; background: transparent; color: var(--font-color, #64718a); font-weight: 600; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+    .ccm-noi .ccm-noi-seg button.on { color: var(--primary-color, #2f80ed); background: var(--color-white, #fff); box-shadow: 0 1px 4px rgba(20, 40, 80, .12); }
+    .ccm-noi .ccm-noi-seg button:disabled { opacity: .5; cursor: default; }
+    .ccm-noi select { width: 100%; height: 41px; margin-top: 8px; border: 1px solid var(--border-color, #dbe2ee); border-radius: 8px; padding: 0 12px; background: var(--color-white, #fff); font-size: 14px; }
+    /* 06/12/2026: TH3 làm từ xa / TH4 công tác — chỉ hiện khi hôm nay có đơn đã duyệt; nhiều lựa chọn thì bỏ icon để chữ không bị cắt */
+    .ccm-noi .ccm-noi-seg.nhieu button i, .ccm-noi .ccm-noi-seg.nhieu .ccm-dai { display: none; }
+    .ccm-noi .ccm-noi-seg button { min-width: max-content; padding: 0 8px; }
+    .ccm-noi textarea { width: 100%; min-height: 64px; margin-top: 8px; border: 1px solid var(--border-color, #dbe2ee); border-radius: 8px; padding: 8px 12px; background: var(--color-white, #fff); font-size: 14px; resize: vertical; }
+    .ccm-noi .ccm-dk { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; }
+    .ccm-noi .ccm-dk a { color: var(--primary-color, #2f80ed); }
+    .ccm-noi small { display: block; margin-top: 4px; font-size: 12px; color: var(--font-color, #64718a); line-height: 1.35; }
+    /* ===== 06/12/2026 THIẾT KẾ LẠI GỌN: nút vừa phải, lấp đầy màn, khung camera lấy phần còn lại, GPS + camera nổi trên khung hình ===== */
+    #popupWindowModal > .ccm-khung { height: 100% !important; max-height: none !important; }   /* lấp đầy cửa sổ, không chừa dải trống dưới đáy */
+    #frmChamCongMobile .modal-body { display: flex; flex-direction: column; background: var(--color-white, #fff) !important; }
+    #frmChamCongMobile .ccm-wrap { flex: 1 1 auto; height: auto; min-height: 100%; }
+    #frmChamCongMobile .ccm-top { padding: 10px 12px 0 !important; }
+    #frmChamCongMobile .ccm-clock-big { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+    #frmChamCongMobile .ccm-clock-big b { font-size: 26px !important; letter-spacing: .5px; }
+    #frmChamCongMobile .ccm-clock-big small { display: inline; margin: 0 !important; font-size: 13px !important; }
+    #frmChamCongMobile .ccm-seg { max-width: none; margin: 8px 0 0 !important; padding: 3px; border-radius: 10px; gap: 4px; background: var(--primary-color-soft, #eef3fb); }
+    #frmChamCongMobile .ccm-seg button { min-height: 41px; padding: 0 8px !important; font-size: 14px; font-weight: 600; border-radius: 8px; }
+    #frmChamCongMobile .ccm-seg button.on, #frmChamCongMobile .ccm-seg button.on.out { box-shadow: 0 1px 4px rgba(20, 40, 80, .16); }
+    #frmChamCongMobile .ccm-noi { padding: 8px 12px 0 !important; }
+    #frmChamCongMobile .ccm-noi .ccm-noi-seg { padding: 3px; border-radius: 10px; }
+    #frmChamCongMobile .ccm-noi .ccm-noi-seg button { font-size: 13px; border-radius: 8px; }
+    #frmChamCongMobile .ccm-noi small, #frmChamCongMobile .ccm-noi .ccm-dk { display: inline; margin-top: 0; }
+    #frmChamCongMobile .ccm-noi .ccm-ghi { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--font-color, #64718a); }
+    #frmChamCongMobile .ccm-noi .ccm-dk a { margin-right: 10px; }
+    #frmChamCongMobile .ccm-status { position: relative; z-index: 3; flex-wrap: nowrap; padding: 18px 20px 0 !important; margin: 0 0 -59px !important; pointer-events: none; }
+    #frmChamCongMobile .ccm-status > * { pointer-events: auto; }
+    #frmChamCongMobile .ccm-gps { min-height: 36px; padding: 6px 10px !important; font-size: 12px; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+    #frmChamCongMobile #video-container { flex: 1 1 0; min-height: 150px; margin: 8px 12px 0 !important; border-radius: 14px; }
+    #frmChamCongMobile .ccm-foot { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important; display: flex; flex-direction: column; gap: 8px; }
+    #frmChamCongMobile #ccmBtn { padding: 0 12px; min-height: 44px; font-size: 15.5px; font-weight: 700; border-radius: 10px; box-shadow: none; }
+    #frmChamCongMobile .ccm-foot .cn-mo { margin: 0 !important; min-height: 41px; font-size: 13.5px; border-radius: 10px; }
+    /* 06/12 (chủ dự án: «nút chiếm quá nhiều diện tích»): thanh gạt 36px, nút chấm + Điểm danh (chỉ biểu tượng, có tooltip) chung một hàng */
+    #frmChamCongMobile .ccm-seg button, #frmChamCongMobile .ccm-noi .ccm-noi-seg button { min-height: 36px !important; height: 36px; font-size: 13px !important; }
+    #frmChamCongMobile .ccm-seg { margin-top: 6px !important; }
+    #frmChamCongMobile .ccm-noi { padding-top: 6px !important; }
+    #frmChamCongMobile .ccm-foot { flex-direction: row; align-items: stretch; }
+    #frmChamCongMobile #ccmBtn { flex: 1 1 auto; width: auto; min-height: 41px; font-size: 15px; }
+    #frmChamCongMobile .ccm-foot .cn-mo { flex: 0 0 44px; width: 44px !important; min-width: 44px; padding: 0 !important; font-size: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
+    #frmChamCongMobile .ccm-foot .cn-mo i { font-size: 16px; margin: 0 !important; }
+    /* chọn Dự án / Từ xa thêm một ô → khung camera co lại (tối thiểu 110px) thay vì đẩy nút ra ngoài màn */
+    #frmChamCongMobile #video-container { min-height: 110px !important; }
+    #frmChamCongMobile .ccm-noi select { height: 36px; margin-top: 6px; font-size: 13px; }
+    #frmChamCongMobile .ccm-noi textarea { min-height: 52px; margin-top: 6px; }
+    /* 07/12/2026 (chủ dự án: «trên máy tính bị lỗi»): MÁY TÍNH — cửa sổ khổ điện thoại giữa màn (ccmKhungMayTinh), khung camera đủ cao;
+       ô «Chọn camera» chừa chỗ mũi tên (không chồng chữ); camera bị chặn → báo NGAY TRONG KHUNG + cách cấp quyền + «Thử lại» */
+    .ccm-cam .k-dropdown-wrap { position: relative; padding-right: 30px !important; }
+    .ccm-cam .k-dropdown-wrap .k-select { position: absolute; top: 0; right: 0; width: 30px; height: 100%; display: flex; align-items: center; justify-content: center; }
+    @@media (min-width: 992px) { #frmChamCongMobile #video-container { min-height: 260px !important; } }
+    #frmChamCongMobile .ccm-camloi { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 64px 20px 16px; text-align: center; color: #fff; background: #0b0f17; overflow-y: auto; }
+    #frmChamCongMobile .ccm-camloi.hien { display: flex; }
+    #frmChamCongMobile .ccm-camloi i.lon { font-size: 30px; color: var(--color-warning-text, #f0ad4e); }
+    #frmChamCongMobile .ccm-camloi > b { font-size: 15px; }
+    #frmChamCongMobile .ccm-camloi small b { font-size: inherit; }
+    #frmChamCongMobile .ccm-camloi small { font-size: 12.5px; line-height: 1.45; color: #d5dbe6; max-width: 380px; }
+    #frmChamCongMobile .ccm-camloi button { min-height: 41px; min-width: max-content; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,.55); background: transparent; color: #fff; font-weight: 600; cursor: pointer; }
+    #frmChamCongMobile .ccm-camloi button:hover { background: rgba(255,255,255,.12); }
+    /* 10/12/2026: camera trình duyệt bị chặn → «Chụp bằng máy ảnh của điện thoại» (input capture, không cần quyền camera trình duyệt); chỉ điện thoại */
+    #frmChamCongMobile .ccm-camloi .ccm-mayanh { display: none; background: var(--bg-card, #fff); color: var(--primary-color, #3166B3); border-color: #fff; }
+    #frmChamCongMobile .ccm-camloi.co-mayanh .ccm-mayanh { display: inline-flex; }
+    #frmChamCongMobile .ccm-camloi .ccm-mayanh:hover { background: #f1f5ff; }
+    #frmChamCongMobile .ccm-camloi .ccm-nut { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    #frmChamCongMobile .ccm-camloi .ccm-nut button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    #frmChamCongMobile .ccm-camloi .ccm-nut button i { margin: 0 !important; }
+    /* 10/12/2026: khung camera thấp → nội dung báo lỗi bị cắt (mất biểu tượng / nút). Khi có lỗi: khung đủ cao cho nội dung (vẫn lấp đầy nếu màn cao hơn), tự cuộn nếu vẫn thiếu */
+    #frmChamCongMobile .ccm-camloi { justify-content: safe center; overflow-y: auto; }
+    #frmChamCongMobile #video-container.co-loi { min-height: 330px !important; }
+</style>
+
+<script>
+    var video = null;
+    var capturedImageFile = null;
+    var localstream = null;
+    var IsCheckIn = true;
+    var currentLat = null;
+    var currentAcc = null;
+    var ccmDangKy = [];   // 06/12: đơn đã duyệt hôm nay (WFH = Làm việc tại nhà · CONGTAC = lịch công tác)
+    var ccmDuAnDs = [];   // 08/12: danh sách dự án được phân công (kèm Lat/Lon/BanKinhM) — để cảnh báo bán kính, KHÔNG chặn
+    var ccmNoi = "CTY";   // 04/12: CTY = làm việc công ty (TH1) · DUAN = tại hiện trường dự án (TH2)
+    var currentLon = null;
+    var isGettingLocation = false;
+    var geoErrorMessage = null;
+    var ccmLast = null;
+
+    function ccmSetMode(isIn) {
+        IsCheckIn = isIn;
+        var i = document.getElementById('ccmSegIn'), o = document.getElementById('ccmSegOut');
+        if (i) i.classList.toggle('on', isIn);
+        if (o) { o.classList.toggle('on', !isIn); o.classList.toggle('out', !isIn); }
+        ccmSyncBtn();
+    }
+    function ccmSetGps(state, text) {
+        var el = document.getElementById('ccmGps');
+        if (el) { el.setAttribute('data-state', state); }
+        var t = document.getElementById('ccmGpsText');
+        if (t) { t.textContent = text; }
+        ccmSyncBtn();
+    }
+    function ccmSyncBtn() {
+        var btn = document.getElementById('ccmBtn');
+        if (!btn) return;
+        var ready = currentLat != null && currentLon != null;
+        btn.disabled = isGettingLocation || !ready;
+        btn.classList.toggle('out', !IsCheckIn);
+        var mode = IsCheckIn ? 'VÀO' : 'RA';
+        btn.innerHTML = isGettingLocation
+            ? '<span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>Đang lấy vị trí…'
+            : ready ? '<i class="fas fa-camera mr-2" aria-hidden="true"></i>Chấm công ' + mode
+            : '<i class="fas fa-location-crosshairs mr-2" aria-hidden="true"></i>Chưa có vị trí';
+    }
+    function ccmClockTick() {
+        var now = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+        var c = document.getElementById('ccmClock');
+        if (c) c.textContent = p(now.getHours()) + ':' + p(now.getMinutes()) + ':' + p(now.getSeconds());
+        var d = document.getElementById('ccmDate');
+        if (d) d.textContent = p(now.getDate()) + '/' + p(now.getMonth() + 1) + '/' + now.getFullYear();
+        var st = document.getElementById('ccmStamp');
+        if (st) {
+            st.innerHTML = '<b>' + (c ? c.textContent : '') + '</b> · ' + (d ? d.textContent : '') +
+                (currentLat != null ? '<br>' + currentLat.toFixed(5) + ', ' + currentLon.toFixed(5) : '');
+        }
+    }
+
+    function getGeolocation() {
+        if (!navigator.geolocation) {
+            geoErrorMessage = "Trình duyệt không hỗ trợ định vị GPS!";
+            ccmSetGps('loi', geoErrorMessage);
+            return;
+        }
+        isGettingLocation = true;
+        geoErrorMessage = null;
+        ccmSetGps('dang', 'Đang lấy vị trí GPS…');
+        navigator.geolocation.getCurrentPosition(
+            function (position) {
+                currentLat = position.coords.latitude; currentAcc = Math.round(position.coords.accuracy || 0);
+                currentLon = position.coords.longitude;
+                isGettingLocation = false;
+                geoErrorMessage = null;
+            },
+            function (error) {
+                if (error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE) {
+                    navigator.geolocation.getCurrentPosition(
+                        function (position) {
+                            currentLat = position.coords.latitude; currentAcc = Math.round(position.coords.accuracy || 0);
+                            currentLon = position.coords.longitude;
+                            isGettingLocation = false;
+                            geoErrorMessage = null;
+                        },
+                        function (errLow) {
+                            isGettingLocation = false;
+                            geoErrorMessage = "Không thể xác định vị trí hiện tại. Vui lòng kiểm tra lại kết nối mạng hoặc GPS!";
+                            console.warn("Lỗi lấy vị trí (fallback): " + errLow.message);
+                        },
+                        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+                    );
+                } else {
+                    isGettingLocation = false;
+                    geoErrorMessage = "Chưa có vị trí";
+                    console.warn("Lỗi lấy vị trí GPS: " + error.message);
+                }
+            },
+            { enableHighAccuracy: true, timeout: 5000, maximumAge: 300000 }
+        );
+    }
+
+    // 08/12: khoảng cách haversine (m) — để CẢNH BÁO bán kính, không chặn
+    function ccmKhoangCach(aLat, aLon, bLat, bLon) {
+        var R = 6371000, t = Math.PI / 180,
+            x = Math.sin((bLat - aLat) * t / 2), y = Math.sin((bLon - aLon) * t / 2),
+            h = x * x + Math.cos(aLat * t) * Math.cos(bLat * t) * y * y;
+        return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
+    }
+    // 08/12: chủ dự án — linh hoạt, KHÔNG bắt buộc đúng điểm dự án; chấm ngoài bán kính VẪN ghi nhận, chỉ cảnh báo (lượt chấm tự gắn cờ chờ duyệt ở BE).
+    // Nhiều điểm thi công: khi dự án có nhiều điểm, lấy điểm GẦN NHẤT (hiện mỗi dự án 1 điểm mặc định → so với điểm đó).
+    function ccmCanhBaoBanKinh() {
+        if ((ccmNoi !== "DUAN" && ccmNoi !== "CONGTAC") || currentLat == null || currentLon == null) return;
+        // 14/12 Workforce Đợt D: công tác theo dự án — so với dự án của lịch công tác (điểm thi công gần nhất nếu dự án nằm trong danh sách được phân công)
+        var dkCt = ccmNoi === "CONGTAC" ? ccmDangKy.filter(function (x) { return x.Loai === "CONGTAC" && x.DuAnId; })[0] : null;
+        if (ccmNoi === "CONGTAC" && !dkCt) return;
+        var da = dkCt ? (ccmDuAnDs.filter(function (x) { return String(x.Id).toUpperCase() === String(dkCt.DuAnId).toUpperCase(); })[0] || { Lat: dkCt.Lat, Lon: dkCt.Lon, BanKinhM: dkCt.BanKinhM })
+                      : ccmDuAnDs.filter(function (x) { return String(x.Id) === String($("#ccmDuAn").val()); })[0];
+        if (!da) return;
+        // 08/12: nhiều điểm thi công — so với điểm GẦN NHẤT; chưa có điểm nào → bỏ qua (linh hoạt, không cảnh báo)
+        var diem = (da.Diem && da.Diem.length) ? da.Diem
+                 : (da.Lat != null && da.Lon != null ? [{ Ten: "", Lat: da.Lat, Lon: da.Lon, BanKinhM: da.BanKinhM || 300 }] : []);
+        if (!diem.length) return;
+        var gan = null;
+        diem.forEach(function (p) {
+            if (p.Lat == null || p.Lon == null) return;
+            var kc = ccmKhoangCach(+p.Lat, +p.Lon, currentLat, currentLon);
+            if (gan == null || kc < gan.kc) gan = { kc: kc, bk: p.BanKinhM || 300, ten: p.Ten };
+        });
+        if (gan && gan.kc > gan.bk + (currentAcc || 0) && typeof showWarningNotify === "function") {
+            showWarningNotify("Bạn đang cách điểm thi công gần nhất" + (gan.ten ? " («" + gan.ten + "»)" : "") + " ~" + gan.kc.toLocaleString("vi-VN") + " m (ngoài bán kính " + gan.bk + " m). Vẫn ghi nhận — lượt chấm được đánh dấu chờ duyệt.");
+        }
+    }
+    // 08/12: QUÉT QR DỰ ÁN — mở camera trong app, chọn nhanh dự án đang làm (thay vì tìm trong danh sách). Linh hoạt, chỉ chọn dự án; không tự ghi chấm công.
+    function ccmQuetQr() {
+        if (!window.SBChamNhanh || !SBChamNhanh.quetMa) {
+            if (typeof showErrorNotify === "function") showErrorNotify("Chưa nạp được bộ quét mã. Tải lại trang rồi thử lại.");
+            return;
+        }
+        SBChamNhanh.quetMa({
+            tieuDe: "Quét QR dự án",
+            moTa: "Đưa mã QR của dự án vào khung để chọn nhanh dự án đang làm.",
+            onMa: function (txt, dong, bao) {
+                // mã có thể là URL /ChamCongNhanVien/Qr?d=<token>, hoặc chứa Id (GUID) / Mã dự án
+                var id = (String(txt).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0];
+                var da = id && ccmDuAnDs.filter(function (x) { return String(x.Id).toLowerCase() === id.toLowerCase(); })[0];
+                if (!da) da = ccmDuAnDs.filter(function (x) { return x.MaDuAn && String(txt).toUpperCase().indexOf(String(x.MaDuAn).toUpperCase()) >= 0; })[0];
+                if (da) {
+                    $("#ccmDuAn").val(da.Id).trigger("change");
+                    if (typeof showSuccessNotify === "function") showSuccessNotify("Đã chọn dự án: " + (da.MaDuAn || "") + " — " + (da.TenDuAn || ""));
+                    ccmCanhBaoBanKinh();
+                    return false;   // chọn xong → đóng khung
+                }
+                // không khớp dự án được phân công: mở trang quét QR chuẩn (máy chủ xử lý check-in cho NV công ty)
+                var m = String(txt).match(/[?&]d=([^&#\s]+)/);
+                if (m) { dong(); window.open("/ChamCongNhanVien/Qr?d=" + encodeURIComponent(decodeURIComponent(m[1])), "_blank", "noopener"); return false; }
+                bao("Mã này không phải QR dự án bạn được phân công — thử lại hoặc chọn dự án trong danh sách.", true);
+                return true;   // tiếp tục quét
+            }
+        });
+    }
+
+    $(document).ready(function () {
+        ccmNapDuAn();
+        getGeolocation();
+        ccmClockTick();
+        ccmSyncBtn();
+        setInterval(function () {
+            ccmClockTick();
+            var state = (currentLat != null && currentLon != null) ? 'ok' : (geoErrorMessage ? 'loi' : 'dang');
+            if (state !== ccmLast) {
+                ccmLast = state;
+                if (state === 'ok') ccmSetGps('ok', currentLat.toFixed(5) + ', ' + currentLon.toFixed(5));
+                else if (state === 'loi') ccmSetGps('loi', geoErrorMessage || 'Không lấy được vị trí');
+                else ccmSetGps('dang', 'Đang lấy vị trí GPS…');
+            } else {
+                ccmSyncBtn();
+            }
+        }, 1000);
+
+        var kendoWin = $("#popupWindowModal").data("kendoWindow");
+        if (kendoWin) {
+            kendoWin.one("close", function () { closeCamera(); });
+        }
+
+        // 07/12/2026: máy tính → cửa sổ khổ điện thoại giữa màn (khung camera đủ cao)
+        ccmKhungMayTinh(); setTimeout(ccmKhungMayTinh, 80);
+        $(window).off("resize.ccmKhung").on("resize.ccmKhung", function () { if (document.getElementById('frmChamCongMobile')) ccmKhungMayTinh(); else $(window).off("resize.ccmKhung"); });
+        ccmKhoiTaoCamera();
+    })
+
+    // 07/12/2026: tách thành hàm để nút «Thử lại» (khung báo lỗi camera) gọi lại được
+    function ccmKhoiTaoCamera() {
+        /* LỰA CHỌN CAMERA START */
+        var videoSource = $("#videoSource").data("kendoDropDownList");
+        if (videoSource) { videoSource.dataSource.data([]); videoSource.value(""); }
+        // Guard + polyfill camera (macOS/Safari cu, hoac trang chay HTTP qua IP -> mediaDevices undefined)
+        (function () {
+            var md = navigator.mediaDevices;
+            var legacy = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia;
+            if (md && !md.getUserMedia && legacy) { md.getUserMedia = function (c) { return new Promise(function (r, j) { legacy.call(navigator, c, r, j); }); }; }
+            if ((!md || !md.getUserMedia) && legacy && !navigator.mediaDevices) {
+                try { navigator.mediaDevices = { getUserMedia: function (c) { return new Promise(function (r, j) { legacy.call(navigator, c, r, j); }); } }; } catch (e) { }
+            }
+        })();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showErrorNotify("Không gọi được camera. Trang cần chạy qua HTTPS hoặc localhost — mở bằng http qua địa chỉ IP sẽ bị trình duyệt (kể cả trên macOS) chặn camera. Trên Safari/macOS hãy cấp quyền Camera cho trình duyệt.");
+            ccmCamLoi('KHONG_HO_TRO');
+            if (videoSource) videoSource.text("-- Không truy cập được camera --");
+            ccmSyncBtn();
+            return;
+        }
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(function (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                return navigator.mediaDevices.enumerateDevices();
+            }).then(function (devices) {
+                var cams = (devices || []).filter(function (d) { return d.kind === "videoinput"; });
+                cams.forEach(function (device, i) {
+                    videoSource.dataSource.add({ Text: device.label || ("Camera " + (i + 1)), Value: device.deviceId });
+                });
+                if (!cams.length) {
+                    videoSource.text("-- Không có camera --");
+                    showErrorNotify("Không tìm thấy camera trên thiết bị. Hãy kiểm tra camera hoặc dùng thiết bị khác có camera.");
+                    ccmCamLoi('KHONG_CO');
+                    ccmSyncBtn();
+                    return;
+                }
+                // Chấm công = chụp NGƯỜI (selfie xác thực + GPS) -> ưu tiên camera TRƯỚC (front/user).
+                // (Trước đây ưu tiên camera sau "back|rear|sau|environment" nên chụp cảnh phía sau, không phải người.)
+                var uuTien = cams.find(function (d) { return /front|selfie|user|facing front|trước/i.test(d.label || ""); }) || cams[0];
+                videoSource.value(uuTien.deviceId);
+                openCamera();
+            })
+            .catch(function (e) {
+                console.log(e.name + ": " + e.message);
+                ccmCamLoi(e && e.name);   // 07/12: báo trong khung hình + cách cấp quyền (thay thông báo góc màn dễ bị bỏ qua)
+            });
+        /* LỰA CHỌN CAMERA END */
+    }
+
+    /* 07/12/2026: camera bị chặn / không có → báo ngay trong khung hình (không chỉ thông báo góc màn) + hướng dẫn cấp quyền + Thử lại */
+    function ccmCamLoi(ten) {
+        var k = document.getElementById('ccmCamLoi'); if (!k) return;
+        var t = document.getElementById('ccmCamLoiTieuDe'), g = document.getElementById('ccmCamLoiGhi');
+        var mac = /Mac/i.test(navigator.platform || ''), dt = /Android|iPhone|iPad/i.test(navigator.userAgent || '');
+        if (ten === 'NotAllowedError' || ten === 'SecurityError' || ten === 'PermissionDeniedError') {
+            t.textContent = 'Trình duyệt đang chặn camera';
+            g.innerHTML = dt ? 'Mở Cài đặt › trình duyệt › Camera › Cho phép, rồi bấm «Thử lại».'
+                : 'Bấm biểu tượng ổ khoá / camera bên trái thanh địa chỉ › Camera › <b>Cho phép</b>, rồi bấm «Thử lại».' +
+                  (mac ? '<br>macOS: Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Camera › bật cho trình duyệt.' : '');
+        } else if (ten === 'NotFoundError' || ten === 'KHONG_CO') {
+            t.textContent = 'Không tìm thấy camera';
+            g.textContent = 'Máy tính chưa có / chưa cắm webcam. Cắm webcam rồi bấm «Thử lại», hoặc chấm công bằng điện thoại.';
+        } else if (ten === 'NotReadableError' || ten === 'TrackStartError') {
+            t.textContent = 'Camera đang bận';
+            g.textContent = 'Ứng dụng khác (Zoom, Teams, Meet…) đang dùng camera. Tắt ứng dụng đó rồi bấm «Thử lại».';
+        } else if (ten === 'KHONG_HO_TRO') {
+            t.textContent = 'Trình duyệt không gọi được camera';
+            g.textContent = 'Trang cần mở bằng HTTPS (hoặc localhost). Hãy mở đúng địa chỉ https của phần mềm hoặc dùng Chrome / Edge / Safari bản mới.';
+        } else {
+            t.textContent = 'Chưa mở được camera';
+            g.textContent = 'Kiểm tra quyền camera của trình duyệt rồi bấm «Thử lại».';
+        }
+        k.classList.toggle('co-mayanh', dt && ten !== 'KHONG_HO_TRO');   // 10/12: điện thoại → cho chụp bằng ứng dụng máy ảnh
+        if (dt && ten !== 'KHONG_HO_TRO') g.innerHTML += '<br>Hoặc bấm «Chụp bằng máy ảnh của điện thoại» để chấm công ngay.';
+        k.classList.add('hien'); $('#video-container').addClass('co-loi');
+    }
+    function ccmThuCamLai() { var k = document.getElementById('ccmCamLoi'); if (k) k.classList.remove('hien'); $('#video-container').removeClass('co-loi'); ccmKhoiTaoCamera(); }
+    /* 07/12/2026: MÁY TÍNH — showModal("full") kéo cửa sổ rộng hết màn nhưng cao theo nội dung → khung camera dẹt. Đặt khổ điện thoại giữa màn.
+       (Chỉ đặt CSS trực tiếp lên wrapper; showModal lần sau tự xoá width/height/position nên không ảnh hưởng popup khác.) */
+    function ccmKhungMayTinh() {
+        if (window.innerWidth <= 991) return;
+        var w = $("#popupWindowModal").data("kendoWindow"); if (!w || !document.getElementById('frmChamCongMobile')) return;
+        var rong = Math.min(540, window.innerWidth - 32), cao = Math.min(880, window.innerHeight - 32);
+        var tb = w.wrapper.children(".k-window-titlebar:visible").outerHeight() || 0;
+        w.wrapper.css({ width: rong + "px", height: cao + "px", maxHeight: "none" });
+        w.element.css({ height: (cao - tb) + "px" });
+        w.center();
+    }
+
+    function openCamera() {
+        closeCamera();
+        var videoSource = $("#videoSource").data("kendoDropDownList");
+        var deviceId = videoSource ? videoSource.value() : "";
+        if (!deviceId) return;
+        video = document.getElementById('video');
+        var batCamera = function (stream) {
+            localstream = stream;
+            var kl = document.getElementById('ccmCamLoi'); if (kl) kl.classList.remove('hien'); $('#video-container').removeClass('co-loi');
+            if (video) {
+                video.srcObject = localstream;
+                video.setAttribute("playsinline", "");
+                video.play();
+            }
+        };
+        navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId } } })
+            .then(batCamera)
+            .catch(function () {
+                navigator.mediaDevices.getUserMedia({ video: { deviceId: deviceId } })
+                    .then(batCamera)
+                    .catch(function () {
+                        navigator.mediaDevices.getUserMedia({ video: true })
+                            .then(batCamera)
+                            .catch(function (err) {
+                                ccmCamLoi(err && err.name);
+                            });
+                    });
+            });
+    }
+
+    function closeCamera() {
+        if (localstream) {
+            localstream.getTracks().forEach(track => track.stop());
+            localstream = null;
+        }
+        if (video) {
+            video.pause();
+            video.src = "";
+            video.srcObject = null;
+        }
+    }
+
+    function closePopUp() {
+        closeCamera();
+        if (typeof refreshGridData === "function") { refreshGridData(); }
+        hideModal();
+    }
+
+    function chupHinh() {
+        // 10/12/2026: điện thoại mà camera trình duyệt chưa mở (bị chặn / lỗi) → chụp bằng ứng dụng máy ảnh thay vì gửi ảnh đen
+        var kl = document.getElementById('ccmCamLoi');
+        if (!localstream && kl && kl.classList.contains('co-mayanh')) { ccmChupMayAnh(); return; }
+        if (!ccmKiemGps()) return;
+        ccmChupTuVideo();
+    }
+    function ccmKiemGps() {
+        if (!navigator.geolocation) {
+            showErrorNotify("Trình duyệt không hỗ trợ định vị GPS!");
+            return false;
+        }
+        if (isGettingLocation) {
+            showErrorNotify("Đang xác định vị trí GPS, vui lòng đợi trong giây lát...");
+            return false;
+        }
+        if (currentLat == null || currentLon == null) {
+            showErrorNotify(geoErrorMessage || "Không lấy được vị trí GPS. Vui lòng bật định vị và cấp quyền truy cập vị trí trên trình duyệt để chấm công tại hiện trường!");
+            getGeolocation();
+            return false;
+        }
+        return true;
+    }
+    function ccmChupTuVideo() {
+        ccmMayAnh = false;   // 10/12: ảnh từ camera trình duyệt
+        showLoading(true);
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const context = canvas.getContext('2d');
+        const desiredWidth = 1920;
+        const desiredHeight = 1080;
+        canvas.width = desiredWidth;
+        canvas.height = desiredHeight;
+        context.drawImage(video, 0, 0, desiredWidth, desiredHeight);
+
+        canvas.toBlob(function (blob) {
+            capturedImageFile = new File([blob], 'capturedImage.png', { type: 'image/png' });
+            var fr = new FileReader();
+            fr.onload = function () {
+                var image = document.getElementById("HinhChupTaiHienTruong");
+                image.src = (fr.result != "" ? fr.result : "~/img/no-img.jpg");
+                ChamCong_Post();
+            }
+            fr.readAsDataURL(capturedImageFile);
+        }, 'image/png', 0.95);
+    }
+
+    /* 10/12/2026 (chủ dự án): camera trình duyệt bị chặn → chụp bằng ỨNG DỤNG MÁY ẢNH của điện thoại (input capture — không cần quyền camera trình duyệt).
+       Chống dùng ảnh cũ trong thư viện: thời điểm tạo tệp phải trong 3 phút gần nhất. ĐÁNH DẤU: in dải chữ «Chụp qua ứng dụng máy ảnh · giờ · vị trí»
+       lên chính ảnh → quản lý thấy ở mọi nơi xem ảnh chấm công (không đổi BE / DB). Giờ chấm công vẫn là giờ máy chủ như cũ. */
+    var ccmMayAnh = false;
+    function ccmChupMayAnh() {
+        if (!ccmKiemGps()) return;
+        var o = document.getElementById('ccmAnhMayAnh'); if (!o) return;
+        o.value = ''; o.click();
+    }
+    function ccmNhanAnhMayAnh(o) {
+        var f = o && o.files && o.files[0]; if (!f) return;
+        var p2 = function (n) { return (n < 10 ? '0' : '') + n; }, gio = function (d) { return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + ' ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(); };
+        if (!/^image\//i.test(f.type || '')) { showErrorNotify('Tệp vừa chọn không phải ảnh.'); o.value = ''; return; }
+        var tre = Date.now() - (f.lastModified || 0);
+        if (!f.lastModified || tre > 3 * 60 * 1000 || tre < -10 * 60 * 1000) {
+            showErrorNotify('Ảnh phải chụp ngay lúc chấm công' + (f.lastModified ? ' (ảnh này tạo lúc ' + gio(new Date(f.lastModified)) + ')' : '') + '. Bấm lại và chụp ảnh mới, không chọn ảnh có sẵn.');
+            o.value = ''; return;
+        }
+        showLoading(true);
+        var url = URL.createObjectURL(f), img = new Image();
+        img.onerror = function () { URL.revokeObjectURL(url); showLoading(false); showErrorNotify('Không đọc được ảnh vừa chụp — thử chụp lại.'); o.value = ''; };
+        img.onload = function () {
+            URL.revokeObjectURL(url);
+            var tl = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * tl), h = Math.round(img.naturalHeight * tl);
+            var cv = document.getElementById('canvas'), cx = cv.getContext('2d'); cv.width = w; cv.height = h;
+            cx.drawImage(img, 0, 0, w, h);
+            var co = Math.max(16, Math.round(w / 40)), cao = Math.round(co * 2.6);
+            cx.fillStyle = 'rgba(180,83,9,.88)'; cx.fillRect(0, h - cao, w, cao);
+            cx.fillStyle = '#fff'; cx.font = '600 ' + co + 'px sans-serif'; cx.textBaseline = 'middle';
+            cx.fillText('Chụp qua ứng dụng máy ảnh · ' + gio(new Date()) + ' · ' + (currentLat != null ? (+currentLat).toFixed(5) + ', ' + (+currentLon).toFixed(5) : 'chưa có vị trí'), Math.round(co * 0.6), h - cao / 2, w - co * 1.2);
+            ccmMayAnh = true;   // 10/12: đánh dấu cho nhật ký theo dõi (sp_CC_CongTy_TheoDoi)
+            cv.toBlob(function (blob) {
+                capturedImageFile = new File([blob], 'capturedImage.png', { type: 'image/png' });
+                var fr = new FileReader();
+                fr.onload = function () { document.getElementById('HinhChupTaiHienTruong').src = fr.result; o.value = ''; ChamCong_Post(); };
+                fr.readAsDataURL(capturedImageFile);
+            }, 'image/png', 0.95);
+        };
+        img.src = url;
+    }
+
+    // 04/12: TH1 / TH2 — chọn nơi làm việc; TH2 nạp các dự án được phân công
+    function ccmChonNoi(k) {
+        ccmNoi = k;
+        $("#ccmNoiCty").toggleClass("on", k === "CTY"); $("#ccmNoiDa").toggleClass("on", k === "DUAN");
+        $("#ccmNoiWfh").toggleClass("on", k === "WFH"); $("#ccmNoiCt").toggleClass("on", k === "CONGTAC");
+        $("#ccmTomTat").toggle(k === "WFH");
+        $("#ccmDuAn").toggle(k === "DUAN"); $("#ccmQuetQr").toggle(k === "DUAN");
+        var dk = ccmDangKy.filter(function (x) { return x.Loai === k; })[0];
+        $("#ccmNoiGhiChu").text(k === "DUAN" ? "Ảnh + vị trí · báo trưởng phòng và quản lý dự án"
+            : k === "WFH" ? "Làm từ xa theo đơn đã duyệt · ghi đầu việc để trưởng phòng đối soát"
+            : k === "CONGTAC" ? "Công tác" + (dk && dk.MaDuAn ? " dự án " + dk.MaDuAn : "") + (dk && dk.DiaDiem ? " · " + dk.DiaDiem : "") + (dk ? " (" + dk.TuNgay.split("-").reverse().join("/") + " – " + dk.DenNgay.split("-").reverse().join("/") + ")" : "") + " · ngày đi / về không tính đi muộn"
+            : "Ảnh + vị trí · báo trưởng phòng");
+        try { localStorage.setItem("sb.ccm.noi", k); } catch (e) { }   // 06/12: nhớ lựa chọn — lần sau mở là đúng chỗ
+    }
+    function ccmNapDuAn() {
+        $.ajax({ url: "/ChamCongNhanVien/ChamNhanhApi/cty-duan", type: "POST", contentType: "application/json; charset=utf-8", data: "{}", dataType: "json", global: false }).done(function (r) {
+            var ds = (r && r.IsSuccess && r.Data && r.Data.DuAn) || [];
+            ccmDuAnDs = ds;   // 08/12: giữ lại để cảnh báo bán kính (Lat/Lon/BanKinhM theo dự án)
+            $("#ccmDuAn").html("<option value=''>— Chọn dự án được phân công —</option>" + ds.map(function (x) { var ng = function (t, n) { t = String(t || "").trim(); return t.length > n ? t.slice(0, n - 1).trim() + "…" : t; }; return "<option value='" + x.Id + "' title='" + $("<div>").text(x.MaDuAn + " — " + x.TenDuAn).html() + "'>" + $("<div>").text(ng(x.MaDuAn, 16) + " — " + ng(x.TenDuAn, 24)).html() + "</option>"; }).join(""));
+            if (ds.length === 1) $("#ccmDuAn").val(ds[0].Id);
+            // 06/12: có đơn làm từ xa / lịch công tác đã duyệt hôm nay → hiện lựa chọn tương ứng, mặc định chọn luôn
+            ccmDangKy = (r && r.IsSuccess && r.Data && r.Data.DangKy) || [];
+            var coW = ccmDangKy.some(function (x) { return x.Loai === "WFH"; }), coC = ccmDangKy.some(function (x) { return x.Loai === "CONGTAC"; });
+            $("#ccmNoiWfh").toggle(coW); $("#ccmNoiCt").toggle(coC);
+            $(".ccm-noi-seg").toggleClass("nhieu", coW || coC);
+            if (coC || coW) setTimeout(function () { ccmChonNoi(coC ? "CONGTAC" : "WFH"); }, 0);   // sau phần nhớ lựa chọn cũ bên dưới
+            $("#ccmNoiDa").prop("disabled", !ds.length).attr("title", ds.length ? "" : "Bạn chưa được phân công dự án nào");
+            // 06/12: mở lại đúng nơi + dự án lần trước (chấm nhanh hơn); dự án lần trước không còn phân công thì để trống
+            try {
+                var daCu = localStorage.getItem("sb.ccm.duan");
+                if (daCu && ds.some(function (x) { return String(x.Id) === daCu; })) $("#ccmDuAn").val(daCu);
+                if (ds.length && localStorage.getItem("sb.ccm.noi") === "DUAN") ccmChonNoi("DUAN");
+            } catch (e) { }
+        });
+    }
+    // sau khi chấm (cách cũ) thành công: báo trưởng phòng; TH2 còn ghi vào nhật ký chấm công dự án (theo dõi như lao động thời vụ)
+    function ccmGhiNoi() {
+        var d = { Kieu: ccmNoi, DuAnId: ccmNoi === "DUAN" ? $("#ccmDuAn").val() : null, IsCheckIn: IsCheckIn ? 1 : 0, Lat: currentLat, Lon: currentLon, DoChinhXac: currentAcc, TomTat: ccmNoi === "WFH" ? $.trim($("#ccmTomTat").val()) : null };
+        $.ajax({ url: "/ChamCongNhanVien/ChamNhanhApi/cty-cham", type: "POST", contentType: "application/json; charset=utf-8", data: JSON.stringify(d), dataType: "json", global: false })
+            .done(function (r) { if (r && r.IsSuccess && r.Data && r.Data.ThongBao && ccmNoi !== "CTY") ((r.Data.CanhBao && typeof showWarningNotify === "function") ? showWarningNotify : showSuccessNotify)(r.Data.ThongBao);   // 14/12 Đợt D: CanhBao = công tác ngoài bán kính dự án
+                       else if (r && !r.IsSuccess && r.Message) showErrorNotify(r.Message); });
+        // 10/12/2026: nhật ký theo dõi chấm công tại công ty (sp_CC_CongTy_TheoDoi ctytd-ghi) — khoảng cách tới công ty, ảnh qua ứng dụng máy ảnh.
+        // Chỉ CẢNH BÁO khi ngoài bán kính công ty, không chặn (công đã ghi). Lệnh chưa có (chưa deploy) → bỏ qua im lặng.
+        var dg = { Kieu: d.Kieu, IsCheckIn: d.IsCheckIn, Lat: d.Lat, Lon: d.Lon, DoChinhXac: d.DoChinhXac, MayAnh: ccmMayAnh ? 1 : 0 };
+        $.ajax({ url: "/ChamCongNhanVien/ChamNhanhApi/ctytd-ghi", type: "POST", contentType: "application/json; charset=utf-8", data: JSON.stringify(dg), dataType: "json", global: false })
+            .done(function (r) {
+                var k = r && r.IsSuccess && r.Data;
+                if (k && k.NgoaiBanKinh && ccmNoi === "CTY" && typeof showErrorNotify === "function")
+                    showErrorNotify("Vị trí chấm công cách " + (k.CongTy || "công ty") + " khoảng " + (k.KhoangCachM >= 1000 ? (k.KhoangCachM / 1000).toFixed(1).replace(".", ",") + " km" : k.KhoangCachM + " m") + " (ngoài bán kính " + k.BanKinhM + " m). Công vẫn được ghi, quản lý sẽ thấy để xem lại.");
+            });
+    }
+    async function ChamCong_Post() {
+        if (currentLat == null || currentLon == null) {
+            showLoading(false);
+            showErrorNotify("Không có thông tin vị trí GPS. Không thể chấm công tại hiện trường!");
+            return;
+        }
+        if (ccmNoi === "WFH" && $.trim($("#ccmTomTat").val()).length < 5) { showLoading(false); showErrorNotify("Ghi tóm tắt đầu việc hôm nay (ít nhất 5 ký tự) để trưởng phòng đối soát."); $("#ccmTomTat").focus(); return; }
+        if (ccmNoi === "DUAN" && !$("#ccmDuAn").val()) { showLoading(false); showErrorNotify("Chọn dự án bạn đang làm tại hiện trường."); return; }
+        ccmCanhBaoBanKinh();   // 08/12: cảnh báo nếu ngoài bán kính — KHÔNG chặn, vẫn chấm tiếp
+        showLoading(true);
+        await ChamCong_UploadHinhChup();
+        $.ajax({
+            url: "@Url.Action("Post", "ChamCongTaiHienTruong")",
+            type: "POST",
+            data: {
+                IsCheckIn: IsCheckIn,
+                FolderUpload: $("#FolderUpload").val(),
+                LAT: currentLat,
+                LON: currentLon
+            },
+            success: function (response) {
+                showLoading(false);
+                if (response.IsSuccess) {
+                    closeCamera();
+                    ccmGhiNoi();
+                    ChamCong_ShowPopupView(response.Data);
+                }
+                else {
+                    showErrorNotify(response.Message);
+                }
+            }
+        });
+    }
+    async function ChamCong_UploadHinhChup() {
+        var files = [];
+        if ($("#HinhChupTaiHienTruong")[0] != undefined && $("#HinhChupTaiHienTruong")[0].src != "/img/no-img.jpg") {
+            await ChamCong_UrltoFile($("#HinhChupTaiHienTruong")[0].src, "HinhChup.png", 'image/png').then(function (file) {
+                files.push(file);
+            });
+        }
+        if (files.length > 0) {
+            if (window.FormData !== undefined) {
+                var data = new FormData();
+                data.append("FolderName", $("#FolderUpload").val());
+                if (files.length > 0) {
+                    for (var x = 0; x < files.length; x++) {
+                        data.append("file", files[x]);
+                    }
+                }
+                return $.ajax({
+                    type: "POST",
+                    url: '@Url.Action("UploadFile", "Home")',
+                    contentType: false,
+                    processData: false,
+                    data: data,
+                    success: function (data) { return; }
+                });
+            } else {
+                showErrorNotify("Vui lòng cập nhật trình duyệt web của bạn!");
+            }
+        }
+    }
+
+    function ChamCong_UrltoFile(url, filename, mimeType) {
+        mimeType = mimeType || (url.match(/^data:([^;]+);/) || '')[1];
+        return (fetch(url)
+            .then(function (res) { return res.arrayBuffer(); })
+            .then(function (buf) { return new File([buf], filename, { type: mimeType }); })
+        );
+    }
+
+    function ChamCong_ShowPopupView(data) {
+        if (data.GioVao != "" && data.GioVao != null && data.GioVao != undefined && !(data.GioVao instanceof Date)) {
+            data.GioVao = new Date(data.GioVao);
+        }
+        if (data.GioRa != "" && data.GioRa != null && data.GioRa != undefined && !(data.GioRa instanceof Date)) {
+            data.GioRa = new Date(data.GioRa);
+        }
+        var url = '@Url.Action("ShowViewPopup", "ChamCongTaiHienTruong")'
+            + "?HoTen=" + encodeURIComponent(data.HoTen || "")
+            + "&GioVao=" + (data.GioVao != null ? data.GioVao.toJSON() : "")
+            + "&GioRa=" + (data.GioRa != null ? data.GioRa.toJSON() : "")
+            + "&HinhChupVao=" + encodeURIComponent(data.HinhChupVao || "")
+            + "&HinhChupRa=" + encodeURIComponent(data.HinhChupRa || "")
+            + (data.LAT != null ? "&LAT=" + data.LAT : "")
+            + (data.LON != null ? "&LON=" + data.LON : "")
+            + (data.LAT_RA != null ? "&LAT_RA=" + data.LAT_RA : "")
+            + (data.LON_RA != null ? "&LON_RA=" + data.LON_RA : "");
+        showModal(url, "full");
+        refreshGridData();
+    }
+</script>
+
+<div class="modal-content h-100 ccm-khung" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmChamCongMobile", @class = "h-100" }))
+    {
+        <div class="modal-header">
+            <h5 class="modal-title">Chấm công tại hiện trường</h5>
+            <button type="button" class="close" onclick="closePopUp();" title="Đóng (Esc)" aria-label="Đóng"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="modal-body">
+            <div class="ccm-wrap">
+                <div class="ccm-top">
+                    <div class="ccm-clock-big"><b id="ccmClock">--:--:--</b><small id="ccmDate"></small></div>
+                    <div class="ccm-seg" role="tablist" aria-label="Loại chấm công">
+                        <button type="button" id="ccmSegIn" class="on" onclick="ccmSetMode(true)" title="Chấm công lúc bắt đầu ca làm việc"><i class="fas fa-right-to-bracket mr-1"></i>Vào</button>
+                        <button type="button" id="ccmSegOut" onclick="ccmSetMode(false)" title="Chấm công lúc kết thúc ca làm việc"><i class="fas fa-right-from-bracket mr-1"></i>Ra</button>
+                    </div>
+                </div>
+                <div class="ccm-noi">
+                    <div class="ccm-noi-seg" role="tablist" aria-label="Nơi làm việc">
+                        <button type="button" id="ccmNoiCty" class="on" onclick="ccmChonNoi('CTY')" title="Làm việc tại công ty — ảnh + vị trí gửi trưởng phòng"><i class="fas fa-building mr-1" aria-hidden="true"></i>Công ty</button>
+                        <button type="button" id="ccmNoiDa" onclick="ccmChonNoi('DUAN')" title="Làm tại hiện trường dự án được phân công — báo trưởng phòng và quản lý dự án"><i class="fas fa-hard-hat mr-1" aria-hidden="true"></i>Dự án<span class="ccm-dai"> được phân công</span></button>
+                        <button type="button" id="ccmNoiWfh" style="display:none" onclick="ccmChonNoi('WFH')" title="Làm từ xa theo đơn «Làm việc tại nhà» đã duyệt"><i class="fas fa-laptop-house mr-1" aria-hidden="true"></i>Từ xa</button>
+                        <button type="button" id="ccmNoiCt" style="display:none" onclick="ccmChonNoi('CONGTAC')" title="Công tác theo lịch công tác đã duyệt"><i class="fas fa-suitcase-rolling mr-1" aria-hidden="true"></i>Công tác</button>
+                    </div>
+                    <textarea id="ccmTomTat" style="display:none" maxlength="800" placeholder="Đầu việc hôm nay (bắt buộc)…" aria-label="Tóm tắt đầu việc"></textarea>
+                    <select id="ccmDuAn" aria-label="Dự án tại hiện trường" style="display:none" onchange="try{localStorage.setItem('sb.ccm.duan',this.value)}catch(e){}"></select>
+                    <button type="button" id="ccmQuetQr" style="display:none" class="btn btn-outline-primary btn-sm ccm-quetqr" onclick="ccmQuetQr()" title="Quét mã QR của dự án bằng camera để chọn nhanh dự án đang làm"><i class="fas fa-qrcode mr-1" aria-hidden="true"></i>Quét QR dự án</button>
+                    <div class="ccm-ghi"><small id="ccmNoiGhiChu">Ảnh + vị trí · báo trưởng phòng</small>
+                    <span class="ccm-dk"><a href="/LamViecTaiNha" title="Mở màn Làm việc tại nhà để gửi đơn làm từ xa (cần trưởng phòng duyệt)" target="_blank" rel="noopener">Đăng ký làm từ xa</a><a href="/DangKyLichCongTac_ThanhPhan" title="Mở màn Đăng ký lịch công tác (cần lãnh đạo duyệt)" target="_blank" rel="noopener">Đăng ký công tác</a></span></div>
+                </div>
+                <div class="ccm-status">
+                    <span class="ccm-gps" id="ccmGps" title="Trạng thái vị trí GPS — cần có vị trí mới chấm công được" data-state="dang" role="status" aria-live="polite"><i class="fas fa-location-crosshairs" aria-hidden="true"></i><span id="ccmGpsText">Đang lấy vị trí GPS…</span></span>
+                    <div class="ccm-cam">
+                        @(Html.Kendo().DropDownList().Name("videoSource")
+                            .DataTextField("Text").DataValueField("Value")
+                            .HtmlAttributes(new { @class = "form-control form-control-sm", @style = "width:100%;", title = "Chọn camera (trước / sau) để chụp ảnh chấm công" })
+                            .OptionLabel("Chọn camera")
+                            .Events(e => e.Change("openCamera")))
+                    </div>
+                </div>
+                <div id="video-container">
+                    <input id="FolderUpload" style="display:none" value="@Guid.NewGuid().ToString()" />
+                    <img id="HinhChupTaiHienTruong" style="display:none;" />
+                    <video id="video" class="camera"></video>
+                    <canvas id="canvas" style="display:none;"></canvas>
+                    <div class="ccm-frame"></div>
+                    <div class="ccm-stamp" id="ccmStamp"></div>
+                    <div class="ccm-camloi" id="ccmCamLoi" role="alert"><i class="fas fa-video-slash lon" aria-hidden="true"></i><b id="ccmCamLoiTieuDe">Chưa mở được camera</b><small id="ccmCamLoiGhi"></small><div class="ccm-nut"><button type="button" class="ccm-mayanh" onclick="ccmChupMayAnh()" title="Mở ứng dụng máy ảnh của điện thoại để chụp — không cần cho phép camera trong trình duyệt. Ảnh được đánh dấu để quản lý xem lại."><i class="fas fa-camera mr-1" aria-hidden="true"></i>Chụp bằng máy ảnh của điện thoại</button><button type="button" onclick="ccmThuCamLai()"><i class="fas fa-redo mr-1" aria-hidden="true"></i>Thử lại</button></div><input type="file" id="ccmAnhMayAnh" accept="image/*" capture="user" hidden onchange="ccmNhanAnhMayAnh(this)" /></div>
+                </div>
+                <div class="ccm-foot">
+                    <button type="button" class="btn" id="ccmBtn" onclick="chupHinh()" title="Chụp ảnh khuôn mặt và ghi nhận giờ chấm công cùng vị trí"><i class="fas fa-location-crosshairs mr-2" aria-hidden="true"></i>Chưa có vị trí</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+<script>
+    // 10/12/2026 (chủ dự án chọn cặp nút «Vào ca | Ra ca»): mở từ nút nào thì chọn sẵn Vào / Ra tương ứng; dùng xong xoá cờ để lần mở sau (header, nút nổi) về mặc định
+    (function () {
+        var cd = window.sbCcmCheDo; window.sbCcmCheDo = null;
+        if ((cd === 'vao' || cd === 'ra') && typeof ccmSetMode === 'function') { ccmSetMode(cd === 'vao'); }
+    })();
+</script>

@@ -1,0 +1,2016 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+@model QuaTrinhBacLuongModel
+
+@{
+    var isEdit =
+        Model.Id.HasValue &&
+        Model.Id.Value != Guid.Empty;
+
+    var currentBacLuong =
+        Model.BacLuong > 0
+            ? Model.BacLuong
+            : 0;
+
+    var currentLoaiDieuChinh =
+        Model.LoaiDieuChinh > 0
+            ? Model.LoaiDieuChinh
+            : 1;
+
+    var currentChucVuId =
+        Model.ChucVuId.HasValue
+            ? Model.ChucVuId.Value.ToString()
+            : "";
+
+    var currentThangBangLuongVTVLId =
+        Model.ThangBangLuongVTVLId.HasValue
+            ? Model.ThangBangLuongVTVLId.Value.ToString()
+            : "";
+}
+<style>
+    #salaryHistoryPopup {
+        border: 0;
+    }
+
+        #salaryHistoryPopup .modal-header {
+            padding: .75rem 1rem;
+            background: var(--bg-body, #f8f9fa);
+            border-bottom: 1px solid var(--border-color, #dee2e6);
+        }
+
+        #salaryHistoryPopup .modal-title {
+            margin-bottom: 0;
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text-main, #343a40);
+        }
+
+        #salaryHistoryPopup .modal-body {
+            max-height: calc(100vh - 190px);
+            padding: 1rem;
+            overflow-y: auto;
+        }
+
+        #salaryHistoryPopup .modal-footer {
+           
+        }
+
+        #salaryHistoryPopup .form-group {
+            margin-bottom: .85rem;
+        }
+
+        #salaryHistoryPopup label {
+            margin-bottom: .3rem;
+            font-size: .875rem;
+            font-weight: 600;
+            color: var(--color-label, #495057);
+        }
+
+        #salaryHistoryPopup .form-control[readonly] {
+            background-color: var(--bg-body, #f8f9fa);
+            color: var(--color-label, #495057);
+        }
+
+        #salaryHistoryPopup .salary-section-title {
+            display: flex;
+            align-items: center;
+            margin: .2rem 0 .75rem;
+            font-size: .9rem;
+            font-weight: 700;
+            color: var(--color-label, #495057);
+        }
+
+            #salaryHistoryPopup .salary-section-title::after {
+                content: "";
+                flex: 1;
+                height: 1px;
+                margin-left: .75rem;
+                background: #dee2e6;
+            }
+
+        #salaryHistoryPopup .salary-required {
+            color: var(--color-danger-text, #dc3545);
+        }
+
+        #salaryHistoryPopup .salary-help {
+            min-height: 19px;
+            margin-top: .25rem;
+            font-size: .78rem;
+        }
+
+        #salaryHistoryPopup .k-dropdown,
+        #salaryHistoryPopup .k-dropdownlist,
+        #salaryHistoryPopup .k-picker {
+            width: 100% !important;
+        }
+
+    @@media (max-width: 767.98px) {
+        #salaryHistoryPopup .modal-body {
+            padding: .75rem;
+        }
+
+        #salaryHistoryPopup .modal-footer {
+            flex-wrap: wrap;
+        }
+
+         
+    }
+</style>
+
+<script>
+    (function (window, $) {
+        "use strict";
+
+        var popupSelector =
+            "#salaryHistoryPopup";
+
+        var formSelector =
+            "#frmQuaTrinhTangLuongPopup";
+
+        var saveButtonSelector =
+            "#btnSaveSalaryHistoryPopup";
+
+        var deleteButtonSelector =
+            "#btnDeleteSalaryHistoryPopup";
+
+        var currentBacLuong =
+            @currentBacLuong;
+
+        var currentLoaiDieuChinh =
+            @currentLoaiDieuChinh;
+
+        var isSaving = false;
+        var isClosing = false;
+
+        function normalizeSalaryHistoryPopupResponse(raw) {
+            raw = raw || {};
+
+            return {
+                error:
+                    raw.error === true ||
+                    raw.Error === true,
+
+                message:
+                    raw.message ||
+                    raw.Message ||
+                    "",
+
+                data:
+                    raw.data !== undefined
+                        ? raw.data
+                        : raw.Data
+            };
+        }
+
+        function notifySalaryHistoryPopup(
+            type,
+            message
+        ) {
+            if (
+                typeof window.notifyMessage ===
+                "function"
+            ) {
+                window.notifyMessage(
+                    type,
+                    message
+                );
+
+                return;
+            }
+
+            if (
+                window.toastr &&
+                typeof window.toastr[type] ===
+                "function"
+            ) {
+                window.toastr[type](message);
+                return;
+            }
+
+            alert(message);
+        }
+
+        function getSalaryHistoryPopupJsonValue(
+            obj,
+            camelName,
+            pascalName
+        ) {
+            if (!obj) {
+                return "";
+            }
+
+            if (
+                obj[camelName] !== undefined &&
+                obj[camelName] !== null
+            ) {
+                return obj[camelName];
+            }
+
+            if (
+                obj[pascalName] !== undefined &&
+                obj[pascalName] !== null
+            ) {
+                return obj[pascalName];
+            }
+
+            return "";
+        }
+
+        function getSalaryHistoryPopupNullableDecimal(
+            selector
+        ) {
+            var value = $(selector).val();
+
+            if (
+                value === null ||
+                value === undefined
+            ) {
+                return null;
+            }
+
+            value = value
+                .toString()
+                .trim();
+
+            if (!value) {
+                return null;
+            }
+
+            value = value
+                .replace(/\s/g, "")
+                .replace(",", ".");
+
+            var number = Number(value);
+
+            return isNaN(number)
+                ? null
+                : number;
+        }
+
+        function setSalaryHistoryPopupSaving(
+            saving
+        ) {
+            isSaving = saving === true;
+
+            var $popup =
+                $(popupSelector);
+
+            var $saveButton =
+                $(saveButtonSelector);
+
+            var $deleteButton =
+                $(deleteButtonSelector);
+
+            $saveButton.prop(
+                "disabled",
+                isSaving
+            );
+
+            $deleteButton.prop(
+                "disabled",
+                isSaving
+            );
+
+            $popup
+                .find(
+                    "input, select, textarea, button"
+                )
+                .not(".close")
+                .prop(
+                    "disabled",
+                    isSaving
+                );
+
+            if (isSaving) {
+                $saveButton.html(
+                    '<i class="fas fa-spinner fa-spin mr-1"></i>' +
+                    "Đang lưu..."
+                );
+            } else {
+                $saveButton.html(
+                    '<i class="fas fa-save mr-1"></i>' +
+                    "Lưu"
+                );
+            }
+        }
+
+
+
+        function buildSalaryHistoryPopupBacLuongOptions(
+            soBacLuong,
+            selectedBacLuong
+        ) {
+            var $ddl =
+                $("#salaryHistoryPopupBacLuong");
+
+            soBacLuong =
+                parseInt(
+                    soBacLuong || "0",
+                    10
+                ) || 0;
+
+            selectedBacLuong =
+                parseInt(
+                    selectedBacLuong || "0",
+                    10
+                ) || 0;
+
+            $ddl.empty();
+
+            if (soBacLuong <= 0) {
+                $ddl.append(
+                    $("<option>", {
+                        value: "",
+                        text:
+                            "-- Chưa có thang bảng lương --"
+                    })
+                );
+
+                $("#salaryHistoryPopupBacLuongHelp")
+                    .removeClass(
+                        "text-muted text-success"
+                    )
+                    .addClass("text-danger")
+                    .text(
+                        "Chức vụ chưa được gán vị trí việc làm hoặc chưa khai báo số bậc lương."
+                    );
+
+                return;
+            }
+
+            $ddl.append(
+                $("<option>", {
+                    value: "",
+                    text:
+                        "-- Chọn bậc lương --"
+                })
+            );
+
+            for (
+                var bac = 1;
+                bac <= soBacLuong;
+                bac++
+            ) {
+                $ddl.append(
+                    $("<option>", {
+                        value: bac,
+                        text:
+                            "Bậc " + bac
+                    })
+                );
+            }
+
+            if (
+                selectedBacLuong > 0 &&
+                selectedBacLuong <= soBacLuong
+            ) {
+                $ddl.val(
+                    selectedBacLuong.toString()
+                );
+            } else {
+                $ddl.val("");
+            }
+
+            $("#salaryHistoryPopupBacLuongHelp")
+                .removeClass(
+                    "text-muted text-danger"
+                )
+                .addClass("text-success")
+                .text(
+                    "Thang bảng lương hiện có " +
+                    soBacLuong +
+                    " bậc."
+                );
+        }
+
+
+
+        function cleanupSalaryHistoryPopupModal() {
+            $(".modal-backdrop")
+                .remove();
+
+            $("body")
+                .removeClass(
+                    "modal-open"
+                )
+                .css({
+                    overflow: "",
+                    paddingRight: ""
+                });
+
+            $(document)
+                .off(
+                    "keydown.salaryHistoryPopup"
+                );
+        }
+
+        function closeSalaryHistoryPopupInternal(
+            callback
+        ) {
+            if (isClosing) {
+                return;
+            }
+
+            isClosing = true;
+
+            var $popup =
+                $(popupSelector);
+
+            var $modal =
+                $popup.closest(".modal");
+
+            var completed = false;
+
+            function completeClose() {
+                if (completed) {
+                    return;
+                }
+
+                completed = true;
+                isClosing = false;
+
+                cleanupSalaryHistoryPopupModal();
+
+                if (
+                    typeof callback ===
+                    "function"
+                ) {
+                    callback();
+                }
+            }
+
+            if ($modal.length) {
+                $modal
+                    .off(
+                        "hidden.bs.modal.salaryHistoryPopup"
+                    )
+                    .one(
+                        "hidden.bs.modal.salaryHistoryPopup",
+                        function () {
+                            $(this).remove();
+
+                            completeClose();
+                        }
+                    );
+
+                try {
+                    $modal.modal("hide");
+                } catch (error) {
+                    console.error(error);
+
+                    $modal.remove();
+                    completeClose();
+                }
+
+                setTimeout(function () {
+                    if (!completed) {
+                        $modal.remove();
+                        completeClose();
+                    }
+                }, 500);
+
+                return;
+            }
+
+            if (
+                typeof window.hideModal ===
+                "function"
+            ) {
+                try {
+                    window.hideModal();
+                } catch (error) {
+                    console.error(error);
+                }
+            }
+
+            $popup.remove();
+
+            setTimeout(
+                completeClose,
+                50
+            );
+        }
+
+        function refreshSalaryHistoryParentView() {
+            if (
+                typeof window.loadSalaryHistory ===
+                "function"
+            ) {
+                window.loadSalaryHistory();
+            }
+
+            if (
+                typeof window.refreshGrid ===
+                "function"
+            ) {
+                window.refreshGrid();
+            }
+        }
+
+            function getSalaryHistoryPopupRequest() {
+        var chucVuDdl =
+            $("#salaryHistoryPopupChucVuId")
+                .data("kendoDropDownList");
+
+        return {
+            id:
+                $("#salaryHistoryPopupId")
+                    .val() ||
+                null,
+
+            nhanSuId:
+                $("#salaryHistoryPopupNhanSuId")
+                    .val(),
+
+            chucVuId:
+                chucVuDdl
+                    ? chucVuDdl.value()
+                    : "",
+
+            thangBangLuongVTVLId:
+                $("#salaryHistoryPopupThangBangLuongVTVLId")
+                    .val(),
+
+            tuNgay:
+                $("#salaryHistoryPopupTuNgay")
+                    .val(),
+
+            denNgay:
+                $("#salaryHistoryPopupDenNgay")
+                    .val() ||
+                null,
+
+            bacLuong:
+                parseInt(
+                    $("#salaryHistoryPopupBacLuong")
+                        .val() ||
+                    "0",
+                    10
+                ) || 0,
+
+            heSoLuong:
+                getSalaryHistoryPopupNullableDecimal(
+                    "#salaryHistoryPopupHeSoLuong"
+                ),
+
+            mucLuongCoSo:
+    getSalaryHistoryMoneyValue(
+        "#salaryHistoryPopupMucLuongCoSo"
+    ),
+
+
+           mucLuongApDung:
+    getSalaryHistoryMoneyValue(
+        "#salaryHistoryPopupMucLuongApDung"
+    ),
+            loaiDieuChinh:
+                parseInt(
+                    $("#salaryHistoryPopupLoaiDieuChinh")
+                        .val() ||
+                    "1",
+                    10
+                ) || 1,
+
+            lyDo:
+                (
+                    $("#salaryHistoryPopupLyDo")
+                        .val() ||
+                    ""
+                ).trim() ||
+                null,
+
+            tuDongTang:
+                $("#salaryHistoryPopupTuDongTang")
+                    .is(":checked")
+        };
+    }
+            function validateSalaryHistoryPopupRequest(
+        request
+    ) {
+        if (
+            !request.nhanSuId ||
+            request.nhanSuId ===
+                "00000000-0000-0000-0000-000000000000"
+        ) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Vui lòng chọn nhân sự."
+            );
+
+            return false;
+        }
+
+        if (
+            !request.chucVuId ||
+            request.chucVuId ===
+                "00000000-0000-0000-0000-000000000000"
+        ) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Vui lòng chọn chức vụ."
+            );
+
+            return false;
+        }
+
+        if (
+            !request.thangBangLuongVTVLId ||
+            request.thangBangLuongVTVLId ===
+                "00000000-0000-0000-0000-000000000000"
+        ) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Chức vụ chưa có vị trí việc làm/thang bảng lương phù hợp."
+            );
+
+            return false;
+        }
+
+        if (!request.tuNgay) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Vui lòng nhập từ ngày."
+            );
+
+            $("#salaryHistoryPopupTuNgay")
+                .focus();
+
+            return false;
+        }
+
+        if (
+            request.denNgay &&
+            request.denNgay < request.tuNgay
+        ) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Đến ngày không được nhỏ hơn từ ngày."
+            );
+
+            $("#salaryHistoryPopupDenNgay")
+                .focus();
+
+            return false;
+        }
+
+        if (request.bacLuong <= 0) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Vui lòng chọn bậc lương."
+            );
+
+            $("#salaryHistoryPopupBacLuong")
+                .focus();
+
+            return false;
+        }
+
+        var maxBacLuong =
+            parseInt(
+                $("#salaryHistoryPopupSoBacLuong")
+                    .val() ||
+                "0",
+                10
+            ) || 0;
+
+        if (
+            maxBacLuong <= 0 ||
+            request.bacLuong > maxBacLuong
+        ) {
+            notifySalaryHistoryPopup(
+                "error",
+                "Bậc lương không phù hợp với thang bảng lương đã chọn."
+            );
+
+            return false;
+        }
+
+        return true;
+    }
+
+
+        window.onSalaryHistoryPopupNhanSuChange =
+            function (e) {
+                var ddl =
+                    e.sender;
+
+                var nhanSuId =
+                    ddl.value();
+
+                currentBacLuong = 0;
+
+                $("#salaryHistoryPopupNhanSuId")
+                    .val(
+                        nhanSuId || ""
+                    );
+
+                if (!nhanSuId) {
+                    resetSalaryHistoryPopupNhanSuInfo();
+
+                    buildSalaryHistoryPopupBacLuongOptions(
+                        0,
+                        0
+                    );
+
+                    return;
+                }
+
+                loadSalaryHistoryPopupNhanSuInfo(
+                    nhanSuId,
+                    1
+                );
+            };
+
+        window.saveSalaryHistoryPopup =
+            function () {
+                if (isSaving) {
+                    return;
+                }
+
+                var request =
+                    getSalaryHistoryPopupRequest();
+
+                if (
+                    !validateSalaryHistoryPopupRequest(
+                        request
+                    )
+                ) {
+                    return;
+                }
+
+                setSalaryHistoryPopupSaving(
+                    true
+                );
+
+                $.ajax({
+                    url:
+                        "/Luong/SaveQTTL",
+
+                    type: "POST",
+
+                    contentType:
+                        "application/json; charset=utf-8",
+
+                    data:
+                        JSON.stringify(
+                            request
+                        )
+                })
+                .done(function (raw) {
+                    var response =
+                        normalizeSalaryHistoryPopupResponse(
+                            raw
+                        );
+
+                    if (response.error) {
+                        setSalaryHistoryPopupSaving(
+                            false
+                        );
+
+                        notifySalaryHistoryPopup(
+                            "error",
+                            response.message ||
+                            "Lưu dữ liệu không thành công."
+                        );
+
+                        return;
+                    }
+
+                    closeSalaryHistoryPopupInternal(
+                        function () {
+                            refreshSalaryHistoryParentView();
+
+                            notifySalaryHistoryPopup(
+                                "success",
+                                response.message ||
+                                "Lưu dữ liệu thành công."
+                            );
+                        }
+                    );
+                })
+                .fail(function (xhr) {
+                    console.error(xhr);
+
+                    setSalaryHistoryPopupSaving(
+                        false
+                    );
+
+                    var message =
+                        xhr.responseJSON &&
+                        (
+                            xhr.responseJSON.message ||
+                            xhr.responseJSON.Message
+                        );
+
+                    notifySalaryHistoryPopup(
+                        "error",
+                        message ||
+                        "Lỗi kết nối máy chủ."
+                    );
+                });
+            };
+
+        window.deleteSalaryHistoryPopup =
+            function () {
+                if (isSaving) {
+                    return;
+                }
+
+                var id =
+                    $("#salaryHistoryPopupId")
+                        .val();
+
+                if (!id) {
+                    notifySalaryHistoryPopup(
+                        "warning",
+                        "Không xác định được dữ liệu cần xóa."
+                    );
+
+                    return;
+                }
+
+                if (
+                    !confirm(
+                        "Bạn có chắc muốn xóa quá trình bậc lương này?"
+                    )
+                ) {
+                    return;
+                }
+
+                setSalaryHistoryPopupSaving(
+                    true
+                );
+
+                $.ajax({
+                    url:
+                        "/Luong/DeleteQTTL",
+
+                    type: "POST",
+
+                    contentType:
+                        "application/json; charset=utf-8",
+
+                    data:
+                        JSON.stringify({
+                            id: id
+                        })
+                })
+                .done(function (raw) {
+                    var response =
+                        normalizeSalaryHistoryPopupResponse(
+                            raw
+                        );
+
+                    if (response.error) {
+                        setSalaryHistoryPopupSaving(
+                            false
+                        );
+
+                        notifySalaryHistoryPopup(
+                            "error",
+                            response.message ||
+                            "Xóa dữ liệu không thành công."
+                        );
+
+                        return;
+                    }
+
+                    closeSalaryHistoryPopupInternal(
+                        function () {
+                            refreshSalaryHistoryParentView();
+
+                            notifySalaryHistoryPopup(
+                                "success",
+                                response.message ||
+                                "Xóa dữ liệu thành công."
+                            );
+                        }
+                    );
+                })
+                .fail(function (xhr) {
+                    console.error(xhr);
+
+                    setSalaryHistoryPopupSaving(
+                        false
+                    );
+
+                    var message =
+                        xhr.responseJSON &&
+                        (
+                            xhr.responseJSON.message ||
+                            xhr.responseJSON.Message
+                        );
+
+                    notifySalaryHistoryPopup(
+                        "error",
+                        message ||
+                        "Lỗi kết nối máy chủ."
+                    );
+                });
+            };
+
+        window.closeSalaryHistoryPopup =
+            function () {
+                if (isSaving) {
+                    return;
+                }
+
+                closeSalaryHistoryPopupInternal();
+            };
+
+          function initializeSalaryHistoryPopup() {
+        $("#salaryHistoryPopupLoaiDieuChinh")
+            .val(
+                currentLoaiDieuChinh
+                    .toString()
+            );
+
+        $(formSelector)
+            .off(
+                "submit.salaryHistoryPopup"
+            )
+            .on(
+                "submit.salaryHistoryPopup",
+                function (e) {
+                    e.preventDefault();
+
+                    window.saveSalaryHistoryPopup();
+                }
+            );
+
+        $(formSelector)
+            .off(
+                "input.salaryHistoryMoney",
+                ".salary-money-input"
+            )
+            .on(
+                "input.salaryHistoryMoney",
+                ".salary-money-input",
+                function () {
+                    normalizeSalaryHistoryMoneyInput(
+                        this
+                    );
+                }
+            );
+
+        $(formSelector)
+            .off(
+                "paste.salaryHistoryMoney",
+                ".salary-money-input"
+            )
+            .on(
+                "paste.salaryHistoryMoney",
+                ".salary-money-input",
+                function () {
+                    var input = this;
+
+                    setTimeout(function () {
+                        normalizeSalaryHistoryMoneyInput(
+                            input
+                        );
+                    }, 0);
+                }
+            );
+
+        $(".salary-money-input").each(function () {
+            normalizeSalaryHistoryMoneyInput(
+                this
+            );
+        });
+
+        $(document)
+            .off(
+                "keydown.salaryHistoryPopup"
+            )
+            .on(
+                "keydown.salaryHistoryPopup",
+                function (e) {
+                    if (
+                        e.key === "Escape" &&
+                        $(popupSelector).length
+                    ) {
+                        e.preventDefault();
+
+                        window.closeSalaryHistoryPopup();
+                    }
+
+                    if (
+                        e.ctrlKey &&
+                        e.key === "Enter" &&
+                        $(popupSelector).length
+                    ) {
+                        e.preventDefault();
+
+                        window.saveSalaryHistoryPopup();
+                    }
+                }
+            );
+    }
+        $(initializeSalaryHistoryPopup);
+
+    })(window, jQuery);
+
+    (function (window, $) {
+        "use strict";
+
+        var currentBacLuong =
+            @currentBacLuong;
+
+        var currentChucVuId =
+            "@currentChucVuId";
+
+        var isInitializingChucVu = true;
+        var chucVuRequestSerial = 0;
+
+        function normalizeSalaryHistoryPopupResponse(raw) {
+            raw = raw || {};
+
+            return {
+                error:
+                    raw.error === true ||
+                    raw.Error === true,
+
+                message:
+                    raw.message ||
+                    raw.Message ||
+                    "",
+
+                data:
+                    raw.data !== undefined
+                        ? raw.data
+                        : raw.Data
+            };
+        }
+
+        function getJsonValue(
+            obj,
+            camelName,
+            pascalName
+        ) {
+            if (!obj) {
+                return null;
+            }
+
+            if (
+                obj[camelName] !== undefined &&
+                obj[camelName] !== null
+            ) {
+                return obj[camelName];
+            }
+
+            if (
+                obj[pascalName] !== undefined &&
+                obj[pascalName] !== null
+            ) {
+                return obj[pascalName];
+            }
+
+            return null;
+        }
+
+        function getFirstJsonValue(obj, names) {
+            if (!obj || !names) {
+                return null;
+            }
+
+            for (var i = 0; i < names.length; i++) {
+                var name = names[i];
+
+                if (
+                    obj[name] !== undefined &&
+                    obj[name] !== null
+                ) {
+                    return obj[name];
+                }
+            }
+
+            return null;
+        }
+
+        function unwrapSalaryHistoryPopupData(raw, response) {
+            var data =
+                response &&
+                response.data !== undefined &&
+                response.data !== null
+                    ? response.data
+                    : raw;
+
+            /* Một số BaseResponse lồng thêm một lớp Data/data. */
+            if (
+                data &&
+                typeof data === "object" &&
+                !Array.isArray(data)
+            ) {
+                if (
+                    data.data !== undefined &&
+                    data.data !== null
+                ) {
+                    data = data.data;
+                } else if (
+                    data.Data !== undefined &&
+                    data.Data !== null &&
+                    data.ThangBangLuongVTVLId === undefined &&
+                    data.thangBangLuongVTVLId === undefined
+                ) {
+                    data = data.Data;
+                }
+            }
+
+            if (Array.isArray(data)) {
+                data = data.length > 0
+                    ? data[0]
+                    : {};
+            }
+
+            return data || {};
+        }
+
+        function notifySalaryHistoryPopup(
+            type,
+            message
+        ) {
+            if (
+                typeof window.notifyMessage ===
+                "function"
+            ) {
+                window.notifyMessage(
+                    type,
+                    message
+                );
+
+                return;
+            }
+
+            if (
+                window.toastr &&
+                typeof window.toastr[type] ===
+                "function"
+            ) {
+                window.toastr[type](message);
+                return;
+            }
+
+            alert(message);
+        }
+
+        function resetSalaryHistoryPopupSalaryTable() {
+            $("#salaryHistoryPopupThangBangLuongVTVLId")
+                .val("");
+
+            $("#salaryHistoryPopupTenVTVL")
+                .val("");
+
+            $("#salaryHistoryPopupMaVTVL")
+                .val("");
+
+            $("#salaryHistoryPopupSoBacLuong")
+                .val("0");
+
+            buildSalaryHistoryPopupBacLuongOptions(
+                0,
+                0
+            );
+        }
+
+        function buildSalaryHistoryPopupBacLuongOptions(
+            soBacLuong,
+            selectedBacLuong
+        ) {
+            var $ddl =
+                $("#salaryHistoryPopupBacLuong");
+
+            soBacLuong =
+                parseInt(
+                    soBacLuong || "0",
+                    10
+                ) || 0;
+
+            selectedBacLuong =
+                parseInt(
+                    selectedBacLuong || "0",
+                    10
+                ) || 0;
+
+            $ddl.empty();
+
+            if (soBacLuong <= 0) {
+                $ddl.append(
+                    $("<option>", {
+                        value: "",
+                        text:
+                            "-- Chưa có thang bảng lương --"
+                    })
+                );
+
+                $("#salaryHistoryPopupBacLuongHelp")
+                    .removeClass(
+                        "text-muted text-success"
+                    )
+                    .addClass("text-danger")
+                    .text(
+                        "Chức vụ chưa được cấu hình vị trí việc làm hoặc số bậc lương."
+                    );
+
+                return;
+            }
+
+            $ddl.append(
+                $("<option>", {
+                    value: "",
+                    text:
+                        "-- Chọn bậc lương --"
+                })
+            );
+
+            for (
+                var bac = 1;
+                bac <= soBacLuong;
+                bac++
+            ) {
+                $ddl.append(
+                    $("<option>", {
+                        value: bac,
+                        text: "Bậc " + bac
+                    })
+                );
+            }
+
+            if (
+                selectedBacLuong > 0 &&
+                selectedBacLuong <= soBacLuong
+            ) {
+                $ddl.val(
+                    selectedBacLuong.toString()
+                );
+            } else {
+                $ddl.val("");
+            }
+
+            $("#salaryHistoryPopupBacLuongHelp")
+                .removeClass(
+                    "text-muted text-danger"
+                )
+                .addClass("text-success")
+                .text(
+                    "Thang bảng lương có " +
+                    soBacLuong +
+                    " bậc."
+                );
+        }
+
+        function loadSalaryHistoryPopupChucVuInfo(
+            chucVuId,
+            selectedBacLuong
+        ) {
+            var requestSerial = ++chucVuRequestSerial;
+
+            resetSalaryHistoryPopupSalaryTable();
+
+            if (
+                !chucVuId ||
+                chucVuId ===
+                    "00000000-0000-0000-0000-000000000000"
+            ) {
+                return;
+            }
+
+            $("#salaryHistoryPopupBacLuongHelp")
+                .removeClass(
+                    "text-danger text-success"
+                )
+                .addClass("text-muted")
+                .html(
+                    '<i class="fas fa-spinner fa-spin mr-1"></i>' +
+                    "Đang tải thang bảng lương..."
+                );
+
+            $.ajax({
+                url:
+                    "/ChucVu/GetChucVuLuongInfo",
+
+                type: "GET",
+                dataType: "json",
+                cache: false,
+
+                data: {
+                    chucVuId: chucVuId
+                }
+            })
+            .done(function (raw) {
+                var response =
+                    normalizeSalaryHistoryPopupResponse(
+                        raw
+                    );
+
+                if (response.error) {
+                    resetSalaryHistoryPopupSalaryTable();
+
+                    notifySalaryHistoryPopup(
+                        "error",
+                        response.message ||
+                        "Không lấy được thông tin chức vụ."
+                    );
+
+                    return;
+                }
+
+                if (requestSerial !== chucVuRequestSerial) {
+                    return;
+                }
+
+                var data =
+                    unwrapSalaryHistoryPopupData(
+                        raw,
+                        response
+                    );
+
+                var thangBangLuongVTVLId =
+                    getFirstJsonValue(
+                        data,
+                        [
+                            "thangBangLuongVTVLId",
+                            "ThangBangLuongVTVLId",
+                            "thangBangLuongId",
+                            "ThangBangLuongId",
+                            "viTriViecLamId",
+                            "ViTriViecLamId",
+                            "vtvlId",
+                            "VTVLId"
+                        ]
+                    );
+
+                var maVTVL =
+                    getFirstJsonValue(
+                        data,
+                        [
+                            "maVTVL",
+                            "MaVTVL",
+                            "maViTriViecLam",
+                            "MaViTriViecLam",
+                            "maViTri",
+                            "MaViTri"
+                        ]
+                    ) || "";
+
+                var tenVTVL =
+                    getFirstJsonValue(
+                        data,
+                        [
+                            "tenVTVL",
+                            "TenVTVL",
+                            "tenViTriViecLam",
+                            "TenViTriViecLam",
+                            "tenThangBangLuong",
+                            "TenThangBangLuong",
+                            "tenViTri",
+                            "TenViTri"
+                        ]
+                    ) || "";
+
+                var soBacLuong =
+                    parseInt(
+                        getFirstJsonValue(
+                            data,
+                            [
+                                "soBacLuong",
+                                "SoBacLuong",
+                                "tongBac",
+                                "TongBac",
+                                "soBac",
+                                "SoBac"
+                            ]
+                        ) || "0",
+                        10
+                    ) || 0;
+
+                if (
+                    !thangBangLuongVTVLId &&
+                    !tenVTVL &&
+                    soBacLuong <= 0
+                ) {
+                    console.warn(
+                        "GetChucVuLuongInfo không trả thông tin vị trí việc làm.",
+                        raw
+                    );
+
+                    resetSalaryHistoryPopupSalaryTable();
+
+                    notifySalaryHistoryPopup(
+                        "warning",
+                        "Chức vụ đã chọn chưa được gán vị trí việc làm/thang bảng lương."
+                    );
+
+                    return;
+                }
+
+                $("#salaryHistoryPopupThangBangLuongVTVLId")
+                    .val(
+                        thangBangLuongVTVLId || ""
+                    );
+
+                $("#salaryHistoryPopupMaVTVL")
+                    .val(maVTVL);
+
+                $("#salaryHistoryPopupTenVTVL")
+                    .val(tenVTVL);
+
+                $("#salaryHistoryPopupSoBacLuong")
+                    .val(soBacLuong);
+
+                buildSalaryHistoryPopupBacLuongOptions(
+                    soBacLuong,
+                    selectedBacLuong
+                );
+            })
+            .fail(function (xhr) {
+                if (requestSerial !== chucVuRequestSerial) {
+                    return;
+                }
+
+                console.error(xhr);
+
+                resetSalaryHistoryPopupSalaryTable();
+
+                notifySalaryHistoryPopup(
+                    "error",
+                    "Lỗi kết nối máy chủ khi lấy thang bảng lương."
+                );
+            });
+        }
+
+        window.onSalaryHistoryPopupNhanSuChange =
+            function (e) {
+                var nhanSuId =
+                    e.sender.value();
+
+                $("#salaryHistoryPopupNhanSuId")
+                    .val(nhanSuId || "");
+
+                /*
+                  Nhân sự không còn quyết định chức vụ.
+                  Khi đổi nhân sự, người dùng vẫn phải chọn chức vụ.
+                */
+                var chucVuDdl =
+                    $("#salaryHistoryPopupChucVuId")
+                        .data("kendoDropDownList");
+
+                if (chucVuDdl) {
+                    chucVuDdl.value("");
+                }
+
+                currentBacLuong = 0;
+
+                resetSalaryHistoryPopupSalaryTable();
+            };
+
+        window.onSalaryHistoryPopupChucVuDataBound =
+            function (e) {
+                if (
+                    currentChucVuId &&
+                    isInitializingChucVu
+                ) {
+                    e.sender.value(
+                        currentChucVuId
+                    );
+
+                    loadSalaryHistoryPopupChucVuInfo(
+                        currentChucVuId,
+                        currentBacLuong
+                    );
+                }
+
+                isInitializingChucVu = false;
+            };
+
+        window.onSalaryHistoryPopupChucVuChange =
+            function (e) {
+                var chucVuId =
+                    e.sender.value();
+
+                currentBacLuong = 0;
+
+                if (!chucVuId) {
+                    chucVuRequestSerial++;
+                    resetSalaryHistoryPopupSalaryTable();
+                    return;
+                }
+
+                loadSalaryHistoryPopupChucVuInfo(
+                    chucVuId,
+                    1
+                );
+            };
+
+        /*
+          Các hàm save/delete/close cũ giữ nguyên.
+          Chỉ thay getSalaryHistoryPopupRequest và validate.
+        */
+    })(window, jQuery);
+
+        function formatSalaryHistoryMoney(value) {
+        if (
+            value === null ||
+            value === undefined
+        ) {
+            return "";
+        }
+
+        var digits = value
+            .toString()
+            .replace(/\D/g, "");
+
+        if (!digits) {
+            return "";
+        }
+
+        /*
+         * Loại bỏ các số 0 vô nghĩa ở đầu.
+         * Vẫn giữ lại một số 0 nếu toàn bộ giá trị là 0.
+         */
+        digits = digits.replace(/^0+(?=\d)/, "");
+
+        return digits.replace(
+            /\B(?=(\d{3})+(?!\d))/g,
+            "."
+        );
+    }
+
+    function getSalaryHistoryMoneyValue(selector) {
+        var value = $(selector).val();
+
+        if (
+            value === null ||
+            value === undefined
+        ) {
+            return null;
+        }
+
+        var digits = value
+            .toString()
+            .replace(/\D/g, "");
+
+        if (!digits) {
+            return null;
+        }
+
+        var number = Number(digits);
+
+        return Number.isFinite(number)
+            ? number
+            : null;
+    }
+
+    function normalizeSalaryHistoryMoneyInput(input) {
+        var $input = $(input);
+        var originalValue = $input.val() || "";
+        var caretPosition = input.selectionStart || 0;
+
+        /*
+         * Đếm số chữ số nằm trước con trỏ.
+         */
+        var digitsBeforeCaret = originalValue
+            .substring(0, caretPosition)
+            .replace(/\D/g, "")
+            .length;
+
+        var formattedValue =
+            formatSalaryHistoryMoney(originalValue);
+
+        $input.val(formattedValue);
+
+        /*
+         * Đưa con trỏ về đúng vị trí sau khi thêm dấu phân nhóm.
+         */
+        var newCaretPosition = 0;
+        var digitCount = 0;
+
+        while (
+            newCaretPosition < formattedValue.length &&
+            digitCount < digitsBeforeCaret
+        ) {
+            if (
+                /\d/.test(
+                    formattedValue.charAt(newCaretPosition)
+                )
+            ) {
+                digitCount++;
+            }
+
+            newCaretPosition++;
+        }
+
+        if (
+            typeof input.setSelectionRange ===
+            "function"
+        ) {
+            input.setSelectionRange(
+                newCaretPosition,
+                newCaretPosition
+            );
+        }
+    }
+        $(formSelector)
+        .off(
+            "input.salaryHistoryMoney",
+            ".salary-money-input"
+        )
+        .on(
+            "input.salaryHistoryMoney",
+            ".salary-money-input",
+            function () {
+                normalizeSalaryHistoryMoneyInput(
+                    this
+                );
+            }
+        );
+
+    $(formSelector)
+        .off(
+            "paste.salaryHistoryMoney",
+            ".salary-money-input"
+        )
+        .on(
+            "paste.salaryHistoryMoney",
+            ".salary-money-input",
+            function () {
+                var input = this;
+
+                setTimeout(function () {
+                    normalizeSalaryHistoryMoneyInput(
+                        input
+                    );
+                }, 0);
+            }
+        );
+
+    $(".salary-money-input").each(function () {
+        normalizeSalaryHistoryMoneyInput(
+            this
+        );
+    });
+</script>
+<div id="salaryHistoryPopup"
+     class="modal-content">
+
+    <form id="frmQuaTrinhTangLuongPopup"
+          autocomplete="off"
+          novalidate>
+
+        <div class="modal-header">
+            <div>
+                <h5 class="modal-title">
+                    <i class="fas fa-money-check-alt text-primary mr-1"></i>
+
+                    @(isEdit
+                                        ? "Cập nhật quá trình bậc lương"
+                                        : "Thêm quá trình bậc lương")
+                </h5>
+
+                <small class="text-muted">
+                    Cập nhật bậc lương, hệ số và thời gian áp dụng
+                </small>
+            </div>
+
+            <button type="button"
+                    class="close"
+                    title="Đóng"
+                    aria-label="Đóng"
+                    onclick="closeSalaryHistoryPopup();">
+
+                <span aria-hidden="true">
+                    &times;
+                </span>
+            </button>
+        </div>
+
+        <div class="modal-body">
+            <input type="hidden"
+                   id="salaryHistoryPopupId"
+                   value="@(Model.Id?.ToString() ?? "")" />
+
+            <input type="hidden"
+                   id="salaryHistoryPopupNhanSuId"
+                   value="@Model.NhanSuId" />
+
+            <input type="hidden"
+                   id="salaryHistoryPopupThangBangLuongVTVLId"
+                   value="@currentThangBangLuongVTVLId" />
+
+            <input type="hidden"
+                   id="salaryHistoryPopupSoBacLuong"
+                   value="@Model.SoBacLuong" />
+
+         
+
+            <div class="salary-section-title">
+                <i class="fas fa-user text-primary mr-1"></i>
+                Nhân sự và vị trí áp dụng
+            </div>
+
+            <div class="form-row">
+                <div class="form-group col-md-6">
+                    <label>
+                        Nhân sự
+                        <span class="salary-required">*</span>
+                    </label>
+
+                    @(Html.Kendo()
+                                        .DropDownListFor(m => m.NhanSuId)
+                                        .DataTextField("Text")
+                                        .DataValueField("Value")
+                                        .Filter(FilterType.Contains)
+                                        .OptionLabel("-- Chọn nhân sự --")
+                                        .Events(events => events
+                                        .Change("onSalaryHistoryPopupNhanSuChange")
+                                        )
+                                        .Popup(popup =>
+                                        popup.AppendTo(
+                                        "#frmQuaTrinhTangLuongPopup"
+                                        )
+                                        )
+                                        .DataSource(source =>
+                                        source.Custom()
+                                        .Transport(transport =>
+                                        transport.Read(read =>
+                                        read.Action(
+                                        "GetList_Combobox",
+                                        "ThongTinNhanSu"
+                                        )
+                                        )
+                                        )
+                                        )
+                                        .Value(Model.NhanSuId.ToString())
+                                        .HtmlAttributes(new
+                                        {
+                                            style = "width:100%;"
+                                        })
+                                        )
+                </div>
+
+                <div class="form-group col-md-6">
+                    <label>
+                        Chức vụ
+                        <span class="salary-required">*</span>
+                    </label>
+
+                    @(Html.Kendo()
+                                        .DropDownList()
+                                        .Name("salaryHistoryPopupChucVuId")
+                                        .DataTextField("Text")
+                                        .DataValueField("Value")
+                                        .Filter(FilterType.Contains)
+                                        .OptionLabel("-- Chọn chức vụ --")
+                                        .Events(events => events
+                                        .Change("onSalaryHistoryPopupChucVuChange")
+                                        .DataBound("onSalaryHistoryPopupChucVuDataBound")
+                                        )
+                                        .Popup(popup =>
+                                        popup.AppendTo(
+                                        "#frmQuaTrinhTangLuongPopup"
+                                        )
+                                        )
+                                        .DataSource(source =>
+                                        source.Custom()
+                                        .Transport(transport =>
+                                        transport.Read(read =>
+                                        read.Action(
+                                        "GetList_Combobox",
+                                        "ChucVu"
+                                        )
+                                        )
+                                        )
+                                        )
+                                        .Value(currentChucVuId)
+                                        .HtmlAttributes(new
+                                        {
+                                            style = "width:100%;"
+                                        })
+                                        )
+                </div>
+
+                <div class="form-group col-md-8">
+                    <label for="salaryHistoryPopupTenVTVL">
+                        Vị trí việc làm / Thang bảng lương
+                    </label>
+
+                    <input type="text"
+                           id="salaryHistoryPopupTenVTVL"
+                           class="form-control form-control-sm"
+                           value="@Model.TenVTVL"
+                           readonly />
+                </div>
+
+                <div class="form-group col-md-4">
+                    <label for="salaryHistoryPopupMaVTVL">
+                        Mã vị trí
+                    </label>
+
+                    <input type="text"
+                           id="salaryHistoryPopupMaVTVL"
+                           class="form-control form-control-sm"
+                           value="@Model.MaVTVL"
+                           readonly />
+                </div>
+            </div>
+            <div class="salary-section-title">
+                <i class="fas fa-layer-group text-primary mr-1"></i>
+                Thông tin bậc lương
+            </div>
+
+            <div class="form-row">
+
+                <div class="form-group col-md-3">
+                    <label for="salaryHistoryPopupTuNgay">
+                        Từ ngày
+                        <span class="salary-required">*</span>
+                    </label>
+
+                    <input type="date"
+                           id="salaryHistoryPopupTuNgay"
+                           class="form-control form-control-sm"
+                           value="@(Model.TuNgay.HasValue
+                                                                                     ? Model.TuNgay.Value.ToString("yyyy-MM-dd")
+                                                                                     : DateTime.Today.ToString("yyyy-MM-dd"))" />
+                </div>
+
+                <div class="form-group col-md-3">
+                    <label for="salaryHistoryPopupDenNgay">
+                        Đến ngày
+                    </label>
+
+                    <input type="date"
+                           id="salaryHistoryPopupDenNgay"
+                           class="form-control form-control-sm"
+                           value="@(Model.DenNgay.HasValue
+                                                                                     ? Model.DenNgay.Value.ToString("yyyy-MM-dd")
+                                                                                     : "")" />
+                </div>
+
+                <div class="form-group col-md-3">
+                    <label for="salaryHistoryPopupBacLuong">
+                        Bậc lương
+                        <span class="salary-required">*</span>
+                    </label>
+
+                    <select id="salaryHistoryPopupBacLuong"
+                            class="form-control form-control-sm">
+
+                        <option value="">
+                            -- Chọn bậc lương --
+                        </option>
+                    </select>
+
+                    <small id="salaryHistoryPopupBacLuongHelp"
+                           class="form-text salary-help text-muted">
+                    </small>
+                </div>
+
+                <div class="form-group col-md-3">
+                    <label for="salaryHistoryPopupLoaiDieuChinh">
+                        Loại điều chỉnh
+                    </label>
+
+                    <select id="salaryHistoryPopupLoaiDieuChinh"
+                            class="form-control form-control-sm">
+
+                        <option value="1">
+                            Xếp mới
+                        </option>
+
+                        <option value="2">
+                            Nâng bậc
+                        </option>
+
+                        <option value="3">
+                            Điều chỉnh
+                        </option>
+
+                        <option value="4">
+                            Truy lĩnh
+                        </option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="salary-section-title">
+                <i class="fas fa-calculator text-primary mr-1"></i>
+                Giá trị áp dụng
+            </div>
+
+            <div class="form-row">
+
+                <div class="form-group col-md-4">
+                    <label for="salaryHistoryPopupHeSoLuong">
+                        Hệ số lương
+                    </label>
+
+                    <input type="number"
+                           step="0.0001"
+                           min="0"
+                           id="salaryHistoryPopupHeSoLuong"
+                           class="form-control form-control-sm"
+                           value="@(Model.HeSoLuong.HasValue
+                                                                                     ? Model.HeSoLuong.Value.ToString(
+                                                                                         System.Globalization.CultureInfo.InvariantCulture
+                                                                                     )
+                                                                                     : "")"
+                           placeholder="Để trống để tự tính" />
+                </div>
+
+                <div class="form-group col-md-4">
+                    <label for="salaryHistoryPopupMucLuongCoSo">
+                        Mức lương cơ sở
+                    </label>
+
+                    <input type="text"
+                           id="salaryHistoryPopupMucLuongCoSo"
+                           class="form-control form-control-sm salary-money-input"
+                           value="@(Model.MucLuongCoSo.HasValue
+                                                   ? Model.MucLuongCoSo.Value.ToString("#,0",
+                                                       new System.Globalization.CultureInfo("vi-VN"))
+                                                   : "")"
+                           inputmode="numeric"
+                           maxlength="20"
+                           autocomplete="off"
+                           placeholder="Nhập mức lương cơ sở" />
+                </div>
+
+                <div class="form-group col-md-4">
+                    <label for="salaryHistoryPopupMucLuongApDung">
+                        Mức lương áp dụng
+                    </label>
+
+                    <input type="text"
+                           id="salaryHistoryPopupMucLuongApDung"
+                           class="form-control form-control-sm salary-money-input"
+                           value="@(Model.MucLuongApDung.HasValue
+                                                   ? Model.MucLuongApDung.Value.ToString("#,0",
+                                                       new System.Globalization.CultureInfo("vi-VN"))
+                                                   : "")"
+                           inputmode="numeric"
+                           maxlength="20"
+                           autocomplete="off"
+                           placeholder="Nhập mức lương áp dụng" />
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="salaryHistoryPopupLyDo">
+                    Lý do điều chỉnh
+                </label>
+
+                <textarea id="salaryHistoryPopupLyDo"
+                          class="form-control form-control-sm"
+                          rows="3"
+                          maxlength="1000"
+                          placeholder="Nhập lý do điều chỉnh nếu có">@Model.LyDo</textarea>
+            </div>
+
+            <div class="custom-control custom-switch">
+                <input type="checkbox"
+                       class="custom-control-input"
+                       id="salaryHistoryPopupTuDongTang"
+                       @(Model.TuDongTang
+                                              ? "checked"
+                                              : "") />
+
+                <label class="custom-control-label"
+                       for="salaryHistoryPopupTuDongTang">
+
+                    Dữ liệu phát sinh từ chức năng tự động tăng lương
+                </label>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+
+            <button type="button"
+                    class="btn btn-light"
+                    onclick="closeSalaryHistoryPopup();">
+
+                <i class="fas fa-times mr-1"></i>
+                Đóng
+            </button>
+
+            @if (isEdit)
+            {
+                <button type="button"
+                        id="btnDeleteSalaryHistoryPopup"
+                        class="btn btn-outline-danger mr-auto"
+                        onclick="deleteSalaryHistoryPopup();">
+
+                    <i class="fas fa-trash mr-1"></i>
+                    Xóa
+                </button>
+            }
+
+            <button type="submit"
+                    id="btnSaveSalaryHistoryPopup"
+                    class="btn btn-primary ml-auto">
+
+                <i class="fas fa-save mr-1"></i>
+                Lưu
+            </button>
+        </div>
+    </form>
+</div>

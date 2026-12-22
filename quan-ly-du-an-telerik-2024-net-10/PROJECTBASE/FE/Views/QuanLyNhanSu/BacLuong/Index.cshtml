@@ -1,0 +1,496 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+@using Kendo.Mvc.UI
+
+@{
+    ViewData["Title"] = "Bậc lương";
+}
+
+<script>
+    window.BacLuongPage = {
+        getDropDownValue: function (selector) {
+            const ddl = $(selector).data("kendoDropDownList");
+            return ddl && ddl.value() ? ddl.value() : null;
+        },
+
+        getFilter: function () {
+            return {
+                Keyword: $("#Keyword").val(),
+                ChucVuId: BacLuongPage.getDropDownValue("#FilterChucVuId"),
+                NgachLuongId: BacLuongPage.getDropDownValue("#FilterNgachLuongId")
+            };
+        },
+
+        formatText: function (value, defaultValue) {
+            return value ? kendo.htmlEncode(value) : defaultValue;
+        },
+
+        formatTenBacLuong: function (data) {
+            if (data.TenBacLuong) {
+                return kendo.htmlEncode(data.TenBacLuong);
+            }
+
+            const bac = data.BacLuong == null ? "" : data.BacLuong;
+            const heSo = data.HeSoLuong == null ? "" : data.HeSoLuong;
+
+            return "Bậc " + bac + " - HS " + heSo;
+        },
+
+        statusHtml: function (data) {
+            const active = data.IsActived === true || data.IsActived === 1;
+
+            return active
+                ? "<span class='badge-active'>Đang dùng</span>"
+                : "<span class='badge-inactive'>Ngưng</span>";
+        },
+
+        actionHtml: function (data) {
+            const id = data.Id || "";
+
+            return `
+                <div class="grid-action-wrap">
+                    <button type="button" class="btn  btn-outline-primary" title="Sửa" onclick="BacLuongPage.openEdit('${id}')">
+                        <i class="fa fa-edit"></i>
+                    </button>
+                    <button type="button" class="btn  btn-outline-danger" title="Xóa" onclick="BacLuongPage.remove('${id}')">
+                        <i class="fa fa-trash"></i>
+                    </button>
+                </div>`;
+        },
+
+        refresh: function () {
+            const grid = $("#gridData").data("kendoGrid");
+            if (!grid) return;
+
+            $("#btnFilterMenu").dropdown("hide");
+            grid.dataSource.page(1);
+        },
+
+        resetFilter: function () {
+            $("#Keyword").val("");
+
+            const chucVu = $("#FilterChucVuId").data("kendoDropDownList");
+            if (chucVu) chucVu.value("");
+
+            const ngach = $("#FilterNgachLuongId").data("kendoDropDownList");
+            if (ngach) ngach.value("");
+
+            BacLuongPage.refresh();
+        },
+
+        ensurePopup: function () {
+            if ($("#popupBacLuongEditor").data("kendoWindow")) return;
+
+            $("#popupBacLuongEditor").kendoWindow({
+                width: "820px",
+                modal: true,
+                visible: false,
+                resizable: false,
+                draggable: true,
+                actions: ["Close"],
+                title: "Cập nhật bậc lương",
+                close: BacLuongPage.refresh
+            });
+        },
+
+        openCreate: function () {
+           var url = '@Url.Action("PopupEditor", "BacLuong")';
+            showModal(url, "lg");
+        },
+
+        openEdit: function (id) {
+            
+            var url = '@Url.Action("PopupEditor", "BacLuong")' + '?id=' + id;
+            showModal(url, "lg");
+    
+        },
+
+        remove: function (id) {
+            kendo.confirm("Bạn có chắc chắn muốn xóa bậc lương này?")
+                .then(function () {
+                    $.ajax({
+                        url: "/BacLuong/Delete",
+                        type: "POST",
+                        data: { id: id },
+                        success: function (res) {
+                            kendo.alert(res.message || res.Message || "Đã xử lý.");
+
+                            if (res.success === true || res.Success === true || res.error === false || res.Error === false) {
+                                BacLuongPage.refresh();
+                            }
+                        },
+                        error: function () {
+                            kendo.alert("Không thể xóa dữ liệu.");
+                        }
+                    });
+                });
+        },
+
+        fixGridHeight: function () {
+            const $grid = $("#gridData");
+            if (!$grid.length) return;
+
+            const top = $grid.offset().top;
+            const height = Math.max(420, $(window).height() - top - 24);
+
+            $grid.height(height);
+
+            const grid = $grid.data("kendoGrid");
+            if (grid) grid.resize();
+        }
+    };
+
+    $(document).on("keydown", "#Keyword", function (e) {
+        if (e.key === "Enter") {
+            BacLuongPage.refresh();
+        }
+    });
+
+    $(window).off("resize.BacLuongPage").on("resize.BacLuongPage", function () {
+        BacLuongPage.fixGridHeight();
+    });
+
+    setTimeout(function () {
+        BacLuongPage.fixGridHeight();
+    }, 300);
+</script>
+
+<div id="bacLuongPage" class="salary-grade-page">
+    <div class="salary-grade-header" id="accordion">
+        <div class="salary-grade-heading">
+            <div class="salary-grade-title">
+                <i class="fa fa-layer-group"></i>
+                <span>Quản lý bậc lương / hệ số lương</span>
+            </div>
+            <div class="salary-grade-subtitle">
+                Thiết lập bậc lương theo chức vụ, ngạch lương và thời điểm áp dụng
+            </div>
+        </div>
+
+        <div class="salary-grade-toolbar">
+            <div class="dropdown salary-filter-menu">
+                <button class="btn btn-outline-secondary dropdown-toggle"
+                        type="button"
+                        id="btnFilterMenu"
+                        data-toggle="dropdown">
+                    <i class="fa fa-filter"></i> Bộ lọc
+                </button>
+
+                <div class="dropdown-menu dropdown-menu-right salary-filter-dropdown"
+                     onclick="event.stopPropagation();">
+
+                    <div class="filter-title">
+                        <i class="fa fa-sliders-h"></i>
+                        <span>Lọc bậc lương</span>
+                    </div>
+
+                    <div class="filter-field">
+                        <label>Từ khóa</label>
+                        <input id="Keyword"
+                               name="Keyword"
+                               class="form-control"
+                               placeholder="Tìm mã bậc, tên bậc, chức vụ, ngạch..." />
+                    </div>
+
+                    <div class="filter-field">
+                        <label>Chức vụ</label>
+                        @(Html.Kendo().DropDownList()
+                                                .Name("FilterChucVuId")
+                                                .DataTextField("Text")
+                                                .DataValueField("Value")
+                                                .OptionLabel("-- Chức vụ --")
+                                                .Filter(FilterType.Contains)
+                                                .DataSource(source => source.Custom().Transport(transport =>
+                                                transport.Read(read => read.Action("GetList_Combobox", "ChucVu"))
+                                                ))
+                                                .HtmlAttributes(new { style = "width:100%" }))
+                    </div>
+
+                    <div class="filter-field">
+                        <label>Ngạch lương</label>
+                        @(Html.Kendo().DropDownList()
+                                                .Name("FilterNgachLuongId")
+                                                .DataTextField("Text")
+                                                .DataValueField("Value")
+                                                .OptionLabel("-- Ngạch lương --")
+                                                .Filter(FilterType.Contains)
+                                                .DataSource(source => source.Custom().Transport(transport =>
+                                                transport.Read(read => read.Action("GetList_Combobox", "NgachLuong"))
+                                                ))
+                                                .HtmlAttributes(new { style = "width:100%" }))
+                    </div>
+
+                    <div class="filter-actions">
+                        <button type="button" class="btn btn-primary" onclick="BacLuongPage.refresh()">
+                            <i class="fa fa-search"></i> Lọc
+                        </button>
+                        <button type="button" class="btn btn-light" onclick="BacLuongPage.resetFilter()">
+                            <i class="fa fa-undo"></i> Đặt lại
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <button type="button" class="btn btn-primary" onclick="BacLuongPage.openCreate()">
+                <i class="fa fa-plus"></i> Thêm mới
+            </button>
+        </div>
+    </div>
+
+    <div class="salary-grade-grid-wrap">
+        @(Html.Kendo().Grid<BacLuongModel>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Scrollable(scroll => scroll.Height("auto"))
+                .Columns(columns =>
+                {
+                    columns.Select().HtmlAttributes(new { style = "text-align:center;" }).Width(54);
+                    columns.Bound("")
+                    .ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                    .Title("STT")
+                    .Width(72)
+                    .Filterable(false)
+                    .Sortable(false)
+                    .HtmlAttributes(new { @class = "text-center" });
+                    columns.Bound(x => x.Id)
+                    .Title("Thao tác")
+                    .Width(115)
+                    .Sortable(false)
+                    .Filterable(false)
+                    .ClientTemplate("#= BacLuongPage.actionHtml(data) #")
+                    .HtmlAttributes(new { style = "text-align:center;" });
+                    columns.Bound(x => x.TenChucVu)
+                    .Title("Chức vụ")
+                    .Width(190)
+                    .ClientTemplate("#= BacLuongPage.formatText(TenChucVu, 'Dùng chung') #");
+
+                    columns.Bound(x => x.TenNgach)
+                    .Title("Ngạch lương")
+                    .Width(170)
+                    .ClientTemplate("#= BacLuongPage.formatText(TenNgach, '') #");
+
+                    columns.Bound(x => x.MaBacLuong)
+                    .Title("Mã bậc")
+                    .Width(134);
+
+                    columns.Bound(x => x.TenBacLuong)
+                    .Title("Tên bậc")
+                    .Width(210)
+                    .ClientTemplate("#= BacLuongPage.formatTenBacLuong(data) #");
+
+                    columns.Bound(x => x.BacLuong)
+                    .Title("Bậc")
+                    .Width(80)
+                    .HtmlAttributes(new { style = "text-align:center;" });
+
+                    columns.Bound(x => x.HeSoLuong)
+                    .Title("Hệ số")
+                    .Width(100)
+                    .Format("{0:n4}")
+                    .HtmlAttributes(new { style = "text-align:right;" });
+
+                    columns.Bound(x => x.SoThangXetNang)
+                    .Title("Tháng xét nâng")
+                    .Width(130)
+                    .HtmlAttributes(new { style = "text-align:center;" });
+
+                    columns.Bound(x => x.TuNgay)
+                    .Title("Từ ngày")
+                    .Width(134)
+                    .Format("{0:dd/MM/yyyy}")
+                    .HtmlAttributes(new { style = "text-align:center;" });
+
+                    columns.Bound(x => x.DenNgay)
+                    .Title("Đến ngày")
+                    .Width(134)
+                    .Format("{0:dd/MM/yyyy}")
+                    .HtmlAttributes(new { style = "text-align:center;" });
+
+                    columns.Bound(x => x.ThuTu)
+                    .Title("Thứ tự")
+                    .Width(90)
+                    .HtmlAttributes(new { style = "text-align:center;" });
+
+                    columns.Bound(x => x.GhiChu)
+                    .Title("Ghi chú")
+                    .Width(240);
+
+                    columns.Bound(x => x.IsActived)
+                    .Title("Trạng thái")
+                    .Width(134)
+                    .ClientTemplate("#= BacLuongPage.statusHtml(data) #")
+                    .HtmlAttributes(new { style = "text-align:center;" });
+                 
+                })
+                .Sortable()
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                .Ajax()
+                .PageSize(20)
+                .ServerOperation(true)
+                .Model(model => model.Id(x => x.Id))
+                .Read(read => read
+                .Action("GetListPaging", "BacLuong")
+                .Data("BacLuongPage.getFilter"))
+                )
+                .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onGridDataBound"))
+                .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu"))
+                )
+    </div>
+</div>
+
+<div id="popupBacLuongEditor"></div>
+
+<style>
+    #bacLuongPage {
+        padding: 15.3px;
+        background: var(--bg-body, #f6f8fb);
+        min-height: calc(100vh - 120px);
+    }
+
+        #bacLuongPage .salary-grade-header,
+        #bacLuongPage .salary-grade-grid-wrap {
+            background: var(--bg-card, #fff);
+            border: 1px solid var(--border-color, #e5e7eb);
+            border-radius: 13px;
+        }
+
+        #bacLuongPage .salary-grade-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 13px;
+            padding: 14px 15.3px;
+            margin-bottom: 13px;
+        }
+
+        #bacLuongPage .salary-grade-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 19.4px;
+            font-weight: 700;
+            color: var(--text-main, #111827);
+        }
+
+        #bacLuongPage .salary-grade-subtitle {
+            margin-top: 4px;
+            font-size: 13px;
+            color: var(--text-muted, #6b7280);
+        }
+
+        #bacLuongPage .salary-grade-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        #bacLuongPage .salary-filter-dropdown {
+            width: 360px;
+            padding: 14px;
+            border: 1px solid var(--border-color, #e5e7eb);
+            border-radius: 13px;
+            box-shadow: 0 19.4px 45px rgba(15, 23, 42, .12);
+        }
+
+        #bacLuongPage .filter-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            color: var(--text-main, #111827);
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid var(--border-color, #eef2f7);
+        }
+
+        #bacLuongPage .filter-field {
+            margin-bottom: 13px;
+        }
+
+            #bacLuongPage .filter-field label {
+                display: block;
+                margin-bottom: 5px;
+                font-size: 13px;
+                font-weight: 600;
+                color: var(--text-main, #374151);
+            }
+
+        #bacLuongPage .filter-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            padding-top: 4px;
+        }
+
+        #bacLuongPage .salary-grade-grid-wrap {
+            padding: 10px;
+        }
+
+        #bacLuongPage .badge-active,
+        #bacLuongPage .badge-inactive {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        #bacLuongPage .badge-active {
+            color: var(--color-success-text, #027a48);
+            background: #ecfdf3;
+            border: 1px solid #abefc6;
+        }
+
+        #bacLuongPage .badge-inactive {
+            color: var(--color-label, #4b5563);
+            background: var(--bg-body, #f3f4f6);
+            border: 1px solid var(--border-color, #e5e7eb);
+        }
+
+        #bacLuongPage .grid-action-wrap {
+            display: flex;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        #bacLuongPage .grid-empty {
+            padding: 26px;
+            text-align: center;
+            color: var(--text-muted, #6b7280);
+        }
+
+        #bacLuongPage .k-grid {
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        #bacLuongPage .k-grid-header th.k-header {
+            font-weight: 700;
+            color: var(--text-main, #374151);
+            background: var(--bg-body, #f9fafb);
+        }
+</style>
+
+@* Sửa nhanh trực tiếp trên bảng (site.js → sbSuaNhanh); bật theo quyền Thêm/Cập nhật của chức năng (trong phân hệ Lương: theo quyền phân hệ) *@
+<script>
+    $(function () {
+        var coThem = @(Model != null && Model.IsThem ? "true" : "false"), coSua = @(Model != null && Model.IsCapNhat ? "true" : "false");
+        if (!(coThem || coSua) || !window.sbSuaNhanh) return;
+        // Thêm mới bậc lương cần chọn chức vụ/ngạch → vẫn dùng nút Thêm (popup); các ô số liệu sửa ngay trên bảng
+        window.sbSuaNhanh("#gridData", {
+            sua: coSua, them: false, batBuoc: ["MaBacLuong", "TenBacLuong"],
+            cot: { MaBacLuong: "text", TenBacLuong: "text", BacLuong: "int", HeSoLuong: "num", SoThangXetNang: "int", TuNgay: "date", DenNgay: "date", ThuTu: "int", GhiChu: "text", IsActived: "bool" },
+            luu: function (b) {
+                var d = function (v) { return v ? kendo.toString(v instanceof Date ? v : kendo.parseDate(v), "yyyy-MM-dd") : null; };
+                return $.ajax({ url: "/BacLuong/Save", type: "POST", contentType: "application/json", data: JSON.stringify({ Id: b.Id, ChucVuId: b.ChucVuId, NgachLuongId: b.NgachLuongId, MaBacLuong: b.MaBacLuong, TenBacLuong: b.TenBacLuong, BacLuong: b.BacLuong || 0, HeSoLuong: b.HeSoLuong || 0, SoThangXetNang: b.SoThangXetNang || 0, TuNgay: d(b.TuNgay), DenNgay: d(b.DenNgay), ThuTu: b.ThuTu, GhiChu: b.GhiChu, IsActived: b.IsActived !== false, LoaiLuong: b.LoaiLuong }) });
+            }
+        });
+    });
+</script>

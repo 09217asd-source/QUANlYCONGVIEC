@@ -1,0 +1,484 @@
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Dự án tôi tham gia";
+    ViewBag.FullWidth = true;
+}
+<script>
+    var pmRole = "all", pmSearchTimer = null, pmDetailRequest = 0;
+    var pmCurrentProject = null, pmDetailXhr = null, pmReportXhr = null, pmReportLoaded = false, pmTrackingXhr = null, pmTrackingLoaded = false;
+    var pmFilesXhr = null, pmFilesLoaded = false;
+    function pmDate(v) { var d = kendo.parseDate(v); return d ? kendo.toString(d, "dd/MM/yyyy") : "—"; }
+    function pmNumber(v) { return kendo.toString(Number(v) || 0, "n1").replace(",0", ""); }
+    function pmProjectFilter() {
+        return { VaiTro: pmRole, TextSearch: $.trim($("#pmSearch").val()) };
+    }
+    function pmGridError(e) {
+        var message = e.errors || "Không tải được dữ liệu dự án.";
+        if (window.toastr) toastr.error(message); else alert(message);
+    }
+    function pmProjectBound(e) {
+        var rows = e.sender.dataSource.view() || [], total = e.sender.dataSource.total(), progress = 0, late = 0, doneHour = 0, totalHour = 0, fileCount = 0;
+        rows.forEach(function (x) {
+            progress += Number(x.TienDo) || 0;
+            late += Number(x.CongViecTreHan) || 0;
+            doneHour += Number(x.GioHoanThanh) || 0;
+            totalHour += Number(x.TongGio) || 0;
+            fileCount += Number(pmField(x, "TongSoFile")) || 0;
+        });
+        $("#pmTotalProject").text(total);
+        $("#pmAverageProgress").text((rows.length ? Math.round(progress / rows.length) : 0) + "%");
+        $("#pmLateWork").text(late);
+        $("#pmTotalFiles").text(fileCount);
+        $("#pmHours").text(pmNumber(doneHour) + "h / " + pmNumber(totalHour) + "h");
+        daVe(rows);
+        // Độ rộng thanh tiến độ đặt bằng JS (template không dùng style inline)
+        e.sender.tbody.find("[data-progress]").each(function () { $(this).css("width", Math.max(0, Math.min(100, Number($(this).attr("data-progress")) || 0)) + "%"); });
+    }
+    var DA_VAI = [["LaNguoiThucHien", "Thực hiện"], ["LaNguoiKiemTra", "Kiểm tra"], ["LaAssignTo", "Nhận xử lý"]];
+    function daHan(x) { var d = kendo.parseDate(pmField(x, "DuAnDenNgay")); if (!d) return null; var n = new Date(); n.setHours(0, 0, 0, 0); return Math.round((d - n) / 864e5); }
+    function daQua(x) { var a = kendo.parseDate(pmField(x, "DuAnTuNgay")), b = kendo.parseDate(pmField(x, "DuAnDenNgay")); return a && b && b > a ? Math.max(0, Math.min(100, (new Date() - a) / (b - a) * 100)) : null; }
+    // Mức chú ý: quá hạn, có việc trễ, chậm hơn thời gian, còn lại
+    function daMuc(x) { var h = daHan(x), t = Number(pmField(x, "TienDo")) || 0, q = daQua(x); if (t >= 100) return ["ok", "Đã xong", 4]; if (h !== null && h < 0) return ["bad", "Quá hạn " + -h + " ngày", 0]; if (Number(pmField(x, "CongViecTreHan"))) return ["bad", pmField(x, "CongViecTreHan") + " việc trễ", 1]; if (q !== null && q - t >= 15) return ["warn", "Chậm tiến độ", 2]; return ["ok", "Đúng hạn", 3]; }
+    function daVe(rows) {
+        var l = (rows || []).slice(), xep = $("#pmXep").val(), so = function (f) { return l.reduce(function (a, x) { return a + (Number(pmField(x, f)) || 0); }, 0); }, o = function (a, b, c, m) { return "<div class='ln-o'><span>" + a + "</span><strong class='" + (m || "") + "'>" + b + "</strong><small>" + c + "</small></div>"; };
+        l.sort(function (a, b) { if (xep === "ten") return String(pmField(a, "TenDuAn")).localeCompare(String(pmField(b, "TenDuAn")), "vi"); if (xep === "tien") return (pmField(a, "TienDo") || 0) - (pmField(b, "TienDo") || 0); if (xep === "han") return (daHan(a) === null ? 1e6 : daHan(a)) - (daHan(b) === null ? 1e6 : daHan(b)); return daMuc(a)[2] - daMuc(b)[2] || (pmField(b, "CongViecTreHan") || 0) - (pmField(a, "CongViecTreHan") || 0); });
+        var tre = so("CongViecTreHan"), tong = so("TongCongViec"), xong = so("CongViecHoanThanh");
+        $("#daKpi").html(o("Dự án", $("#pmProjectGrid").data("kendoGrid").dataSource.total() || 0, "bạn tham gia") + o("Công việc", xong + "/" + tong, "đã xong") + o("Đang trễ", tre, "công việc", tre ? "is-xau" : "is-tot") + o("Giờ công", pmNumber(so("GioHoanThanh")), "trên " + pmNumber(so("TongGio")) + " giờ") + o("Tiến độ", (l.length ? Math.round(so("TienDo") / l.length) : 0) + "%", "bình quân"));
+        $("#daThe").html(l.length ? l.map(function (x) {
+            var m = daMuc(x), t = Math.max(0, Math.min(100, Number(pmField(x, "TienDo")) || 0)), q = daQua(x), h = daHan(x), id = kendo.htmlEncode(String(pmField(x, "Id"))), vai = DA_VAI.filter(function (v) { return pmField(x, v[0]); }).map(function (v) { return v[1]; }).join(", ");
+            return "<article class='da-o' data-da='" + id + "' tabindex='0' role='button' aria-label='Mở " + kendo.htmlEncode(pmField(x, "TenDuAn") || "").replace(/'/g, "&#39;") + "'><header><h2>" + kendo.htmlEncode(pmField(x, "TenDuAn") || "Chưa đặt tên") + "</h2><span class='ln-st' data-t='" + m[0] + "'>" + m[1] + "</span></header><p>" + kendo.htmlEncode([pmField(x, "ChuDauTu"), vai].filter(Boolean).join(", ")) + "</p><div class='da-tien'><span>Công việc</span><span class='sd-pct'><i style='width:" + t + "%'></i></span><b>" + pmNumber(t) + "%</b>" + (q === null ? "" : "<span>Thời gian</span><span class='sd-pct sd-pct--mo'><i style='width:" + q + "%'></i></span><b>" + Math.round(q) + "%</b>") + "</div><footer><span><i class='fas fa-tasks' aria-hidden='true'></i>" + (pmField(x, "CongViecHoanThanh") || 0) + "/" + (pmField(x, "TongCongViec") || 0) + "</span><span><i class='fas fa-clock' aria-hidden='true'></i>" + pmNumber(pmField(x, "GioHoanThanh")) + "/" + pmNumber(pmField(x, "TongGio")) + " giờ</span><span><i class='fas fa-paperclip' aria-hidden='true'></i>" + (pmField(x, "TongSoFile") || 0) + "</span><span class='ml-auto'>" + (h === null ? "" : h < 0 ? "" : "còn " + h + " ngày") + "</span></footer></article>";
+        }).join("") : "<p class='ln-trong'>Không có dự án phù hợp</p>");
+    }
+    $(document).off("click.da keydown.da").on("click.da keydown.da", "#daThe [data-da]", function (e) { if (e.type === "keydown" && e.key !== "Enter") return; window.pmOpenProjectById(this.getAttribute("data-da")); })
+        .off("change.da").on("change.da", "#pmXep", function () { var g = $("#pmProjectGrid").data("kendoGrid"); if (g) daVe(g.dataSource.view()); });
+    function pmProjectSelected(e) {
+        var item = e.sender.dataItem(e.sender.select());
+        if (item) pmLoadDetail(item);
+    }
+    window.pmOpenProjectById = function (id, name) {
+        id = String(id || "").trim();
+        if (!id) return;
+        var pending = window.__pmPendingProject;
+        if (pending && String(pending.Id).toLowerCase() === id.toLowerCase()) window.__pmPendingProject = null;
+        var grid = $("#pmProjectGrid").data("kendoGrid");
+        var rows = grid ? grid.dataSource.data() : [];
+        var project = null;
+        for (var i = 0; i < rows.length; i++) {
+            if (String(pmField(rows[i], "Id") || "").toLowerCase() === id.toLowerCase()) { project = rows[i]; break; }
+        }
+        pmLoadDetail(project || { Id: id, TenDuAn: name || (pending && pending.TenDuAn) || "Chi tiết dự án" });
+    };
+    function pmField(x, name) {
+        return x[name] !== undefined ? x[name] : x[name.charAt(0).toLowerCase() + name.slice(1)];
+    }
+    function pmReload() {
+        var g = $("#pmProjectGrid").data("kendoGrid");
+        if (g) { pmCloseDetail(); g.dataSource.page(1); }
+    }
+    function pmSetTab(name) {
+        var analytics = name === "reports";
+        $("#pmDetailGroups .nav-link").removeClass("active").attr("aria-selected", "false");
+        $("#pmDetailGroups .nav-link[data-group='" + (analytics ? "analytics" : "lists") + "']").addClass("active").attr("aria-selected", "true");
+        $("#pmDrillTabs .nav-link").removeClass("active").attr("aria-selected", "false");
+        $('#pmDrillTabs .nav-link[data-tab="' + name + '"]').addClass("active").attr("aria-selected", "true");
+        $("[data-drill-pane]").prop("hidden", true);
+        var paneId = "#pmPane" + name.charAt(0).toUpperCase() + name.slice(1);
+        var $pane = $(paneId).prop("hidden", false);
+        if (name === "sodo" && pmCurrentProject && !$("#daSoDo").children().length) sbSoDo.motDuAn($("<div>").appendTo("#daSoDo"), { goc: "/TheoDoiDuAn", duAnId: pmField(pmCurrentProject, "Id"), xemViec: true });
+        if (name === "reports") pmLoadReports();
+        if (name === "tracking") pmLoadTracking();
+        if (name === "files") pmLoadFiles();
+        window.setTimeout(function () { if (window.kendo) kendo.resize($pane); }, 30);
+    }
+    function pmLoadDetail(project) {
+        var id = pmField(project, "Id"); if (!id) return;
+        var token = ++pmDetailRequest;
+        if (pmDetailXhr) pmDetailXhr.abort(); if (pmReportXhr) pmReportXhr.abort(); if (pmTrackingXhr) pmTrackingXhr.abort(); if (pmFilesXhr) pmFilesXhr.abort();
+        pmCurrentProject = project; pmReportLoaded = false; pmTrackingLoaded = false; pmFilesLoaded = false;
+        $("#pmReportContent, #pmTrackingContent, #pmFilesContent").empty();
+        $("#daSoDo").empty(); $("#daNut").html("<button type='button' class='btn btn-sm btn-light border' data-sb-nhan='DUAN' data-id='" + id + "'><i class='fas fa-comment-dots mr-1' aria-hidden='true'></i>Nhắn tin</button><button type='button' class='btn btn-sm btn-light border' data-sb-vitri='DUAN' data-id='" + id + "'><i class='fas fa-map-marker-alt mr-1' aria-hidden='true'></i>Vị trí</button><button type='button' class='btn btn-sm btn-light border' data-sb-ghichu='DUAN' data-ten='" + kendo.htmlEncode(pmField(project, "TenDuAn") || "").replace(/'/g, "&#39;") + "'><i class='fas fa-sticky-note mr-1' aria-hidden='true'></i>Ghi chú</button>");
+        $("#pmDetailTitle").text(pmField(project, "TenDuAn") || "Chi tiết dự án");
+        $("#pmWorkGrid, #pmPeopleGrid").html('<div class="text-center text-muted py-5"><i class="fas fa-circle-notch fa-spin mr-2"></i>Đang tải dữ liệu...</div>');
+        $("#pmView > .da-dau, #pmWorkspaceListPane").prop("hidden", true);
+        $("#pmWorkspaceDetailPane").prop("hidden", false);
+        pmSetTab("work");
+        pmDetailXhr = $.get('@Url.Action("GetChiTietDuAnThamGia", "QuanLyCongViec")', { duAnId: id }).done(function (res) {
+            if (token !== pmDetailRequest) return;
+            if (!res || !res.success) {
+                $("#pmWorkGrid, #pmPeopleGrid").html('<div class="alert alert-danger mb-0">' + kendo.htmlEncode(res && res.message || "Không tải được chi tiết dự án.") + '</div>');
+                return;
+            }
+            pmRenderProjectData(res.data || res.Data || {});
+        }).fail(function (xhr, status) {
+            if (token === pmDetailRequest && status !== "abort") $("#pmWorkGrid, #pmPeopleGrid").html('<div class="alert alert-danger mb-0">Không thể kết nối máy chủ.</div>');
+        });
+    }
+    function pmCloseDetail() {
+        pmDetailRequest++;
+        if (pmDetailXhr) pmDetailXhr.abort(); if (pmReportXhr) pmReportXhr.abort(); if (pmTrackingXhr) pmTrackingXhr.abort(); if (pmFilesXhr) pmFilesXhr.abort();
+        pmCurrentProject = null; pmReportLoaded = false; pmTrackingLoaded = false; pmFilesLoaded = false;
+        $("#pmReportContent, #pmTrackingContent, #pmFilesContent, #daSoDo").empty();
+        $("#pmView > .da-dau").prop("hidden", false);
+        $("#pmWorkspaceDetailPane").prop("hidden", true);
+        $("#pmWorkspaceListPane").prop("hidden", false);
+        var grid = $("#pmProjectGrid").data("kendoGrid");
+        if (grid) { grid.clearSelection(); window.setTimeout(function () { kendo.resize($("#pmWorkspaceListPane")); }, 30); }
+    }
+    function pmLoadSubtasks(event) {
+        var $host = event.detailRow.find("[data-subtasks]");
+        var workId = pmField(event.data, "Id");
+        if (!workId) { $host.html('<div class="text-muted small py-2">Không xác định được công việc.</div>'); return; }
+        $.get('@Url.Action("GetListPhanViecCon", "QuanLyCongViec")', { id: workId })
+            .done(function (response) {
+                if (!$host[0].isConnected) return;
+                var rows = Array.isArray(response) ? response : ((response && (response.data || response.Data)) || []);
+                if (!Array.isArray(rows)) rows = [];
+                if (!rows.length) { $host.html('<div class="text-muted small py-2">Không có công việc chi tiết.</div>'); return; }
+                var html = rows.map(function (row) {
+                    var statusHtml = String(pmField(row, "TrangThai") || "");
+                    var status = /fa-check/.test(statusHtml) ? "Hoàn thành" : /fa-exclamation/.test(statusHtml) ? "Cần xử lý" : "Đang thực hiện";
+                    var conditionHtml = String(pmField(row, "TinhTrang") || "");
+                    var condition = /dung-han/.test(conditionHtml) ? "Đúng hạn" : /sap-tre/.test(conditionHtml) ? "Sắp trễ" : /class=[\"']tre[\"']/.test(conditionHtml) ? "Trễ" : "—";
+                    var tone = status === "Hoàn thành" ? "badge-success" : status === "Cần xử lý" ? "badge-danger" : "badge-primary";
+                    return '<tr>' +
+                        '<td class="font-weight-bold text-body"><i class="fas fa-level-up-alt fa-rotate-90 text-muted mr-2" aria-hidden="true"></i>' + kendo.htmlEncode(String(pmField(row, "TenCongViecCon") || "—")) + '</td>' +
+                        '<td class="text-nowrap d-none d-md-table-cell">' + pmDate(pmField(row, "NgayBatDau")) + '</td>' +
+                        '<td class="text-nowrap d-none d-md-table-cell">' + pmDate(pmField(row, "NgayHoanThanh")) + '</td>' +
+                        '<td class="text-nowrap d-none d-md-table-cell">' + pmNumber(pmField(row, "SoGioCong")) + ' giờ</td>' +
+                        '<td class="text-nowrap"><span class="badge badge-pill ' + tone + '" title="' + kendo.htmlEncode(condition) + '">' + kendo.htmlEncode(status) + '</span></td></tr>';
+                }).join("");
+                $host.html('<table class="table table-sm mb-0"><tbody>' + html + '</tbody></table>');
+            })
+            .fail(function () {
+                if ($host[0].isConnected) $host.html('<div class="text-danger small py-2">Không tải được công việc chi tiết.</div>');
+            });
+    }
+    function pmRenderProjectData(data) {
+        var works = data.congViec || data.CongViec || [], people = data.nhanSu || data.NhanSu || [];
+        $("#pmWorkCount").text(works.length + " công việc");
+        $("#pmWorkGrid, #pmPeopleGrid").empty();
+        $("#pmWorkGrid").kendoGrid({
+            dataSource: { data: works, pageSize: 15 },
+            sortable: true,
+            pageable: { pageSizes: [15, 30, 50] },
+            scrollable: true,
+            noRecords: { template: "<div class='text-center text-muted small py-4'>Không có công việc</div>" },
+            detailTemplate: '<div data-subtasks class="ml-2 pl-3 border-left table-responsive"><div class="text-muted small py-2">Đang tải công việc chi tiết...</div></div>',
+            detailInit: pmLoadSubtasks,
+            dataBound: function () {
+                var grid = this;
+                grid.tbody.children("tr.k-master-row").each(function () { grid.expandRow(this); });
+            },
+            columns: [
+                { title: "Công việc", width: 260, template: function (x) { return '<strong>' + kendo.htmlEncode(pmField(x, "TenCongViec") || "—") + '</strong>'; } },
+                {
+                    title: "Thực hiện", width: 160,
+                    template: function (x) {
+                        var name = kendo.htmlEncode(pmField(x, "NguoiThucHien") || "—");
+                        var char = name !== "—" ? name.charAt(0) : "?";
+                        return '<div class="d-flex align-items-center"><span class="d-inline-flex align-items-center justify-content-center img-size-32 rounded-circle bg-light text-primary font-weight-bold border flex-shrink-0 mr-2" aria-hidden="true">' + char + '</span><span>' + name + '</span></div>';
+                    }
+                },
+                { title: "Kiểm tra", width: 150, template: function (x) { return kendo.htmlEncode(pmField(x, "NguoiKiemTra") || "—"); } },
+                { title: "Assign To", width: 150, template: function (x) { return kendo.htmlEncode(pmField(x, "AssignName") || "—"); } },
+                { title: "Bắt đầu", width: 120, template: function (x) { return pmDate(pmField(x, "DuKienTuNgay")); } },
+                { title: "Dự kiến xong", width: 130, template: function (x) { return pmDate(pmField(x, "DuKienDenNgay")); } },
+                { title: "Giờ công", width: 90, template: function (x) { return pmNumber(pmField(x, "SoGioThucTe")); } },
+                {
+                    title: "Trạng thái", width: 140,
+                    template: function (x) {
+                        var st = kendo.htmlEncode(pmField(x, "TrangThai") || "—");
+                        return '<span class="badge badge-pill ' + (/hoàn thành/i.test(st) ? 'badge-success' : 'badge-light') + '">' + st + '</span>';
+                    }
+                }
+            ]
+        });
+        $("#pmPeopleGrid").kendoGrid({
+            dataSource: { data: people, pageSize: 15 },
+            sortable: true,
+            pageable: people.length > 15,
+            columns: [
+                { title: "Thành viên", width: 220, template: function (x) { return '<strong>' + kendo.htmlEncode(pmField(x, "HoTen") || "Chưa xác định") + '</strong>'; } },
+                { title: "Thực hiện", width: 110, template: function (x) { return pmNumber(pmField(x, "SoViecThucHien")); } },
+                { title: "Kiểm tra", width: 110, template: function (x) { return pmNumber(pmField(x, "SoViecKiemTra")); } },
+                { title: "Assign To", width: 110, template: function (x) { return pmNumber(pmField(x, "SoViecAssignTo")); } },
+                { title: "Hoàn thành", width: 120, template: function (x) { return pmNumber(pmField(x, "HoanThanh")); } },
+                { title: "Trễ hạn", width: 100, template: function (x) { return pmNumber(pmField(x, "TreHan")); } },
+                { title: "Giờ công", width: 110, template: function (x) { return pmNumber(pmField(x, "TongGio")); } }
+            ]
+        });
+        pmRenderBoard(works);
+        pmRenderSettings(pmCurrentProject);
+    }
+    function pmRenderBoard(rows) {
+        var groups = [{ title: "Chưa bắt đầu", ids: [1, 2] }, { title: "Đang xử lý", ids: [3, 4, 5, 8] }, { title: "Hoàn thành", ids: [6] }, { title: "Cần xử lý", ids: [7] }];
+        var html = '<div class="row">';
+        groups.forEach(function (g) {
+            var items = rows.filter(function (x) { return g.ids.indexOf(Number(pmField(x, "TrangThaiId"))) >= 0; });
+            html += '<div class="col-md-6 col-xl-3 mb-3"><section class="card bg-light h-100 mb-0"><div class="card-header bg-transparent d-flex justify-content-between align-items-center"><h4 class="h6 font-weight-bold mb-0">' + g.title + '</h4><span class="badge badge-pill badge-light">' + items.length + '</span></div><div class="card-body p-2">';
+            items.forEach(function (x) {
+                html += '<div class="callout bg-white mb-2 py-2 px-3"><strong class="d-block text-body">' + kendo.htmlEncode(pmField(x, "TenCongViec") || "—") + '</strong><small class="d-block text-muted mt-1"><i class="far fa-user mr-1"></i>' + kendo.htmlEncode(pmField(x, "NguoiThucHien") || "Chưa phân công") + '</small><small class="d-block text-muted"><i class="far fa-calendar mr-1"></i>Hạn: ' + pmDate(pmField(x, "DuKienDenNgay")) + '</small></div>';
+            });
+            if (!items.length) html += '<div class="text-center text-muted small py-4">Chưa có công việc</div>';
+            html += '</div></section></div>';
+        });
+        $("#pmWorkBoard").html(html + '</div>');
+    }
+    function pmRenderSettings(project) {
+        if (!project) return;
+        var values = [["Tên dự án", pmField(project, "TenDuAn")], ["Chủ đầu tư", pmField(project, "ChuDauTu")], ["Tiến độ", pmField(project, "TienDo") != null ? pmField(project, "TienDo") + "%" : "—"], ["Tổng công việc", pmField(project, "TongCongViec")], ["Tổng tệp đính kèm", pmField(project, "TongSoFile")], ["Giờ công", pmField(project, "TongGio")]];
+        var html = '<h3 class="h6 font-weight-bold mb-3">Thông tin dự án</h3><div class="row">';
+        values.forEach(function (v) {
+            html += '<div class="col-md-6 mb-3"><div class="callout h-100 mb-0"><small class="text-muted d-block">' + v[0] + '</small><strong class="d-block mt-1 text-body">' + kendo.htmlEncode(String(v[1] == null ? "—" : v[1])) + '</strong></div></div>';
+        });
+        $("#pmSettingsContent").html(html + '</div>');
+    }
+    function pmLoadTracking() {
+        if (pmTrackingLoaded || !pmCurrentProject) return;
+        var token = pmDetailRequest, id = pmField(pmCurrentProject, "Id");
+        if (!id) return;
+        pmTrackingLoaded = true;
+        $("#pmTrackingContent").html('<div class="text-center text-muted py-5"><i class="fas fa-circle-notch fa-spin mr-2"></i>Đang tải công việc...</div>');
+        pmTrackingXhr = $.get('@Url.Action("DuAnTracking", "QuanLyDuAn")', { id: id }).done(function (html) {
+            if (token !== pmDetailRequest) return;
+            $("#pmTrackingContent").html(html);
+            if (window.kendo) kendo.resize($("#pmTrackingContent"));
+        }).fail(function (xhr, status) {
+            if (token !== pmDetailRequest || status === "abort") return;
+            pmTrackingLoaded = false;
+            $("#pmTrackingContent").html('<div class="alert alert-danger d-flex align-items-center mb-0">Không tải được công việc. <button type="button" class="btn btn-link alert-link p-0 ml-2" data-retry="tracking">Thử lại</button></div>');
+        });
+    }
+    function pmLoadFiles(page) {
+        if (!pmCurrentProject) return;
+        page = Math.max(1, parseInt(page, 10) || 1);
+        if (pmFilesLoaded && page === 1) return;
+        var token = pmDetailRequest;
+        var id = String(pmField(pmCurrentProject, "Id") || "");
+        if (!id) return;
+        pmFilesLoaded = true;
+        sbTep($("<div>").appendTo($("#pmFilesContent").empty()), { duAnId: id });
+    }
+    function loadProjectFiles(duAnId, page) {
+        if (!pmCurrentProject || String(pmField(pmCurrentProject, "Id") || "").toLowerCase() !== String(duAnId || "").toLowerCase()) return;
+        pmLoadFiles(page);
+    }
+    function pmLoadReports() {
+        if (pmReportLoaded || !pmCurrentProject) return;
+        var token = pmDetailRequest, id = pmField(pmCurrentProject, "Id");
+        pmReportLoaded = true;
+        $("#pmReportContent").html('<div class="text-center text-muted py-5"><i class="fas fa-circle-notch fa-spin mr-2"></i>Đang tải báo cáo...</div>');
+        pmReportXhr = $.get('@Url.Action("ProjectAnalytics", "QuanLyDuAn")', { id: id }).done(function (html) {
+            if (token !== pmDetailRequest) return;
+            $("#pmReportContent").html(html);
+            if (window.kendo) kendo.resize($("#pmReportContent"));
+        }).fail(function (xhr, status) {
+            if (token !== pmDetailRequest || status === "abort") return;
+            pmReportLoaded = false;
+            $("#pmReportContent").html('<div class="alert alert-danger d-flex align-items-center mb-0">Không tải được báo cáo. <button type="button" class="btn btn-link alert-link p-0 ml-2" data-retry="reports">Thử lại</button></div>');
+        });
+    }
+    $(function () {
+        if (window.__pmPendingProject) window.pmOpenProjectById(window.__pmPendingProject.Id, window.__pmPendingProject.TenDuAn);
+        $("#pmDetailGroups").on("click", ".nav-link", function () { pmSetTab($(this).data("group") === "analytics" ? "reports" : "work"); });
+        $("#pmReportContent").on("click", '[data-retry="reports"]', pmLoadReports);
+        $("#pmTrackingContent").on("click", '[data-retry="tracking"]', pmLoadTracking);
+        $("#pmFilesContent").on("click", '[data-retry="files"]', function () { pmLoadFiles(1); });
+        $("#pmDrillTabs").on("click", ".nav-link", function () { pmSetTab($(this).data("tab")); });
+        $("#pmViewSwitch").on("click", ".nav-link", function () {
+            var board = $(this).data("view") === "board";
+            $("#pmViewSwitch .nav-link").removeClass("active").attr("aria-selected", "false");
+            $(this).addClass("active").attr("aria-selected", "true");
+            $("#pmWorkList").prop("hidden", board);
+            $("#pmWorkBoard").prop("hidden", !board);
+            if (!board && window.kendo) kendo.resize($("#pmWorkList"));
+        });
+        $("#pmRoleTabs").on("click", ".nav-link", function () {
+            $("#pmRoleTabs .nav-link").removeClass("active").attr("aria-selected", "false");
+            $(this).addClass("active").attr("aria-selected", "true");
+            pmRole = $(this).data("role") || "all";
+            pmReload();
+        });
+        $("#pmSearch").on("input", function () {
+            var has = $.trim(this.value).length > 0;
+            $("#pmClear").prop("disabled", !has);
+            clearTimeout(pmSearchTimer);
+            pmSearchTimer = setTimeout(pmReload, 350);
+        });
+        $("#pmClear").on("click", function () {
+            $("#pmSearch").val("");
+            $(this).prop("disabled", true);
+            pmReload();
+        });
+    });
+</script>
+@* =====================================================================
+   DỰ ÁN TÔI THAM GIA – chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome.
+   Màu lấy từ root.css qua hinova.bootstrap.css; không có <style>, không có lớp tự định nghĩa.
+   JS nhận phần tử bằng id và thuộc tính data-*.
+   ===================================================================== *@
+<div id="pmView" class="container-fluid px-0">
+    @* ---------- Đầu trang ---------- *@
+    <header class="da-dau">
+        <button type="button" class="gc-nut" onclick="backToPhanViec();" title="Quay lại công việc" aria-label="Quay lại công việc"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+        <h1>Dự án tôi tham gia</h1>
+        <div class="da-tim">
+            <input id="pmSearch" type="search" class="form-control" autocomplete="off" placeholder="Tìm dự án, chủ đầu tư" aria-label="Tìm dự án, chủ đầu tư">
+            <button type="button" id="pmClear" hidden disabled></button>
+            <select id="pmXep" class="form-control" aria-label="Sắp xếp"><option value="chuy">Cần chú ý trước</option><option value="han">Hạn gần nhất</option><option value="tien">Tiến độ thấp trước</option><option value="ten">Tên dự án</option></select>
+        </div>
+    </header>
+
+    @* ---------- Danh sách dự án ---------- *@
+    <div id="pmWorkspaceListPane">
+        <ul id="pmRoleTabs" class="nav nav-tabs overflow-auto mb-3" role="tablist" aria-label="Lọc theo vai trò">
+            <li class="nav-item"><button type="button" class="nav-link active" data-role="all" role="tab" aria-selected="true"><i class="fas fa-layer-group" aria-hidden="true"></i>Tất cả vai trò</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-role="performer" role="tab" aria-selected="false"><i class="fas fa-user-check" aria-hidden="true"></i>Người thực hiện</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-role="reviewer" role="tab" aria-selected="false"><i class="fas fa-clipboard-check" aria-hidden="true"></i>Người kiểm tra</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-role="assignto" role="tab" aria-selected="false"><i class="fas fa-share" aria-hidden="true"></i>Assign To</button></li>
+        </ul>
+        <div class="ln-kpi da-kpi" id="daKpi"></div>
+        <div class="da-the" id="daThe"><p class="ln-trong">Đang đọc dự án...</p></div>
+        @* Lưới chỉ giữ phần đọc dữ liệu và phân trang; dự án hiện thành thẻ *@
+        <div class="da-luoi">
+            @(Html.Kendo().Grid<MODELS.DUAN.QUANLYCONGVIEC.Dtos.DuAnThamGiaDto>()
+                        .Name("pmProjectGrid")
+                        .AutoBind(true)
+                        .Columns(c =>
+                        {
+                            c.Bound(x => x.TenDuAn).Title("Dự án / vai trò").Width(260).ClientTemplateId("pmProjectTemplate");
+                            c.Bound(x => x.ChuDauTu).Title("Chủ đầu tư").Width(175);
+                            c.Bound(x => x.TienDo).Title("Tiến độ").Width(145).ClientTemplateId("pmProgressTemplate");
+                            c.Bound(x => x.GioHoanThanh).Title("Giờ công").Width(120).ClientTemplate("<strong>#=pmNumber(GioHoanThanh)#</strong> / #=pmNumber(TongGio)#");
+                            c.Bound(x => x.CongViecTreHan).Title("Kiểm soát").Width(125).ClientTemplateId("pmRiskTemplate");
+                        })
+                        .Scrollable(s => s.Height("auto"))
+                        .Pageable(p => p.Refresh(true).PageSizes(new[] { 24, 48, 100 }).ButtonCount(5))
+                        .Sortable()
+                        .Selectable(s => s.Mode(GridSelectionMode.Single).Type(GridSelectionType.Row))
+                        .NoRecords(n => n.Template("<div class='text-center text-muted py-5'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có dự án phù hợp</div>"))
+                        .DataSource(ds => ds.Ajax().PageSize(48).Read(r => r.Action("GetListDuAnThamGia", "QuanLyCongViec").Type(HttpVerbs.Post).Data("pmProjectFilter")).Events(e => e.Error("pmGridError")))
+                        .Events(e => e.Change("pmProjectSelected").DataBound("pmProjectBound")))
+        </div>
+    </div>
+
+    @* ---------- Chi tiết dự án ---------- *@
+    <section id="pmWorkspaceDetailPane" aria-label="Chi tiết dự án" hidden>
+        <header class="da-dau">
+            <button type="button" class="gc-nut" onclick="pmCloseDetail()" title="Về danh sách dự án" aria-label="Về danh sách dự án"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+            <h1 id="pmDetailTitle">Chi tiết dự án</h1>
+            <span class="hs-nut" id="daNut"></span>
+        </header>
+        <ul id="pmDetailGroups" hidden><li><button type="button" class="nav-link active" data-group="lists"></button></li><li><button type="button" class="nav-link" data-group="analytics"></button></li></ul>
+        <ul id="pmDrillTabs" class="nav nav-tabs overflow-auto mb-3" role="tablist" aria-label="Nội dung dự án">
+            @if (ViewBag.XemSoDo == true)
+            {
+                <li class="nav-item"><button type="button" class="nav-link" data-tab="sodo" role="tab" aria-selected="false"><i class="fas fa-sitemap" aria-hidden="true"></i>Sơ đồ</button></li>
+            }
+            <li class="nav-item"><button type="button" class="nav-link active" data-tab="work" role="tab" aria-selected="true"><i class="fas fa-tasks" aria-hidden="true"></i>Đầu việc</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-tab="members" role="tab" aria-selected="false"><i class="fas fa-users" aria-hidden="true"></i>Thành viên</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-tab="tracking" role="tab" aria-selected="false"><i class="fas fa-list-alt" aria-hidden="true"></i>Theo dõi</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-tab="files" role="tab" aria-selected="false"><i class="fas fa-paperclip" aria-hidden="true"></i>Tệp</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-tab="reports" role="tab" aria-selected="false"><i class="fas fa-chart-pie" aria-hidden="true"></i>Thống kê</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-tab="settings" role="tab" aria-selected="false"><i class="fas fa-info-circle" aria-hidden="true"></i>Thông tin</button></li>
+        </ul>
+        <div id="pmPaneSodo" data-drill-pane role="tabpanel" hidden><div id="daSoDo"></div></div>
+
+        @* Đầu việc *@
+        <div id="pmPaneWork" data-drill-pane role="tabpanel">
+            <div class="d-flex flex-wrap align-items-center justify-content-between mb-2">
+                <h3 class="h6 font-weight-bold text-body mb-0">Đầu việc dự án <small id="pmWorkCount" class="text-muted font-weight-normal ml-2"></small></h3>
+                <ul id="pmViewSwitch" class="nav nav-tabs" role="tablist" aria-label="Chế độ hiển thị">
+                    <li class="nav-item"><button type="button" class="nav-link active" data-view="list" role="tab" aria-selected="true"><i class="fas fa-list" aria-hidden="true"></i>Danh sách</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-view="board" role="tab" aria-selected="false"><i class="fas fa-columns" aria-hidden="true"></i>Kanban</button></li>
+                </ul>
+            </div>
+            <div id="pmWorkList" class="card mb-0"><div id="pmWorkGrid"></div></div>
+            <div id="pmWorkBoard" hidden></div>
+        </div>
+
+        @* Thành viên *@
+        <div id="pmPaneMembers" data-drill-pane role="tabpanel" hidden>
+            <div class="card mb-0"><div id="pmPeopleGrid"></div></div>
+        </div>
+
+        @* Biểu đồ & thống kê *@
+        <div id="pmPaneReports" data-drill-pane role="tabpanel" hidden>
+            <h3 class="h6 font-weight-bold text-body mb-3"><i class="fas fa-chart-line text-primary mr-2" aria-hidden="true"></i>Biểu đồ, thống kê dự án</h3>
+            <div class="row">
+                <div class="col-sm-6 col-xl mb-3">
+                    <div class="info-box h-100 mb-0">
+                        <span class="info-box-icon bg-primary"><i class="fas fa-folder-open" aria-hidden="true"></i></span>
+                        <div class="info-box-content"><span class="info-box-text text-wrap">Tổng dự án phù hợp</span><span id="pmTotalProject" class="info-box-number">0</span></div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl mb-3">
+                    <div class="info-box h-100 mb-0">
+                        <span class="info-box-icon bg-info"><i class="fas fa-chart-line" aria-hidden="true"></i></span>
+                        <div class="info-box-content"><span class="info-box-text text-wrap">Tiến độ bình quân</span><span id="pmAverageProgress" class="info-box-number">0%</span></div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl mb-3">
+                    <div class="info-box h-100 mb-0">
+                        <span class="info-box-icon bg-warning"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i></span>
+                        <div class="info-box-content"><span class="info-box-text text-wrap">Công việc trễ hạn</span><span id="pmLateWork" class="info-box-number">0</span></div>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-xl mb-3">
+                    <div class="info-box h-100 mb-0">
+                        <span class="info-box-icon bg-success"><i class="fas fa-paperclip" aria-hidden="true"></i></span>
+                        <div class="info-box-content"><span class="info-box-text text-wrap">Tệp đính kèm</span><span id="pmTotalFiles" class="info-box-number">0</span></div>
+                    </div>
+                </div>
+                <div class="col-sm-12 col-xl mb-3">
+                    <div class="info-box h-100 mb-0">
+                        <span class="info-box-icon bg-danger"><i class="fas fa-clock" aria-hidden="true"></i></span>
+                        <div class="info-box-content"><span class="info-box-text text-wrap">Giờ hoàn thành / tổng</span><span id="pmHours" class="info-box-number">0h / 0h</span></div>
+                    </div>
+                </div>
+            </div>
+            <p class="small text-muted mb-3"><i class="fas fa-info-circle mr-1" aria-hidden="true"></i>Số liệu tiến độ, trễ hạn, tệp và giờ công tính trên trang danh sách dự án hiện tại.</p>
+            <div id="pmReportContent" class="card card-body mb-0"></div>
+        </div>
+
+        @* Theo dõi công việc *@
+        <div id="pmPaneTracking" data-drill-pane role="tabpanel" hidden>
+            <div id="pmTrackingContent" class="card card-body mb-0"></div>
+        </div>
+
+        @* Tệp đính kèm *@
+        <div id="pmPaneFiles" data-drill-pane role="tabpanel" hidden>
+            <div id="pmFilesContent"></div>
+        </div>
+
+        @* Thông tin dự án *@
+        <div id="pmPaneSettings" data-drill-pane role="tabpanel" hidden>
+            <div id="pmSettingsContent" class="card card-body mb-0"></div>
+        </div>
+    </section>
+</div>
+
+@* ---------- KENDO TEMPLATES ---------- *@
+<script id="pmProjectTemplate" type="text/x-kendo-template">
+    <div>
+        <strong class="d-block text-body">#: TenDuAn || 'Chưa đặt tên' #</strong>
+        <small class="d-block text-muted mt-1">#: TongCongViec # công việc · #: CongViecHoanThanh # hoàn thành · <i class="fas fa-paperclip" aria-hidden="true"></i> #: TongSoFile || 0 # tệp</small>
+    </div>
+</script>
+<script id="pmProgressTemplate" type="text/x-kendo-template">
+    <div>
+        <div class="d-flex justify-content-between small mb-1">
+            <span class="text-muted">#: CongViecHoanThanh #/#: TongCongViec # việc</span>
+            <strong>#: pmNumber(TienDo) #%</strong>
+        </div>
+        <div class="progress progress-xs mb-0"><div class="progress-bar bg-primary" role="progressbar" data-progress="#: TienDo || 0 #" aria-valuenow="#: TienDo || 0 #" aria-valuemin="0" aria-valuemax="100"></div></div>
+    </div>
+</script>
+<script id="pmRiskTemplate" type="text/x-kendo-template">
+    # if(CongViecTreHan > 0){ #
+        <span class="badge badge-pill badge-danger"><i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>#: CongViecTreHan # trễ hạn</span>
+    # } else { #
+        <span class="badge badge-pill badge-success"><i class="fas fa-check-circle mr-1" aria-hidden="true"></i>Đúng hạn</span>
+    # } #
+</script>

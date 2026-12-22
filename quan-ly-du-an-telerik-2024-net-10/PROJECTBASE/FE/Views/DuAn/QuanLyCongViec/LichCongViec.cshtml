@@ -1,0 +1,88 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Lịch công việc";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Lịch công việc (ClickUp / Jira Calendar view): việc chính theo khoảng dự kiến, màu theo trạng thái; bấm việc mở popup QLCV sẵn có.
+    // Mặc định việc của tôi (thực hiện / kiểm tra / giao / theo dõi); «Toàn công ty» chỉ admin/ceo. /QuanLyCongViec/MoRongApi/lich.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Lịch công việc<span class="kt-sub">Xem việc theo ngày, tuần, tháng — bấm việc để mở chi tiết</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" id="lcPham"><button type="button" class="active" data-tat="0">Việc của tôi</button><button type="button" data-tat="1">Toàn công ty</button></div>
+                    <div class="kt-spacer"></div>
+                    <span class="lc-chu"><i style="background:#9aa6b8"></i>Chưa giao</span><span class="lc-chu"><i style="background:var(--primary-color, #3166B3)"></i>Đang làm</span><span class="lc-chu"><i style="background:var(--warning-color, #b26a00)"></i>Chờ duyệt</span><span class="lc-chu"><i style="background:var(--danger-color, #c5221f)"></i>Quá hạn / lỗi</span><span class="lc-chu"><i style="background:var(--success-color, #1e8e3e)"></i>Hoàn thành</span>
+                </div>
+                <div id="lcLich"></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <style>.lc-chu { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; color: var(--text-muted, #6b778c); } .lc-chu i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }</style>
+    <script>
+        $(function () {
+            var TAT = false;
+            function mau(r) {
+                var qh = r.TrangThaiId !== 6 && r.DuKienDenNgay && new Date(r.DuKienDenNgay) < new Date(new Date().toDateString());
+                if (r.TrangThaiId === 6) return '#1e8e3e'; if (qh || r.TrangThaiId === 5) return '#c5221f'; if (r.TrangThaiId === 4) return '#b26a00'; if (r.TrangThaiId === 1) return '#9aa6b8'; return '#3166B3';
+            }
+            function luuLich(ev, s, t) {
+                if (!ev || ev.TrangThaiId === 6) { if (ev && typeof showErrorNotify === 'function') showErrorNotify('Việc đã hoàn thành — không dời lịch.'); return; }
+                var tu = new Date(s.getFullYear(), s.getMonth(), s.getDate()), den = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (ev.isAllDay ? 1 : 0)); if (den < tu) den = tu;
+                var f = function (d) { return kendo.toString(d, 'yyyy-MM-dd'); }, coTu = !!ev.DuKienTuNgay;
+                var data = { congViecId: ev.Id, denNgay: f(den) }; if (coTu) data.tuNgay = f(tu);
+                $.post('/QuanLyCongViec/XlCapNhat', data).done(function (r) {
+                    if (r && (r.IsSuccess || r.Success)) { if (typeof showSuccessNotify === 'function') showSuccessNotify('Đã dời lịch «' + (ev.title || '') + '»: ' + ((r.Data && r.Data.ThongBao) || '')); }
+                    else if (typeof showErrorNotify === 'function') showErrorNotify((r && r.Message) || 'Không dời được lịch.');
+                }).fail(function () { if (typeof showErrorNotify === 'function') showErrorNotify('Lỗi kết nối, hãy thử lại.'); })
+                  .always(function () { $('#lcLich').data('kendoScheduler').dataSource.read(); });
+            }
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+            $('#lcLich').kendoScheduler({
+                height: 720, date: new Date(), views: [{ type: 'week' }, { type: 'month', selected: true }, { type: 'agenda' }], footer: false, allDaySlot: true,
+                // 01/12/2026: KÉO THẢ đổi lịch (như ClickUp Calendar): kéo thanh = dời cả ngày bắt đầu và hạn; kéo giãn mép phải = đổi hạn.
+                // Lưu qua /QuanLyCongViec/XlCapNhat (sp_QCV_XL_CapNhatNhanh kiểm quyền, ghi lịch sử); không mở form sửa của lịch.
+                editable: { create: false, destroy: false, update: true, move: true, resize: true, confirmation: false },
+                edit: function (e) { e.preventDefault(); },
+                moveEnd: function (e) { e.preventDefault(); luuLich(e.event, e.start, e.end); },
+                resizeEnd: function (e) { e.preventDefault(); luuLich(e.event, e.start, e.end); },
+                eventTemplate: function (e) { return '<div style="background:' + e.mau + ';color:#fff;padding:1px 4px;border-radius:3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="' + esc(e.title) + '">' + esc(e.title) + (e.MaDuAn ? ' · ' + esc(e.MaDuAn) : '') + '</div>'; },
+                dataSource: {
+                    transport: { read: function (o) {
+                        var s = $('#lcLich').data('kendoScheduler'), v = s ? s.view() : null;
+                        var tu = v ? v.startDate() : new Date(Date.now() - 35 * 864e5), den = v ? v.endDate() : new Date(Date.now() + 42 * 864e5);
+                        fetch('/QuanLyCongViec/MoRongApi/lich', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ TuNgay: kendo.toString(tu, 'yyyy-MM-dd'), DenNgay: kendo.toString(den, 'yyyy-MM-dd'), TatCa: TAT }) })
+                            .then(function (x) { return x.json(); }).then(function (j) {
+                                if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi');
+                                o.success((j.Data || []).map(function (r) {
+                                    var a = new Date(r.DuKienTuNgay || r.DuKienDenNgay), b = new Date(r.DuKienDenNgay || r.DuKienTuNgay); b = new Date(b.getFullYear(), b.getMonth(), b.getDate() + 1);
+                                    return $.extend({}, r, { id: r.Id, title: r.TenCongViec, start: new Date(a.getFullYear(), a.getMonth(), a.getDate()), end: b, isAllDay: true, mau: mau(r) });
+                                }));
+                            }).catch(function (e) { o.success([]); alert(e.message); });
+                    } },
+                    schema: { model: { id: 'id', fields: { id: { type: 'string' }, title: { type: 'string' }, start: { type: 'date' }, end: { type: 'date' }, isAllDay: { type: 'boolean' } } } }
+                },
+                navigate: function () { var s = this; setTimeout(function () { s.dataSource.read(); }, 0); },
+                selectable: true,
+                change: function (e) { if (e.events && e.events.length && typeof showModal === 'function') showModal('/QuanLyCongViec/ShowUpdatePopup?id=' + e.events[0].Id, 'full'); }
+            });
+            $('#lcPham').on('click', 'button', function () { TAT = this.dataset.tat === '1'; $('#lcPham button').removeClass('active'); $(this).addClass('active'); $('#lcLich').data('kendoScheduler').dataSource.read(); });
+        });
+    </script>
+}
+
+@* 06/12: lịch dùng chung (sbLich) — ô đánh dấu màu ở cột «Công tác · nghỉ phép…» là <i class="fas fa-check"> có nền var(--m); quy tắc chung theme.css «icon không nền» bỏ nền → dấu ✓ trắng vô hình. Khôi phục nền / viền cho riêng ô này. *@
+<style>
+    html body .lv .lv-nguon > button > i[class*="fa-"] { background: var(--m) !important; color: var(--color-white, #fff) !important; }
+    html body .lv .lv-nguon > button[aria-pressed=false] > i[class*="fa-"] { background: none !important; color: transparent !important; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--m) 70%, transparent) !important; }
+</style>

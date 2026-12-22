@@ -1,0 +1,191 @@
+﻿@model Guid?
+
+@{
+	var uid = "pg_" + Guid.NewGuid().ToString("N");
+	var apiUrl = Url.Action("GetTimelineGiaiDoan", "QuanLyDuAn", new { id = Model });
+	var previewUrl = Url.Action("GetProjectHoverPreview", "QuanLyCongViec", new { duAnId = Model });
+}
+
+<style>
+#@uid { --pg-primary: var(--primary-color); --pg-ink: var(--text-title-color); --pg-muted: var(--font-color); --pg-border: var(--border-color); --pg-danger: var(--color-danger-text); width: 100%; min-width: 0; color: var(--text-color); }
+#@uid * { box-sizing: border-box; }
+#@uid .pg-project-loading { padding: 12px 2px; color: var(--pg-muted); }
+#@uid .pg-project { padding: 14px 16px; border: 1px solid var(--pg-border); border-radius: 12px; background: var(--color-white); }
+#@uid .pg-preview-metrics { display: flex; flex-wrap: wrap; gap: 8px 34px; }
+#@uid .pg-preview-metric-label { display: flex; align-items: center; gap: 7px; font-size: 9.5pt; color: var(--pg-muted); }
+#@uid .pg-preview-metric-label i { color: var(--pg-primary); }
+#@uid .pg-preview-metric-value { margin-top: 2px; font-size: 15pt; font-weight: 600; line-height: 1.2; color: var(--pg-ink); }
+#@uid .pg-preview-progress-head { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 9.5pt; color: var(--pg-muted); }
+#@uid .pg-preview-progress { height: 6px; margin-top: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--pg-ink) 10%, transparent); }
+#@uid .pg-preview-progress > span { display: block; height: 100%; border-radius: 3px; background: var(--color-success); }
+#@uid .pg-preview-info { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 12px; }
+#@uid .pg-preview-info-row { display: flex; gap: 7px; min-width: 0; font-size: 10pt; color: var(--pg-muted); }
+#@uid .pg-preview-info-row i { padding-top: 3px; color: var(--pg-primary); }
+#@uid .pg-preview-info-row b { font-weight: 500; color: var(--pg-ink); overflow-wrap: anywhere; }
+#@uid .pg-preview-latest { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color-grid); }
+#@uid .pg-preview-latest-label { font-size: 9pt; color: var(--pg-muted); }
+#@uid .pg-preview-latest-name { margin-top: 2px; font-weight: 500; color: var(--pg-ink); overflow-wrap: anywhere; }
+#@uid .pg-preview-latest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 4px; font-size: 9.5pt; color: var(--pg-muted); }
+#@uid .pg-preview-person { display: none; }
+#@uid .pg-summary { display: flex; flex-wrap: wrap; gap: 6px 34px; padding: 12px 2px; }
+#@uid .pg-summary:empty { display: none; }
+#@uid .pg-stat-label { font-size: 9.5pt; color: var(--pg-muted); }
+#@uid .pg-stat-value { font-size: 13pt; font-weight: 600; color: var(--pg-ink); }
+#@uid .pg-stat-value.is-danger { color: var(--pg-danger); }
+</style>
+
+<div id="@uid">
+	<div class="pg-project" data-role="project"><div class="pg-project-loading"><i class="fas fa-circle-notch fa-spin mr-1"></i> Đang tải thông tin dự án...</div></div>
+	<div class="pg-summary" data-role="summary"></div>
+	<div data-role="gantt"></div>
+</div>
+
+<script>
+(function () {
+	"use strict";
+	var root = document.getElementById("@uid");
+	if (!root) return;
+	var url = "@apiUrl";
+	var projectUrl = "@previewUrl";
+	var summary = root.querySelector('[data-role="summary"]');
+	var project = root.querySelector('[data-role="project"]');
+
+	function esc(value) {
+		return String(value == null ? "" : value).replace(/[&<>"']/g, function (c) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+		});
+	}
+	function parseDate(value) {
+		if (!value) return null;
+		var d = new Date(value);
+		return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+	}
+	function fmt(d) { return d ? d.toLocaleDateString("vi-VN") : "—"; }
+	function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+	function diffDays(a, b) { return Math.round((b - a) / 86400000); }
+	function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+	function normalize(x) {
+		var total = Number(x.tongCongViec != null ? x.tongCongViec : x.TongCongViec) || 0;
+		var detailed = Number(x.soCongViecCoChiTiet != null ? x.soCongViecCoChiTiet : x.SoCongViecCoChiTiet) || 0;
+		return {
+			name: x.tenGiaiDoan || x.TenGiaiDoan || "Chưa đặt tên",
+			start: parseDate(x.mocSomNhat || x.MocSomNhat),
+			end: parseDate(x.mocTreNhat || x.MocTreNhat),
+			total: total,
+			detailed: detailed,
+			percent: total > 0 ? clamp(Math.round(detailed * 100 / total), 0, 100) : 0
+		};
+	}
+	function pick(obj, names, fallback) {
+		if (!obj || typeof obj !== 'object') return fallback;
+		var keys = Object.keys(obj);
+		function keyOf(value) { return String(value).replace(/[_\-\s]/g, '').toLowerCase(); }
+		for (var i = 0; i < names.length; i++) {
+			var wanted = keyOf(names[i]);
+			for (var j = 0; j < keys.length; j++) {
+				if (keyOf(keys[j]) === wanted && obj[keys[j]] !== undefined && obj[keys[j]] !== null && obj[keys[j]] !== '') return obj[keys[j]];
+			}
+		}
+		return fallback;
+	}
+	function unwrapResponse(json) {
+		if (!json) return null;
+		var current = json;
+		for (var i = 0; i < 5; i++) {
+			var next = pick(current, ['data', 'result', 'model', 'item'], null);
+			if (typeof next === 'string') {
+				try { next = JSON.parse(next); } catch (ignore) { }
+			}
+			if (!next || typeof next !== 'object' || next === current) break;
+			current = next;
+		}
+		return current;
+	}
+	function asNumber(value) {
+		if (typeof value === 'number') return value;
+		if (value === null || value === undefined || value === '') return 0;
+		var normalized = String(value).replace(/\s/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+		var number = Number(normalized);
+		return isNaN(number) ? 0 : number;
+	}
+	function formatNumber(value, maximumFractionDigits) {
+		return asNumber(value).toLocaleString('vi-VN', { maximumFractionDigits: maximumFractionDigits == null ? 1 : maximumFractionDigits });
+	}
+	function initials(name) {
+		var words = String(name || '?').trim().split(/\s+/);
+		return ((words.length > 1 ? words[words.length - 2].charAt(0) : '') + words[words.length - 1].charAt(0)).toUpperCase();
+	}
+	function renderProject(data) {
+		var hours = pick(data, ['tongGioCong', 'soGioCong', 'totalHours', 'tongThoiGianThucHien'], 0);
+		var people = pick(data, ['soNguoiThamGia', 'tongNguoiThamGia', 'tongNhanSu', 'soNhanSu', 'totalPeople'], 0);
+		var total = asNumber(pick(data, ['tongCongViec', 'soCongViec', 'totalTasks'], 0));
+		var completed = asNumber(pick(data, ['soCongViecHoanThanh', 'tongCongViecHoanThanh', 'congViecHoanThanh', 'completedTasks'], 0));
+		var percentValue = pick(data, ['tyLeHoanThanh', 'phanTramHoanThanh', 'tienDo', 'progressPercent'], null);
+		var percent = percentValue == null ? (total ? Math.round(completed * 100 / total) : 0) : asNumber(percentValue);
+		percent = clamp(Math.round(percent), 0, 100);
+		var stage = pick(data, ['tenGiaiDoan', 'giaiDoan', 'tenGiaiDoanHienTai', 'currentStage'], 'Chưa cập nhật');
+		var investor = pick(data, ['chuDauTu', 'tenChuDauTu', 'khachHang', 'investorName'], 'Chưa cập nhật');
+		var start = parseDate(pick(data, ['ngayBatDau', 'tuNgay', 'ngayBatDauKeHoach', 'keHoachTuNgay', 'startDate'], null));
+		var end = parseDate(pick(data, ['ngayKetThuc', 'denNgay', 'ngayKetThucKeHoach', 'keHoachDenNgay', 'endDate'], null));
+		var latest = pick(data, ['congViecCapNhatGanNhat', 'congViecGanNhat', 'latestTask', 'lastTask'], null);
+		if (!latest || typeof latest !== 'object') latest = data;
+		var taskName = pick(latest, ['tenCongViec', 'noiDungCongViec', 'moTaCongViec', 'tenCongViecGanNhat', 'latestTaskName'], 'Chưa có công việc cập nhật gần nhất');
+		var person = pick(latest, ['hoTen', 'tenNhanSu', 'nguoiThucHien', 'nguoiCapNhat', 'tenNguoiThucHien'], 'Chưa phân công');
+		var taskStatus = pick(latest, ['tenTrangThai', 'trangThai', 'trangThaiCongViec'], 'Chưa cập nhật');
+		var updated = parseDate(pick(latest, ['ngayCapNhat', 'ngayThucHien', 'ngayGiao', 'updatedAt'], null));
+		project.innerHTML = '<div class="pg-preview">' +
+			'<div class="pg-preview-metrics">' +
+				'<div class="pg-preview-metric"><div class="pg-preview-metric-label"><i class="far fa-clock"></i>Giờ công</div><div class="pg-preview-metric-value">' + formatNumber(hours, 1) + 'h</div></div>' +
+				'<div class="pg-preview-metric"><div class="pg-preview-metric-label"><i class="fas fa-users"></i>Tham gia</div><div class="pg-preview-metric-value">' + formatNumber(people, 0) + ' người</div></div>' +
+				'<div class="pg-preview-metric"><div class="pg-preview-metric-label"><i class="fas fa-tasks"></i>Công việc</div><div class="pg-preview-metric-value">' + formatNumber(total, 0) + '</div></div>' +
+			'</div>' +
+			'<div class="pg-preview-progress-head"><span>Hoàn thành ' + formatNumber(completed, 0) + '/' + formatNumber(total, 0) + ' công việc</span><b>' + percent + '%</b></div>' +
+			'<div class="pg-preview-progress"><span style="width:' + percent + '%"></span></div>' +
+			'<div class="pg-preview-info">' +
+				'<div class="pg-preview-info-row"><i class="fas fa-layer-group"></i><span>Giai đoạn:</span><b>' + esc(stage) + '</b></div>' +
+				'<div class="pg-preview-info-row"><i class="fas fa-building"></i><span>Chủ đầu tư:</span><b>' + esc(investor) + '</b></div>' +
+				'<div class="pg-preview-info-row"><i class="far fa-calendar-alt"></i><span>Kế hoạch:</span><b>' + esc(fmt(start)) + ' → ' + esc(fmt(end)) + '</b></div>' +
+			'</div>' +
+			'<div class="pg-preview-latest"><div class="pg-preview-latest-label">Công việc cập nhật gần nhất</div><div class="pg-preview-latest-name">' + esc(taskName) + '</div><div class="pg-preview-latest-meta"><span class="pg-preview-person">' + esc(initials(person)) + '</span><b>' + esc(person) + '</b><span>, ' + esc(taskStatus) + '</span><span>· ' + esc(fmt(updated)) + '</span></div></div>' +
+		'</div>';
+	}
+	function loadProject() {
+		return fetch(projectUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(function (r) {
+			if (!r.ok) throw new Error('HTTP ' + r.status);
+			return r.json();
+		}).then(function (json) {
+			var explicitlyFailed = json && (json.isSuccess === false || json.IsSuccess === false || json.success === false);
+			if (explicitlyFailed) throw new Error(json.message || json.Message || 'Không tải được thông tin dự án');
+			var data = unwrapResponse(json);
+			if (!data) throw new Error('Không có dữ liệu dự án');
+			renderProject(data);
+		}).catch(function (error) {
+			if (window.console && console.error) console.error('[Project Gantt] GetProjectHoverPreview:', error);
+			project.innerHTML = '<div class="pg-project-loading"><i class="fas fa-info-circle mr-1"></i> Chưa lấy được thông tin tổng quan dự án.</div>';
+		});
+	}
+	function stat(label, value, danger) {
+		return '<div class="pg-stat"><div class="pg-stat-label">' + esc(label) + '</div><div class="pg-stat-value' + (danger ? ' is-danger' : '') + '">' + esc(value) + '</div></div>';
+	}
+	function renderSummary(list) {
+		var today = new Date(); today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+		var total = list.reduce(function (s, x) { return s + x.total; }, 0);
+		var detailed = list.reduce(function (s, x) { return s + x.detailed; }, 0);
+		var late = list.filter(function (x) { return x.end && x.end < today && x.percent < 100; }).length;
+		var progress = total ? Math.round(detailed * 100 / total) : 0;
+		summary.innerHTML = stat("Giai đoạn", list.length) + stat("Tổng công việc", total) + stat("Đã chi tiết hóa", detailed + " / " + total) + stat("Tỷ lệ tổng", progress + "%" + (late ? ", " + late + " trễ" : ""), late > 0);
+	}
+	sbGantt($(root).find('[data-role="gantt"]'), {
+		ma: "ganttGiaiDoan", donVi: "giai đoạn", sap: "goc", trong: "Chưa có dữ liệu tiến độ dự án",
+		nguon: function () {
+			return $.ajax({ url: url, dataType: "json", global: false, cache: false }).then(function (json) {
+				var ok = Array.isArray(json) || json.success === true || json.IsSuccess === true, data = Array.isArray(json) ? json : (json.data || json.Data || []);
+				if (!ok) return $.Deferred().reject(json.message || json.Message || "Không tải được dữ liệu");
+				var list = data.map(normalize); renderSummary(list);
+				return list.map(function (x, i) { return { Id: i, Ten: x.name, Phu: x.total + " công việc, đã chi tiết hóa " + x.detailed, Tu: x.start, Den: x.end, PhanTram: x.percent, Dong: [["tasks", x.detailed + " / " + x.total + " công việc đã chi tiết hóa"]] }; });
+			}, function () { return $.Deferred().reject("Không tải được dữ liệu, hãy thử lại."); });
+		}
+	});
+	loadProject();
+})();
+</script>

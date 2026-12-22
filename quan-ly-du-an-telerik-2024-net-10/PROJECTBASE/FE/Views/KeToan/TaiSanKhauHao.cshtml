@@ -1,0 +1,235 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Khấu hao TSCĐ · CCDC";
+    Layout = ViewBag.KtGoc != null ? null : "~/Views/Shared/_Layout.cshtml"; // 05/12: nhúng trong khung phân hệ (_Khung) thì KHÔNG vẽ thêm bộ khung thứ hai
+    // Phase 4 — TSCĐ/CCDC + khấu hao đường thẳng, phân bổ theo dự án. Giao diện hệ thống: section.content + header-title + info-box + card + Kendo Grid + Bootstrap modal.
+    // Phân quyền: xem = Model.IsXem; Thêm/Sửa = Model.IsThem; Xóa = Model.IsXoa. Ghi/đọc KT_TSCD qua KeToan/KtTscd* -> PostAPI(URL_API.KT_TSCD_*).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<style>
+    /* 06/12 tối: điện thoại — 4 ô số chia 2 cột (trước mỗi ô một hàng, chiếm nửa màn); thanh công cụ trong thẻ không đệm ngang thêm */
+    @@media (max-width: 575.98px) {
+        html body .kt-page .kt-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+        html body .kt-page .kt-kpis > .kt-kpi { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
+        html body .kt-page .kt-kpis .kt-kpi-ic { width: 36px; height: 36px; font-size: 1rem; border-radius: 10px; }
+        html body .kt-page .kt-kpis .kt-kpi-label { font-size: 12px; }
+        html body .kt-page .kt-kpis .kt-kpi-num { font-size: 1.2rem; overflow-wrap: anywhere; }
+        html body .kt-page .card-body > .kt-toolbar { padding-left: 0; padding-right: 0; }
+        /* thanh công cụ: mỗi cụm trải hàng — nút gạt chia đều, Nhập/Xuất Excel 2 cột, ô kỳ + Ghi sổ một hàng, Ghi tăng trải hàng */
+        html body .kt-page .card-body > .kt-toolbar > * { flex: 1 1 100%; width: 100%; max-width: 100%; }
+        html body .kt-page .card-body > .kt-toolbar > .kt-spacer { display: none; }
+        html body .kt-page .card-body > .kt-toolbar > .kt-seg { display: flex; }
+        html body .kt-page .card-body > .kt-toolbar > .kt-seg > button { flex: 1 1 0; }
+        html body .kt-page #tsCongCu { display: block; }
+        html body .kt-page #tsCongCu > .sbkt-cc { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+        html body .kt-page #tsCongCu > .sbkt-cc > * { width: 100%; min-width: 0; margin: 0; }
+        html body .kt-page .kt-toolbar > .kt-field > .d-flex > * { flex: 1 1 0; width: auto !important; min-width: 0; }
+        html body .kt-page .kt-toolbar > .kt-field > .d-flex > .kt-btn { flex: 1.4 1 0; min-width: max-content; justify-content: center; }
+    }
+</style>
+<section class="content kt-page">
+    <div class="row">
+        <div class="col-md-12"><h1 class="header-title">Khấu hao TSCĐ · CCDC<span class="kt-sub">Khấu hao đường thẳng, đồng bộ từ phân hệ Quản lý tài sản</span></h1></div>
+    </div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="kt-kpis">
+            <div class="kt-kpi"><div class="kt-kpi-ic ic-primary"><i class="fas fa-industry"></i></div><div class="kt-kpi-main"><div class="kt-kpi-label">Tổng nguyên giá</div><div class="kt-kpi-num" id="kpiNG">—</div></div></div>
+            <div class="kt-kpi"><div class="kt-kpi-ic ic-danger"><i class="fas fa-angles-down"></i></div><div class="kt-kpi-main"><div class="kt-kpi-label">Đã khấu hao luỹ kế</div><div class="kt-kpi-num" id="kpiKH">—</div></div></div>
+            <div class="kt-kpi"><div class="kt-kpi-ic ic-success"><i class="fas fa-coins"></i></div><div class="kt-kpi-main"><div class="kt-kpi-label">Giá trị còn lại</div><div class="kt-kpi-num" id="kpiCL">—</div></div></div>
+            <div class="kt-kpi"><div class="kt-kpi-ic ic-warning"><i class="fas fa-calendar-day"></i></div><div class="kt-kpi-main"><div class="kt-kpi-label">Khấu hao / tháng</div><div class="kt-kpi-num" id="kpiTH">—</div></div></div>
+        </div>
+
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" aria-label="Loại tài sản">
+                        <button type="button" class="active" data-loai="" id="flAll">Tất cả</button>
+                        <button type="button" data-loai="TSCD" id="flTS">TSCĐ</button>
+                        <button type="button" data-loai="CCDC" id="flCC">CCDC</button>
+                    </div>
+                    <div class="kt-spacer"></div>
+                    <span id="tsCongCu"></span>
+                    @if (Model.IsThem)
+                    {
+                        <div class="kt-field"><label>Khấu hao kỳ</label>
+                            <div class="d-flex" style="gap:6px;">
+                                <input type="number" id="khThang" class="kt-input" style="width:64px" min="1" max="12" title="Tháng" placeholder="Th" />
+                                <input type="number" id="khNam" class="kt-input" style="width:86px" title="Năm" placeholder="Năm" />
+                                <button type="button" class="kt-btn kt-btn-ghost" id="btnGhiSoKH" title="Sinh bút toán Nợ chi phí / Có 214"><i class="fas fa-calendar-check"></i> Ghi sổ</button>
+                            </div>
+                        </div>
+                        <button type="button" class="kt-btn kt-btn-primary" id="btnThem"><i class="fas fa-plus"></i> Ghi tăng tài sản</button>
+                    }
+                </div>
+                <div id="khMsg" class="kt-note mb-3" role="alert" hidden></div>
+                <div id="gridTS" data-nhom-luoi="Loai:Loại,NhomTS:Nhóm,Nguon:Nguồn,TenDuAn:Dự án" data-nhom-tien="NguyenGia"></div>
+                <p class="kt-hint"><i class="fas fa-info-circle"></i> <span>Khấu hao đường thẳng = Nguyên giá ÷ Số kỳ (tháng); Giá trị còn lại = Nguyên giá − Đã khấu hao. Trục <code>DuAnId</code> phân bổ chi phí vào giá thành dự án. Sổ tài sản kế toán và phân hệ <a href="/ThongTinTaiSan/Index">Quản lý tài sản</a> là <b>một</b>: mở sổ luôn khớp với Quản lý tài sản; thêm, sửa, xóa ở bên nào thì bên kia đổi theo (nhãn <span class="kt-badge b-success">QLTS</span>). Tài sản chưa có nguyên giá chưa vào sổ khấu hao.</span></p>
+            </div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <div class="modal fade" id="tsModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title">Tài sản cố định / Công cụ dụng cụ</h5><button type="button" class="close" data-dismiss="modal" aria-label="Đóng"><span aria-hidden="true">&times;</span></button></div>
+                <div class="modal-body">
+                    <input type="hidden" id="fId" />
+                    <div class="form-row">
+                        <div class="form-group col-md-3"><label>Mã</label><input type="text" id="fMa" class="form-control" placeholder="TS-xxx" /></div>
+                        <div class="form-group col-md-6"><label>Tên tài sản</label><input type="text" id="fTen" class="form-control" /></div>
+                        <div class="form-group col-md-3"><label>Loại</label><select id="fLoai" class="form-control"><option value="TSCD">TSCĐ</option><option value="CCDC">CCDC</option></select></div>
+                        <div class="form-group col-md-4"><label>Nhóm tài sản</label><input type="text" id="fNhom" class="form-control" placeholder="Máy móc / Phương tiện…" /></div>
+                        <div class="form-group col-md-4"><label>Nguyên giá</label><input type="text" id="fNG" class="form-control text-right" inputmode="numeric" placeholder="0" /></div>
+                        <div class="form-group col-md-4"><label>Ngày bắt đầu sử dụng</label><input type="date" id="fNgay" class="form-control" /></div>
+                        <div class="form-group col-md-4"><label>Số kỳ khấu hao (tháng)</label><input type="number" id="fSoKy" class="form-control" min="1" placeholder="VD: 72" /></div>
+                        <div class="form-group col-md-4"><label>Dự án (phân bổ)</label><input type="text" id="fDuAn" class="form-control" placeholder="Mã/tên dự án" /></div>
+                        <div class="form-group col-md-4"><label>Bộ phận</label><input type="text" id="fBoPhan" class="form-control" /></div>
+                        <div class="form-group col-md-4"><label>TK Tài sản</label><input type="text" id="fTkTS" class="form-control" placeholder="211 / 153" /></div>
+                        <div class="form-group col-md-4"><label>TK Hao mòn</label><input type="text" id="fTkKH" class="form-control" placeholder="214 / 242" /></div>
+                        <div class="form-group col-md-4"><label>TK Chi phí</label><input type="text" id="fTkCP" class="form-control" placeholder="627 / 641 / 642" /></div>
+                        <div class="form-group col-md-4"><label>Chế độ</label><select id="fCheDo" class="form-control"><option value="TT200">TT200</option><option value="TT133">TT133</option></select></div>
+                    </div>
+                    <div id="tsMsg" class="alert mb-0" role="alert" hidden></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Đóng</button>@if (Model.IsThem){<button type="button" class="btn btn-primary" id="btnLuu"><i class="fas fa-save" aria-hidden="true"></i> Lưu</button>}</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script>
+        window.tsBadge = function (loai) {
+            var m = { TSCD: ['b-primary', 'TSCĐ'], CCDC: ['b-muted', 'CCDC'] }[loai] || ['b-muted', loai || ''];
+            return '<span class="kt-badge ' + m[0] + '">' + m[1] + '</span>';
+        };
+        window.tsNguon = function (nguon) {
+            return nguon === 'TAISAN'
+                ? '<span class="kt-badge b-success" title="Đồng bộ từ phân hệ Quản lý tài sản"><i class="fas fa-link"></i> QLTS</span>'
+                : '<span class="kt-badge b-muted" title="Nhập trực tiếp tại phân hệ Kế toán">Kế toán</span>';
+        };
+        $(function () {
+            var LOAI = '';
+            var canThem = @(Model.IsThem ? "true" : "false"), canXoa = @(Model.IsXoa ? "true" : "false");
+            var api = { list: '@Url.Action("KtTscdList", "KeToan")', save: '@Url.Action("KtTscdSave", "KeToan")', del: '@Url.Action("KtTscdDelete", "KeToan")', ghiso: '@Url.Action("KtKhauHaoGhiSo", "KeToan")', sync: '@Url.Action("KtTscdSync", "KeToan")' };
+            function n0(v) { return (Number(v || 0)).toLocaleString('vi-VN'); }
+            function num(s) { return Number((s || '').toString().replace(/[^\d]/g, '')) || 0; }
+
+            $("#gridTS").kendoGrid({
+                dataSource: {
+                    transport: { read: function (o) { $.getJSON(api.list, { loai: LOAI }).done(function (r) { o.success(Array.isArray(r && r.Data) ? r.Data : []); }).fail(function () { o.success([]); }); } },
+                    schema: {
+                        parse: function (d) {
+                            var tNG = 0, tKH = 0, tTH = 0;
+                            (d || []).forEach(function (x) {
+                                x.KhauHaoThang = x.SoKyKhauHao > 0 ? Math.round(x.NguyenGia / x.SoKyKhauHao) : 0;
+                                x.ConLai = (Number(x.NguyenGia || 0) - Number(x.GiaTriDaKH || 0));
+                                tNG += Number(x.NguyenGia || 0); tKH += Number(x.GiaTriDaKH || 0); tTH += x.KhauHaoThang;
+                            });
+                            $('#kpiNG').text(n0(tNG)); $('#kpiKH').text(n0(tKH)); $('#kpiCL').text(n0(tNG - tKH)); $('#kpiTH').text(n0(tTH));
+                            return d;
+                        }
+                    }, pageSize: 20
+                },
+                autoBind: true, scrollable: true, sortable: true, pageable: true, resizable: true,
+                dataBound: function () { tsDemDk(this); },
+                columns: [
+                    { title: "", width: 54, attributes: { "class": "text-center" }, template: function (r) { return SBKT.nutDinhKem('TSCD', r.Id, TSDK[String(r.Id || '').toLowerCase()] || 0); } },
+                    { field: "Ma", title: "Mã", width: 110 },
+                    { field: "Ten", title: "Tên tài sản", width: 280 },
+                    { field: "Nguon", title: "Nguồn", width: 100, attributes: { "class": "text-center" }, template: "#= tsNguon(data.Nguon) #" },
+                    { field: "Loai", title: "Loại", width: 90, attributes: { "class": "text-center" }, template: "#= tsBadge(data.Loai) #" },
+                    { field: "NhomTS", title: "Nhóm", width: 150 },
+                    { field: "TenDuAn", title: "Dự án", width: 170 },
+                    { field: "NguyenGia", title: "Nguyên giá", width: 150, attributes: { "class": "text-right" }, template: "#= kendo.toString(NguyenGia||0,'n0') #" },
+                    { field: "SoKyKhauHao", title: "Số kỳ", width: 80, attributes: { "class": "text-center" } },
+                    { field: "KhauHaoThang", title: "KH/tháng", width: 130, attributes: { "class": "text-right" }, template: "#= kendo.toString(KhauHaoThang||0,'n0') #" },
+                    { field: "GiaTriDaKH", title: "Đã KH", width: 140, attributes: { "class": "text-right" }, template: "#= kendo.toString(GiaTriDaKH||0,'n0') #" },
+                    { field: "ConLai", title: "Còn lại", width: 150, attributes: { "class": "text-right font-weight-bold" }, template: "#= kendo.toString(ConLai||0,'n0') #" },
+                    { field: "TrangThai", title: "Trạng thái", width: 120 },
+                    { command: [{ name: "sua", text: "", iconClass: "fas fa-edit", click: onEdit }].concat(canXoa ? [{ name: "xoa", text: "", iconClass: "fas fa-trash text-danger", click: onDel }] : []), title: " ", width: canXoa ? 90 : 60 }
+                ]
+            });
+            function reload() { $("#gridTS").data("kendoGrid").dataSource.read(); }
+            // Đính kèm hồ sơ tài sản (hóa đơn mua, biên bản bàn giao…) + nhập/xuất Excel
+            var TSDK = {}, tsDangDem = false;
+            function tsDemDk(g) {
+                if (tsDangDem) return;
+                var ids = g.dataSource.view().map(function (r) { return r.Id; }).filter(Boolean);
+                SBKT.demDinhKem('TSCD', ids).then(function (m) { TSDK = $.extend(TSDK, m || {}); tsDangDem = true; g.refresh(); tsDangDem = false; });
+            }
+            $('#tsCongCu').append(SBKT.thanhCongCu({ nhap: canThem ? 'TSCD' : null, xong: reload, xuat: function () { SBKT.xuatLuoi($('#gridTS'), 'So_tai_san_' + (LOAI || 'tat_ca')); } }));
+            // Sửa nhanh trực tiếp trên bảng (mã, tên, nhóm, dự án, nguyên giá, số kỳ); form đầy đủ vẫn mở bằng nút sửa cuối dòng
+            var canSua = @(Model.IsCapNhat ? "true" : "false");
+            if (window.sbSuaNhanh && (canThem || canSua)) window.sbSuaNhanh("#gridTS", {
+                sua: canSua || canThem, them: canThem, taiLai: true, batBuoc: ["Ten"],
+                mau: { Loai: "TSCD", TaiKhoanTS: "211", TaiKhoanKH: "214", TaiKhoanChiPhi: "642", CheDo: "TT200" },
+                cot: { Ma: "text", Ten: "text", NhomTS: "text", TenDuAn: "text", NguyenGia: "num", SoKyKhauHao: "int" },
+                luu: function (b) {
+                    var data = { Id: b.Id || "", Ma: b.Ma, Ten: b.Ten, Loai: b.Loai || "TSCD", NhomTS: b.NhomTS, NguyenGia: Number(b.NguyenGia || 0), NgaySuDung: (b.NgaySuDung || "").slice(0, 10),
+                        SoKyKhauHao: Number(b.SoKyKhauHao || 0), DuAn: b.TenDuAn, BoPhan: b.BoPhan, TaiKhoanTS: b.TaiKhoanTS || "211", TaiKhoanKH: b.TaiKhoanKH || "214", TaiKhoanChiPhi: b.TaiKhoanChiPhi || "642", CheDo: b.CheDo || "TT200" };
+                    return $.ajax({ url: api.save, method: "POST", data: { payload: JSON.stringify(data) }, dataType: "json" });
+                }
+            });
+
+            $('#flAll,#flTS,#flCC').on('click', function () {
+                LOAI = this.dataset.loai;
+                $('#flAll,#flTS,#flCC').removeClass('active');
+                $(this).addClass('active');
+                reload();
+            });
+
+            function msg(t, ok) { $('#tsMsg').prop('hidden', false).removeClass('alert-success alert-warning').addClass(ok ? 'alert-success' : 'alert-warning').text(t); }
+            function openModal(d) {
+                d = d || {}; $('#tsMsg').prop('hidden', true);
+                $('#fId').val(d.Id || ''); $('#fMa').val(d.Ma || ''); $('#fTen').val(d.Ten || ''); $('#fLoai').val(d.Loai || 'TSCD');
+                $('#fNhom').val(d.NhomTS || ''); $('#fNG').val(d.NguyenGia ? n0(d.NguyenGia) : ''); $('#fNgay').val((d.NgaySuDung || '').slice(0, 10));
+                $('#fSoKy').val(d.SoKyKhauHao || ''); $('#fDuAn').val(d.TenDuAn || ''); $('#fBoPhan').val(d.BoPhan || '');
+                $('#fTkTS').val(d.TaiKhoanTS || '211'); $('#fTkKH').val(d.TaiKhoanKH || '214'); $('#fTkCP').val(d.TaiKhoanChiPhi || '642'); $('#fCheDo').val(d.CheDo || 'TT200');
+                $('#tsModal').modal('show');
+            }
+            function onEdit(e) { e.preventDefault(); openModal(this.dataItem($(e.currentTarget).closest("tr"))); }
+            function onDel(e) {
+                e.preventDefault(); if (!canXoa) return; var d = this.dataItem($(e.currentTarget).closest("tr"));
+                if (!confirm('Xóa tài sản "' + (d.Ten || '') + '"?')) return;
+                $.post(api.del, { id: d.Id }).done(function (r) { if (r && r.IsSuccess) reload(); else alert((r && r.Message) || 'Không xóa được'); });
+            }
+            $('#btnThem').on('click', function () { openModal({}); });
+            // ghi sổ khấu hao kỳ
+            (function () { var now = new Date(); $('#khThang').val(now.getMonth() + 1); $('#khNam').val(now.getFullYear()); })();
+            function khMsg(t, ok) { $('#khMsg').prop('hidden', false).removeClass('ok warn').addClass(ok ? 'ok' : 'warn').html(t); }
+            $('#btnGhiSoKH').on('click', function () {
+                var th = Number($('#khThang').val()), nm = Number($('#khNam').val());
+                if (!(th >= 1 && th <= 12 && nm >= 2000)) { khMsg('Nhập tháng (1–12) và năm hợp lệ.', false); return; }
+                if (!confirm('Sinh bút toán khấu hao tháng ' + th + '/' + nm + ' (Nợ chi phí / Có 214)?')) return;
+                var $b = $(this).prop('disabled', true);
+                $.post(api.ghiso, { thang: th, nam: nm, cheDo: 'TT200' }).done(function (r) {
+                    if (r && r.IsSuccess) { var d = r.Data || {}; khMsg('<i class="fas fa-check-circle mr-1"></i>' + (d.Message || 'Đã ghi sổ') + (d.SoChungTu ? ' — CT ' + d.SoChungTu + ', tổng ' + n0(d.TongTien) + ' đ' : ''), true); reload(); }
+                    else khMsg('BE từ chối: ' + ((r && r.Message) || 'không rõ'), false);
+                }).fail(function () { khMsg('Chưa gọi được BE ghi sổ khấu hao.', false); }).always(function () { $b.prop('disabled', false); });
+            });
+            $('#fNG').on('input', function () { var v = num(this.value); this.value = v ? n0(v) : ''; });
+            $('#btnLuu').on('click', function () {
+                if (!canThem) return;
+                var data = {
+                    Id: $('#fId').val(), Ma: $('#fMa').val(), Ten: $('#fTen').val(), Loai: $('#fLoai').val(), NhomTS: $('#fNhom').val(),
+                    NguyenGia: num($('#fNG').val()), NgaySuDung: $('#fNgay').val(), SoKyKhauHao: Number($('#fSoKy').val()) || 0,
+                    DuAn: $('#fDuAn').val(), BoPhan: $('#fBoPhan').val(), TaiKhoanTS: $('#fTkTS').val(), TaiKhoanKH: $('#fTkKH').val(), TaiKhoanChiPhi: $('#fTkCP').val(), CheDo: $('#fCheDo').val()
+                };
+                if (!data.Ten) { msg('Nhập tên tài sản.', false); return; }
+                $('#btnLuu').prop('disabled', true);
+                $.ajax({ url: api.save, method: 'POST', data: { payload: JSON.stringify(data) }, dataType: 'json' })
+                    .done(function (r) { if (r && r.IsSuccess) { $('#tsModal').modal('hide'); reload(); } else msg('BE từ chối: ' + ((r && r.Message) || 'không rõ'), false); })
+                    .fail(function () { msg('Chưa gọi được BE lưu tài sản.', false); })
+                    .always(function () { $('#btnLuu').prop('disabled', false); });
+            });
+        });
+    </script>
+}

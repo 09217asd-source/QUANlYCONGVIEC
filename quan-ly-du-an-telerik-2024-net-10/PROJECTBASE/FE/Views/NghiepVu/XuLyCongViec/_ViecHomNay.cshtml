@@ -1,0 +1,76 @@
+﻿@{
+    // 04/12/2026 — TAB «Việc hôm nay» trên Trang chủ — gom TOÀN BỘ chức năng của Index-bk.cshtml thành các tab con, mỗi tab con chỉ tải khi bấm (?muc=):
+    //   ngay = Việc trong ngày · phancong = lưới «Phân công công việc» (lọc ngày, tìm) · taichinh = Tạm ứng · Thanh toán TU · Đề nghị TT · nhansu = Nghỉ phép · Làm việc tại nhà.
+    // Nạp lười: Trang chủ chỉ gọi /XuLyCongViec/ViecHomNay khi bấm tab (?tab=viec). Không bảng / SP mới:
+    //   dữ liệu = /QuanLyCongViec/GetListPhanViec (SP _Paging_V3) đúng tham số màn Xử lý công việc (sb-xulycongviec.js) → dùng chung bộ đệm 20 giây;
+    //   thao tác = QuanLyCongViecPro/MoveStatus · XacNhanNhanh · HoanThanhViecChinh; mở việc = QuanLyCongViec/ShowUpdatePopup.
+    // taichinh / nhansu: partial _DeNghiChoXuLy.cshtml qua /XuLyCongViec/ViecHomNay?phan=…
+    // CSS/JS: wwwroot/css/sb-viechomnay.css · wwwroot/js/sb-viechomnay.js
+    var me = (ViewBag.UserId ?? Guid.Empty).ToString();
+}
+<section id="vhnKhung" class="vhn" data-me="@me" data-fit-skip aria-labelledby="vhnTieuDe">
+    <header class="vhn-dau">
+        <div>
+            <h3 id="vhnTieuDe" class="vhn-td"><i class="fas fa-sun" aria-hidden="true"></i> Việc hôm nay <small id="vhnNgay"></small></h3>
+            <small class="text-muted">Việc của tôi trong ngày: quá hạn, đến hạn hôm nay, chờ tôi xác nhận</small>
+        </div>
+        <div class="vhn-nut">
+            <button type="button" class="btn btn-light border" data-vhn="tai" title="Tải lại"><i class="fas fa-sync-alt" aria-hidden="true"></i><span class="sr-only">Tải lại</span></button>
+            <button type="button" class="btn btn-light border" data-vhn="them" title="Thêm việc mới"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Việc mới</button>
+            <a class="btn btn-primary" data-vhn="phanviec" href="/QuanLyCongViec/Index?module=phanViec" title="Mở Quản lý công việc (Phân việc)"><i class="fas fa-external-link-alt mr-1" aria-hidden="true"></i>Xử lý công việc</a>
+        </div>
+    </header>
+    <nav class="vhn-muc" role="tablist" aria-label="Mục trong Việc hôm nay">
+        <button type="button" role="tab" class="is-on" data-muc="ngay" aria-selected="true"><i class="fas fa-bolt" aria-hidden="true"></i>Việc trong ngày</button>
+        <button type="button" role="tab" data-muc="phancong" aria-selected="false"><i class="fas fa-tasks" aria-hidden="true"></i>Phân công công việc</button>
+        <button type="button" role="tab" data-muc="taichinh" aria-selected="false"><i class="fas fa-file-invoice-dollar" aria-hidden="true"></i>Tạm ứng &amp; thanh toán</button>
+        <button type="button" role="tab" data-muc="nhansu" aria-selected="false"><i class="fas fa-user-clock" aria-hidden="true"></i>Nghỉ phép &amp; làm việc tại nhà</button>
+    </nav>
+
+    <div class="vhn-pane" data-pane="ngay" role="tabpanel">
+    <div class="vhn-chip" role="tablist" aria-label="Lọc việc hôm nay">
+        <button type="button" role="tab" class="vhn-o" data-loc="canlam" data-ds="homnay"><i class="fas fa-bolt" aria-hidden="true"></i><span>Cần làm hôm nay</span><b>…</b></button>
+        <button type="button" role="tab" class="vhn-o is-do" data-loc="quahan" data-ds="homnay" data-xlloc="quahan"><i class="fas fa-exclamation-circle" aria-hidden="true"></i><span>Quá hạn</span><b>…</b></button>
+        <button type="button" role="tab" class="vhn-o is-cam" data-loc="homnay" data-ds="homnay" data-xlloc="homnay"><i class="fas fa-calendar-day" aria-hidden="true"></i><span>Đến hạn hôm nay</span><b>…</b></button>
+        <button type="button" role="tab" class="vhn-o" data-loc="xacnhan" data-ds="xacnhan"><i class="fas fa-clipboard-check" aria-hidden="true"></i><span>Chờ tôi xác nhận</span><b>…</b></button>
+        <button type="button" role="tab" class="vhn-o" data-loc="cuatoi" data-ds="toilam"><i class="fas fa-tasks" aria-hidden="true"></i><span>Việc của tôi</span><b>…</b></button>
+    </div>
+    <p class="vhn-mota" id="vhnMoTa" aria-live="polite"></p>
+    @* Ô tìm riêng một khối: thanh Tìm chung (sb-timchung.js) nhận ô này, gõ trên thanh → lọc danh sách tức thì *@
+    <div class="vhn-tim"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="vhnTim" placeholder="Tìm việc, dự án, người…" aria-label="Tìm trong danh sách" /></div>
+    <div class="vhn-thanh">
+        <label class="vhn-chontat" id="vhnChonTatNhan" hidden><input type="checkbox" id="vhnChonTat" /> <span>Chọn tất cả</span></label>
+        <div class="vhn-loat" id="vhnLoat" hidden>
+            <b id="vhnLoatSo"></b>
+            <button type="button" class="btn btn-primary" data-vhn="xn-loat"><i class="fas fa-check mr-1" aria-hidden="true"></i>Xác nhận các việc đã chọn</button>
+            <button type="button" class="btn btn-light border" data-vhn="bo-chon">Bỏ chọn</button>
+        </div>
+    </div>
+    <div id="vhnLuoi" class="vhn-ds" aria-live="polite"></div>
+    <p class="vhn-cuoi"><a href="/XuLyCongViec/Index" data-vhn="day-du">Xem đủ ở Xử lý công việc &rsaquo;</a> · <a href="/QuanLyCongViec/Index">Phân việc &rsaquo;</a> · <a href="/XuLyCongViec/ThongKe">Thống kê &rsaquo;</a></p>
+    </div>
+
+    @* Lưới «Phân công công việc» của bản bk: việc chuyển đến tôi (AssignTo), lọc Từ ngày / Đến ngày (mặc định đầu tháng → hôm nay) + tìm *@
+    <div class="vhn-pane" data-pane="phancong" role="tabpanel" hidden>
+        <div class="vhn-nhanh" role="group" aria-label="Chọn nhanh khoảng ngày">
+            <button type="button" data-khoang="homnay">Hôm nay</button>
+            <button type="button" data-khoang="tuan">Tuần này</button>
+            <button type="button" class="is-on" data-khoang="thang">Tháng này</button>
+            <button type="button" data-khoang="3thang">3 tháng</button>
+            <button type="button" data-khoang="nam">Năm nay</button>
+        </div>
+        <div class="vhn-loc">
+            <label>Từ ngày <input id="vhnPcTu" /></label>
+            <label>Đến ngày <input id="vhnPcDen" /></label>
+            <label class="vhn-loc__tim">Tìm kiếm <input id="vhnPcTim" type="search" class="form-control" placeholder="Tên việc, dự án…" /></label>
+            <button type="button" class="btn btn-primary" data-vhn="pc-tim"><i class="fas fa-search mr-1" aria-hidden="true"></i>Tìm</button>
+            <a class="btn btn-light border" href="/QuanLyCongViec/Index" title="Mở Phân việc đầy đủ"><i class="fas fa-external-link-alt mr-1" aria-hidden="true"></i>Phân việc</a>
+        </div>
+        <div id="vhnPhanCong"></div>
+    </div>
+    <div class="vhn-pane" data-pane="taichinh" role="tabpanel" hidden><p class="vhn-trong">Đang tải…</p></div>
+    <div class="vhn-pane" data-pane="nhansu" role="tabpanel" hidden><p class="vhn-trong">Đang tải…</p></div>
+
+</section>
+<link rel="stylesheet" href="~/css/sb-viechomnay.css" asp-append-version="true" />
+<script src="~/js/sb-viechomnay.js" asp-append-version="true"></script>

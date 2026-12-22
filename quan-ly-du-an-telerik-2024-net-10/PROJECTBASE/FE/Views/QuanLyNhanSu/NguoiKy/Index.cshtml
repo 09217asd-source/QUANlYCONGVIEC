@@ -1,0 +1,138 @@
+﻿@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Người ký biểu mẫu";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+<style>
+    /* Điện thoại: hộp giải thích gọn, nút «Thêm người ký» trải đủ hàng */
+    @@media (max-width: 767.98px) {
+        .nk-goiy { font-size: 13px; padding: 10px 12px !important; margin-bottom: 8px !important; }
+        .nk-thanh > .btn { flex: 1 1 100%; min-height: 41px; }
+        .nk-thanh > .input-group { max-width: none !important; flex: 1 1 100%; }
+    }
+</style>
+<section class="content">
+    <div class="row"><div class="col-md-12"><h1 class="header-title"><i class="fas fa-file-signature text-primary mr-2"></i>Người ký biểu mẫu</h1></div></div>
+
+    <div class="alert alert-info d-flex align-items-start nk-goiy" style="border-left:4px solid var(--primary-color, #3c8dbc);">
+        <i class="fas fa-info-circle mt-1 mr-2"></i>
+        <div><b>Người ký theo thời điểm:</b> khai báo <b>Người lập biểu</b>, <b>Kế toán</b>, <b>Thủ trưởng</b> cùng <b>ngày hiệu lực</b>.
+            Biểu mẫu (bảng lương, bảng kê BHXH, phiếu lương…) tự điền đúng người ký <b>có hiệu lực tại kỳ báo cáo</b> — đổi người chỉ cần thêm dòng mới với ngày hiệu lực mới, lịch sử cũ vẫn giữ.</div>
+    </div>
+
+    <div class="card mb-2"><div class="card-body py-2 d-flex align-items-center flex-wrap nk-thanh" style="gap:10px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="nkThem()"><i class="fas fa-plus mr-1"></i> Thêm người ký</button>
+        <div class="input-group" style="max-width:320px;">
+            <input id="nkTextSearch" type="text" class="form-control form-control-sm" placeholder="Tìm họ tên, chức danh..." onkeydown="if(event.key==='Enter'){nkReload();}">
+            <button class="btn btn-light border btn-sm" type="button" onclick="nkReload()"><i class="fas fa-search"></i></button>
+        </div>
+    </div></div>
+
+    @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PAYROLL.Dtos.NguoiKyModel>()
+        .Name("gridNguoiKy")
+        .Columns(c =>
+        {
+            c.Bound(x => x.TenVaiTro).Title("Vai trò").Width(150).ClientTemplate("#= TenVaiTro #");
+            c.Bound(x => x.HoTen).Title("Họ và tên").Width(220);
+            c.Bound(x => x.ChucDanh).Title("Chức danh").Width(180);
+            c.Bound(x => x.NgayHieuLuc).Title("Ngày hiệu lực").Width(140).Format("{0:dd/MM/yyyy}").HtmlAttributes(new { @class = "text-center" });
+            c.Bound(x => x.GhiChu).Title("Ghi chú").Width(200);
+            c.Bound(x => x.IsActive).Title("Áp dụng").Width(110).HtmlAttributes(new { @class = "text-center" })
+                .ClientTemplate("# if(IsActive){ #<span class='badge badge-success'>Đang áp dụng</span># } else { #<span class='badge badge-secondary'>Tạm ngưng</span># } #");
+            c.Bound(x => x.Id).Title("Chức năng").Width(140).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" })
+                .ClientTemplate("<button type='button' class='btn btn-sm btn-outline-primary' onclick=\"nkSua('#= Id #')\"><i class='fas fa-edit'></i></button> " +
+                                "<button type='button' class='btn btn-sm btn-outline-danger' onclick=\"nkXoa('#= Id #')\"><i class='fas fa-trash'></i></button>");
+        })
+        .HtmlAttributes(new Dictionary<string, object> { { "data-nhom-luoi", "TenVaiTro:Vai trò:nhan,IsActive:Trạng thái:map=true=Đang áp dụng|false=Tạm ngưng,ChucDanh:Chức danh,NgayHieuLuc:Tháng hiệu lực:thang" } })   /* 05/12/2026: gom nhóm */
+        .Sortable().Scrollable().Resizable(r => r.Columns(true))
+        .DataSource(ds => ds.Ajax().ServerOperation(false)
+            .Model(m => m.Id(x => x.Id))
+            .Read(r => r.Action("GetList", "NguoiKy").Data("nkFilter")))
+    )
+</section>
+
+<!-- Popup them/sua -->
+<div id="nkPopup" style="display:none;padding:14px 16px;">
+    <input type="hidden" id="nkId" />
+    <div class="form-group"><label class="font-weight-bold">Vai trò <span class="text-danger">*</span></label>
+        <select id="nkVaiTro" class="form-control">
+            <option value="LAPBIEU">Người lập biểu</option>
+            <option value="KETOAN">Kế toán</option>
+            <option value="THUTRUONG">Thủ trưởng</option>
+        </select>
+    </div>
+    <div class="form-group"><label class="font-weight-bold">Nhân sự <span class="text-danger">*</span></label>
+        <input id="nkNhanSu" style="width:100%" /></div>
+    <div class="form-group"><label class="font-weight-bold">Chức danh</label>
+        <input id="nkChucDanh" class="form-control" placeholder="Kế toán trưởng / Tổng giám đốc..." /></div>
+    <div class="form-group"><label class="font-weight-bold">Ngày hiệu lực <span class="text-danger">*</span></label>
+        <input id="nkNgayHieuLuc" /></div>
+    <div class="form-group"><label class="font-weight-bold">Ghi chú</label>
+        <textarea id="nkGhiChu" class="form-control" rows="2"></textarea></div>
+    <div class="form-group"><label class="d-flex align-items-center" style="gap:8px;"><input type="checkbox" id="nkIsActive" checked /> Đang áp dụng</label></div>
+    <div class="text-right"><button type="button" class="btn btn-light border mr-1" onclick="$('#nkWin').data('kendoWindow').close()">Hủy</button>
+        <button type="button" class="btn btn-primary" onclick="nkLuu()"><i class="fas fa-save mr-1"></i> Lưu</button></div>
+</div>
+
+<script>
+    function nkFilter() { return { Keyword: $("#nkTextSearch").val() }; }
+    function nkReload() { var g = $("#gridNguoiKy").data("kendoGrid"); if (g) g.dataSource.read(); }
+    var _nkWin = null;
+    function nkWin() {
+        if (!_nkWin) {
+            _nkWin = $("#nkPopup").kendoWindow({ title: "Người ký biểu mẫu", modal: true, width: 440, visible: false, actions: ["Close"] }).data("kendoWindow");
+            $("#nkNgayHieuLuc").kendoDatePicker({ format: "dd/MM/yyyy", value: new Date() });
+            $("#nkNhanSu").kendoComboBox({
+                dataTextField: "HoTen", dataValueField: "Id", filter: "contains", minLength: 0,
+                placeholder: "Gõ tên hoặc mã nhân sự...",
+                template: "#= HoTen # <small class='text-muted'>(#= MaNhanSu #)</small>",
+                dataSource: { transport: { read: { url: "/NguoiKy/GetNhanSu", dataType: "json" } }, schema: { data: "data" } },
+                change: function () { var dt = this.dataItem(); if (dt) { $("#nkChucDanh").val(dt.ChucVu || ""); } }
+            });
+            $("#nkPopup").attr("id", "nkPopup");
+            _nkWin.wrapper.attr("id", "nkWin");
+        }
+        return _nkWin;
+    }
+    function nkThem() {
+        nkWin();
+        $("#nkId").val(""); $("#nkVaiTro").val("LAPBIEU"); $("#nkChucDanh").val("");
+        var cbT = $("#nkNhanSu").data("kendoComboBox"); if (cbT) { cbT.value(""); cbT.text(""); }
+        $("#nkGhiChu").val(""); $("#nkIsActive").prop("checked", true);
+        $("#nkNgayHieuLuc").data("kendoDatePicker").value(new Date());
+        _nkWin.center().open();
+    }
+    function nkSua(id) {
+        var g = $("#gridNguoiKy").data("kendoGrid");
+        var item = g.dataSource.get(id); if (!item) return;
+        nkWin();
+        $("#nkId").val(id); $("#nkVaiTro").val(item.VaiTro);
+        var cbS = $("#nkNhanSu").data("kendoComboBox");
+        if (cbS) { if (item.NhanSuId) { cbS.value(item.NhanSuId); if (!cbS.dataItem()) cbS.text(item.HoTen || ""); } else { cbS.value(""); cbS.text(item.HoTen || ""); } }
+        $("#nkChucDanh").val(item.ChucDanh || ""); $("#nkGhiChu").val(item.GhiChu || "");
+        $("#nkIsActive").prop("checked", item.IsActive !== false);
+        $("#nkNgayHieuLuc").data("kendoDatePicker").value(item.NgayHieuLuc ? new Date(item.NgayHieuLuc) : new Date());
+        _nkWin.center().open();
+    }
+    function nkLuu() {
+        var dp = $("#nkNgayHieuLuc").data("kendoDatePicker").value();
+        var cb = $("#nkNhanSu").data("kendoComboBox");
+        var hoTen = cb ? (cb.text() || "").trim() : "";
+        var nhanSuId = cb ? cb.value() : "";
+        if (!hoTen) { alert("Chọn nhân sự"); return; }
+        if (!dp) { alert("Chọn ngày hiệu lực"); return; }
+        var data = {
+            Id: $("#nkId").val() || null, NhanSuId: nhanSuId || null, VaiTro: $("#nkVaiTro").val(), HoTen: hoTen,
+            ChucDanh: $("#nkChucDanh").val().trim(), NgayHieuLuc: kendo.toString(dp, "yyyy-MM-dd"),
+            GhiChu: $("#nkGhiChu").val().trim(), IsActive: $("#nkIsActive").is(":checked")
+        };
+        $.ajax({ url: "/NguoiKy/Save", type: "POST", contentType: "application/json", data: JSON.stringify(data),
+            success: function (r) { if (r && r.success) { _nkWin.close(); nkReload(); } else alert("Lưu thất bại"); },
+            error: function () { alert("Lỗi khi lưu"); } });
+    }
+    function nkXoa(id) {
+        if (!confirm("Xóa người ký này?")) return;
+        $.post("/NguoiKy/Delete", { id: id }, function (r) { if (r && r.success) nkReload(); else alert("Xóa thất bại"); });
+    }
+</script>

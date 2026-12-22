@@ -1,0 +1,201 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Việc chốt cuối tháng";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    bool laQL = ViewBag.LaQuanLy == true;
+    // 06/12/2026 — Theo Google Sheet vận hành, sheet «BC cuối mỗi tháng» (DOCUMENTS/RaSoat_LuongGoogleSheet_06-12.md mục 8):
+    // mỗi người một danh sách việc chốt kỳ (mẫu), hạn chốt, xử lý khi trễ (tính lỗi / gộp tháng sau / không cho ứng tiếp — chỉ ĐÁNH DẤU),
+    // đếm lỗi kỳ · nửa năm · năm. CHỈ ĐẾM, KHÔNG tự trừ thưởng. Cầu nối /QuanLyCongViec/CuoiThangApi/{lệnh}.
+    // 06/12/2026 (chủ dự án quyết): mỗi lỗi TRỪ ĐIỂM THÁNG người phụ trách — tiêu chí LOI_CUOITHANG của Điểm tháng (mặc định −2/lỗi, trần −10/tháng,
+    // thang điểm); KHÔNG trừ tiền trực tiếp. SQL DOCUMENTS/NhanSu/Luong/loi_cuoithang_tru_diem_06-12.sql (ds trả DiemTru / DiemTruKy / ThangDiemChot).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Việc chốt cuối tháng<span class="kt-sub">Báo cáo, hồ sơ, đối chiếu phải xong trước hạn mỗi kỳ — trễ thì tính lỗi, mỗi lỗi trừ điểm tháng của người phụ trách (không trừ tiền trực tiếp)</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        @* 06/12/2026: 4 thẻ không xếp 3 + 1 — hẹp 2 × 2, rộng 4 một hàng *@
+        <style>
+            html body #ctKpi.vs-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            @@media (min-width: 900px) { html body #ctKpi.vs-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        </style>
+        <div class="vs-kpi" id="ctKpi">
+            <div><span data-k="tong">–</span><small>Việc trong kỳ</small></div>
+            <div><span data-k="xong">–</span><small>Đã xong / không phát sinh</small></div>
+            <div><span data-k="sap" class="vs-cam">–</span><small>Còn ≤ 3 ngày</small></div>
+            <div><span data-k="loi" class="vs-do">–</span><small>Lỗi trong kỳ</small></div>
+        </div>
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <label style="display:inline-flex;align-items:center;gap:6px;margin:0">Kỳ <input type="month" id="ctKy" class="kt-input" style="min-width:160px"></label>
+                    <div class="kt-seg" role="group" id="ctLoc">
+                        <button type="button" class="active" data-l="">Tất cả</button>
+                        <button type="button" data-l="chua">Chưa xong</button>
+                        <button type="button" data-l="tre">Trễ</button>
+                        <button type="button" data-l="xong">Đã xong</button>
+                    </div>
+                    @if (laQL)
+                    {
+                        <label class="vs-cuatoi"><input type="checkbox" id="ctCuaToi"> Của tôi</label>
+                    }
+                    <div class="kt-spacer"></div>
+                    @if (laQL)
+                    {
+                        <button type="button" class="kt-btn kt-btn-ghost" id="ctMau"><i class="fas fa-list-ul"></i> Danh mục việc cuối tháng</button>
+                    }
+                    <button type="button" class="kt-btn kt-btn-ghost" id="ctXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                </div>
+                <div class="vs-sub" id="ctGhiChu" style="margin:0 0 8px"></div>
+                <div id="ctLuoi"></div>
+                <h5 style="margin:18px 0 8px">Tổng hợp lỗi theo người</h5>
+                <div id="ctLoi" data-no-min></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script src="~/js/sb-vhsheet.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var V = SBVH, api = V.api('/QuanLyCongViec/CuoiThangApi/'), esc = V.esc, LA_QL = @(laQL ? "true" : "false");
+            var LOC = '', DATA = [], KY_BD = null, MUC = { d: 2, t: 10 };
+            function diemTxt(x) { return '−' + (+x || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' điểm'; }   // 06/12: lỗi trừ điểm tháng
+            var LOAI = { LOI: ['Tính lỗi', 'do'], GOM: ['Gộp sang tháng sau', 'cam'], CHAN: ['Không cho ứng tiếp', 'cam'] };
+            var homNay = new Date(); var kyMd = new Date(homNay.getFullYear(), homNay.getMonth() - (homNay.getDate() <= 20 ? 1 : 0), 1);
+            $('#ctKy').val(kyMd.getFullYear() + '-' + ('0' + (kyMd.getMonth() + 1)).slice(-2));
+            V.thangVi($('#ctKy'));
+            function trangThai(r) {
+                if (r.TrangThai === 1) return '<span class="vs-tag xanh">Xong ' + V.d(r.NgayXong) + '</span>' + (r.Tre ? ' <span class="vs-tag do">trễ</span>' : '');
+                if (r.TrangThai === 3) return '<span class="vs-tag xam">Không phát sinh</span>';
+                if (r.Tre) return '<span class="vs-tag do">Quá hạn ' + (-r.ConNgay) + ' ngày</span>';
+                return '<span class="vs-tag ' + (r.ConNgay <= 3 ? 'cam' : 'lam') + '">Còn ' + r.ConNgay + ' ngày</span>';
+            }
+            var COT = [
+                { field: 'TenNguoi', title: 'Người phụ trách', width: 150, template: function (r) { return '<b>' + esc(r.TenNguoi) + '</b>' + (r.UserName ? '<br><span class="vs-sub">' + esc(r.UserName) + '</span>' : ''); } },
+                { field: 'NoiDung', title: 'Việc cần chốt', width: 300, template: function (r) { return esc(r.NoiDung) + (r.ChuKy === 'QUY' ? ' <span class="vs-tag lam">Quý</span>' : '') + (r.LienKet ? '<br><a href="' + esc(r.LienKet) + '" target="_blank"><i class="fas fa-external-link-alt"></i> Mở màn làm việc</a>' : ''); } },
+                { field: 'HanChot', title: 'Hạn', width: 100, template: function (r) { return V.d(r.HanChot); } },
+                { field: 'TrangThai', title: 'Tình trạng', width: 170, template: function (r) { return trangThai(r) + (r.MinhChung ? '<br><span class="vs-sub">' + esc(r.MinhChung) + '</span>' : '') + (r.GhiChu ? '<br><span class="vs-sub">' + esc(r.GhiChu) + '</span>' : ''); } },
+                { field: 'LoaiTre', title: 'Nếu trễ', width: 190, template: function (r) {
+                    var l = LOAI[r.LoaiTre]; var h = l ? '<span class="vs-tag ' + (r.Tre ? l[1] : 'xam') + '">' + l[0] + '</span>' : '<span class="text-muted">—</span>';
+                    if (r.TinhLoi) h += ' <b class="vs-do">+1 lỗi</b>' + (r.DiemTru ? ' <b class="vs-do" title="Trừ điểm tháng của người phụ trách (tiêu chí «Lỗi việc chốt cuối tháng»)">' + diemTxt(r.DiemTru) + '</b>' : '');
+                    if (r.ThangDiemChot && r.LoaiTre === 'LOI') h += '<br><span class="vs-tag xam" title="Tháng điểm đã chốt — không đổi lỗi được">Tháng điểm đã chốt</span>';
+                    if (r.BoLoi) h += '<br><span class="vs-sub">Đã bỏ lỗi: ' + esc(r.LyDoBoLoi || '') + ' (' + esc(r.NguoiBoLoi || '') + ')</span>';
+                    return h + (r.XuLyTre ? '<br><span class="vs-sub">' + esc(r.XuLyTre) + '</span>' : '');
+                } },
+                { title: '', width: 170, attributes: { 'class': 'text-right vs-act' }, template: function (r) {
+                    var duoc = LA_QL || r.CuaToi;
+                    return (duoc && r.TrangThai === 0 ? '<button class="ct-xong" data-id="' + r.Id + '" title="Đánh dấu đã xong"><i class="fas fa-check"></i></button><button class="ct-kps" data-id="' + r.Id + '" title="Kỳ này không phát sinh"><i class="fas fa-minus-circle"></i></button>' : '') +
+                        (duoc && r.TrangThai !== 0 ? '<button class="ct-mo" data-id="' + r.Id + '" title="Mở lại"><i class="fas fa-undo"></i></button>' : '') +
+                        (LA_QL && r.Tre && r.LoaiTre === 'LOI' && r.TrangThai !== 3 && !r.ThangDiemChot ? '<button class="ct-boloi" data-id="' + r.Id + '" title="' + (r.BoLoi ? 'Tính lại lỗi' : 'Bỏ lỗi (có lý do)') + '"><i class="fas fa-' + (r.BoLoi ? 'exclamation-circle' : 'ban') + '"></i></button>' : '') +
+                        '<button class="ct-ls" data-id="' + r.Id + '" title="Lịch sử"><i class="fas fa-history"></i></button>';
+                } }
+            ];
+            function loc(r) {
+                if (LOC === 'chua') return r.TrangThai === 0;
+                if (LOC === 'tre') return !!r.Tre;
+                if (LOC === 'xong') return r.TrangThai !== 0;
+                return true;
+            }
+            function veLuoi() {
+                var ky = $('#ctKy').val(); if (!ky) return;
+                if (!$('#ctLuoi').data('kendoGrid')) {
+                    $('#ctLuoi').attr('data-nhom-luoi', 'TenNguoi:Người phụ trách');
+                    $('#ctLuoi').kendoGrid({ dataSource: { data: [], pageSize: 30 }, columns: COT, pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Không có dữ liệu.</div>' } });
+                }
+                api('ds', { Ky: ky, CuaToi: $('#ctCuaToi').prop('checked') }).then(function (k) {
+                    k = k || {}; DATA = k.Dong || []; KY_BD = k.KyBatDau; MUC = { d: k.DiemMoiLoi, t: k.TranLoi };
+                    // lần mở đầu: kỳ mặc định (tháng trước) còn trước kỳ bắt đầu theo dõi → tự chuyển sang kỳ bắt đầu (06/12)
+                    if (!window.__ctDaMo) { window.__ctDaMo = 1; if (KY_BD && ky < KY_BD) { V.datThang($('#ctKy'), KY_BD); veLuoi(); return; } }
+                    $('#ctLuoi').data('kendoGrid').dataSource.data(DATA.filter(loc));
+                    var xong = 0, sap = 0, loi = 0;
+                    DATA.forEach(function (r) { if (r.TrangThai !== 0) xong++; else if (!r.Tre && r.ConNgay <= 3) sap++; if (r.TinhLoi) loi++; });
+                    $('#ctKpi [data-k=tong]').text(DATA.length); $('#ctKpi [data-k=xong]').text(xong); $('#ctKpi [data-k=sap]').text(sap); $('#ctKpi [data-k=loi]').text(loi);
+                    $('#ctGhiChu').html(ky < (KY_BD || '') ? 'Các kỳ trước tháng ' + esc(KY_BD.slice(5, 7) + '/' + KY_BD.slice(0, 4)) + ' chưa theo dõi (kỳ bắt đầu do quản lý đặt ở «Danh mục việc cuối tháng»).' :
+                        (+MUC.d > 0 ? 'Mỗi lỗi trừ ' + diemTxt(MUC.d).slice(1) + ' tháng của người phụ trách' + (MUC.t != null ? ', tối đa ' + diemTxt(MUC.t).slice(1) + '/tháng' : '') +
+                            ' (tiêu chí «Lỗi việc chốt cuối tháng» của Điểm tháng — lãnh đạo điều chỉnh / phục hồi ở màn Điểm đánh giá; tháng điểm đã chốt thì không đổi). Không trừ tiền trực tiếp.'
+                            : 'Lỗi chỉ được ĐẾM (thang điểm đang tắt trừ điểm) — hệ thống không tự trừ tiền.') + ' «Không cho ứng tiếp»: hệ thống đã tự chặn lập tạm ứng mới khi người lập còn khoản tạm ứng chưa thanh toán (trừ tạm ứng lương); mục này đánh dấu để kế toán lưu ý.');
+                    var loiRows = k.Loi || [];
+                    $('#ctLoi').html(!loiRows.length ? '<div class="text-muted p-3">Không có dữ liệu.</div>' :
+                        '<table class="table table-sm"><thead><tr><th>Người</th><th class="text-right">Việc kỳ</th><th class="text-right">Xong</th><th class="text-right">Lỗi kỳ</th><th class="text-right">Lỗi nửa năm</th><th class="text-right">Lỗi cả năm</th><th class="text-right">Trừ điểm tháng</th></tr></thead><tbody>' +
+                        loiRows.map(function (x) { return '<tr><td>' + esc(x.TenNguoi) + '</td><td class="text-right">' + x.TongKy + '</td><td class="text-right">' + x.XongKy + '</td><td class="text-right' + (x.LoiKy ? ' vs-do' : '') + '">' + x.LoiKy + '</td><td class="text-right">' + x.LoiNuaNam + '</td><td class="text-right">' + x.LoiNam + '</td><td class="text-right' + (x.DiemTruKy || x.DiemTruDaGhi ? ' vs-do' : '') + '">' +
+                            (x.ThangDiemChot ? (x.DiemTruDaGhi ? diemTxt(x.DiemTruDaGhi) : '0') + ' <span class="vs-sub">(đã chốt)</span>' : x.DiemTruKy ? diemTxt(x.DiemTruKy) : (x.NguoiId ? '0' : '<span class="vs-sub">chưa gắn TK</span>')) + '</td></tr>'; }).join('') + '</tbody></table>');
+                }).catch(function (e) { V.bao(e.message, 'error'); });
+            }
+            function tim(id) { return DATA.filter(function (x) { return String(x.Id) === String(id); })[0]; }
+            function moXong(r, tt) {
+                V.cuaSo(tt === 3 ? 'Kỳ này không phát sinh' : 'Đánh dấu đã xong', '<div class="vs-sub" style="margin-bottom:8px">' + esc(r.NoiDung) + '</div>' +
+                    '<label>Minh chứng (số báo cáo, đường dẫn tệp…)</label><input class="form-control f-mc" maxlength="500" value="' + esc(r.MinhChung || '') + '">' +
+                    '<label style="margin-top:8px">Ghi chú</label><textarea class="form-control f-gc" rows="2">' + esc(r.GhiChu || '') + '</textarea>',
+                    function ($f) { return api('xong', { Id: r.Id, TrangThai: tt, MinhChung: $f.find('.f-mc').val(), GhiChu: $f.find('.f-gc').val() }).then(function () { V.bao('Đã cập nhật.'); veLuoi(); }); }, 560);
+            }
+            function moBoLoi(r) {
+                if (r.BoLoi) { if (!confirm('Tính lại lỗi cho việc này?')) return; api('boloi', { Id: r.Id, BoLoi: false }).then(veLuoi).catch(function (e) { V.bao(e.message, 'error'); }); return; }
+                V.cuaSo('Bỏ lỗi', '<div class="vs-sub" style="margin-bottom:8px">' + esc(r.TenNguoi) + ' — ' + esc(r.NoiDung) + '</div><label>Lý do bỏ lỗi *</label><textarea class="form-control f-ld" rows="2" maxlength="500"></textarea>',
+                    function ($f) { return api('boloi', { Id: r.Id, BoLoi: true, LyDo: $f.find('.f-ld').val() }).then(function () { V.bao('Đã bỏ lỗi.'); veLuoi(); }); }, 560);
+            }
+            function moMau() {
+                api('mau-ds', {}).then(function (k) {
+                    k = k || {}; var tk = (k.TaiKhoan || []).map(function (t) { return { Id: t.Id, Ten: (t.HoTen || '') + ' (' + t.UserName + ')' }; });
+                    var mau = k.Mau || [];
+                    var $w = V.cuaSo('Danh mục việc cuối tháng',
+                        '<div class="kt-toolbar"><label style="display:inline-flex;align-items:center;gap:6px;margin:0;white-space:nowrap">Theo dõi từ kỳ <input type="month" class="kt-input f-kbd" value="' + esc(k.KyBatDau || '') + '"></label>' +
+                        '<button type="button" class="kt-btn kt-btn-ghost f-luukbd">Lưu kỳ bắt đầu</button><div class="kt-spacer"></div><button type="button" class="kt-btn kt-btn-primary f-them"><i class="fas fa-plus"></i> Thêm việc</button></div>' +
+                        '<div class="vs-ls-wrap"><table class="table table-sm"><thead><tr><th>Người</th><th>Việc</th><th>Chu kỳ</th><th>Hạn</th><th>Nếu trễ</th><th></th></tr></thead><tbody>' +
+                        mau.map(function (m, i) {
+                            return '<tr' + (m.DangDung ? '' : ' class="text-muted"') + '><td>' + esc(m.HoTen || m.TenNguoi || '(chưa gán)') + (m.NguoiId ? '' : ' <span class="vs-tag cam">chưa gắn TK</span>') + '</td><td>' + esc(m.NoiDung) + (m.DangDung ? '' : ' <span class="vs-tag xam">ngừng</span>') + '</td><td>' + (m.ChuKy === 'QUY' ? 'Quý' : 'Tháng') + '</td><td>' +
+                                (m.HanNgay ? 'ngày ' + m.HanNgay + (m.HanThangSau ? ' tháng sau' : '') : 'cuối tháng') + '</td><td>' + esc((LOAI[m.LoaiTre] || ['—'])[0]) + '</td><td class="vs-act"><button type="button" class="f-sua" data-i="' + i + '" title="Sửa"><i class="fas fa-pen"></i></button><button type="button" class="f-ls" data-i="' + i + '" title="Lịch sử"><i class="fas fa-history"></i></button></td></tr>';
+                        }).join('') + '</tbody></table></div>', null, 980);
+                    V.thangVi($w.find('.f-kbd'));
+                    $w.on('click', '.f-luukbd', function () { api('cauhinh-luu', { KyBatDau: $w.find('.f-kbd').val() }).then(function () { V.bao('Đã lưu kỳ bắt đầu.'); veLuoi(); }).catch(function (e) { V.bao(e.message, 'error'); }); })
+                      .on('click', '.f-them', function () { suaMau(null, tk, $w); })
+                      .on('click', '.f-sua', function () { suaMau(mau[+this.dataset.i], tk, $w); })
+                      .on('click', '.f-ls', function () { var m = mau[+this.dataset.i]; api('ls', { Bang: 'MAU', Id: m.Id }).then(function (rows) { V.lichSu(m.NoiDung, rows); }); });
+                }).catch(function (e) { V.bao(e.message, 'error'); });
+            }
+            function suaMau(m, tk, $cha) {
+                m = m || { ChuKy: 'THANG', HanThangSau: true, LoaiTre: 'LOI', DangDung: true, Stt: 1 };
+                var $w = V.cuaSo(m.Id ? 'Sửa việc cuối tháng' : 'Thêm việc cuối tháng',
+                    '<div class="form-row">' +
+                    '<div class="col-md-8"><label>Người phụ trách</label><input class="f-ng" style="width:100%"></div>' +
+                    '<div class="col-md-4"><label>Thứ tự</label><input type="number" class="form-control f-stt" value="' + (m.Stt || 1) + '"></div>' +
+                    '<div class="col-12"><label>Việc cần chốt *</label><input class="form-control f-nd" maxlength="500" value="' + esc(m.NoiDung || '') + '"></div>' +
+                    '<div class="col-md-4"><label>Chu kỳ</label><select class="form-control f-ck"><option value="THANG">Hằng tháng</option><option value="QUY">Hằng quý</option></select></div>' +
+                    '<div class="col-md-4"><label>Hạn ngày (trống = cuối tháng)</label><input type="number" min="1" max="31" class="form-control f-han" value="' + (m.HanNgay || '') + '"></div>' +
+                    '<div class="col-md-4"><label>Hạn tính vào</label><select class="form-control f-ts"><option value="1">Tháng sau kỳ</option><option value="0">Chính tháng kỳ</option></select></div>' +
+                    '<div class="col-md-6"><label>Nếu trễ</label><select class="form-control f-lt"><option value="LOI">Tính lỗi</option><option value="GOM">Gộp sang tháng sau</option><option value="CHAN">Không cho ứng tiếp (đánh dấu)</option><option value="">Không xử lý</option></select></div>' +
+                    '<div class="col-md-6"><label>Đang dùng</label><select class="form-control f-dd"><option value="1">Đang dùng</option><option value="0">Ngừng</option></select></div>' +
+                    '<div class="col-12"><label>Cách xử lý khi trễ (mô tả)</label><input class="form-control f-xl" maxlength="500" value="' + esc(m.XuLyTre || '') + '"></div>' +
+                    '<div class="col-12"><label>Đường dẫn màn làm việc</label><input class="form-control f-lk" maxlength="300" value="' + esc(m.LienKet || '') + '" placeholder="/Luong/SoLuong"></div></div>',
+                    function ($f) {
+                        var ng = V.giaTriCombo($f.find('.f-ng').data('kendoComboBox'));
+                        return api('mau-luu', { Id: m.Id || null, NguoiId: ng.Id, TenNguoi: ng.Id ? null : ng.Ten, Stt: $f.find('.f-stt').val(), NoiDung: $f.find('.f-nd').val(), ChuKy: $f.find('.f-ck').val(),
+                            HanNgay: $f.find('.f-han').val(), HanThangSau: $f.find('.f-ts').val() === '1', LoaiTre: $f.find('.f-lt').val(), DangDung: $f.find('.f-dd').val() === '1',
+                            XuLyTre: $f.find('.f-xl').val(), LienKet: $f.find('.f-lk').val() })
+                            .then(function () { V.bao('Đã lưu (áp dụng từ kỳ chưa sinh).'); $cha.data('kendoWindow') && $cha.data('kendoWindow').close(); moMau(); });
+                    }, 720);
+                $w.find('.f-ck').val(m.ChuKy || 'THANG'); $w.find('.f-ts').val(m.HanThangSau ? '1' : '0'); $w.find('.f-lt').val(m.LoaiTre || ''); $w.find('.f-dd').val(m.DangDung ? '1' : '0');
+                var cb = V.chonKendo($w.find('.f-ng'), tk, m.NguoiId, 'Gõ tên…', true);
+                if (!m.NguoiId && m.TenNguoi) cb.text(m.TenNguoi);
+            }
+            $('#ctKy').on('change', veLuoi);
+            $('#ctCuaToi').on('change', veLuoi);
+            $('#ctLoc').on('click', 'button', function () { LOC = this.dataset.l; $('#ctLoc button').removeClass('active'); $(this).addClass('active'); $('#ctLuoi').data('kendoGrid').dataSource.data(DATA.filter(loc)); });
+            $('#ctMau').on('click', moMau);
+            $('#ctXuat').on('click', function () { if (window.SBKT && SBKT.xuatLuoi) SBKT.xuatLuoi($('#ctLuoi'), 'Viec_cuoi_thang_' + $('#ctKy').val()); });
+            $('#ctLuoi')
+                .on('click', '.ct-xong', function () { moXong(tim(this.dataset.id), 1); })
+                .on('click', '.ct-kps', function () { moXong(tim(this.dataset.id), 3); })
+                .on('click', '.ct-mo', function () { var r = tim(this.dataset.id); if (!confirm('Mở lại việc này?')) return; api('xong', { Id: r.Id, TrangThai: 0 }).then(veLuoi).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.ct-boloi', function () { moBoLoi(tim(this.dataset.id)); })
+                .on('click', '.ct-ls', function () { var r = tim(this.dataset.id); api('ls', { Bang: 'KQ', Id: r.Id }).then(function (rows) { V.lichSu(r.NoiDung, rows); }).catch(function (e) { V.bao(e.message, 'error'); }); });
+            veLuoi();
+        });
+    </script>
+}

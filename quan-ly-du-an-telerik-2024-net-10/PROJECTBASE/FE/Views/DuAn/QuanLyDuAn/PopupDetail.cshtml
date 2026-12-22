@@ -1,0 +1,2475 @@
+@using System.Text.Json
+@using MODELS.BASE
+@using MODELS.DUAN.QUANLYDUAN_DIEUKIENTRIENKHAI.Dtos
+@using MODELS.DUAN.QUANLYDUAN_KIEMTRADIEUKIENTRIENKHAI_THANHPHANTHAMGIA.Dtos
+@model MODELS.DUAN.QUANLYDUAN.Requests.PostQuanLyDuAnRequest
+@{
+	var phanCongNhanSuJSON = Newtonsoft.Json.JsonConvert.SerializeObject(Model.PhanCongNhanSu);
+	var tieuDe = Model.IsEdit ? "Cập nhật dự án" : "Thêm dự án mới";
+}
+
+<script>
+	var countSoLanGoiAPIGetNhanSu = 0;
+
+	$(document).ready(function () {
+		moveProjectTitleToKendoWindow();
+		bindClosePopupForKendoDialog("#popupWindowModal");
+	});
+
+	// Thành phần tham gia
+	function gridDataThanhPhanThamGiaFilter() { return { DuAnId: "@Model.Id" }; }
+	function OnEditGridParam_ThanhPhanThamGia(e) { }
+
+	function luuThongTin_ThanhPhanThamGia(e) {
+		e.preventDefault();
+		var grid = $("#gridThanhPhanThamGia").data("kendoGrid");
+		var dataItem = grid.dataItem($(".k-grid-update").closest("tr"));
+		qaPostGridRow('@Url.Action("Post", "QuanLyDuAn_ThanhPhanThamGia")', {
+			Id: dataItem.Id,
+			DuAnId: "@Model.Id",
+			DaiDienDonViId: dataItem.ClientDaiDienDonVi.Value,
+			TenDonVi: dataItem.TenDonVi,
+			CachGoi: dataItem.ClientCachGoi.Value,
+			HoVaTen: dataItem.HoVaTen,
+			ChucVu: dataItem.ChucVu,
+			SapXep: dataItem.SapXep,
+			IsEdit: dataItem.IsEdit
+		}, refreshGrid_ThanhPhanThamGia);
+	}
+
+	// Điều kiện triển khai
+	function gridDataDieuKienTrienKhaiFilter() { return { DuAnId: "@Model.Id" }; }
+	function OnEditGridParam_DieuKienTrienKhai(e) { }
+
+	function luuThongTin_DieuKienTrienKhai(e) {
+		e.preventDefault();
+		var grid = $("#gridDieuKienTrienKhai").data("kendoGrid");
+		var dataItem = grid.dataItem($(".k-grid-update").closest("tr"));
+		qaPostGridRow('@Url.Action("Post", "QuanLyDuAn_DieuKienTrienKhai")', {
+			Id: dataItem.Id,
+			DuAnId: "@Model.Id",
+			DieuKienTrienKhai: dataItem.DieuKienTrienKhai,
+			IsEdit: dataItem.IsEdit
+		}, refreshGrid_DieuKienTrienKhai);
+	}
+
+	// Năng lực nhà thầu
+	function gridDataNangLucNhaThau_DoiTuongKiemTraFilter() { return { DuAnId: "@Model.Id" }; }
+	function OnEditGridParam_NangLucNhaThau_DoiTuongKiemTra(e) { }
+
+	function luuThongTin_NangLucNhaThau_DoiTuongKiemTra(e) {
+		e.preventDefault();
+		var grid = $("#gridNangLucNhaThau_DoiTuongKiemTra").data("kendoGrid");
+		var dataItem = grid.dataItem($(".k-grid-update").closest("tr"));
+		qaPostGridRow('@Url.Action("Post", "NangLucNhaThau_DoiTuongKiemTra")', {
+			Id: dataItem.Id,
+			DuAnId: "@Model.Id",
+			DoiTuongKiemTra: dataItem.DoiTuongKiemTra,
+			IsEdit: dataItem.IsEdit
+		}, refreshGrid_NangLucNhaThau_DoiTuongKiemTra);
+	}
+
+	// Lưu một dòng grid (dùng chung cho 3 grid ở trên)
+	function qaPostGridRow(url, param, refreshFn) {
+		showLoading(true);
+		$.ajax({
+			type: 'POST',
+			url: url,
+			data: param,
+			success: function (data) {
+				showLoading(false);
+				if (data.IsSuccess) {
+					showSuccessNotify(data.Data ? updateSuccess : addSuccess);
+					refreshFn();
+				} else {
+					showErrorNotify(data.Message);
+				}
+			},
+			error: function (xhr, textStatus, errorThrown) {
+				showErrorNotify(errorThrown);
+				showLoading(false);
+			}
+		});
+	}
+
+	// Lọc danh sách nhân sự theo phòng ban
+	function filterNhanSuByPhongBanOnChange() {
+		$("#optionalNhanSu").data("kendoListBox").dataSource.read();
+	}
+
+	function optionalNhanSuData() {
+		if (countSoLanGoiAPIGetNhanSu++ === 0) {
+			var selectedNhanSuIds = @Html.Raw(phanCongNhanSuJSON);
+			return { Id: "@Guid.Empty", SelectedNhanSuIds: JSON.stringify(selectedNhanSuIds) };
+		}
+
+		var filterNhanSuByPhongBanValue = $("#filterNhanSuByPhongBan").data("kendoDropDownList").value();
+		var listBoxSelectedNhanSu = $("#selectedNhanSu").data("kendoListBox");
+		var id = filterNhanSuByPhongBanValue === "" ? "@Guid.Empty" : filterNhanSuByPhongBanValue;
+		if (listBoxSelectedNhanSu) {
+			var data = listBoxSelectedNhanSu.dataSource._data.map(x => x.Value);
+			return { Id: id, SelectedNhanSuIds: JSON.stringify(data) };
+		}
+		return { Id: id };
+	}
+
+	function onChangeKeHoachMauId(e) {
+		$("#GiaiDoanId").data("kendoDropDownList").dataSource.read();
+	}
+
+	function onAdditionalDataGiaiDoan(e) {
+		return { KeHoachMauId: $("#KeHoachMauId").data("kendoDropDownList").value() };
+	}
+
+	function GiaiDoanIdOnChange() {
+		var value = ($("#GiaiDoanId").data("kendoDropDownList").value() || "").toLowerCase();
+		$(".dang_bao_hanh").toggle(value.indexOf("d049905d-87c9-4a2f-9a18-5f3d2073153c") >= 0);
+		$(".hoan_thanh").toggle(value.indexOf("dce06d7e-5dd7-4823-b8ce-37aae3163762") >= 0);
+	}
+</script>
+
+<script>
+	(function () {
+		window.__QLDA__ = window.__QLDA__ || {};
+		window.__QLDA__.loadedTabs = {};
+		window.__QLDA__.setProgress = function (percent, message) {
+			percent = Math.max(0, Math.min(100, Number(percent) || 0));
+			var $root = $("#qlProjectLoad");
+			if (!$root.length) return;
+			$root.removeClass("d-none");
+			$("#qlProjectLoadBar").css("width", percent + "%");
+			$("#qlProjectLoadPercent").text(Math.round(percent) + "%");
+			if (message) $("#qlProjectLoadMessage").text(message);
+		};
+		window.__QLDA__.finishProgress = function () {
+			window.__QLDA__.setProgress(100, "Hoàn tất");
+			setTimeout(function () { $("#qlProjectLoad").addClass("d-none"); }, 180);
+		};
+		window.__QLDA__.loadTrienKhaiTab = function () {
+			if (window.__QLDA__.loadedTabs.trienkhai) return;
+			window.__QLDA__.loadedTabs.trienkhai = true;
+			var grid = $("#gridThanhPhanThamGia").data("kendoGrid");
+			if (grid) grid.dataSource.read();
+			var duAnId = '@Model.Id';
+			if (duAnId && duAnId !== '00000000-0000-0000-0000-000000000000') loadTomTatDuAn(duAnId);
+		};
+		$(function () {
+			window.__QLDA__.setProgress(18, "Đang khởi tạo giao diện...");
+			setTimeout(function () { window.__QLDA__.setProgress(42, "Đang thiết lập biểu mẫu..."); }, 0);
+			setTimeout(function () { window.__QLDA__.setProgress(68, "Đang đồng bộ dữ liệu..."); }, 30);
+			setTimeout(function () { window.__QLDA__.setProgress(88, "Đang hoàn thiện popup..."); }, 60);
+			$("#tabQuanLyDuAn").off("shown.bs.tab.qlda", "button[data-toggle='tab']").on("shown.bs.tab.qlda", "button[data-toggle='tab']", function () {
+				if ($(this).data("target") === "#trienkhai") window.__QLDA__.loadTrienKhaiTab();
+			});
+			requestAnimationFrame(function () { requestAnimationFrame(function () { window.__QLDA__.finishProgress(); }); });
+		});
+	})();
+</script>
+
+<div class="modal-content border-0 rounded-0 vh-100 d-flex flex-column" data-ui="qlda-detail" id="modalLoading">
+	<div class="alert alert-info flex-shrink-0 m-2" data-ui="ql-project-load" id="qlProjectLoad" role="status" aria-live="polite" aria-label="Đang tải thông tin dự án">
+		<div class="w-100" data-ui="ql-project-load__box">
+			<div class="d-flex align-items-center justify-content-between mb-2" data-ui="ql-project-load__head">
+				<div class="small font-weight-bold" data-ui="ql-project-load__title"><i class="fas fa-spinner fa-spin"></i><span>Đang tải thông tin dự án</span></div>
+				<div class="small font-weight-bold" data-ui="ql-project-load__percent" id="qlProjectLoadPercent">8%</div>
+			</div>
+			<div class="progress" data-ui="ql-project-load__track"><div class="progress-bar bg-primary" data-ui="ql-project-load__bar" id="qlProjectLoadBar"></div></div>
+			<div class="small mt-2" data-ui="ql-project-load__message" id="qlProjectLoadMessage">Đang chuẩn bị dữ liệu...</div>
+		</div>
+	</div>
+
+	@using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyDuAn", @class = "d-flex flex-column h-100 m-0" }))
+	{
+		@Html.AntiForgeryToken()
+
+		@* ================= HEADER ================= *@
+		<header class="modal-header d-block flex-shrink-0" data-ui="qa-head">
+			<nav class="d-flex align-items-center small text-muted mb-2" data-ui="qa-breadcrumb" aria-label="Breadcrumb">
+				<span class="text-primary mr-2" data-ui="qa-breadcrumb__home"><i class="fas fa-home"></i></span>
+				<span>Quản lý dự án</span>
+				<i class="fas fa-chevron-right mx-2 small" data-ui="qa-breadcrumb__sep" aria-hidden="true"></i>
+				<strong>@tieuDe</strong>
+			</nav>
+			<div class="d-flex align-items-center" data-ui="qa-head__row">
+				<div class="bg-primary text-white rounded p-3 mr-3" data-ui="qa-head__icon"><i class="fas fa-folder-open"></i></div>
+				<div class="flex-grow-1 text-break" data-ui="qa-head__text">
+					@if (Model.IsEdit)
+					{
+						<h4 class="h5 font-weight-bold mb-1" data-ui="qa-head__title" title="@Model.TenDuAn">@Model.TenDuAn</h4>
+						<p class="small text-muted mb-0" data-ui="qa-head__desc">Mã dự án: <strong>@Model.MaDuAn</strong> · Cập nhật thông tin, kế hoạch, nhân sự và theo dõi tiến độ dự án.</p>
+					}
+					else
+					{
+						<h4 class="h5 font-weight-bold mb-1" data-ui="qa-head__title">Thêm dự án</h4>
+						<p class="small text-muted mb-0" data-ui="qa-head__desc">Nhập đầy đủ thông tin để khởi tạo dự án và triển khai thực hiện.</p>
+					}
+				</div>
+				@* 07/12/2026: mã QR dự án luôn hiện (nguyentac-qr-duan-nguoilaodong-0712) — 52px vì đầu popup gọn (chữ tiêu đề ẩn, tên ở thanh cửa sổ); bấm để phóng to; SBChamNhanh tự vẽ / ẩn theo quyền *@
+				@if (Model.IsEdit && Model.Id != Guid.Empty)
+				{
+					<button type="button" class="sbqr-nho ml-3 flex-shrink-0" data-sbqr-da="@Model.Id" title="Mã QR chấm công dự án"></button>
+				}
+			</div>
+			@* 07/12/2026 — ô «Tìm ô nhập» luôn hiện (bộ tìm ô chung site.js gắn vào đây): gõ tên trường → chuyển đúng tab, cuộn tới, đặt con trỏ *@
+			<div class="qa-timo" data-sb-timo-vao></div>
+		</header>
+
+		<div class="modal-body overflow-auto flex-grow-1">
+			@Html.HiddenFor(model => model.IsEdit)
+			@Html.HiddenFor(model => model.Id)
+
+			@* ================= TAB ĐÁNH SỐ ================= *@
+			<div class="sticky-top bg-white shadow-sm rounded p-2 mb-3" data-ui="qa-tabs-wrap">
+				<ul class="nav nav-tabs d-flex flex-nowrap overflow-auto pb-3" id="tabQuanLyDuAn" role="tablist" aria-label="Nội dung dự án">
+					<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+						<button class="nav-link active d-inline-flex align-items-center text-nowrap px-3 py-1" id="thongtin-tab" data-toggle="tab" data-target="#thongtin" type="button" role="tab" aria-controls="thongtin" aria-selected="true">
+							<span class="badge badge-light mr-2" data-ui="qa-tab__num">1</span><span>Thông tin chung</span>
+						</button>
+					</li>
+					<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+						<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="kehoach-tab" data-toggle="tab" data-target="#kehoach" type="button" role="tab" aria-controls="kehoach" aria-selected="false">
+							<span class="badge badge-light mr-2" data-ui="qa-tab__num">2</span><span>Kế hoạch &amp; Tiến độ</span>
+						</button>
+					</li>
+					<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+						<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="trienkhai-tab" data-toggle="tab" data-target="#trienkhai" type="button" role="tab" aria-controls="trienkhai" aria-selected="false">
+							<span class="badge badge-light mr-2" data-ui="qa-tab__num">3</span><span>Nhân sự &amp; chi phí</span>
+						</button>
+					</li>
+					@if (Model.IsEdit)
+					{
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-work-tab" data-toggle="tab" data-target="#qlda-work" type="button" role="tab" aria-controls="qlda-work" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">4</span><span>Công việc &amp; Báo cáo</span>
+							</button>
+						</li>
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-files-tab" data-toggle="tab" data-target="#qlda-files" type="button" role="tab" aria-controls="qlda-files" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">5</span><span>Tệp đính kèm</span>
+							</button>
+						</li>
+						@if (ViewBag.XemHopDong != false) {
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-dauthau-tab" data-toggle="tab" data-target="#qlda-dauthau" type="button" role="tab" aria-controls="qlda-dauthau" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">6</span><span>Đấu thầu &amp; HĐ</span>
+							</button>
+						</li>
+						}
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-dutoantc-tab" data-toggle="tab" data-target="#qlda-dutoantc" type="button" role="tab" aria-controls="qlda-dutoantc" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">7</span><span>Dự toán &amp; Tài chính</span>
+							</button>
+						</li>
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-tiendohoso-tab" data-toggle="tab" data-target="#qlda-tiendohoso" type="button" role="tab" aria-controls="qlda-tiendohoso" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">8</span><span>Tiến độ &amp; Hồ sơ</span>
+							</button>
+						</li>
+						<li class="nav-item flex-grow-0 flex-shrink-0 w-auto" role="presentation">
+							<button class="nav-link d-inline-flex align-items-center text-nowrap px-3 py-1" id="qlda-chamcong-tab" data-toggle="tab" data-target="#qlda-chamcong" type="button" role="tab" aria-controls="qlda-chamcong" aria-selected="false">
+								<span class="badge badge-light mr-2" data-ui="qa-tab__num">9</span><span>Chấm công · Mã QR</span>
+							</button>
+						</li>
+					}
+				</ul>
+			</div>
+
+			<div class="tab-content" id="tabQuanLyDuAnContent">
+				@* 04/12/2026 — tab Chấm công: mã chấm công chung + người quản lý chấm công (phân công) + số liệu hôm nay *@
+				<div class="tab-pane fade" id="qlda-chamcong" role="tabpanel" aria-labelledby="qlda-chamcong-tab">@await Html.PartialAsync("~/Views/DuAn/QuanLyDuAn/_ChamCongDuAn.cshtml")</div>
+
+				@* =========================================================
+				   TAB 1: THÔNG TIN CHUNG
+				   ========================================================= *@
+				<div class="tab-pane fade show active" id="thongtin" role="tabpanel" aria-labelledby="thongtin-tab">
+					<div class="row" data-ui="qa-grid qa-grid--general">
+
+						<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-project-card" id="grpDinhDanh">
+							<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-info-circle text-primary mr-2" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Thông tin dự án</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+							<div class="row p-3" data-ui="qa-fields qa-fields--3">
+								<div class="col-12 col-md-6" data-ui="qa-field">
+									<div class="form-group">
+										<label for="MaDuAn">Mã dự án <span class="text-danger">*</span></label>
+										<div class="d-flex align-items-center" data-ui="qa-code">
+											<div class="flex-grow-1" style="min-width:0">@(Html.Kendo().TextBoxFor(m => m.MaDuAn).HtmlAttributes(new { @class = "form-control w-100", placeholder = "VD: DA2026-0001", autocomplete = "off" }))</div>
+											@if (!Model.IsEdit)
+											{
+												<button type="button" class="btn btn-sm btn-outline-primary ml-2" data-ui="qa-icon-btn" id="qaGenCode" title="Sinh mã tự động" aria-label="Sinh mã dự án tự động" onclick="qaGenerateMaDuAn()"><i class="fas fa-sync-alt"></i></button>
+											}
+									</div>
+									@Html.ValidationMessageFor(model => model.MaDuAn, "", new { @class = "text-danger" })
+								</div>
+							</div>
+							<div class="col-12 col-md-6 col-md-12" data-ui="qa-field qa-span2">
+								<div class="form-group">
+									<label for="TenDuAn">Tên dự án <span class="text-danger">*</span></label>
+									@(Html.Kendo().TextBoxFor(m => m.TenDuAn).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Nhập tên đầy đủ của dự án / gói thầu", autocomplete = "off" }))
+									@Html.ValidationMessageFor(model => model.TenDuAn, "", new { @class = "text-danger" })
+								</div>
+							</div>
+
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								@* <div class="form-group">
+									<label for="IsActived">Trạng thái dự án</label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+									@(Html.Kendo().DropDownListFor(m => m.IsActived)
+									.DataTextField("Text")
+									.DataValueField("Value")
+									.BindTo(MODELS.COMMON.CommonConst.TRANG_THAI_DUAN)
+									.HtmlAttributes(new { @class = "form-control w-100", }))
+									</div>
+									@Html.ValidationMessageFor(model => model.IsActived, "", new { @class = "text-danger" })
+								</div> *@
+								<div class="form-group">
+                                    <label for="IsActived">Trạng thái dự án <span class="text-danger">*</span></label>
+                                    <div class="qa-ctl qa-ctl--ico">
+                                        @*@(Html.Kendo().DropDownListFor(m => m.IsActived)
+                                            .DataTextField("Text")
+                                            .DataValueField("Value")
+                                            .BindTo(MODELS.COMMON.CommonConst.TRANG_THAI_DUAN)
+                                            .HtmlAttributes(new { @class = "qe-kendo-control", style = "width:100%;max-width:none;" }))*@
+                                        @(Html.Kendo().DropDownListFor(m => m.TrangThaiDuAnId)
+                                        .DataTextField("Text")
+                                        .DataValueField("Value")
+                                        .Filter(FilterType.Contains)
+                                        .OptionLabel("-- Chọn trạng thái --")
+                                        .DataSource(source => source
+                                        .Custom()
+                                        .Transport(transport => transport
+                                        .Read(read => read.Action("GetAllTrangThaiComboBox", "QuanLyDuAn"))))
+                                        .HtmlAttributes(new { @class = "qe-kendo-control", style = "width:100%; max-width:none;" }))
+                                    </div>
+                                    @Html.ValidationMessageFor(model => model.IsActived, "", new { @class = "text-danger" })
+                                </div>
+							</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="LoaiDuAn">Hình thức</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.LoaiDuAn)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.BindTo(MODELS.COMMON.CommonConst.LOAIDUAN)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6 d-none" data-ui="qa-field">@* 14/12: bỏ ô «Phân loại dự án» — loại chính tự theo «Dịch vụ / Hạng mục chính» *@
+																																<div class="form-group">
+																																	<label for="LoaiDuAnId">Phân loại</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.LoaiDuAnId)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.OptionLabel("-- Loại dự án --")
+																				.Filter(FilterType.Contains)
+																				.DataSource(source => source
+																				.Custom()
+																				.Transport(transport => transport
+																				.Read(read => { read.Action("GetList_Combobox", "LoaiDuAn"); })))
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+							@* 05/12/2026 — phase33e: một dự án nhiều loại — loại bổ sung ngoài «Phân loại» (loại chính); hồ sơ mẫu / biểu mẫu lấy theo mọi loại. Bấm là lưu ngay (sbDuAnLoai, site.js) *@
+							<div class="col-12" data-ui="qa-field">
+								<div class="form-group">
+									<label>Dịch vụ / Hạng mục chính <small class="text-muted font-weight-normal">(loại chính khoá ở đây — đổi ở popup Cập nhật dự án)</small></label>
+									<div data-sb-duan-loai="@Model.Id"></div>
+								</div>
+							</div>
+							<script>$(function () { if (window.sbDuAnLoai) sbDuAnLoai($("[data-sb-duan-loai='@Model.Id']"), "@Model.Id", { chinh: "#LoaiDuAnId" }); });</script>
+
+							<div class="col-12 small font-weight-bold text-primary border-bottom pb-2 mb-3" data-ui="qa-subhead">Hợp đồng</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="LoaiHopDongId">Loại hợp đồng</label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.LoaiHopDongId)
+																				.Enable(true)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.Filter(FilterType.Contains)
+																				.DataSource(source => source
+																				.Custom()
+																				.Transport(transport => transport
+																				.Read(read => { read.Action("GetList_Combobox", "LoaiHopDong"); })))
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																	@Html.ValidationMessageFor(model => model.LoaiHopDongId, "", new { @class = "text-danger" })
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="HopDongSo">Hợp đồng số</label>
+																																	@(Html.Kendo().TextBoxFor(m => m.HopDongSo).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Số hiệu hợp đồng" }))
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="KyNgay">Ký ngày</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.KyNgay)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.KyNgay)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field qa-full">
+																																<div class="form-group">
+																																	<label for="DonViKyHD">Bên B (Nhà thầu)</label>
+																																	@(Html.Kendo().TextBoxFor(m => m.DonViKyHD).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Đơn vị ký hợp đồng" }))
+																																</div>
+																															</div>
+																														</div>
+																													</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-owner-card" id="grpChuDauTu">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-briefcase text-primary mr-2" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Chủ đầu tư, địa bàn</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="ChuDauTuId">Bên A (CĐT) <span class="text-danger">*</span> <span id="sbKhLogoDA" style="margin-left:6px"></span></label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.ChuDauTuId)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.Filter(FilterType.Contains)
+																				.OptionLabel("-- Tìm chủ đầu tư --")
+																				.DataSource(source => source
+																				.Custom()
+																				.Transport(transport => transport
+																				.Read(read => { read.Action("GetAllForCombobox", "ChuDauTu"); })))
+																				.CascadeFrom("GiaiDoanId")
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																	@Html.ValidationMessageFor(model => model.ChuDauTuId, "", new { @class = "text-danger" })
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="TinhThanhId">Tỉnh/Thành <span class="text-danger">*</span></label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.TinhThanhId)
+																				.Enable(true)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.Filter(FilterType.Contains)
+																				.DataSource(source => source
+																				.Custom()
+																				.Transport(transport => transport
+																				.Read(read => { read.Action("GetList_Combobox", "TinhThanh"); })))
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																	@Html.ValidationMessageFor(model => model.TinhThanhId, "", new { @class = "text-danger" })
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="DieuKienTrienKhai_DiaChi">Địa điểm triển khai</label>
+									@(Html.Kendo().TextBoxFor(m => m.DieuKienTrienKhai_DiaChi).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Nhập địa điểm, lĩnh vực triển khai" }))
+								</div>
+							</div>
+							@* 06/12: vị trí Google Maps của dự án (dùng chung bảng vị trí loai DUAN như màn Vị trí bản đồ); ô không có name → không gửi form, ghi khi Lưu thành công *@
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group pj-gm-o">
+									<label for="pjGmO">Vị trí Google Maps</label>
+									<div class="pj-gm-hang">
+										<input id="pjGmO" type="text" class="form-control" autocomplete="off" />
+										<button type="button" class="btn btn-light" id="pjGmDan" title="Dán từ bộ nhớ tạm"><i class="fas fa-paste"></i></button>
+										<button type="button" class="btn btn-light" id="pjGmChep" title="Sao chép link Google Maps"><i class="far fa-copy"></i></button>
+										<a class="btn btn-light" id="pjGmMo" target="_blank" rel="noopener" title="Mở Google Maps"><i class="fas fa-external-link-alt"></i></a>
+									</div>
+									<div class="pj-gm-tt" id="pjGmTT"></div>
+								</div>
+							</div>
+							<style>
+								html body .pj-gm-hang { display: grid !important; grid-template-columns: minmax(0, 1fr) repeat(3, 41px); gap: 6px; align-items: center; }
+								html body .pj-gm-hang > .form-control { width: 100% !important; min-width: 0; }
+								html body .pj-gm-hang > .btn { width: 41px !important; min-width: 41px !important; height: 41px; padding: 0 !important; margin: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; border: 1px solid var(--border-color, #e3e7ee); }
+								html body .pj-gm-hang > .btn.disabled, html body .pj-gm-hang > .btn:disabled { opacity: .45; pointer-events: none; }
+								.pj-gm-tt { margin-top: 4px; font-size: 12px; color: var(--text-muted, #6b7280); }
+								.pj-gm-tt.is-loi { color: var(--danger, #dc3545); }
+								.pj-gm-tt .fa-check-circle { color: var(--success, #28a745); }
+							</style>
+							<script>
+								(function () {
+									var goc = "", toaDo = null, hen, $o = $("#pjGmO"), $tt = $("#pjGmTT");
+									$o.attr("placeholder", "Dán link Google Maps hoặc «vĩ độ, kinh độ»");
+									function link(t) { return "https://www.google.com/maps?q=" + Number(t.lat).toFixed(6) + "," + Number(t.lon).toFixed(6); }
+									function idDa() { var v = String($o.closest("form").find("[name='Id']").val() || $("#Id").val() || ""); return /^0{8}-/.test(v) ? "" : v.toLowerCase(); }
+									function nut() { var co = !!toaDo; $("#pjGmChep").prop("disabled", !co); $("#pjGmMo").toggleClass("disabled", !co).attr("href", co ? link(toaDo) : null); }
+									function tb(s, loi) { $tt.toggleClass("is-loi", !!loi).html(s); }
+									function doc() {
+										var v = $.trim($o.val()); toaDo = null; nut();
+										if (!v) return tb(goc ? "Để trống = giữ vị trí cũ (xoá ở danh sách dự án)." : "Google Maps › Chia sẻ › Sao chép đường liên kết, rồi dán vào đây.");
+										if (!window.sbLinkBanDo) return tb("Không đọc được link lúc này.", 1);
+										tb("Đang đọc link…");
+										sbLinkBanDo(v).done(function (t) { if ($.trim($o.val()) !== v) return; toaDo = t; nut(); tb("<i class='fas fa-check-circle'></i> Toạ độ " + t.lat.toFixed(6) + ", " + t.lon.toFixed(6) + (v === goc ? "" : " — bấm Lưu để ghi")); })
+											.fail(function (m) { tb(kendo.htmlEncode(m || "Không đọc được toạ độ trong link."), 1); });
+									}
+									$o.on("input paste", function () { clearTimeout(hen); hen = setTimeout(doc, 350); });
+									$("#pjGmDan").on("click", function () {
+										if (!navigator.clipboard || !navigator.clipboard.readText) return $o.trigger("focus"), tb("Trình duyệt không cho đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1);
+										navigator.clipboard.readText().then(function (t) { $o.val($.trim(t)); doc(); }, function () { $o.trigger("focus"); tb("Chưa được phép đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1); });
+									});
+									$("#pjGmChep").on("click", function () {
+										if (!toaDo) return; var u = link(toaDo);
+										function tay() { window.prompt("Sao chép link Google Maps", u); }
+										navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(u).then(function () { showSuccessNotify("Đã sao chép link Google Maps"); }, tay) : tay();
+									});
+									nut(); tb("Google Maps › Chia sẻ › Sao chép đường liên kết, rồi dán vào đây.");
+									if (idDa()) $.ajax({ url: "/QuanLyCongViec/ViTriDanhSach", data: { loai: "DUAN" }, dataType: "json", cache: false, global: false }).done(function (r) {
+										var x = ((r && r.IsSuccess && r.Data && r.Data.DiaDiem) || []).filter(function (y) { return (!y.Loai || y.Loai === "DUAN") && String(y.RefId).toLowerCase() === idDa(); })[0];
+										if (x && x.LAT != null && !$.trim($o.val())) { toaDo = { lat: Number(x.LAT), lon: Number(x.LON) }; goc = link(toaDo); $o.val(goc); nut(); tb("<i class='fas fa-check-circle'></i> Đã có vị trí" + (x.NguoiSua ? " · cập nhật bởi " + kendo.htmlEncode(x.NguoiSua) : "")); }
+									});
+									// gọi khi Lưu dự án thành công
+									window.pjGmSauLuu = function () {
+										var v = $.trim($o.val()), id = idDa(); if (!v || v === goc || !id) return;
+										(toaDo ? $.Deferred().resolve(toaDo).promise() : sbLinkBanDo(v)).done(function (t) {
+											$.ajax({ url: "/QuanLyCongViec/ViTriLuuMuc", type: "POST", dataType: "json", global: false, data: { loai: "DUAN", refId: id, lat: t.lat, lon: t.lon, banKinhM: 200 } })
+												.done(function (r) { if (r && r.IsSuccess) { showSuccessNotify("Đã lưu vị trí Google Maps của dự án"); if (window.pjVtVe) { window.pjViTri = null; pjVtVe(true); } } else showErrorNotify((r && r.Message) || "Không lưu được vị trí dự án."); });
+										}).fail(function (m) { showErrorNotify("Đã lưu dự án, nhưng link bản đồ chưa đọc được: " + (m || "")); });
+									};
+								})();
+							</script>
+							<div class="col-12 col-md-6" data-ui="qa-field qa-full">
+																																<div class="form-group">
+																																	<label for="ChuDauTu">Tên chủ đầu tư đầy đủ</label>
+																																	@(Html.Kendo().TextBoxFor(m => m.ChuDauTu).HtmlAttributes(new { @class = "form-control w-100", @readonly = "readonly", placeholder = "Tự lấy theo Bên A (CĐT) trong danh mục khách hàng", title = "Tên lấy từ danh mục khách hàng dùng chung — muốn sửa tên thì sửa ở Quản lý dự án › Khách hàng / Chủ đầu tư" }))
+																																	<script src="~/js/sb-khlogo.js" asp-append-version="true"></script>
+																																	<script>
+																																		// Phase 21: tên chủ đầu tư trên dự án luôn theo danh mục khách hàng dùng chung (BE cũng ghi lại theo DM khi lưu)
+																																		$(function () {
+																																			var dd = $("#ChuDauTuId").data("kendoDropDownList"); if (!dd) return;
+																																			var dongBo = function () { var it = dd.dataItem(); if (!it || !it.Value) return; var t = String(it.Text || ""); var i = t.indexOf(" - "); $("#ChuDauTu").val(i > 0 ? t.slice(i + 3) : t); };
+																																			var veLogo = function () { var it = dd.dataItem(), o = $("#sbKhLogoDA"); if (!it || !it.Value || !window.SBKhLogo) { o.empty(); return; } var t = String(it.Text || ""), i = t.indexOf(" - "); o.html('<span data-kh-logo="' + it.Value + '" data-kh-co="22"></span>').children().attr("data-kh-ten", i > 0 ? t.slice(i + 3) : t); SBKhLogo.gan(o); };
+																																			dd.bind("change", function () { dongBo(); veLogo(); }); dd.bind("dataBound", function () { if (!$("#ChuDauTu").val()) dongBo(); veLogo(); }); veLogo();
+																																		});
+																																	</script>
+																																</div>
+																															</div>
+																														</div>
+																													</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-time-card" id="grpThoiGianKH">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-calendar-alt text-primary mr-2" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Thời gian thực hiện</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="NgayBatDau">Ngày bắt đầu</label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.NgayBatDau)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.NgayBatDau)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="NgayBanGiao">Ngày bàn giao</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.NgayBanGiao)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.NgayBanGiao)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 alert alert-primary mb-0 text-center" data-ui="qa-duration-tile">
+																																<span class="small d-block" data-ui="qa-duration-tile__label"><i class="fas fa-clock" aria-hidden="true"></i>Thời gian thực hiện</span>
+																																<strong id="qaDurationDays">—</strong>
+																															</div>
+																															<p class="small text-muted col-12" data-ui="qa-hint qa-full" id="qaDurationHint" aria-live="polite"></p>
+																														</div>
+																													</section>
+
+				</div>
+			</div>
+
+			@* =========================================================
+				   TAB 2: KẾ HOẠCH & TIẾN ĐỘ
+				   ========================================================= *@
+			<div class="tab-pane fade" id="kehoach" role="tabpanel" aria-labelledby="kehoach-tab">
+				<div class="row" data-ui="qa-grid">
+
+					@if (Model.IsEdit)
+					{
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpQuyTrinh">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-project-diagram" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Quy trình dự án</h5></div>
+						<div class="p-3" id="quyTrinhDuAn"><p class="ln-trong">Đang đọc quy trình...</p></div>
+					</section>
+					<script>
+						$(function () {
+							var da = false;
+							$("#kehoach-tab").on("shown.bs.tab click", function () {
+								if (da) return; da = true;
+								sbQuyTrinh($("#quyTrinhDuAn"), { duAnId: "@Model.Id", sua: true, ten: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.TenDuAn ?? "", new Newtonsoft.Json.JsonSerializerSettings { StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml })), ma: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.MaDuAn ?? "", new Newtonsoft.Json.JsonSerializerSettings { StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml })),
+									url: "@Url.Action("QuyTrinh", "QuanLyDuAn")", urlLuu: "@Url.Action("LuuQuyTrinh", "QuanLyDuAn")", urlMau: "@Url.Action("LuuMauQuyTrinh", "QuanLyDuAn")" });
+							});
+							// Ô của quy trình không thuộc biểu mẫu dự án
+							$("#quyTrinhDuAn").on("keydown", "input", function (e) { if (e.key === "Enter") e.preventDefault(); });
+						});
+					</script>
+					}
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpTimeline">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-stream" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Tổng quan thời gian <small>Thời gian đã qua và các mốc hợp đồng, kế hoạch, nghiệm thu, bảo hành</small></h5></div>
+						<div id="qeTimeline" class="w-100" data-ui="qe-tl" aria-live="polite"></div>
+					</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpKeHoach">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-sitemap" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Kế hoạch triển khai</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--3">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="KeHoachMauId">Thuộc mẫu kế hoạch <span class="text-danger">*</span></label>
+									@(Html.Kendo().DropDownListFor(m => m.KeHoachMauId)
+																		.Enable(true)
+																		.DataTextField("Text")
+																		.DataValueField("Value")
+																		.OptionLabel("-- Chọn kế hoạch --")
+																		.Filter(FilterType.Contains)
+																		.DataSource(source => source
+																		.Custom()
+																		.Transport(transport => transport
+																		.Read(read => { read.Action("GetAllComboBox", "KEHOACHMAU"); })))
+																		.HtmlAttributes(new { @class = "form-control w-100", })
+																		.Events(even => even.Change("onChangeKeHoachMauId")))
+																						 									@Html.ValidationMessageFor(model => model.KeHoachMauId, "", new { @class = "text-danger" })
+																						 								</div>
+																						 							</div>
+																						 							<div class="col-12 col-md-6" data-ui="qa-field">
+																						 								<div class="form-group">
+																						 									<label for="GiaiDoanId">Giai đoạn dự án <span class="text-danger">*</span></label>
+									@(Html.Kendo().DropDownListFor(m => m.GiaiDoanId)
+																		.Enable(true)
+																		.DataTextField("Text")
+																		.DataValueField("Value")
+																		.Filter(FilterType.Contains)
+																		.DataSource(source => source
+																		.Custom()
+																		.Transport(transport => transport
+																		.Read(read => { read.Action("GetAllComboBox", "GiaiDoanDuAn").Data("onAdditionalDataGiaiDoan"); })))
+																		.HtmlAttributes(new { @class = "form-control w-100", })
+																		.Events(e => e.Change("GiaiDoanIdOnChange")))
+																				 									@Html.ValidationMessageFor(model => model.GiaiDoanId, "", new { @class = "text-danger" })
+																				 								</div>
+																				 							</div>
+																				 							<div class="col-12 col-md-6" data-ui="qa-field">
+																				 								<div class="form-group">
+																				 									<label for="QuyThoiGianThucHien">Quỹ thời gian thực hiện <span class="text-danger">*</span></label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.QuyThoiGianThucHien)
+																		.HtmlAttributes(new { @class = "form-control w-100", id = "QuyThoiGianThucHien" }))
+																													   									@Html.ValidationMessageFor(model => model.QuyThoiGianThucHien, "", new { @class = "text-danger" })
+																													   								</div>
+																													   							</div>
+																													   						</div>
+																													   					</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section" id="grpMocHopDong">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-flag" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Mốc hợp đồng</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="DieuKienTrienKhai_BatDau">Ngày hiệu lực HĐ</label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.DieuKienTrienKhai_BatDau)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.DieuKienTrienKhai_BatDau)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="DieuKienTrienKhai_KetThuc">Deadline</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.DieuKienTrienKhai_KetThuc)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.DieuKienTrienKhai_KetThuc)
+																				.HtmlAttributes(new { @class = "form-control w-100", data_val_ignore = "true", placeholder = "Chưa chọn ngày" }))
+																																						 									</div>
+																																						 								</div>
+																																						 							</div>
+																																						 						</div>
+																																						 					</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section" id="grpTienDo">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-chart-line" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Thời gian thực tế</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="ThoiGianBatDau">Thực tế bắt đầu <span class="text-danger">*</span></label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.ThoiGianBatDau)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.ThoiGianBatDau)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="ThoiGianKetThuc">Thực tế kết thúc</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.ThoiGianKetThuc)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.ThoiGianKetThuc)
+																				.HtmlAttributes(new { @class = "form-control w-100", data_val_ignore = "true", placeholder = "Chưa chọn ngày" }))
+																																						 									</div>
+																																						 								</div>
+																																						 							</div>
+																																						 							<div class="col-12 col-md-6" data-ui="qa-field qa-full">
+																																						 								<div class="form-group">
+																																						 									<label class="form-check" data-ui="qe-check" for="IsCanhBaoHetHan">
+																																						 										@(Html.CheckBoxFor(m => m.IsCanhBaoHetHan, new { @class = "form-check-input" }))
+																																						 										<span>Bật cảnh báo hết hạn (bắt buộc nhập thời gian thực tế kết thúc)</span>
+																																						 									</label>
+																																						 								</div>
+																																						 							</div>
+																																						 						</div>
+																																						 					</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpBaoHanh">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-shield-alt" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Bảo hành, nghiệm thu</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--3">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="BaoHanh_TuNgay">Bảo hành từ ngày</label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.BaoHanh_TuNgay)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.BaoHanh_TuNgay)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="BaoHanh_DenNgay">Bảo hành đến ngày</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.BaoHanh_DenNgay)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.BaoHanh_DenNgay)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																															<div class="col-12 col-md-6" data-ui="qa-field">
+																																<div class="form-group">
+																																	<label for="HoanThanh_NgayNghiemThu">Ngày nghiệm thu</label>
+																																	<div class="w-100" data-ui="qa-ctl qa-ctl--date">
+										@(Html.Kendo().DatePickerFor(m => m.HoanThanh_NgayNghiemThu)
+																				.Format("dd/MM/yyyy")
+																				.Value(Model.HoanThanh_NgayNghiemThu)
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																</div>
+																															</div>
+																														</div>
+																													</section>
+																												</div>
+																											</div>
+
+			@* =========================================================
+				   TAB 3: NHÂN SỰ & TRIỂN KHAI
+				   ========================================================= *@
+			<div class="tab-pane fade" id="trienkhai" role="tabpanel" aria-labelledby="trienkhai-tab">
+				<div class="row" data-ui="qa-grid">
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpChiPhi">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-coins" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Giá trị &amp; chi phí <small>Giá trị hợp đồng, tổng dự toán và các khoản chi phí thực hiện</small></h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--5">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="GiaTriHD">Giá trị hợp đồng</label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.GiaTriHD).HtmlAttributes(new { @class = "form-control w-100", }))
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="TongDuToan">Tổng dự toán</label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.TongDuToan).HtmlAttributes(new { @class = "form-control w-100", }))
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="ChiPhiHoSo">Chi phí hồ sơ</label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.ChiPhiHoSo).HtmlAttributes(new { @class = "form-control w-100", }))
+									@Html.ValidationMessageFor(model => model.ChiPhiHoSo, "", new { @class = "text-danger" })
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="ChiPhiTrienKhai">Chi phí triển khai</label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.ChiPhiTrienKhai).HtmlAttributes(new { @class = "form-control w-100", }))
+									@Html.ValidationMessageFor(model => model.ChiPhiTrienKhai, "", new { @class = "text-danger" })
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="ChiPhiCode">Chi phí code</label>
+									@(Html.Kendo().NumericTextBoxFor(m => m.ChiPhiCode).HtmlAttributes(new { @class = "form-control w-100", }))
+									@Html.ValidationMessageFor(model => model.ChiPhiCode, "", new { @class = "text-danger" })
+								</div>
+							</div>
+						</div>
+					</section>
+
+					@if (Model.IsEdit)
+					{
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpPhuongAn">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-file-signature" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Phương án tài chính</h5></div>
+						<div class="p-3" id="paDuAn"><p class="ln-trong">Đang tính phương án...</p></div>
+					</section>
+					<script>
+						$(function () {
+							var da = false;
+							function tai() {
+								if (da) return; da = true;
+								sbPhuongAn.tai("@Url.Action("PhuongAn", "QuanLyDuAn")", "@Model.Id").done(function (r) {
+									var h = r && r.IsSuccess && r.Data && r.Data.HopDong[0];
+									if (!h) return $("#paDuAn").html("<p class='ln-trong'>" + kendo.htmlEncode((r && r.Message) || "Chưa có phương án") + "</p>");
+									sbPhuongAn.ve($("#paDuAn"), h);
+									if (!h.MaLoai) $("#paDuAn").append("<p class='pa-tb'>Loại dự án này chưa có định mức trong quy chế.</p>");
+								}).fail(function () { da = false; $("#paDuAn").html("<p class='ln-trong'>Không tính được phương án.</p>"); });
+							}
+							$("#trienkhai-tab").on("shown.bs.tab click", tai);
+						});
+					</script>
+					}
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpNhanSu">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-user-check" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Phân công nhân sự <small>Người chủ trì và danh sách nhân sự tham gia dự án</small></h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--1">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="NguoiChuTriId">Người chủ trì <span class="text-danger">*</span></label>
+									<div class="w-100" data-ui="qa-ctl qa-ctl--ico">
+
+										@(Html.Kendo().DropDownListFor(m => m.NguoiChuTriId)
+																				.DataTextField("Text")
+																				.DataValueField("Value")
+																				.Filter(FilterType.Contains)
+																				.OptionLabel("-- Chọn người chủ trì --")
+																				.DataSource(source => source
+																				.Custom()
+																				.Transport(transport => transport
+																				.Read(read => { read.Action("GetAllForComboboxNguoiChuTri", "TaiKhoan"); })))
+																				.HtmlAttributes(new { @class = "form-control w-100", }))
+																																	</div>
+																																	@Html.ValidationMessageFor(model => model.NguoiChuTriId, "", new { @class = "text-danger" })
+																																</div>
+																															</div>
+
+							@* 08/12 GỘP — Tester / Code phối hợp / Test phối hợp đã chuyển sang màn Phân công (tab «Phối hợp»); ở đây chỉ còn link sâu. *@
+							<div class="col-12" data-ui="qa-field">
+								<div class="form-group">
+									<label>Phối hợp (Tester / Code phối hợp / Test phối hợp)</label>
+									<div class="border rounded p-3" style="background-color:var(--background-color-1);">
+@if (Model.IsEdit)
+{
+										<p class="mb-2 small text-muted">Khai báo Tester / Code phối hợp / Test phối hợp ở màn <b>Phân công</b> (tab «Phối hợp») — gom chung với Đối tác, Thời vụ, Người lao động.</p>
+										<button type="button" class="btn btn-outline-primary btn-sm" onclick="sbMoPhanCongPhoiHop('@Model.Id')"><i class="fas fa-user-tag"></i> Mở màn Phân công · Phối hợp</button>
+}
+else
+{
+										<p class="mb-0 small text-muted"><i class="fas fa-info-circle"></i> Lưu dự án xong, mở màn <b>Phân công</b> (tab «Phối hợp») để khai báo Tester / Code phối hợp / Test phối hợp.</p>
+}
+									</div>
+								</div>
+							</div>
+							<script>
+								function sbMoPhanCongPhoiHop(id) {
+									if (!id) return;
+									if (typeof showModal === "function") showModal('@Url.Action("ShowUpdatePopup", "PhanCongDuAn")' + "?id=" + id, "full");
+									else window.open('@Url.Action("ShowUpdatePopup", "PhanCongDuAn")' + "?id=" + id, "_blank");
+								}
+							</script>
+							<div class="col-12 small font-weight-bold text-primary border-bottom pb-2 mb-3" data-ui="qa-subhead">Nhân sự tham gia</div>
+							<div id="divPhanCongNhanSu" class="border rounded p-3 mt-3" data-ui="qa-subpanel">
+								<div class="row p-3" data-ui="qa-fields">
+									<div class="col-12 col-md-6" data-ui="qa-field">
+										<div class="form-group">
+											<label for="filterNhanSuByPhongBan">Phòng ban</label>
+											@(Html.Kendo().DropDownList()
+																						.Name("filterNhanSuByPhongBan")
+																						.DataTextField("Text")
+																						.DataValueField("Value")
+																						.Filter(FilterType.Contains)
+																						.OptionLabel("-- Tìm theo phòng ban --")
+																						.DataSource(source => source
+																						.Custom()
+																						.Transport(transport => transport
+																						.Read(read => { read.Action("GetAllForComboboxDonVi", "TaiKhoan"); })))
+																						.Events(e => e.Change("filterNhanSuByPhongBanOnChange"))
+																						.HtmlAttributes(new { @class = "form-control w-100", }))
+																																			</div>
+																																		</div>
+																																		<div class="col-12 col-md-6" data-ui="qa-field">
+																																			<div class="form-group">
+																																				<label for="filterNhanSuByText">Tìm kiếm</label>
+																																				<input id="filterNhanSuByText" type="text" class="form-control" placeholder="Tìm theo tên nhân sự..." autocomplete="off">
+																																			</div>
+																																		</div>
+																																	</div>
+																																	<div class="d-flex justify-content-around font-weight-bold small mb-2" data-ui="qa-listbox-labels">
+																																		<label for="optionalNhanSu">Chưa được phân công</label>
+																																		<label for="selectedNhanSu">Đã được phân công</label>
+																																	</div>
+																																	<div class="d-flex flex-column flex-md-row" data-ui="qa-listboxes">
+									@(Html.Kendo().ListBox()
+																		.Name("optionalNhanSu")
+																		.DataValueField("Value")
+																		.DataTextField("Text")
+																		.Toolbar(toolbar =>
+																		{
+																			toolbar.Position(ListBoxToolbarPosition.Right);
+																			toolbar.Tools(tools => tools
+																			.TransferTo()
+																			.TransferFrom()
+																			.TransferAllTo()
+																			.TransferAllFrom()
+																			.Remove());
+																		})
+																		.DataSource(source => source
+																		.Custom()
+																		.Transport(transport => transport
+																		.Read(read => read.Action("GetAllByPhongBanId", "TaiKhoan").Data("optionalNhanSuData"))))
+																		.Selectable(ListBoxSelectable.Multiple)
+																		.ConnectWith("selectedNhanSu"))
+									@(Html.Kendo().ListBox()
+																		.Name("selectedNhanSu")
+																		.DataValueField("Value")
+																		.DataTextField("Text")
+																		.BindTo(Model.PhanCongNhanSuCombobox)
+																		.Selectable(ListBoxSelectable.Multiple))
+								</div>
+							</div>
+						</div>
+					</section>
+
+					@if (Model.IsEdit)
+						{
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpThanhVien">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-users" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Thành viên dự án <small>Khối lượng việc, trễ hạn và giờ công theo từng thành viên</small></h5></div>
+								<div class="card-body" data-ui="qlda-read-host" id="qlda-members-content"></div>
+							</section>
+						}
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpHoSoKyThuat">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-file-code" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Hồ sơ kỹ thuật <small>Phần mềm, phiên bản, phân công thực hiện và thành phần tham gia</small></h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--3">
+							<div class="col-12 col-md-6 col-md-12" data-ui="qa-field qa-span2">
+								<div class="form-group">
+									<label for="TenPhanMem">Tên phần mềm</label>
+									@(Html.Kendo().TextBoxFor(m => m.TenPhanMem).HtmlAttributes(new { @class = "form-control w-100", }))
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="PhienBan">Phiên bản</label>
+									@(Html.Kendo().TextBoxFor(m => m.PhienBan).HtmlAttributes(new { @class = "form-control w-100", }))
+								</div>
+							</div>
+							<div class="col-12 col-md-6" data-ui="qa-field qa-full">
+								<div class="form-group">
+									<label for="txtPhanCongNhanSuThucHien">Phân công nhân sự thực hiện</label>
+									@(Html.Kendo().TextAreaFor(m => m.PhanCongNhanSuThucHien)
+																		.Rows(3)
+																		.HtmlAttributes(new { @class = "form-control w-100", id = "txtPhanCongNhanSuThucHien" }))
+																															 								</div>
+																															 							</div>
+																															 							<div class="col-12 col-md-6" data-ui="qa-field qa-full">
+																															 								<div class="form-group">
+																															 									<label>Thành phần tham gia</label>
+									@(Html.Kendo().Grid<MODELS.DUAN.QUANLYDUAN_THANHPHANTHAMGIA.Dtos.MODELQuanlyDuAn_ThanhPhanThamGia>()
+																		.Name("gridThanhPhanThamGia")
+																		.HtmlAttributes(new { @class = "table table-hover table-striped" })
+																		.Columns(columns =>
+																		{
+																			columns.Select().HtmlAttributes(new { }).Width(40);
+																			columns.Command(command => { command.Edit().Text(" ").UpdateText(" ").CancelText(" "); })
+																			.Title("Thao tác")
+																			.HtmlAttributes(new { })
+																			.Width(154);
+																			columns.Bound(c => c.ClientDaiDienDonVi).Title("Vai trò").ClientTemplate("#= ClientDaiDienDonVi.Text  #").HtmlAttributes(new { }).Width(200);
+																			columns.Bound(c => c.TenDonVi).Title("Đơn vị").HtmlAttributes(new { }).Width(134);
+																			columns.Bound(c => c.ClientCachGoi).Title("Cách gọi").ClientTemplate("#= ClientCachGoi.Text  #").HtmlAttributes(new { }).Width(134);
+																			columns.Bound(c => c.HoVaTen).Title("Họ và tên").HtmlAttributes(new { }).Width(154);
+																			columns.Bound(c => c.ChucVu).Title("Chức vụ").HtmlAttributes(new { }).Width(154);
+																			columns.Bound(c => c.SapXep).Title("Sắp xếp").HtmlAttributes(new { }).Width(134);
+																		})
+																		.ToolBar(toolbar => { toolbar.ClientTemplateId("gridThanhPhanThamGia_ToolbarTemplate"); })
+																		.Editable(editable => editable.Mode(GridEditMode.InLine))
+																		.Scrollable()
+																		.PersistSelection()
+																		.AutoBind(false)
+																		.DataSource(dataSource => dataSource
+																		.Ajax()
+																		.Model(model =>
+																		{
+																			model.Id(p => p.Id);
+																			model.Field(m => m.Id).DefaultValue(Guid.Empty);
+																			model.Field(m => m.ClientCachGoi).DefaultValue(new MODELS.BASE.MODELCombobox());
+																			model.Field(m => m.ClientDaiDienDonVi).DefaultValue(new MODELS.BASE.MODELCombobox());
+																		})
+																		.Read(read => read.Action("GetList", "QuanLyDuAn_ThanhPhanThamGia").Data("gridDataThanhPhanThamGiaFilter"))
+																		.PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+																		.Events(e => e.Error("xoFunc.onErrorGrid")))
+																		.Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); e.Edit("OnEditGridParam_ThanhPhanThamGia").Save("luuThongTin_ThanhPhanThamGia"); })
+																		.Pageable(pager => pager
+																		.Refresh(true).Input(true).Numeric(false)
+																		.PageSizes(SYS_CONFIG.PAGE_SIZES))
+																		.NoRecords(n => n.Template("Không có dữ liệu")))
+																													</div>
+																												</div>
+																											</div>
+																										</section>
+
+					<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpVuongMac">
+						<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-exclamation-circle" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Khó khăn, ghi chú</h5><span class="badge badge-light ml-auto" data-ui="qe-pill qa-section__status"></span></div>
+						<div class="row p-3" data-ui="qa-fields qa-fields--1">
+							<div class="col-12 col-md-6" data-ui="qa-field">
+								<div class="form-group">
+									<label for="txtKhoKhanVuongMac">Khó khăn vướng mắc</label>
+									@(Html.Kendo().TextAreaFor(m => m.KhoKhanVuongMac)
+																		.Rows(3)
+																		.HtmlAttributes(new { @class = "form-control w-100", id = "txtKhoKhanVuongMac" }))
+																													  								</div>
+																													  							</div>
+																													  							<div class="col-12 col-md-6" data-ui="qa-field">
+																													  								<div class="form-group">
+																													  									<label for="txtGhiChu">Ghi chú</label>
+									@(Html.Kendo().TextAreaFor(m => m.GhiChu)
+																		.Rows(3)
+																		.HtmlAttributes(new { @class = "form-control w-100", id = "txtGhiChu" }))
+								</div>
+							</div>
+						</div>
+					</section>
+
+					@if (Model.IsEdit)
+						{
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section" id="grpTomTat">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-clipboard-list" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Tóm tắt dự án</h5></div>
+								<div class="card-body" data-ui="qlda-read-host"><div class="w-100"></div></div>
+							</section>
+						}
+					</div>
+				</div>
+
+				@* =========================================================
+				   TAB CHỈ ĐỌC (chỉ khi sửa)
+				   ========================================================= *@
+				@if (Model.IsEdit)
+				{
+					<div class="tab-pane fade" id="qlda-work" role="tabpanel" aria-labelledby="qlda-work-tab">
+						<div class="row" data-ui="qa-grid">
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpCongViec">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-tasks" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Đầu việc &amp; công việc chi tiết <small>Danh sách đầu việc và các phần việc con</small></h5><span class="badge badge-light" data-ui="qe-pill" id="qlda-work-count"></span></div>
+								<div class="card-body" data-ui="qlda-read-host" id="qlda-work-content"></div>
+							</section>
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpBaoCao">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-chart-pie" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Biểu đồ &amp; thống kê <small>Phân tích tổng quan tình hình dự án</small></h5></div>
+								<div class="card-body" data-ui="qlda-read-host" id="qlda-reports-content"></div>
+							</section>
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpTheoDoi">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-list-alt" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Theo dõi công việc <small>Nhật ký và trạng thái công việc theo thời gian</small></h5></div>
+								<div class="card-body" data-ui="qlda-read-host" id="qlda-tracking-content"></div>
+							</section>
+						</div>
+					</div>
+					<div class="tab-pane fade" id="qlda-files" role="tabpanel" aria-labelledby="qlda-files-tab">
+						<div class="row" data-ui="qa-grid">
+							<section class="card border shadow-sm mb-3 w-100" data-ui="qa-section qa-wide" id="grpTep">
+								<div class="card-header bg-transparent d-flex align-items-center" data-ui="qa-section__head"><i class="fas fa-folder-open" aria-hidden="true"></i><h5 class="h6 font-weight-bold mb-0">Tệp đính kèm <small>Tài liệu và tệp của các công việc trong dự án</small></h5></div>
+								<div class="card-body" data-ui="qlda-read-host" id="qlda-files-content"></div>
+							</section>
+						</div>
+					</div>
+					@if (ViewBag.XemHopDong != false) {
+					<div class="tab-pane fade" id="qlda-dauthau" role="tabpanel" aria-labelledby="qlda-dauthau-tab">
+						@await Html.PartialAsync("~/Views/DuAn/QuanLyDuAn/_DauThauHopDong.cshtml")
+					</div>
+					}
+					<div class="tab-pane fade" id="qlda-dutoantc" role="tabpanel" aria-labelledby="qlda-dutoantc-tab">
+						@await Html.PartialAsync("~/Views/DuAn/QuanLyDuAn/_DuToanTaiChinh.cshtml")
+					</div>
+					<div class="tab-pane fade" id="qlda-tiendohoso" role="tabpanel" aria-labelledby="qlda-tiendohoso-tab">
+						@await Html.PartialAsync("~/Views/DuAn/QuanLyDuAn/_TienDoHoSo.cshtml")
+					</div>
+				}
+			</div>
+
+			@* ================= DẢI TỔNG HỢP ================= *@
+			<div class="border-top pt-4 mt-4" data-ui="qa-summary-strip" aria-label="Tổng hợp dự án">
+				<div class="row align-items-stretch">
+					<div class="col-12 col-sm-6 col-xl-3 mb-3 d-flex" data-ui="qa-metric">
+						<div class="card card-body border shadow-sm w-100 h-100 mb-0 p-3 p-lg-4">
+							<div class="d-flex align-items-center justify-content-between mb-3">
+								<span class="small text-muted font-weight-bold pr-2" data-ui="qa-metric__k">Tổng dự toán</span>
+								<span class="badge badge-light text-primary rounded p-3 flex-shrink-0"><i class="fas fa-clipboard-check fa-fw fa-lg" aria-hidden="true"></i></span>
+							</div>
+							<strong class="h4 d-block font-weight-bold text-primary text-break mb-0" data-ui="qa-metric__v" id="qaSumDuToan">—</strong>
+						</div>
+					</div>
+					<div class="col-12 col-sm-6 col-xl-3 mb-3 d-flex" data-ui="qa-metric">
+						<div class="card card-body border shadow-sm w-100 h-100 mb-0 p-3 p-lg-4">
+							<div class="d-flex align-items-center justify-content-between mb-3">
+								<span class="small text-muted font-weight-bold pr-2" data-ui="qa-metric__k">Giá trị hợp đồng</span>
+								<span class="badge badge-light text-primary rounded p-3 flex-shrink-0"><i class="fas fa-coins fa-fw fa-lg" aria-hidden="true"></i></span>
+							</div>
+							<strong class="h4 d-block font-weight-bold text-primary text-break mb-0" data-ui="qa-metric__v" id="qaSumGiaTri">—</strong>
+						</div>
+					</div>
+					<div class="col-12 col-sm-6 col-xl-3 mb-3 d-flex" data-ui="qa-metric" title="Tỷ lệ thời gian đã trôi qua, không phải tỷ lệ hoàn thành công việc">
+						<div class="card card-body border shadow-sm w-100 h-100 mb-0 p-3 p-lg-4">
+							<div class="d-flex align-items-center justify-content-between mb-3">
+								<span class="small text-muted font-weight-bold pr-2" data-ui="qa-metric__k">Tỷ lệ thực hiện</span>
+								<span class="badge badge-light text-info rounded p-3 flex-shrink-0"><i class="fas fa-chart-line fa-fw fa-lg" aria-hidden="true"></i></span>
+							</div>
+							<strong class="h4 d-block font-weight-bold text-info text-break mb-0" data-ui="qa-metric__v" id="qaSumRate">0%</strong>
+						</div>
+					</div>
+					<div class="col-12 col-sm-6 col-xl-3 mb-3 d-flex" data-ui="qa-metric">
+						<div class="card card-body border shadow-sm w-100 h-100 mb-0 p-3 p-lg-4">
+							<div class="d-flex align-items-center justify-content-between mb-3">
+								<span class="small text-muted font-weight-bold pr-2" data-ui="qa-metric__k">Tình trạng</span>
+								<span class="badge badge-light text-success rounded p-3 flex-shrink-0"><i class="fas fa-project-diagram fa-fw fa-lg" aria-hidden="true"></i></span>
+							</div>
+							<div class="d-flex align-items-center text-break">
+								<i class="fas fa-circle fa-xs text-success mr-2" id="qaSumStatusDot" aria-hidden="true"></i>
+								<strong class="h5 font-weight-bold text-body mb-0" data-ui="qa-metric__v" id="qaSumStatus">Chưa chọn</strong>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		@* ================= CHÂN TRANG ================= *@
+		<footer class="modal-footer flex-shrink-0" data-ui="qa-foot">
+			@* Bỏ nút "Quay lại danh sách": trùng chức năng nút Hủy *@
+			<button type="button" class="btn btn-light" onclick="closePopUp();"><i class="fas fa-times" aria-hidden="true"></i> Hủy</button>
+			@if (!Model.IsEdit)
+			{
+				<button type="button" class="btn btn-outline-primary" id="btnLuuTiep"><i class="fas fa-plus" aria-hidden="true"></i> Lưu và thêm</button>
+			}
+			<button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-save" aria-hidden="true"></i> Lưu dự án</button>
+		</footer>
+	}
+</div>
+
+@* ===== GIAO DIỆN GỌN cho Thêm/Cập nhật dự án (nhất là trong cửa sổ phân hệ hẹp / điện thoại) =====
+   Bỏ đường dẫn + ô icon + dòng mô tả (cửa sổ đã có tiêu đề), thanh bước dạng tab gạch chân nhỏ, chân trang 1 hàng nút nhỏ. *@
+<style>
+	#frmQuanLyDuAn [data-ui~=qa-head] { padding: 6px 12px !important; display: flex !important; align-items: center; gap: 8px; flex-wrap: wrap; }
+	#frmQuanLyDuAn [data-ui~=qa-breadcrumb], #frmQuanLyDuAn [data-ui~=qa-head__icon], #frmQuanLyDuAn [data-ui~=qa-head__desc] { display: none !important; }
+	#frmQuanLyDuAn [data-ui~=qa-head__row] { flex: 1 1 auto; min-width: 0; }
+	#frmQuanLyDuAn [data-ui~=qa-head__title] { font-size: 14.5px !important; margin: 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#frmQuanLyDuAn [data-ui~=qa-head] .btn { padding: 3px 8px !important; font-size: 12px !important; min-height: 0 !important; height: auto !important; border-radius: 6px !important; }
+	#frmQuanLyDuAn .modal-body { padding: 0 12px 12px !important; }
+	#frmQuanLyDuAn [data-ui~=qa-tabs-wrap] { padding: 0 !important; margin: 0 -12px 12px !important; border-radius: 0 !important; box-shadow: none !important; border-bottom: 1px solid var(--border-color, #e5e7eb); background: var(--color-white, #fff) !important; }
+	#frmQuanLyDuAn #tabQuanLyDuAn { padding: 0 8px !important; border: 0 !important; gap: 2px; scrollbar-width: none; }
+	#frmQuanLyDuAn #tabQuanLyDuAn .nav-link { position: relative; display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; padding: 8px 10px !important; margin: 0 !important; min-height: 0 !important; height: auto !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--text-color, #4b5563) !important; font-size: 13px !important; font-weight: 500 !important; line-height: 1.2; }
+	#frmQuanLyDuAn #tabQuanLyDuAn .nav-link::before, #frmQuanLyDuAn #tabQuanLyDuAn .nav-link::after { display: none !important; }
+	#frmQuanLyDuAn #tabQuanLyDuAn .nav-link.active { color: var(--primary-color) !important; border-bottom-color: var(--primary-color) !important; font-weight: 600 !important; }
+	#frmQuanLyDuAn #tabQuanLyDuAn .nav-link .badge { margin: 0 !important; min-width: 18px; height: 18px; padding: 0 5px !important; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px !important; font-weight: 600; border-radius: 9px !important; background: var(--bg-color, #f1f3f5) !important; color: var(--font-color, #6b7280) !important; box-shadow: none !important; }
+	#frmQuanLyDuAn #tabQuanLyDuAn .nav-link.active .badge { background: var(--primary-color-soft-2, #e8effb) !important; color: var(--primary-color) !important; }
+	@@media (min-width: 768px) { #frmQuanLyDuAn [data-ui~=qa-foot] { padding: 8px 12px !important; gap: 6px; flex-wrap: nowrap !important; justify-content: flex-end !important; } }
+	#frmQuanLyDuAn [data-ui~=qa-foot] > * { margin: 0 !important; }
+	#frmQuanLyDuAn [data-ui~=qa-foot] .btn { width: auto !important; flex: 0 0 auto !important; padding: 5px 12px !important; font-size: 13px !important; min-height: 0 !important; height: auto !important; border-radius: 8px !important; white-space: nowrap; }
+	#frmQuanLyDuAn [data-ui~=qa-foot__back] { display: none !important; } /* trùng chức năng với nút Hủy */
+	#frmQuanLyDuAn [data-ui~=qa-foot] .btn:first-of-type:not(#btnLuu):not(#btnLuuTiep) { margin-right: auto !important; }
+	/* Theme chung đặt lưới 2 cột cho chân trang và chia đều các tab → ghi đè với độ ưu tiên cao hơn */
+	html body #frmQuanLyDuAn #tabQuanLyDuAn > .nav-item { flex: 0 0 auto !important; width: auto !important; max-width: none !important; }
+	html body #frmQuanLyDuAn #tabQuanLyDuAn .nav-link, html body #frmQuanLyDuAn #tabQuanLyDuAn .nav-link span { white-space: nowrap !important; width: auto !important; }
+	html body #frmQuanLyDuAn [data-ui~=qa-head] > .btn { white-space: nowrap !important; flex: 0 0 auto !important; }
+	html body #frmQuanLyDuAn [data-ui~=qa-head] { justify-content: flex-end; }
+	@@media (max-width: 420px) { #frmQuanLyDuAn [data-ui~=qa-foot] .btn { padding: 5px 9px !important; font-size: 13px !important; } }
+	/* [05/12] Điện thoại: nút Nhắn tin/Tệp/Ghi chú ở đầu popup và tab dự án đủ vùng bấm 40px (máy tính giữ bản gọn) */
+	@@media (max-width: 767.98px) {
+		html body #frmQuanLyDuAn [data-ui~=qa-head] .btn { min-height: 40px !important; padding: 6px 12px !important; font-size: 13px !important; display: inline-flex; align-items: center; gap: 6px; }
+		html body #frmQuanLyDuAn #tabQuanLyDuAn .nav-link { min-height: 40px !important; }
+	}
+</style>
+
+
+<script id="gridThanhPhanThamGia_ToolbarTemplate" type="text/x-kendo-template">
+	<div>
+		<div>
+			<button type="button" class="btn btn-success" onclick="themDongDuLieu_ThanhPhanThamGia()"><i class="fa fa-plus" aria-hidden="true"></i></button>
+			<button type="button" class="btn btn-success" onclick="xoaThongTin_ThanhPhanThamGia()"><i class="fa fa-trash" aria-hidden="true"></i></button>
+		</div>
+	</div>
+</script>
+
+<script id="gridDieuKienTrienKhai_ToolbarTemplate" type="text/x-kendo-template">
+	<div>
+		<div>
+			<button type="button" class="btn btn-success" onclick="themDongDuLieu_DieuKienTrienKhai()"><i class="fa fa-plus" aria-hidden="true"></i></button>
+			<button type="button" class="btn btn-success" onclick="xoaThongTin_DieuKienTrienKhai()"><i class="fa fa-trash" aria-hidden="true"></i></button>
+		</div>
+	</div>
+</script>
+
+<script id="gridNangLucNhaThau_DoiTuongKiemTra_ToolbarTemplate" type="text/x-kendo-template">
+	<div>
+		<div>
+			<button type="button" class="btn btn-success" onclick="themDongDuLieu_NangLucNhaThau_DoiTuongKiemTra()"><i class="fa fa-plus" aria-hidden="true"></i></button>
+			<button type="button" class="btn btn-success" onclick="xoaThongTin_NangLucNhaThau_DoiTuongKiemTra()"><i class="fa fa-trash" aria-hidden="true"></i></button>
+		</div>
+	</div>
+</script>
+
+<script>
+	function autoResizeTextarea(textarea) {
+		if (!textarea) return;
+		textarea.style.height = 'auto';
+		textarea.style.height = (textarea.scrollHeight === 0 ? 120 : textarea.scrollHeight) + 'px';
+	}
+
+	function loadTomTatDuAn(duAnId) {
+		$.ajax({
+			url: '@Url.Action("TongHopDuAn", "QuanLyDuAn")',
+			type: 'POST',
+			data: { id: duAnId },
+			success: function (html) { $("[data-ui~=tom-tat-du-an]").html(html); },
+			error: function () { $("[data-ui~=tom-tat-du-an]").html("<div class='text-center text-muted p-3 small text-danger' data-ui='qlda-read-note'>Lỗi tải tóm tắt dự án</div>"); }
+		});
+	}
+
+	$(document).ready(function () {
+		$(".dang_bao_hanh").hide();
+		$(".hoan_thanh").hide();
+		@if (Model.GiaiDoanId == Guid.Parse("DCE06D7E-5DD7-4823-B8CE-37AAE3163762"))
+		{
+					<text>$(".hoan_thanh").show();</text>
+		}
+		@if (Model.GiaiDoanId == Guid.Parse("D049905D-87C9-4A2F-9A18-5F3D2073153C"))
+		{
+					<text>$(".dang_bao_hanh").show();</text>
+		}
+
+		[
+			"txtGhiChu",
+			"txtCanCuPhapLyTextArea",
+			"txtCvDeNghiTrienKhaiKiemThu_LoiChaoTextArea",
+			"txtCvDeNghiTrienKhaiKiemThu_TinhHinhThucHienTextArea",
+			"txtCvDeNghiTrienKhaiKiemThu_DeXuatKienNghiTextArea",
+			"txt_BaoCaoHoanThanhHopDong_VeViec",
+			"txtPhanCongNhanSuThucHien",
+			"txtKhoKhanVuongMac"
+		].forEach(function (id) {
+			var el = document.getElementById(id);
+			if (!el) return;
+			autoResizeTextarea(el);
+			el.addEventListener("input", function () { autoResizeTextarea(this); });
+		});
+
+		$("#filterNhanSuByText").on("input", function (e) {
+			var listBox = $("#optionalNhanSu").data("kendoListBox");
+			listBox.dataSource.filter({ field: "Text", operator: "contains", value: e.target.value });
+		});
+	});
+
+	$(document).ready(function () {
+		$('#frmQuanLyDuAn').on('shown.bs.modal', function () {
+			$(document).off('focusin.modal');
+		});
+
+		$("#frmQuanLyDuAn").find("span.field-validation-valid").hide();
+		// 06/12/2026 — SỬA LỖI «không lưu được dự án»: CheckBoxFor(bool) sinh data-val-required → kendo.aspnetmvc coi ô
+		// «Cảnh báo hết hạn» CHƯA TICK là thiếu → validator chặn submit âm thầm (không gửi gì). Bool luôn có giá trị → bỏ luật bắt buộc.
+		$("#frmQuanLyDuAn").find("input[type=checkbox][data-val-required]").removeAttr("data-val-required");
+
+		var validator = $("#frmQuanLyDuAn").kendoValidator({
+			rules: {
+				ruleThoiGianKetThuc: function (input) {
+					if (input.is("[name=ThoiGianKetThuc]") && $("#IsCanhBaoHetHan").is(":checked")) {
+						return input.val() !== "";
+					}
+					return true;
+				}
+			},
+			messages: {
+				ruleThoiGianKetThuc: "Thời gian kết thúc là bắt buộc"
+			}
+		}).data("kendoValidator");
+		// 06/12/2026: bấm Lưu mà còn ô lỗi (có thể ở tab/khối đang ẩn) → báo rõ + mở tới ô lỗi, thay vì im lặng
+		validator.bind("validate", function (e) {
+			if (e.valid) return;
+			var ds = $.map(validator.errors() || [], function (x) { return x; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+			showErrorNotify("Chưa lưu được dự án — " + (ds.length ? ds.slice(0, 4).join("; ") + (ds.length > 4 ? "…" : "") : "còn ô chưa hợp lệ") + ".");
+			if (window.__QLDA__ && window.__QLDA__.openInvalidGroups) window.__QLDA__.openInvalidGroups();
+		});
+
+		$("#btnLuuTiep").click(function (event) {
+			event.preventDefault();
+			if (validator.validate()) {
+				LuuThongTin(true);
+			} else if (window.__QLDA__ && window.__QLDA__.openInvalidGroups) {
+				window.__QLDA__.openInvalidGroups();
+			}
+		});
+
+		$("#frmQuanLyDuAn").submit(function (event) {
+			event.preventDefault();
+			LuuThongTin(false);
+		});
+
+		function LuuThongTin(isThemTiep) {
+			isThemTiep = isThemTiep === true;
+			var isCanhBaoHetHanChecked = $('#IsCanhBaoHetHan').prop('checked');
+			$('#frmQuanLyDuAn').find('input[name="IsCanhBaoHetHan"]').val(isCanhBaoHetHanChecked);
+			var data = $("#frmQuanLyDuAn").serializeArray();
+
+			$("#selectedNhanSu").data("kendoListBox").dataSource._data.forEach(function (x) {
+				data.push({ name: "PhanCongNhanSu", value: x.Value });
+			});
+			// Gỡ hết nhân sự thì danh sách rỗng vẫn phải được ghi
+			data.push({ name: "TruongGui", value: "PhanCongNhanSu" });
+
+			var $btn = $("#btnLuu"), $tiep = $("#btnLuuTiep");
+			if ($btn.prop("disabled")) return;
+			$tiep.prop("disabled", true);
+			$btn.prop("disabled", true).find("i").attr("class", "fas fa-circle-notch fa-spin");
+			showLoadingElement(true, 'modalLoading');
+			$.ajax({
+				url: '@Url.Action("Post", "QuanLyDuAn")',
+				type: "POST",
+				data: $.param(data),
+				success: function (data) {
+					if (data.IsSuccess) {
+						// 08/12 GỘP: phối hợp đã chuyển sang màn Phân công (bỏ gọi sbLuuVaiTroDuAn)
+						if (window.pjGmSauLuu) window.pjGmSauLuu(); // 06/12: vị trí Google Maps
+						if (data.Data) {
+							showSuccessNotify(updateSuccess);
+							sbDocLaiDuAn();
+							hideModal();
+						} else {
+							showSuccessNotify(addSuccess);
+							if (isThemTiep) reloadModal('@Url.Action("ShowInsertPopup", "QuanLyDuAn")');
+							else closePopUp();
+						}
+					} else {
+						showErrorNotify(data.Message);
+					}
+				},
+				error: function () { showErrorNotify(typeof errorMessage !== "undefined" ? errorMessage : "Có lỗi xảy ra."); },
+				complete: function () {
+					showLoadingElement(false, 'modalLoading');
+					$tiep.prop("disabled", false);
+					$btn.prop("disabled", false).find("i").attr("class", "fas fa-save");
+				}
+			});
+		}
+	});
+
+	function closePopUp() {
+		refreshGrid();
+		hideModal();
+	}
+
+	// 16/12/2026 — hỏi khi đóng popup (✕ / Esc / Hủy) lúc có thay đổi chưa lưu. Chặn TRƯỚC khi Kendo đóng: sự kiện «close» của cửa sổ chung xoá nội dung ngay nên không chặn ở đó được.
+	(function () {
+		var $f = $("#frmQuanLyDuAn"), khung = $f.closest(".k-window")[0], nd = $f[0]; if (!khung) return;   // nghe Esc trên form, không trên .k-window-content (Kendo gắn trước nên chạy trước)
+		var daSua = false, lucNguoi = 0, dsMo = false, nguoi = function () { lucNguoi = Date.now(); };
+		$f.on("keydown mousedown touchstart", nguoi);
+		$(document).off(".qaChot").on("mousedown.qaChot touchstart.qaChot keydown.qaChot", ".k-animation-container, .k-popup", nguoi);
+		// chỉ tính là «sửa» khi thay đổi đi liền sau thao tác thật (giá trị do mã tự điền khi mở popup không tính)
+		$f.on("input change", function () { if (Date.now() - lucNguoi < 1500) daSua = true; });
+		function go() { if (document.documentElement.contains($f[0])) return false; khung.removeEventListener("click", bam, true); nd.removeEventListener("keydown", truoc, true); nd.removeEventListener("keydown", sau); $(document).off(".qaChot"); return true; }
+		function hoi() { return !daSua || window.confirm("Thông tin dự án có thay đổi chưa lưu. Đóng và bỏ các thay đổi này?"); }
+		function bam(e) {
+			if (go() || !e.target.closest) return;
+			var x = e.target.closest(".k-window-action"), huy = e.target.closest("button[onclick*='closePopUp']");
+			if (!huy && !(x && x.closest(".k-window") === khung && $(x).find(".k-i-close").addBack(".k-i-close").length)) return;
+			if (!hoi()) { e.preventDefault(); e.stopImmediatePropagation(); }
+		}
+		function truoc(e) {
+			if (e.key !== "Escape" || go()) return;
+			dsMo = $(".k-animation-container:visible").length > 0;
+			if (!dsMo && e.target.closest(".k-multiselect")) { e.preventDefault(); e.stopPropagation(); if (hoi()) closePopUp(); }   // Kendo xoá sạch mục đã chọn khi Esc lúc danh sách đã đóng
+		}
+		function sau(e) { if (e.key === "Escape" && !go() && (dsMo || !hoi())) { e.preventDefault(); e.stopPropagation(); } }
+		khung.addEventListener("click", bam, true); nd.addEventListener("keydown", truoc, true); nd.addEventListener("keydown", sau);
+	})();
+
+	function cleanHtml(html) {
+		const parser = new DOMParser();
+		const doc = parser.parseFromString(html, 'text/html');
+
+		['strong', 'em', 'span', 'a'].forEach(tag => {
+			doc.querySelectorAll(tag).forEach(el => {
+				if (!el.textContent.trim()) el.remove();
+			});
+		});
+
+		doc.querySelectorAll('o\\:p').forEach(el => el.remove());
+
+		doc.querySelectorAll('span').forEach(el => {
+			if (!el.textContent.trim()) {
+				el.remove();
+			} else if (!el.getAttribute('style')) {
+				const parent = el.parentNode;
+				while (el.firstChild) parent.insertBefore(el.firstChild, el);
+				parent.removeChild(el);
+			}
+		});
+
+		let cleaned = doc.body.innerHTML;
+		cleaned = cleaned.replace(/(&nbsp;|\s)+<\/p>/g, '</p>');
+		return cleaned.trim();
+	}
+
+	/* ---------------- Kế hoạch xây dựng (TreeView) ---------------- */
+	var giaiDoanCurrentHandle = null;
+	var updateTreeView = false;
+	var congViecCurrentHandle = null;
+
+	function appendTreeButtons(node, isGiaiDoan) {
+		var $span = $(node).find("span.k-in").first();
+		if ($span.length === 0) return;
+		$span.find("[data-ui~=tree-btn-wrap]").remove();
+
+		var $wrap = $('<div class="ml-3 d-inline-flex flex-nowrap" data-ui="tree-btn-wrap"></div>');
+		if (isGiaiDoan) {
+			$wrap.append($('<button type="button" class="btn btn-sm p-0 text-success mr-2" data-ui="treeviewbtn"><i class="fas fa-plus"></i></button>').on("click", function (e) { showPopupCongViec(e); }));
+		}
+		$wrap.append($('<button type="button" class="btn btn-sm p-0 text-primary mr-2" data-ui="treeviewbtn"><i class="fas fa-pen"></i></button>').on("click", function (e) {
+			if (isGiaiDoan) showPopupGiaiDoan(e, true); else showPopupCongViec(e, true);
+		}));
+		$wrap.append($('<button type="button" class="btn btn-sm p-0 text-danger" data-ui="treeviewbtn">&times;</button>').on("click", function (e) { xoaTreeView(e); }));
+		$span.append($wrap);
+	}
+
+	function showPopupGiaiDoan(event, edit) {
+		edit = edit === true;
+		$("#PopupThemGiaiDoan").removeClass("k-hidden");
+
+		if (edit) {
+			var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+			giaiDoanCurrentHandle = $(event.target).closest('li[role="treeitem"]');
+			$("#ddlPopupGiaiDoan").data("kendoDropDownList").value(treeview.dataItem(giaiDoanCurrentHandle).value);
+			updateTreeView = true;
+		} else {
+			$("#ddlPopupGiaiDoan").data("kendoDropDownList").value("");
+			updateTreeView = false;
+		}
+
+		var win = $("#PopupThemGiaiDoan").data("kendoWindow");
+		win.setOptions({ width: "40%", height: "30%" });
+		win.center();
+		win.open();
+	}
+
+	function closePopupGiaiDoan() {
+		$("#PopupThemGiaiDoan").data("kendoWindow").close();
+	}
+
+	function themGiaiDoan() {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		var ddl = $("#ddlPopupGiaiDoan").data("kendoDropDownList");
+
+		if (ddl.value() === "") {
+			showErrorNotify("Vui lòng chọn giai đoạn");
+			return;
+		}
+
+		var newNode = treeview.append({ text: ddl.text(), value: ddl.value() });
+		appendTreeButtons(newNode, true);
+	}
+
+	function suaGiaiDoan() {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		var ddl = $("#ddlPopupGiaiDoan").data("kendoDropDownList");
+
+		treeview.text(giaiDoanCurrentHandle, ddl.text());
+		treeview.dataItem(giaiDoanCurrentHandle).value = ddl.value();
+		appendTreeButtons(giaiDoanCurrentHandle, true);
+		closePopupGiaiDoan();
+	}
+
+	function xoaTreeView(event) {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		treeview.remove($(event.target).closest('li[role="treeitem"]'));
+	}
+
+	function showPopupCongViec(event, edit) {
+		edit = edit === true;
+		giaiDoanCurrentHandle = $(event.target).closest('li[role="treeitem"]');
+		$("#PopupCongViec").removeClass("k-hidden");
+
+		if (edit) {
+			var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+			$("#tbPopupCongViec").data("kendoTextBox").value(treeview.dataItem(giaiDoanCurrentHandle).text);
+			updateTreeView = true;
+		} else {
+			$("#tbPopupCongViec").data("kendoTextBox").value("");
+			updateTreeView = false;
+		}
+
+		var win = $("#PopupCongViec").data("kendoWindow");
+		win.setOptions({ width: "40%", height: "30%" });
+		win.center();
+		win.open();
+	}
+
+	function closePopupCongViec() {
+		$("#PopupCongViec").data("kendoWindow").close();
+	}
+
+	function themCongViec() {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		var txtCongViec = $("#tbPopupCongViec").data("kendoTextBox").value();
+		var newNode = treeview.append({ text: txtCongViec }, giaiDoanCurrentHandle);
+		appendTreeButtons(newNode, false);
+		closePopupCongViec();
+	}
+
+	function suaCongViec() {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		treeview.text(giaiDoanCurrentHandle, $("#tbPopupCongViec").data("kendoTextBox").value());
+		appendTreeButtons(giaiDoanCurrentHandle, false);
+		closePopupCongViec();
+	}
+
+	var keHoachXayDungData = @Html.Raw(JsonSerializer.Serialize(
+								Model.KeHoachXayDungView.Select(gd => new
+								{
+											id = gd.Id,
+											text = gd.TenGoi,
+											items = gd.KeHoachXayDungs?.Select(cv => new
+											{
+														id = cv.Id,
+														text = cv.TenCongViec
+											})
+								})
+				));
+
+	function addTreeViewButtons() {
+		$("#KeHoachXayDungPhanMem .k-item").each(function () {
+			var $item = $(this);
+			if ($item.find("span.k-in").first().find("[data-ui~=treeviewbtn]").length > 0) return;
+			appendTreeButtons($item, $item.parents("ul[role='group']").length === 0);
+		});
+	}
+
+	$(document).ready(function () {
+		var treeview = $("#KeHoachXayDungPhanMem").data("kendoTreeView");
+		if (treeview && keHoachXayDungData && keHoachXayDungData.length > 0) {
+			keHoachXayDungData.forEach(function (giaiDoan) {
+				var parentNode = treeview.append({ text: giaiDoan.text, value: giaiDoan.id });
+				(giaiDoan.items || []).forEach(function (cv) {
+					treeview.append({ text: cv.text }, parentNode);
+				});
+			});
+		}
+		addTreeViewButtons();
+	});
+
+	/* ---------------- Grid con: thêm / xóa / làm mới ---------------- */
+	function qaAddRow(gridId) {
+		if ($("#" + gridId + " .k-grid-edit-row").length > 0) return;
+		// Hủy dòng đang sửa ở grid khác trước khi thêm dòng mới
+		$('div[data-role="grid"]').each(function () {
+			var gridname = $(this).attr("name");
+			if (gridname !== gridId && $("#" + gridname + " .k-grid-edit-row").length > 0) {
+				$("#" + gridname).data("kendoGrid").dataSource.cancelChanges();
+			}
+		});
+		$("#" + gridId).data("kendoGrid").addRow();
+	}
+
+	function qaDeleteRows(gridId, url, refreshFn) {
+		var itemSelectedIds = $("#" + gridId).getKendoGrid().selectedKeyNames();
+		if (itemSelectedIds.length === 0) {
+			showErrorNotify(noDataMessage);
+			return;
+		}
+
+		var XoaThongTin = function () {
+			showLoading(true);
+			$.ajax({
+				url: url,
+				type: 'POST',
+				dataType: 'json',
+				data: { listSelectedId: itemSelectedIds },
+				success: function (data) {
+					if (data.IsSuccess) {
+						showSuccessNotify(deleteSuccess);
+						refreshFn();
+					} else {
+						showErrorNotify(data.Message);
+					}
+				},
+				error: function () { showErrorNotify(errorMessage); },
+				complete: function () { showLoading(false); }
+			});
+		};
+		return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+	}
+
+	function qaRefreshGrid(gridId) {
+		var grid = $("#" + gridId).data("kendoGrid");
+		if ("@Model.IsEdit" === "@bool.TrueString") grid.clearSelection();
+		grid.dataSource.page(0);
+		showLoading(false);
+	}
+
+	function themDongDuLieu_ThanhPhanThamGia() { qaAddRow("gridThanhPhanThamGia"); }
+	function xoaThongTin_ThanhPhanThamGia() { return qaDeleteRows("gridThanhPhanThamGia", '@Url.Action("DeleteList", "ThanhPhanThamGia")', refreshGrid_ThanhPhanThamGia); }
+	function getListIdSelected_ThanhPhanThamGia() { return $("#gridThanhPhanThamGia").getKendoGrid().selectedKeyNames(); }
+	function refreshGrid_ThanhPhanThamGia() { qaRefreshGrid("gridThanhPhanThamGia"); }
+
+	function themDongDuLieu_DieuKienTrienKhai() { qaAddRow("gridDieuKienTrienKhai"); }
+	function xoaThongTin_DieuKienTrienKhai() { return qaDeleteRows("gridDieuKienTrienKhai", '@Url.Action("DeleteList", "QuanLyDuAn_DieuKienTrienKhai")', refreshGrid_DieuKienTrienKhai); }
+	function getListIdSelected_DieuKienTrienKhai() { return $("#gridDieuKienTrienKhai").getKendoGrid().selectedKeyNames(); }
+	function refreshGrid_DieuKienTrienKhai() { qaRefreshGrid("gridDieuKienTrienKhai"); }
+
+	function themDongDuLieu_NangLucNhaThau_DoiTuongKiemTra() { qaAddRow("gridNangLucNhaThau_DoiTuongKiemTra"); }
+	function xoaThongTin_NangLucNhaThau_DoiTuongKiemTra() { return qaDeleteRows("gridNangLucNhaThau_DoiTuongKiemTra", '@Url.Action("DeleteList", "NangLucNhaThau_DoiTuongKiemTra")', refreshGrid_NangLucNhaThau_DoiTuongKiemTra); }
+	function getListIdSelected_NangLucNhaThau_DoiTuongKiemTra() { return $("#gridNangLucNhaThau_DoiTuongKiemTra").getKendoGrid().selectedKeyNames(); }
+	function refreshGrid_NangLucNhaThau_DoiTuongKiemTra() { qaRefreshGrid("gridNangLucNhaThau_DoiTuongKiemTra"); }
+</script>
+
+<script>
+	// =====================================================================
+	// Kiểm tra trường còn thiếu: huy hiệu trên tab + tô đỏ + nhảy tới trường
+	// =====================================================================
+	(function () {
+		const CFG = {
+			formId: "#frmQuanLyDuAn",
+			tabRoot: "#tabQuanLyDuAn",
+			tabContent: "#tabQuanLyDuAnContent",
+			enableTooltip: true,             // tooltip danh sách field thiếu
+			enableHighlight: true,           // tô đỏ field thiếu
+			enableJumpOnTabClick: true,      // mở tab -> nhảy tới trường BẮT BUỘC thiếu đầu tiên
+			distinguishRequired: true,       // phân loại bắt buộc/khuyến nghị
+			onlyRequiredCount: false,        // true: chỉ đếm trường bắt buộc
+			tooltipMax: 10,
+			debounceMs: 120,
+			autoRescanMs: 800,
+			stopAutoAfterMs: 8000
+		};
+
+		let timerDebounce = null;
+		let timerAuto = null;
+		let stopAt = 0;
+		const TAB_STATE = {};
+
+		function labelOf($el) { return $el.closest(".form-group, .row, .k-edit-form-container").find("label").first(); }
+
+		function isRequiredField($el) {
+			if ($el.is("[required]") || $el.attr("aria-required") === "true" || $el.attr("data-val-required") != null) return true;
+			const $label = labelOf($el);
+			return $label.length > 0 && $label.text().includes("*");
+		}
+
+		function getFieldLabel($el) {
+			const $label = labelOf($el);
+			if ($label.length) return $label.text().replace(/\(\*\)|\*+/g, "").trim();
+			return $el.attr("name") || $el.attr("id") || "(Không rõ tên trường)";
+		}
+
+		function isExcluded($el) {
+			if ($el.closest(".k-grid").length > 0) return true;
+			if ($el.is(":checkbox, :radio")) return true;
+			if ($el.data("kendoDropDownList")) return true;
+			if ($el.attr("id") === "filterNhanSuByText") return true;
+			return false;
+		}
+
+		function isEmpty($el) {
+			const dp = $el.data("kendoDatePicker");
+			if (dp) return dp.value() === null;
+			let v = $el.val();
+			if (v == null) return true;
+			if (Array.isArray(v)) return v.length === 0;
+			return v.toString().trim() === "";
+		}
+
+		function getTrackableFields($pane) {
+			return $pane.find("input, select, textarea").filter(function () {
+				const $el = $(this);
+				if ($el.is("[type='hidden'], :disabled, [readonly]")) return false;
+				if (!($el.attr("name") || $el.attr("id"))) return false;
+				if (isExcluded($el)) return false;
+				if (CFG.onlyRequiredCount && !isRequiredField($el)) return false;
+				return true;
+			});
+		}
+
+		function updateTabBadge(tabId, count, tooltipText) {
+			const $btn = $(CFG.tabRoot).find(`button[data-target="#${tabId}"], button[data-bs-target="#${tabId}"]`).first();
+			if ($btn.length === 0) return;
+			let $badge = $btn.find("[data-ui~=tab-missing-count]");
+			if ($badge.length === 0) {
+				$badge = $('<span class="badge badge-danger ml-2" data-ui="tab-missing-count"></span>');
+				$btn.append($badge);
+			}
+			if (count > 0) {
+				if ($badge.text() !== String(count)) $badge.text(count);
+				$badge.show();
+				if (CFG.enableTooltip) $btn.attr("title", tooltipText || `Thiếu ${count} trường`);
+			} else {
+				$badge.hide().text("");
+				$btn.removeAttr("title");
+			}
+		}
+
+		function clearHighlights($pane) {
+			$pane.find("[data-missing-field]").removeClass("border-warning");
+			$pane.find("[data-ui~=field-missing-wrap]").removeClass("border-warning");
+		}
+
+		function highlightField($el) {
+			$el.attr('data-missing-field', '').addClass('border-warning');
+			const $wrap = $el.closest(".k-widget, .k-picker, .k-datepicker, .k-dateinput, .k-input, .k-textbox");
+			if ($wrap.length) $wrap.attr('data-ui', 'field-missing-wrap').addClass('border-warning');
+		}
+
+		function focusAndScrollTo($el) {
+			if (!$el || $el.length === 0) return;
+			try { $el.trigger("focus"); } catch (e) { }
+			const dom = $el.closest(".k-widget, .k-textbox").get(0) || $el.get(0);
+			if (dom && dom.scrollIntoView) dom.scrollIntoView({ behavior: "smooth", block: "center" });
+		}
+
+		function scanAllTabsNow() {
+			const $content = $(CFG.tabContent);
+			if ($content.length === 0) return;
+
+			$content.find(".tab-pane").each(function () {
+				const $pane = $(this);
+				const tabId = $pane.attr("id");
+				if (!tabId) return;
+
+				if (CFG.enableHighlight) clearHighlights($pane);
+
+				let missing = 0, missingReq = 0, missingOpt = 0, firstMissingReq = null;
+				const labels = [], labelsReq = [], labelsOpt = [];
+
+				getTrackableFields($pane).each(function () {
+					const $el = $(this);
+					if (!isEmpty($el)) return;
+
+					missing++;
+					const req = isRequiredField($el);
+					if (req) { missingReq++; if (!firstMissingReq) firstMissingReq = $el; } else { missingOpt++; }
+
+					const lb = getFieldLabel($el);
+					if (labels.length < CFG.tooltipMax) labels.push(lb);
+					if (req && labelsReq.length < CFG.tooltipMax) labelsReq.push(lb);
+					if (!req && labelsOpt.length < CFG.tooltipMax) labelsOpt.push(lb);
+
+					if (CFG.enableHighlight) highlightField($el);
+				});
+
+				let tip = "";
+				if (CFG.enableTooltip && labels.length) {
+					if (CFG.distinguishRequired) {
+						const partReq = labelsReq.length ? `Bắt buộc: ${labelsReq.join(", ")}${missingReq > labelsReq.length ? " ..." : ""}` : "";
+						const partOpt = labelsOpt.length ? `Khuyến nghị: ${labelsOpt.join(", ")}${missingOpt > labelsOpt.length ? " ..." : ""}` : "";
+						tip = [partReq, partOpt].filter(Boolean).join(" | ");
+					} else {
+						tip = `Thiếu: ${labels.join(", ")}${missing > labels.length ? " ..." : ""}`;
+					}
+				}
+
+				TAB_STATE[tabId] = { missingCount: missing, firstMissingRequiredEl: firstMissingReq };
+				updateTabBadge(tabId, missing, tip);
+			});
+
+			// Cập nhật huy hiệu trên từng thẻ
+			if (window.__QLDA__ && window.__QLDA__.refreshGroups) window.__QLDA__.refreshGroups();
+		}
+
+		function scheduleScan() {
+			clearTimeout(timerDebounce);
+			timerDebounce = setTimeout(scanAllTabsNow, CFG.debounceMs);
+		}
+
+		function startAutoRescan() {
+			stopAt = Date.now() + CFG.stopAutoAfterMs;
+			clearInterval(timerAuto);
+			timerAuto = setInterval(function () {
+				scanAllTabsNow();
+				if (Date.now() >= stopAt) { clearInterval(timerAuto); timerAuto = null; }
+			}, CFG.autoRescanMs);
+		}
+
+		function bindEvents() {
+			const $form = $(CFG.formId);
+			if ($form.length === 0) return;
+
+			$form.on("input change blur", "input, select, textarea", function () {
+				if (isExcluded($(this))) return;
+				scheduleScan();
+			});
+
+			$form.find("input[data-role='datepicker']").each(function () {
+				const dp = $(this).data("kendoDatePicker");
+				if (dp && !dp.__missingBound) { dp.__missingBound = true; dp.bind("change", scheduleScan); }
+			});
+
+			if (CFG.enableJumpOnTabClick) {
+				$(CFG.tabRoot).on("shown.bs.tab", function (e) {
+					const target = $(e.target).closest("button").attr("data-target") || $(e.target).closest("button").attr("data-bs-target");
+					if (!target) return;
+					const st = TAB_STATE[target.replace("#", "")];
+					if (st && st.firstMissingRequiredEl) setTimeout(() => focusAndScrollTo(st.firstMissingRequiredEl), 80);
+				});
+			}
+
+			$(document).off("ajaxComplete.qldaScan").on("ajaxComplete.qldaScan", function () {
+				scheduleScan();
+				startAutoRescan();
+			});
+
+			const target = document.querySelector(CFG.tabContent);
+			if (target && window.MutationObserver) {
+				new MutationObserver(scheduleScan).observe(target, { childList: true, subtree: true });
+			}
+		}
+
+		$(document).ready(function () {
+			bindEvents();
+			scanAllTabsNow();
+			startAutoRescan();
+		});
+	})();
+</script>
+
+@(Html.Kendo().Window()
+	.Name("PopupThemGiaiDoan")
+	.AutoFocus(true)
+	.Modal(true)
+	.Visible(false)
+	.Actions(actions => actions.Close())
+	.Content(@<text>
+			  	<div>
+			  		<div class="row mb-3">
+			  			<div class="col-9"><h4 class="modal-title">Giai đoạn</h4></div>
+			  			<div class="col-3">
+			  				<button type="button" class="close" onclick="closePopupGiaiDoan();"><span aria-hidden="true">&times;</span></button>
+			  			</div>
+			  		</div>
+			  		<div class="row mb-3">
+			  			<div class="col-md-12">
+				@(Html.Kendo().DropDownList()
+								.Name("ddlPopupGiaiDoan")
+								.DataTextField("Text")
+								.DataValueField("Value")
+								.Filter(FilterType.Contains)
+								.OptionLabel("-- Chọn giai đoạn --")
+								.DataSource(source => source
+								.Custom()
+								.Transport(transport => transport
+								.Read(read => read.Action("GetAllComboBox", "GiaiDoanDuAn"))))
+								.HtmlAttributes(new { @class = "form-control w-100", }))
+																					</div>
+																				</div>
+																				<div class="row">
+																					<div class="col-12">
+																						<button type="button" class="btn btn-primary mt-0" onclick="updateTreeView ? suaGiaiDoan() : themGiaiDoan()"><i class="fas fa-save"></i> Lưu</button>
+																					</div>
+																				</div>
+																			</div>
+																		</text>))
+
+@(Html.Kendo().Window()
+	.Name("PopupCongViec")
+	.AutoFocus(true)
+	.Modal(true)
+	.Visible(false)
+	.Actions(actions => actions.Close())
+	.Content(@<text>
+			  	<div>
+			  		<div class="row mb-3">
+			  			<div class="col-9"><h4 class="modal-title">Công việc</h4></div>
+			  			<div class="col-3">
+			  				<button type="button" class="close" onclick="closePopupCongViec();"><span aria-hidden="true">&times;</span></button>
+			  			</div>
+			  		</div>
+			  		<div class="row mb-3">
+			  			<div class="col-md-12">
+				@(Html.Kendo().TextBox()
+								.Name("tbPopupCongViec")
+								.HtmlAttributes(new { @class = "form-control w-100", }))
+			</div>
+		</div>
+		<div class="row">
+			<div class="col-12">
+				<button type="button" class="btn btn-primary mt-0" onclick="updateTreeView ? suaCongViec() : themCongViec()"><i class="fas fa-save"></i> Lưu</button>
+			</div>
+		</div>
+	</div>
+</text>))
+
+@if (Model.IsEdit)
+{
+	<script>
+		/* Nội dung chỉ đọc: tải khi mở tab tương ứng */
+		(function () {
+			var projectId = '@Model.Id';
+			var $modal = $('#modalLoading');
+			var loaded = {};
+			var details = null;
+			var detailsRequest = null;
+			var detailsWaiters = [];
+			var TAB_SECTIONS = {
+				'#trienkhai': ['members'],
+				'#qlda-work': ['work', 'reports', 'tracking'],
+				'#qlda-files': ['files']
+			};
+			function value(row, key) { return row && (row[key] !== undefined ? row[key] : row[key.charAt(0).toLowerCase() + key.slice(1)]); }
+			function safe(v) { return kendo.htmlEncode(String(v == null ? '' : v)); }
+			function date(v) { var d = v ? (window.kendo && kendo.parseDate(v) || new Date(v)) : null; return d && !isNaN(d.getTime()) ? kendo.toString(d, 'dd/MM/yyyy') : '—'; }
+			function error($host, message, tab) {
+				loaded[tab] = false;
+				$host.html('<div class="text-center text-muted p-3 small text-danger" data-ui="qlda-read-note">' + safe(message) + ' <button type="button" class="btn btn-light btn-sm" data-ui="qlda-retry" data-tab="' + tab + '">Thử lại</button></div>');
+			}
+			function getDetails(done, tab) {
+				if (details) { done(details); return; }
+				detailsWaiters.push({ done: done, tab: tab });
+				if (detailsRequest) return;
+				detailsRequest = $.get('@Url.Action("GetChiTietDuAnThamGia", "QuanLyCongViec")', { duAnId: projectId })
+					.done(function (response) {
+						if (!response || !response.success) {
+							detailsWaiters.forEach(function (item) { error($('#qlda-' + item.tab + '-content'), response && response.message || 'Không tải được chi tiết dự án.', item.tab); });
+							return;
+						}
+						details = response.data || response.Data || {};
+						detailsWaiters.forEach(function (item) { item.done(details); });
+					}).fail(function () { detailsWaiters.forEach(function (item) { error($('#qlda-' + item.tab + '-content'), 'Không thể kết nối máy chủ.', item.tab); }); })
+					.always(function () { detailsRequest = null; detailsWaiters = []; });
+			}
+			function renderChildren($host, id) {
+				$.get('@Url.Action("GetListPhanViecCon", "QuanLyCongViec")', { id: id })
+					.done(function (rows) {
+						if (!$host[0] || !$host[0].isConnected) return;
+						rows = Array.isArray(rows) ? rows : [];
+						if (!rows.length) { $host.empty(); return; }
+						$host.html(rows.map(function (x) {
+							var rawStatus = String(value(x, 'TrangThai') || '');
+							var status = /fa-check/.test(rawStatus) ? 'Hoàn thành' : /fa-exclamation/.test(rawStatus) ? 'Cần xử lý' : 'Đang thực hiện';
+							var rawCondition = String(value(x, 'TinhTrang') || '');
+							var condition = /dung-han/.test(rawCondition) ? 'Đúng hạn' : /sap-tre/.test(rawCondition) ? 'Sắp trễ' : /class=["']tre["']/.test(rawCondition) ? 'Trễ' : '';
+							return '<div class="border-bottom py-2" data-ui="qlda-child-row"><span class="font-weight-bold small" data-ui="qlda-child-name">' + safe(value(x, 'TenCongViecCon') || '—') + '</span>' +
+								'<span class="small text-muted" data-ui="qlda-child-meta">' + date(value(x, 'NgayBatDau')) + ' · ' + date(value(x, 'NgayHoanThanh')) + ' · ' + safe(value(x, 'SoGioCong') || 0) + ' giờ · ' + safe(status) + (condition ? ' · ' + safe(condition) : '') + '</span></div>';
+						}).join(''));
+					}).fail(function () { $host.html('<div class="text-center text-muted p-3 small text-danger" data-ui="qlda-read-note">Không tải được công việc chi tiết.</div>'); });
+			}
+			function renderWork(data) {
+				var works = value(data, 'CongViec') || [];
+				$('#qlda-work-count').text(works.length + ' công việc');
+				var $host = $('#qlda-work-content');
+				if (!works.length) { $host.html('<div class="text-center text-muted p-3 small" data-ui="qlda-read-note">Dự án chưa có công việc.</div>'); return; }
+				$host.html(works.map(function (x, index) {
+					return '<div class="border rounded p-3 mb-3" data-ui="qlda-work-item"><div class="d-flex flex-wrap align-items-center mb-2" data-ui="qlda-work-parent"><span class="font-weight-bold mr-3" data-ui="qlda-work-title">' + safe(value(x, 'TenCongViec') || '—') + '</span>' +
+						'<span class="small text-muted mr-3" data-ui="qlda-work-meta">' + safe(value(x, 'NguoiThucHien') || 'Chưa phân công') + '</span><span class="small text-muted mr-3" data-ui="qlda-work-meta">Hạn: ' + date(value(x, 'DuKienDenNgay')) + '</span></div>' +
+						'<div class="pl-3 border-left mt-2" data-ui="qlda-work-children" data-index="' + index + '"><div class="small text-muted mr-3" data-ui="qlda-work-meta">Đang tải công việc chi tiết...</div></div></div>';
+				}).join(''));
+				works.forEach(function (x, index) { renderChildren($host.find('[data-ui~=qlda-work-children][data-index="' + index + '"]'), value(x, 'Id')); });
+			}
+			function renderMembers(data) {
+				var rows = value(data, 'NhanSu') || [];
+				if (!rows.length) { $('#qlda-members-content').html('<div class="text-center text-muted p-3 small" data-ui="qlda-read-note">Chưa có thành viên.</div>'); return; }
+				var html = '<div class="table-responsive" data-ui="qlda-read-scroll"><table class="table table-sm table-striped table-hover mb-0" data-ui="qlda-members-table"><thead><tr><th>Thành viên</th><th>Thực hiện</th><th>Kiểm tra</th><th>Assign To</th><th>Hoàn thành</th><th>Trễ hạn</th><th>Giờ công</th></tr></thead><tbody>';
+				rows.forEach(function (x) {
+					html += '<tr><td><strong>' + safe(value(x, 'HoTen') || 'Chưa xác định') + '</strong></td><td>' + safe(value(x, 'SoViecThucHien') || 0) + '</td><td>' + safe(value(x, 'SoViecKiemTra') || 0) + '</td><td>' + safe(value(x, 'SoViecAssignTo') || 0) + '</td><td>' + safe(value(x, 'HoanThanh') || 0) + '</td><td>' + safe(value(x, 'TreHan') || 0) + '</td><td>' + safe(value(x, 'TongGio') || 0) + '</td></tr>';
+				});
+				$('#qlda-members-content').html(html + '</tbody></table></div>');
+			}
+			function load(tab, page) {
+				if (!projectId || projectId === '00000000-0000-0000-0000-000000000000') return;
+				if (loaded[tab] && !page) return;
+				loaded[tab] = true;
+				var $host = $('#qlda-' + tab + '-content');
+				$host.html('<div class="text-center text-muted p-3 small" data-ui="qlda-read-note"><i class="fas fa-circle-notch fa-spin mr-1"></i>Đang tải dữ liệu...</div>');
+				if (tab === 'work' || tab === 'members') { getDetails(tab === 'work' ? renderWork : renderMembers, tab); return; }
+				var route = tab === 'reports' ? '@Url.Action("ProjectAnalytics", "QuanLyDuAn")' : tab === 'tracking' ? '@Url.Action("DuAnTracking", "QuanLyDuAn")' : '@Url.Action("TepCongViecDuAn", "QuanLyCongViec")';
+				var args = tab === 'files' ? { duAnId: projectId, page: page || 1 } : { id: projectId };
+				$.get(route, args).done(function (html) { $host.html(html); if (window.kendo) kendo.resize($host); })
+					.fail(function () { error($host, 'Không tải được dữ liệu.', tab); });
+			}
+			window.loadProjectFiles = function (duAnId, page) {
+				if (String(duAnId).toLowerCase() === String(projectId).toLowerCase()) load('files', page);
+			};
+			$modal.off('.qldaRead').on('shown.bs.tab.qldaRead', '#tabQuanLyDuAn button[data-toggle="tab"]', function () {
+				var sections = TAB_SECTIONS[String($(this).data('target') || '')];
+				if (sections) sections.forEach(function (key) { load(key); });
+			});
+			$modal.on('click.qldaRead', '[data-ui~=qlda-retry]', function () { load($(this).data('tab')); });
+		})();
+	</script>
+}
+
+<script>
+	/* =====================================================================
+	   GIAO DIỆN: popup toàn màn hình, tab, thẻ, dải tổng hợp, sinh mã
+	   ===================================================================== */
+	(function ($) {
+		var DAY = 86400000;
+		var IS_EDIT = '@Model.IsEdit'.toLowerCase() === 'true';
+		var WATCH = ['NgayBatDau', 'NgayBanGiao', 'ThoiGianBatDau', 'ThoiGianKetThuc', 'DieuKienTrienKhai_BatDau', 'DieuKienTrienKhai_KetThuc', 'TongDuToan', 'GiaTriHD', 'IsActived'];
+		var timer = null;
+
+		function widget(id) {
+			var $e = $('#' + id);
+			return $e.data('kendoDropDownList') || $e.data('kendoDatePicker') || $e.data('kendoNumericTextBox') || $e.data('kendoTextBox') || null;
+		}
+		function val(id) { var w = widget(id); return w ? w.value() : $('#' + id).val(); }
+		function d0(x) { if (!x) return null; var d = new Date(x); if (isNaN(d.getTime())) return null; d.setHours(0, 0, 0, 0); return d; }
+		function money(n) { n = Number(n); return n > 0 ? kendo.toString(n, 'n0').replace(/,/g, '.') + ' đ' : '—'; }
+		function setText($el, text) { if ($el.text() !== text) $el.text(text); }
+
+		function statusColor(text) {
+			var t = (text || '').toLowerCase();
+			return /hoàn thành|nghiệm thu/.test(t) ? 'text-success' : /tạm|bảo hành/.test(t) ? 'text-warning' : /hủy|dừng|khóa/.test(t) ? 'text-danger' : 'text-primary';
+		}
+
+		// Tỷ lệ theo thời gian: ưu tiên thời gian thực tế, sau đó kế hoạch, cuối cùng là thời hạn hợp đồng
+		function rate(today) {
+			var pairs = [['ThoiGianBatDau', 'ThoiGianKetThuc'], ['NgayBatDau', 'NgayBanGiao'], ['DieuKienTrienKhai_BatDau', 'DieuKienTrienKhai_KetThuc']];
+			for (var i = 0; i < pairs.length; i++) {
+				var s = d0(val(pairs[i][0])), e = d0(val(pairs[i][1]));
+				if (s && e && e > s) return Math.round(Math.max(0, Math.min(1, (today - s) / (e - s))) * 100);
+			}
+			return 0;
+		}
+
+		function refresh() {
+			var today = d0(new Date());
+
+			// Thời lượng kế hoạch (ngày bắt đầu → ngày bàn giao)
+			var s = d0(val('NgayBatDau')), e = d0(val('NgayBanGiao'));
+			var n = s && e ? Math.round((e - s) / DAY) : null;
+			setText($('#qaDurationDays'), n != null && n >= 0 ? n + ' ngày' : '—');
+			setText($('#qaDurationHint'), n != null && n < 0 ? 'Ngày bàn giao đang trước ngày bắt đầu ' + (-n) + ' ngày.' : '');
+
+			// Dải tổng hợp
+			setText($('#qaSumDuToan'), money(val('TongDuToan')));
+			setText($('#qaSumGiaTri'), money(val('GiaTriHD')));
+			setText($('#qaSumRate'), rate(today) + '%');
+			var ddl = $('#IsActived').data('kendoDropDownList');
+			var st = ddl && ddl.value() !== '' ? ddl.text() : '';
+			setText($('#qaSumStatus'), st || 'Chưa chọn');
+			$('#qaSumStatusDot').attr('class', 'fas fa-circle fa-xs mr-2 ' + statusColor(st));
+		}
+		function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 40); }
+
+		// Huy hiệu trên thẻ: số trường bắt buộc / chưa nhập (dựa vào class [data-missing-field] do bộ quét thêm).
+		// Chỉ ghi DOM khi giá trị thay đổi để không kích hoạt lại MutationObserver của bộ quét.
+		function refreshGroups() {
+			$('#modalLoading [data-ui~=qa-section]').each(function () {
+				var $s = $(this).find('> [data-ui~=qa-section__head] [data-ui~=qa-section__status]');
+				if (!$s.length) return;
+				var req = 0, opt = 0;
+				$(this).find('[data-missing-field]').each(function () {
+					var t = $(this).closest('.form-group').find('label').first().text();
+					if (t.indexOf('*') >= 0) req++; else opt++;
+				});
+				var text = req ? ('Thiếu ' + req + ' bắt buộc') : (opt ? (opt + ' chưa nhập') : '');
+				setText($s, text);
+				if ($s.hasClass('text-danger') !== req > 0) $s.toggleClass('text-danger', req > 0);
+			});
+		}
+
+		// Chuyển tới tab chứa phần tử (nếu cần). Trả về true khi có đổi tab.
+		function openGroupFor(el) {
+			var $pane = $(el).closest('.tab-pane');
+			if (!$pane.length || $pane.hasClass('active')) return false;
+			$('#tabQuanLyDuAn button[data-target="#' + $pane.attr('id') + '"]').tab('show');
+			return true;
+		}
+
+		function openInvalidGroups() {
+			var $first = $('#modalLoading').find('.k-invalid, .input-validation-error').first();
+			if (!$first.length) return;
+			var switched = openGroupFor($first);
+			setTimeout(function () {
+				var dom = $first.closest('.k-widget, .k-textbox')[0] || $first[0];
+				if (dom.scrollIntoView) dom.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			}, switched ? 260 : 0);
+		}
+
+		// Sinh mã dự án (chỉ khi thêm mới): ưu tiên API máy chủ, lỗi thì sinh tạm phía trình duyệt
+		function localCode() {
+			var n = String(Date.now() % 10000);
+			while (n.length < 4) n = '0' + n;
+			return 'DA' + new Date().getFullYear() + '-' + n;
+		}
+		window.qaGenerateMaDuAn = function () {
+			var $i = $('#qaGenCode i').addClass('fa-spin');
+			function setMa(code) {
+				var w = widget('MaDuAn');
+				if (w) w.value(code); else $('#MaDuAn').val(code);
+				$('#MaDuAn').trigger('change');
+			}
+			$.ajax({ url: '@Url.Action("GetMaDuAnTuDong", "QuanLyDuAn")', type: 'GET', timeout: 5000 })
+				.done(function (r) {
+					var code = typeof r === 'string' ? r : (r && (r.Data || r.data));
+					setMa(code && typeof code === 'string' ? code : localCode());
+				})
+				.fail(function () { setMa(localCode()); })
+				.always(function () { $i.removeClass('fa-spin'); });
+		};
+
+		function bindWidgets() {
+			WATCH.forEach(function (id) {
+				var w = widget(id);
+				if (!w || w.__qaSum) return;
+				w.__qaSum = true;
+				w.bind('change', schedule);
+				if ($('#' + id).data('kendoNumericTextBox')) w.bind('spin', schedule);
+				if ($('#' + id).data('kendoDropDownList')) w.bind('dataBound', schedule);
+			});
+		}
+
+		function expandProjectPopup() {
+			var $popup = $('#modalLoading').closest('.k-window');
+			if (!$popup.length) return;
+			$popup.find('.k-window-content').first().addClass('p-0 overflow-hidden');
+
+			var instance = $('#popupWindowModal').data('kendoWindow') || $popup.find('.k-window-content').first().data('kendoWindow');
+			if (instance && typeof instance.maximize === 'function' && (typeof instance.isMaximized !== 'function' || !instance.isMaximized())) {
+				instance.maximize();
+			}
+		}
+
+		window.__QLDA__ = window.__QLDA__ || {};
+		window.__QLDA__.refreshGroups = refreshGroups;
+		window.__QLDA__.openGroupFor = openGroupFor;
+		window.__QLDA__.openInvalidGroups = openInvalidGroups;
+
+		$(function () {
+			var $root = $('#modalLoading');
+			if (!$root.length) return;
+			expandProjectPopup();
+			bindWidgets();
+			refresh();
+			setTimeout(function () { bindWidgets(); refresh(); }, 400);   // widget Kendo khởi tạo trễ
+			if (!IS_EDIT && !String(val('MaDuAn') || '').trim() && $('#qaGenCode').length) qaGenerateMaDuAn();
+
+			var bodyEl = $root.find('.modal-body')[0];
+			var savedTabScroll = 0;
+			var footerTimer = null;
+			var $footer = $root.find('.modal-footer');
+			var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			function showFooter() {
+				clearTimeout(footerTimer);
+				$footer.stop(true).fadeTo(reduceMotion ? 0 : 160, 1);
+			}
+			$(bodyEl).off('scroll.projectFooter').on('scroll.projectFooter', function () {
+				clearTimeout(footerTimer);
+				if (!$footer.is(':hover') && !$footer.find(':focus').length) {
+					$footer.stop(true).fadeTo(reduceMotion ? 0 : 80, 0.3);
+				}
+				footerTimer = setTimeout(showFooter, 200);
+			});
+			$footer.off('.projectFooter').on('mouseenter.projectFooter focusin.projectFooter', showFooter);
+
+			$root.off('.qaUi')
+				.on('input.qaUi change.qaUi', '#frmQuanLyDuAn input, #frmQuanLyDuAn select', schedule)
+				.on('keydown.qaUi', '#frmQuanLyDuAn', function (e) {
+					if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('#frmQuanLyDuAn').trigger('submit'); }
+				})
+				// Giữ vị trí cuộn khi đổi tab; chỉ cuộn ngang thanh tab nếu cần.
+				.on('show.bs.tab.qaUi', '#tabQuanLyDuAn button[data-toggle="tab"]', function () {
+					if (bodyEl) savedTabScroll = bodyEl.scrollTop;
+				})
+				.on('shown.bs.tab.qaUi', '#tabQuanLyDuAn button[data-toggle="tab"]', function () {
+					var selectedTab = this;
+					var nav = selectedTab.closest('ul');
+					if (nav) {
+						var tabRect = selectedTab.getBoundingClientRect(), navRect = nav.getBoundingClientRect();
+						if (tabRect.left < navRect.left) nav.scrollLeft -= navRect.left - tabRect.left;
+						else if (tabRect.right > navRect.right) nav.scrollLeft += tabRect.right - navRect.right;
+					}
+					if (bodyEl) bodyEl.scrollTop = savedTabScroll;
+					showFooter();
+					if (window.kendo) kendo.resize($($(this).data('target')));
+					$($(this).data('target')).find('textarea').each(function () { autoResizeTextarea(this); });
+					refreshGroups();
+				});
+		});
+	})(jQuery);
+</script>
+
+<script>
+	/* =====================================================================
+	   BIỂU ĐỒ TỔNG QUAN THỜI GIAN
+	   Vẽ mọi thuộc tính ngày của PostQuanLyDuAnRequest thành các làn:
+		 Hợp đồng      : KyNgay (mốc) + DieuKienTrienKhai_BatDau → DieuKienTrienKhai_KetThuc
+		 Kế hoạch      : NgayBatDau → NgayBanGiao
+		 Quỹ thời gian : mốc bắt đầu + QuyThoiGianThucHien
+		 Thực tế       : ThoiGianBatDau → ThoiGianKetThuc (chưa kết thúc: tới hôm nay)
+		 Nghiệm thu/BH : HoanThanh_NgayNghiemThu (mốc) + BaoHanh_TuNgay → BaoHanh_DenNgay
+	   Kèm thẻ chỉ số và danh sách kiểm tra logic. Bấm vào thanh/mốc/cảnh báo để tới ô nhập.
+	   ===================================================================== */
+	(function ($) {
+		var DAY = 86400000;
+		// Quy đổi đơn vị QuyThoiGianThucHien ra số ngày (ngày = 1, tuần = 7, tháng = 30)
+		var QUY_THOI_GIAN_SO_NGAY = 1;
+
+		var F = {
+			kyNgay:    { id: 'KyNgay', label: 'Ký hợp đồng' },
+			hieuLuc:   { id: 'DieuKienTrienKhai_BatDau', label: 'Hiệu lực HĐ' },
+			deadline:  { id: 'DieuKienTrienKhai_KetThuc', label: 'Deadline' },
+			khBatDau:  { id: 'NgayBatDau', label: 'Bắt đầu (kế hoạch)' },
+			khBanGiao: { id: 'NgayBanGiao', label: 'Bàn giao (kế hoạch)' },
+			ttBatDau:  { id: 'ThoiGianBatDau', label: 'Bắt đầu thực tế' },
+			ttKetThuc: { id: 'ThoiGianKetThuc', label: 'Kết thúc thực tế' },
+			nghiemThu: { id: 'HoanThanh_NgayNghiemThu', label: 'Nghiệm thu' },
+			bhTu:      { id: 'BaoHanh_TuNgay', label: 'Bảo hành từ' },
+			bhDen:     { id: 'BaoHanh_DenNgay', label: 'Bảo hành đến' }
+		};
+		var timer = null;
+
+		function d0(x) { if (!x) return null; var d = new Date(x); if (isNaN(d.getTime())) return null; d.setHours(0, 0, 0, 0); return d; }
+		function fmt(d, f) { return d ? kendo.toString(d, f || 'dd/MM/yyyy') : '—'; }
+		function days(a, b) { return Math.round((b - a) / DAY); }
+		function esc(s) { return kendo.htmlEncode(String(s == null ? '' : s)); }
+		function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+		function read() {
+			var v = {};
+			Object.keys(F).forEach(function (k) {
+				var dp = $('#' + F[k].id).data('kendoDatePicker');
+				v[k] = d0(dp ? dp.value() : null);
+			});
+			var nt = $('#QuyThoiGianThucHien').data('kendoNumericTextBox');
+			v.quy = nt ? nt.value() : null;
+			return v;
+		}
+
+		function ms(at, cls, name, focus) { return at ? [{ kind: 'ms', at: at, cls: cls, name: name, focus: focus }] : []; }
+		function bar(from, to, cls, name, fFrom, fTo) {
+			if (from && to) {
+				if (to >= from) return [{ kind: 'bar', from: from, to: to, cls: cls, name: name, focus: fFrom }];
+				// Nhập ngược (kết thúc < bắt đầu): hiện 2 mốc đỏ để dễ nhận ra
+				return ms(from, 'is-invalid', name + ': bắt đầu', fFrom).concat(ms(to, 'is-invalid', name + ': kết thúc', fTo));
+			}
+			return ms(from, cls, name + ': bắt đầu', fFrom).concat(ms(to, cls, name + ': kết thúc', fTo));
+		}
+
+		function buildLanes(v, today) {
+			var lanes = [];
+			var endRef = v.deadline || v.khBanGiao;
+			var lanesBadge = null;
+
+			lanes.push({ name: 'Hợp đồng', items: ms(v.kyNgay, 'is-sign', 'Ký HĐ', F.kyNgay.id)
+				.concat(bar(v.hieuLuc, v.deadline, 'is-contract', 'Thời hạn hợp đồng', F.hieuLuc.id, F.deadline.id)) });
+
+			lanes.push({ name: 'Kế hoạch', items: bar(v.khBatDau, v.khBanGiao, 'is-plan', 'Kế hoạch triển khai', F.khBatDau.id, F.khBanGiao.id) });
+
+			var anchor = v.khBatDau || v.ttBatDau;
+			if (v.quy > 0 && anchor) {
+				var qEnd = new Date(anchor.getTime() + Math.round(v.quy * QUY_THOI_GIAN_SO_NGAY) * DAY);
+				lanes.push({ name: 'Quỹ thời gian', items: [{ kind: 'bar', from: anchor, to: qEnd, cls: 'is-budget', name: 'Quỹ ' + v.quy + ' ngày', focus: 'QuyThoiGianThucHien' }] });
+			}
+
+			var actual;
+			if (v.ttBatDau && v.ttKetThuc && v.ttKetThuc > v.ttBatDau) {
+				var total = days(v.ttBatDau, v.ttKetThuc);
+				var p = clamp(days(v.ttBatDau, today) / total * 100, 0, 100);
+				var left = days(today, v.ttKetThuc);
+				var tone = left < 0 ? 'late' : left === 0 ? 'mid' : p >= 80 ? 'high' : p >= 50 ? 'mid' : 'low';
+				var label = Math.round(p) + '%' + (left < 0 ? ' · quá hạn ' + (-left) + ' ngày' : left === 0 ? ' · hạn chót hôm nay' : today < v.ttBatDau ? ' · chưa bắt đầu' : ' · còn ' + left + ' ngày');
+				actual = [{ kind: 'bar', from: v.ttBatDau, to: v.ttKetThuc, cls: 'is-progress is-p-' + tone, name: label, progress: p, focus: F.ttKetThuc.id }];
+				lanesBadge = { text: Math.round(p) + '%', tone: tone };
+			} else if (v.ttBatDau && !v.ttKetThuc && today > v.ttBatDau) {
+				var late = endRef && today > endRef;
+				actual = [{ kind: 'bar', from: v.ttBatDau, to: today, open: true, cls: 'is-actual is-ongoing' + (late ? ' is-late' : ''), name: late ? 'Đang thực hiện · quá hạn' : 'Đang thực hiện', focus: F.ttKetThuc.id }];
+			} else {
+				var lateEnd = v.ttKetThuc && endRef && v.ttKetThuc > endRef;
+				actual = bar(v.ttBatDau, v.ttKetThuc, 'is-actual' + (lateEnd ? ' is-late' : ''), 'Thực hiện thực tế', F.ttBatDau.id, F.ttKetThuc.id);
+			}
+			lanes.push({ name: 'Thực tế', items: actual, badge: lanesBadge });
+
+			lanes.push({ name: 'Nghiệm thu & bảo hành', items: ms(v.nghiemThu, 'is-accept', 'Nghiệm thu', F.nghiemThu.id)
+				.concat(bar(v.bhTu, v.bhDen, 'is-warranty', 'Bảo hành', F.bhTu.id, F.bhDen.id)) });
+
+			return lanes;
+		}
+
+		function stat(tone, k, val, sub) {
+			return '<div class="col-12 col-sm-6 col-xl-3 p-3 border-bottom text-primary" data-ui="qe-tl__stat"><span class="small text-muted d-block" data-ui="qe-tl__k">' + esc(k) + '</span><strong>' + esc(val) + '</strong><small title="' + esc(sub) + '">' + esc(sub) + '</small></div>';
+		}
+
+		function buildStats(v, today) {
+			var html = '', d;
+			var startRef = v.ttBatDau || v.khBatDau, endRef = v.deadline || v.khBanGiao;
+			var endName = v.deadline ? 'deadline' : 'ngày bàn giao';
+
+			// 1. Tiến độ theo thời hạn
+			if (v.ttBatDau && v.ttKetThuc && v.ttKetThuc > v.ttBatDau) {
+				var pa = clamp(days(v.ttBatDau, today) / days(v.ttBatDau, v.ttKetThuc) * 100, 0, 100);
+				var la = days(today, v.ttKetThuc);
+				html += stat(la < 0 ? 'danger' : la === 0 || pa >= 80 ? 'warn' : 'info', 'Thời gian đã qua', Math.round(pa) + '%',
+					la < 0 ? 'Quá ngày kết thúc thực tế ' + (-la) + ' ngày' : la === 0 ? 'Hạn chót hôm nay' : today < v.ttBatDau ? 'Bắt đầu sau ' + days(today, v.ttBatDau) + ' ngày' : 'Còn ' + la + ' ngày đến ' + fmt(v.ttKetThuc));
+			} else if (startRef && endRef && endRef > startRef) {
+				if (today < startRef) html += stat('info', 'Thời gian đã qua', '0%', 'Bắt đầu sau ' + days(today, startRef) + ' ngày');
+				else {
+					var p = clamp(days(startRef, today) / days(startRef, endRef) * 100, 0, 100);
+					var over = today > endRef;
+					html += stat(over ? 'danger' : p >= 80 ? 'warn' : 'info', 'Thời gian đã qua', Math.round(p) + '%',
+						over ? 'Quá ' + endName + ' ' + days(endRef, today) + ' ngày' : 'Còn ' + days(today, endRef) + ' ngày đến ' + endName);
+				}
+			} else html += stat('muted', 'Thời gian đã qua', '—', 'Cần ngày bắt đầu và deadline');
+
+			// 2. Bắt đầu so với kế hoạch
+			if (v.ttBatDau && v.khBatDau) {
+				d = days(v.khBatDau, v.ttBatDau);
+				html += stat(d > 0 ? 'warn' : 'ok', 'Bắt đầu so với kế hoạch', d > 0 ? 'Trễ ' + d + ' ngày' : d < 0 ? 'Sớm ' + (-d) + ' ngày' : 'Đúng kế hoạch',
+					'Thực tế ' + fmt(v.ttBatDau) + ' · KH ' + fmt(v.khBatDau));
+			} else if (v.khBatDau) {
+				html += today > v.khBatDau
+					? stat('danger', 'Bắt đầu so với kế hoạch', 'Chưa bắt đầu', 'Trễ ' + days(v.khBatDau, today) + ' ngày so với kế hoạch')
+					: stat('info', 'Bắt đầu so với kế hoạch', 'Chưa bắt đầu', 'Kế hoạch: ' + fmt(v.khBatDau));
+			} else if (v.ttBatDau) html += stat('info', 'Bắt đầu so với kế hoạch', fmt(v.ttBatDau), 'Chưa có ngày bắt đầu kế hoạch');
+			else html += stat('muted', 'Bắt đầu so với kế hoạch', '—', 'Chưa có dữ liệu');
+
+			// 3. Hoàn thành so với hạn
+			if (endRef) {
+				if (v.ttKetThuc) {
+					d = days(endRef, v.ttKetThuc);
+					var du = v.ttKetThuc > today ? 'Dự kiến ' : '';
+					var txt = d > 0 ? du + 'trễ ' + d + ' ngày' : d < 0 ? du + 'sớm ' + (-d) + ' ngày' : 'Đúng hạn';
+					html += stat(d > 0 ? 'danger' : 'ok', 'Hoàn thành so với hạn', txt.charAt(0).toUpperCase() + txt.slice(1),
+						'Kết thúc ' + fmt(v.ttKetThuc) + ' · ' + endName + ' ' + fmt(endRef));
+				} else {
+					d = days(today, endRef);
+					html += stat(d < 0 ? 'danger' : d <= 14 ? 'warn' : 'ok', 'Hoàn thành so với hạn',
+						d < 0 ? 'Quá hạn ' + (-d) + ' ngày' : d === 0 ? 'Hạn hôm nay' : 'Còn ' + d + ' ngày',
+						(v.deadline ? 'Deadline' : 'Bàn giao') + ': ' + fmt(endRef));
+				}
+			} else html += stat('muted', 'Hoàn thành so với hạn', '—', 'Chưa có deadline hoặc ngày bàn giao');
+
+			// 4. Bảo hành
+			if (v.bhTu && v.bhDen && v.bhDen >= v.bhTu) {
+				if (today < v.bhTu) html += stat('info', 'Bảo hành', 'Chưa bắt đầu', 'Bắt đầu sau ' + days(today, v.bhTu) + ' ngày');
+				else if (today <= v.bhDen) { d = days(today, v.bhDen); html += stat(d <= 30 ? 'warn' : 'ok', 'Bảo hành', 'Còn ' + d + ' ngày', 'Đến ' + fmt(v.bhDen)); }
+				else html += stat('muted', 'Bảo hành', 'Đã hết hạn', 'Kết thúc ' + fmt(v.bhDen) + ' (' + days(v.bhDen, today) + ' ngày trước)');
+			} else if (v.nghiemThu) html += stat('info', 'Bảo hành', 'Đã nghiệm thu', 'Ngày ' + fmt(v.nghiemThu) + ' · chưa có thời gian bảo hành');
+			else html += stat('muted', 'Bảo hành', '—', 'Chưa có thông tin bảo hành');
+
+			return '<div class="row mb-3" data-ui="qe-tl__stats">' + html + '</div>';
+		}
+
+		function buildIssues(v) {
+			var list = [];
+			function add(level, msg, focus) { list.push({ level: level, msg: msg, focus: focus }); }
+
+			if (!v.ttBatDau) add('danger', 'Chưa nhập thời gian thực tế bắt đầu (trường bắt buộc).', F.ttBatDau.id);
+			if (v.hieuLuc && v.deadline && v.hieuLuc > v.deadline) add('danger', 'Ngày hiệu lực HĐ (' + fmt(v.hieuLuc) + ') sau Deadline (' + fmt(v.deadline) + ').', F.deadline.id);
+			if (v.khBatDau && v.khBanGiao && v.khBatDau > v.khBanGiao) add('danger', 'Ngày bắt đầu kế hoạch sau ngày bàn giao.', F.khBanGiao.id);
+			if (v.ttBatDau && v.ttKetThuc && v.ttBatDau > v.ttKetThuc) add('danger', 'Thời gian thực tế: ngày kết thúc trước ngày bắt đầu.', F.ttKetThuc.id);
+			if (v.bhTu && v.bhDen && v.bhTu > v.bhDen) add('danger', 'Bảo hành: "đến ngày" trước "từ ngày".', F.bhDen.id);
+			if ($('#IsCanhBaoHetHan').is(':checked') && !v.ttKetThuc) add('danger', 'Đang bật cảnh báo hết hạn nhưng chưa có thời gian thực tế kết thúc.', F.ttKetThuc.id);
+			if (v.nghiemThu && v.ttBatDau && v.nghiemThu < v.ttBatDau) add('danger', 'Ngày nghiệm thu trước ngày bắt đầu thực tế.', F.nghiemThu.id);
+			if (v.kyNgay && v.hieuLuc && v.kyNgay > v.hieuLuc) add('warn', 'Ngày ký HĐ sau ngày hiệu lực HĐ.', F.kyNgay.id);
+			if (v.khBatDau && v.hieuLuc && v.khBatDau < v.hieuLuc) add('warn', 'Ngày bắt đầu kế hoạch trước ngày hiệu lực HĐ.', F.khBatDau.id);
+			if (v.khBanGiao && v.deadline && v.khBanGiao > v.deadline) add('warn', 'Ngày bàn giao kế hoạch vượt Deadline ' + days(v.deadline, v.khBanGiao) + ' ngày.', F.khBanGiao.id);
+			if (v.nghiemThu && v.ttKetThuc && v.nghiemThu < v.ttKetThuc) add('warn', 'Ngày nghiệm thu trước ngày kết thúc thực tế.', F.nghiemThu.id);
+			if (v.bhTu && v.nghiemThu && v.bhTu < v.nghiemThu) add('warn', 'Bảo hành bắt đầu trước ngày nghiệm thu.', F.bhTu.id);
+
+			if (!list.length) return '<div class="mt-3" data-ui="qe-tl__issues"><div class="btn btn-sm btn-outline-warning d-flex align-items-center text-left mb-2 w-100" data-ui="qe-tl__issue"><i class="fas fa-check-circle" aria-hidden="true"></i><span>Các mốc thời gian nhất quán.</span></div></div>';
+			return '<div class="mt-3" data-ui="qe-tl__issues"><div class="small font-weight-bold mb-2" data-ui="qe-tl__issues-title">Cần kiểm tra (' + list.length + ')</div>' + list.map(function (x) {
+				return '<button type="button" class="btn btn-sm btn-outline-warning d-flex align-items-center text-left mb-2 w-100 " data-ui="qe-tl__issue" data-focus="' + x.focus + '">' +
+					'<i class="fas ' + (x.level === 'danger' ? 'fa-exclamation-circle' : 'fa-exclamation-triangle') + '" aria-hidden="true"></i>' +
+					'<span>' + esc(x.msg) + '</span><i class="fas fa-arrow-right" aria-hidden="true"></i></button>';
+			}).join('') + '</div>';
+		}
+
+		function render() {
+			var $host = $('#qeTimeline');
+			if (!$host.length || !window.kendo) return;
+			var v = read(), today = d0(new Date());
+			var lanes = buildLanes(v, today);
+			var table = '<div class="table-responsive"><table class="table table-sm table-hover mb-0"><thead><tr><th>Nhóm</th><th>Mốc thời gian</th><th>Bắt đầu</th><th>Kết thúc</th><th>% thời gian</th></tr></thead><tbody>';
+			lanes.forEach(function (lane) {
+				if (!lane.items.length) {
+					table += '<tr><th class="align-middle">' + esc(lane.name) + '</th><td colspan="4" class="text-muted">Chưa nhập</td></tr>';
+					return;
+				}
+				lane.items.forEach(function (item) {
+					table += '<tr><th class="align-middle text-nowrap">' + esc(lane.name) + '</th><td><button type="button" class="btn btn-sm btn-link text-left p-0" data-focus="' + esc(item.focus) + '">' + esc(item.name) + '</button></td><td class="text-nowrap align-middle">' + fmt(item.at || item.from) + '</td><td class="text-nowrap align-middle">' + (item.at ? '—' : fmt(item.to)) + '</td><td class="align-middle">';
+					if (item.progress != null) {
+						var progress = Math.round(clamp(item.progress, 0, 100));
+						table += '<span class="small font-weight-bold">' + progress + '%</span><div class="progress"><div class="progress-bar bg-primary" role="progressbar" aria-valuenow="' + progress + '" aria-valuemin="0" aria-valuemax="100"></div></div>';
+					} else table += '<span class="text-muted">—</span>';
+					table += '</td></tr>';
+				});
+			});
+			table += '</tbody></table></div>';
+			$host.html(buildStats(v, today) + table + buildIssues(v));
+			$host.find('.progress-bar[aria-valuenow]').each(function () { $(this).width($(this).attr('aria-valuenow') + '%'); });
+		}
+
+		function schedule() { clearTimeout(timer); timer = setTimeout(render, 60); }
+
+		// Chuyển tới ô nhập: đổi tab nếu cần, cuộn tới, mở lịch chọn ngày
+		function focusField(id) {
+			var $el = $('#' + id);
+			if (!$el.length) return;
+			var $pane = $el.closest('.tab-pane');
+			function go() {
+				var target = $el.closest('.k-widget, .k-datepicker, .k-numerictextbox')[0] || $el[0];
+				if (target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				var dp = $el.data('kendoDatePicker'), nt = $el.data('kendoNumericTextBox');
+				if (nt) nt.focus();
+				else { try { $el.trigger('focus'); } catch (e) { } }
+				if (dp) setTimeout(function () { dp.open(); }, 380);
+			}
+			if ($pane.length && !$pane.hasClass('active')) {
+				$('#tabQuanLyDuAn button[data-target="#' + $pane.attr('id') + '"]').tab('show');
+				setTimeout(go, 220);
+			} else go();
+		}
+
+		function bindAll() {
+			Object.keys(F).map(function (k) { return F[k].id; }).concat(['QuyThoiGianThucHien']).forEach(function (id) {
+				var $el = $('#' + id);
+				var w = $el.data('kendoDatePicker') || $el.data('kendoNumericTextBox');
+				if (!w || w.__qeTimeline) return;
+				w.__qeTimeline = true;
+				w.bind('change', schedule);
+				if ($el.data('kendoNumericTextBox')) w.bind('spin', schedule);
+			});
+		}
+
+		$(function () {
+			if (!$('#qeTimeline').length) return;
+			bindAll();
+			render();
+			setTimeout(function () { bindAll(); render(); }, 400);   // phòng widget Kendo khởi tạo trễ
+			$('#frmQuanLyDuAn').off('change.qeTl').on('change.qeTl', '#IsCanhBaoHetHan, input[data-role="datepicker"], #QuyThoiGianThucHien', schedule);
+			$('#qeTimeline').off('click.qeTl').on('click.qeTl', '[data-focus]', function () { focusField($(this).attr('data-focus')); });
+		});
+	})(jQuery);
+</script>
+
+<script>
+	$(function () {
+		['optionalNhanSu', 'selectedNhanSu'].forEach(function (id) {
+			var widget = $('#' + id).data('kendoListBox');
+			if (widget) widget.wrapper.addClass('w-100 mb-3 mr-md-3').height(300);
+		});
+	});
+</script>
+@* 01/12/2026: bố trí khoa học (thanh thuộc tính chính, mục lục tab, bố cục 2 cột) — kiểu ClickUp / Jira / Base / AMIS *@
+<link rel="stylesheet" href="~/css/sb-qlda-capnhat.css" asp-append-version="true" />
+<script src="~/js/sb-qlda-capnhat.js" asp-append-version="true"></script>

@@ -1,0 +1,454 @@
+@model MODELS.NGHIEPVU.NHOMQUANLYNHANSU.CHAMCONG.Requests.PostChamCongRequest
+@{
+    var nguoitao = ViewBag.NguoiTao;
+}
+<script>
+    $(document).ready(function () {
+        //LOCK TEP DINH KEM NEU KHONG PHAI NGUOI TAO
+        var kiemtrakhoa = @((ViewBag.NguoiTao != null && (bool)ViewBag.NguoiTao).ToString().ToLower());
+        const dinhkem = document.querySelector("#uploadFileBase").closest(".k-widget").querySelector(".k-dropzone");
+        if(kiemtrakhoa != true)
+        {
+            dinhkem.style.pointerEvents = 'none';
+            dinhkem.style.backgroundColor = '#f5f5f5';
+            dinhkem.style.opacity = '0.6';
+        }
+        toggleKendoControl("MaNV", kiemtrakhoa)
+        /////
+        $('#frmQuanLyChamCong').on('shown.bs.modal', function () { $(document).off('focusin.modal'); });
+
+        $("#frmQuanLyChamCong").find("span.field-validation-valid").hide();
+        //validate
+        var validator = $("#frmQuanLyChamCong").kendoValidator().data("kendoValidator");
+        //Thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) { //nhập hợp lệ
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '/QuanLyChamCong/Post',
+                    type: "POST",
+                    data: $("#frmQuanLyChamCong").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "QuanLyChamCong")';
+                            reloadModal(url);
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    }
+                });
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+
+        //Lưu
+          $("#frmQuanLyChamCong").submit(async function (event) {
+            debugger;
+            event.preventDefault();
+            if (validator.validate()) { //Nhập hợp lệ
+                showLoadingElement(true, 'modalLoading');
+                    const checkUploadFile = await uploadFile();
+                    const isEdit = $('#IsEdit').val();
+
+                    if (checkUploadFile?.IsSuccess === true) {
+                        $('#IsTepDinhKem').val(true);
+                    }
+
+                    if (isEdit === 'True') {
+                        $('#z').val(true);
+                    }
+
+                getAttachments();
+                $.ajax({
+                    url: '/QuanLyChamCong/Post',
+                    type: "POST",
+                    data: $("#frmQuanLyChamCong").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data)
+                                showSuccessNotify(updateSuccess);
+                            else
+                                showSuccessNotify(addSuccess);
+                            closePopUp();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    }
+                });
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+
+    });
+    //POPUP NHAN VIEN
+    function setReadonlyThongTinNhanSu(value = true)
+     {
+         $("#HoTen").data("kendoTextBox").readonly(value);
+
+
+     }
+     function setEmptyThongTinNhanSu()
+     {
+         $("#HoLot").val("");
+         $("#Ten").val("");
+         $("#NgaySinh").data("kendoDatePicker").value("");
+         $("#GioiTinh").data("kendoDropDownList").value("");
+     }
+
+     function donViId_onChange() {
+         $("#PhongBanId").data("kendoDropDownList").dataSource.read();
+     }
+
+     function showPopupDanhSachNhanSu()
+     {
+         showLoadingElement(true, 'modalLoading');
+         var window = $("#PopupDanhSachNhanSu").data("kendoWindow");
+         window.setOptions({
+             width: "80%",
+             height: "95%",
+             top: "26.225px",
+         });
+         window.center();
+         window.open();
+         // refreshGridNhanSu();
+         showLoadingElement(false, 'modalLoading');
+     }
+     function refreshGridNhanSu()
+     {
+         var grid = $("#gridDataNhanSu").data("kendoGrid");
+         grid.dataSource.page(0);
+     }
+     function gridDataNhanSu_Data()
+     {
+         return {
+             TextSearch: $("#txtTextSearchNhanSu").val(),
+         }
+     }
+     function closePopupDanhSachNhanSu()
+     {
+         var window = $("#PopupDanhSachNhanSu").data("kendoWindow");
+         window.close();
+     }
+
+     function showThongTinNhanSu(duLieuId)
+     {
+         var isEdit = @Model.IsEdit.ToString().ToLower();
+         setEmptyThongTinNhanSu();
+         showLoadingElement(true, 'modalLoading');
+         $.ajax(
+         {
+             url: '@Url.Action("GetById", "TaiKhoan")',
+             type: "GET",
+             data: {
+                 Id: duLieuId
+             },
+             success: function (response) {
+                 if (response.IsSuccess)
+                 {
+                     if(response.Data != null)
+                     {
+                         $("#MaNV").val(response.Data.MaNV);
+                         $("#TenNhanVien").val(response.Data.HoVaTen);
+                         $("#NhanVienId").val(response.Data.Id);
+
+                     }
+                     closePopupDanhSachNhanSu();
+                 }
+                 else
+                 {
+                     showErrorNotify(response.Message);
+                 }
+                 showLoadingElement(false, 'modalLoading');
+             }
+         });
+     }
+         ///Chặn việc nhập thông tin vào input
+        $("#MaNV").keydown(function(event){
+            event.preventDefault();
+        });
+        $("#MaNV").click(function(event){
+            showPopupDanhSachNhanSu();
+            //alert("Check");
+        });
+     function setEmptyThongTinNhanSu()
+     {
+         $("#MaNV").val("");
+         $("#TenNhanVien").val("");
+
+
+     }
+       function toggleKendoControl(controlId, isCreator) {
+        var $control = $("#" + controlId);
+        if (!$control.length) return;
+        var isReadOnly = !isCreator;
+        var controlTypes = [
+            "kendoDropDownList",
+            "kendoMultiSelect",
+            "kendoNumericTextBox",
+            "kendoDatePicker",
+            "kendoComboBox",
+            "kendoTextBox",
+            "kendoTextArea"
+        ];
+
+        var tryCount = 0;
+        var maxTry = 20;
+        var interval = 100;
+
+        (function check() {
+            for (var i = 0; i < controlTypes.length; i++) {
+                var widget = $control.data(controlTypes[i]);
+                if (widget) {
+                    if (typeof widget.readonly === "function") {
+                        widget.readonly(isReadOnly);
+                    } else if (typeof widget.enable === "function") {
+                        widget.enable(!isReadOnly);
+                    } else {
+                        $control.prop("readonly", isReadOnly);
+                    }
+                    return;
+                }
+            }
+
+            if (tryCount++ < maxTry) {
+                setTimeout(check, interval);
+            }
+        })();
+    }
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyChamCong", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm chấm công</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa chấm công</h4>
+            }
+        <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+    <div class="modal-body">
+        @Html.HiddenFor(model => model.IsEdit)
+        @Html.HiddenFor(model => model.Id)
+        @Html.HiddenFor(model => model.NhanVienId)
+        @Html.HiddenFor(m => m.FolderUpload)
+        @Html.HiddenFor(m => m.TepDinhKemIDs)
+
+        <div class="row form-group">
+            <div class="col-md-6">
+                <label>
+                    Mã nhân viên  <span class="text-danger">*</span>
+                </label>
+                @(Html.Kendo().TextBoxFor(m => m.MaNV).Enable(true).HtmlAttributes(new { @class = "form-control", @style = "width:100%;", }))
+                @Html.ValidationMessageFor(model => model.MaNV, "", new { @class = "text-danger" })
+            </div>
+            <div class="col-md-6">
+                <label>
+                    Tên nhân viên <span class="text-danger">*</span>
+                </label>
+                @(Html.Kendo().TextBoxFor(m => m.TenNhanVien).Enable(true).HtmlAttributes(new { @class = "form-control", @style = "width:100%;", @readonly = "readonly" }))
+                @Html.ValidationMessageFor(model => model.TenNhanVien, "", new { @class = "text-danger" })
+            </div>
+        </div>
+        <div class="row form-group">
+            <div class="col-md-6">
+                <label>
+                    Ca Làm việc  <span class="text-danger">*</span>
+                </label>
+                @(Html.Kendo().DropDownListFor(m => m.CaLamViecId)
+                                .Enable(true)
+                                .DataTextField("Text")
+                                .DataValueField("Value")
+                                .Filter(FilterType.Contains)
+                                .DataSource(source => source
+                                .Custom()
+                                .Transport(transport => transport
+                                .Read(read =>
+                                {
+                                    read.Action("GetList_Combobox", "CaLamViec");
+                                })
+                                )
+                                )
+                                .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                @Html.ValidationMessageFor(model => model.CaLamViecId, "", new { @class = "text-danger" })
+            </div>
+            <div class="col-md-6">
+                <label>
+                    Ngày tháng <span class="text-danger">*</span>
+                </label>
+                @(Html.Kendo().DatePickerFor(m => m.NgayThang).Enable(true).HtmlAttributes(new { @class = "form-control", @style = "width:100%;" }))
+                @Html.ValidationMessageFor(model => model.NgayThang, "", new { @class = "text-danger" })
+            </div>
+        </div>
+        <div class="row form-group">
+            <div class="col-md-6">
+                <label>
+                    Giờ vào
+                </label>
+                @(Html.Kendo().TimePickerFor(m => m.GioVao).Enable(true).Format("HH:mm").HtmlAttributes(new { @class = "form-control", @style = "width:100%;" }))
+                @Html.ValidationMessageFor(model => model.GioVao, "", new { @class = "text-danger" })
+            </div>
+            <div class="col-md-6">
+                <label>
+                    Giờ ra
+                </label>
+                @(Html.Kendo().TimePickerFor(m => m.GioRa).Enable(true).Format("HH:mm").HtmlAttributes(new { @class = "form-control", @style = "width:100%;", }))
+                @Html.ValidationMessageFor(model => model.GioRa, "", new { @class = "text-danger" })
+            </div>
+        </div>
+        <div class="row form-group">
+            <div class="col-md-12">
+                <label>
+                    Ghi chú
+                </label>
+                @(Html.Kendo().TextAreaFor(m => m.GhiChu).Enable(true).Rows(3).HtmlAttributes(new { @class = "", @style = "width:100%;height:90px !important;" }))
+                @Html.ValidationMessageFor(model => model.GhiChu, "", new { @class = "text-danger" })
+            </div>
+        </div>
+        <div class="row form-group">
+            <div class="col-md-12">
+                <label>Tệp đính kèm</label>
+                @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                                new MODELS.BASE.MODELUploadFileBase
+                                {
+                                    FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit,
+                                    FileValidate = MODELS.COMMON.CommonConst._fileValid,
+                                    FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                                    MultiFile = true,
+                                    ListTepDinhKem = Model.ListTepDinhKem
+                                })
+            </div>
+        </div>
+        @if (Model.IsEdit)
+            {
+                <div class="form-group row">
+                    <div class="col-md-12">
+
+                        <label class="col-form-label"><b>Lịch sử</b></label>
+                        @Html.Partial("~/Views/NghiepVu/NhomQuanLyNhanSu/QuanLyChamCong/GridLichSu.cshtml", new MODELS.GetByIdRequest { Id = Model.Id, })
+
+                    </div>
+                </div>
+            }
+        </div>
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+        </div>
+    }
+</div>
+@(
+    Html.Kendo().Window()
+    .Name("PopupDanhSachNhanSu")
+    .AutoFocus(true)
+    .Modal(true)
+    .Title("Danh sách nhân sự")
+    .Visible(false)
+    .Actions(actions => actions.Close())
+    .Content(@<text>
+    <div class="row" style="width:100%; height: 100%;">
+        <div class="col-md-12">
+            <div class="modal-header">
+                <h5 class="modal-title">Danh sách nhân sự</h5>
+                <button type="button" class="close" onclick="closePopupDanhSachNhanSu();">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+        </div>
+        <div class="col-md-12">
+            @(
+                        Html.Kendo().Grid<MODELS.HETHONG.MODELTaiKhoan>()
+                        .Name("gridDataNhanSu")
+                        .HtmlAttributes(new { @class = "table table-hover" })
+                        .Columns(columns =>
+                        {
+                            columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60).HtmlAttributes(new { @class = "grid-text-center", style = "text-align:center" }).Lockable(true).Locked();
+                            columns.Bound(c => c.Id)
+                            .Title("Chức năng").Filterable(false).Sortable(false)
+                            .ClientTemplateId("GridDataNhanSu_ButtonTemplate")
+                            .HtmlAttributes(new { style = "text-align:center" })
+                            .Width(153).Lockable(true).Locked();
+                            columns.Bound(c => c.HoVaTen).Title("Họ và tên").Width(154);
+                            columns.Bound(c => c.NgaySinh).Title("Ngày sinh").HtmlAttributes(new { @style = "text-align:center;" }).Format("{0: dd/MM/yyyy}").Width(131);
+                            columns.Bound(c => c.PhongBan).Title("Đơn vị/Phòng ban").Width(153);
+                            columns.Bound(c => c.NguoiQuanLy).Title("Người quản lý").Width(153);
+                            columns.Bound(c => c.IsActived).Title("Trạng thái").ClientTemplate(
+                            "# if(IsActived) { #" + //Trạng thái đang hoạt động
+                            "<button type='button' class='btn btn-success btn-flat'>Đang làm</button>" +
+                            "# } else { #" +  //Trạng thái không hoạt động (màu đỏ)
+                            "<button type='button' class='btn btn-danger btn-flat'>Nghỉ việc</button>" +
+                            "# } #").Width(191).HtmlAttributes(new { @class = "text-center" });
+                            columns.Bound(c => c.VaiTro).Title("Vai trò").Width(153);
+                            columns.Bound(c => c.LoaiTaiKhoan).Title("Loại tài khoản").Width(153);
+                            columns.Bound(c => c.TenChucVu).Title("Tên chức vụ").Width(153);
+                            columns.Bound(c => c.SoDienThoai).Title("Số điện thoại").Width(191);
+                            columns.Bound(c => c.NgayTao).Title("Ngày tạo").HtmlAttributes(new { @style = "text-align:center;" }).Format("{0: dd/MM/yyyy HH:mm}").Width(131);
+                            columns.Bound(c => c.NgaySua).Title("Ngày sửa").HtmlAttributes(new { @style = "text-align:center;" }).Format("{0: dd/MM/yyyy HH:mm}").Width(131);
+
+                        })
+                        .ToolBar(toolbar =>
+                        {
+                            toolbar.ClientTemplateId("GridDataNhanSu_ToolbarTemplate");
+                        })
+                        .Resizable(x => x.Columns(true))
+                        .Pageable()
+                        .EnableCustomBinding(true)
+                        .PersistSelection()
+                        .Scrollable()
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Model(model => model.Id(p => p.Id))
+                        .Read(read => read.Action("GetList", "TaiKhoan").Data("gridDataNhanSu_Data")
+                        )
+                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                        .Events(e => e.Error("xoFunc.onErrorGrid"))
+                        )
+                        .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); })
+                        .Pageable(pager => pager
+                        .Refresh(true).Input(true).Numeric(false)
+                        .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                        .NoRecords(n => n.Template("Không có dữ liệu"))
+                        )
+        </div>
+    </div>
+</text>)
+)
+<script id="GridDataNhanSu_ToolbarTemplate" type="text/x-kendo-template">
+    @{
+                <div class="row" style="width:100%;">
+
+                    <div style="width:75%;">
+
+                    </div>
+                    <div style="width:25%;">
+                        <div class="input-group">
+                            <input id="txtTextSearchNhanSu" type="text" class="form-control" placeholder="Tìm kiếm..." onchange="refreshGridNhanSu()">
+                            <div class="input-group-append">
+                                <button onclick="refreshGridNhanSu()" class="btn btn-search btn-primary" type="button"><i class="fas fa-search"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+    }
+</script>
+<script id="GridDataNhanSu_ButtonTemplate" type="text/x-kendo-template">
+    @{
+                <button  class="btn btn-primary" onclick="showThongTinNhanSu('#=Id#')"><i class="fas fa-check"></i>&nbsp; Chọn </button>
+    }
+</script>

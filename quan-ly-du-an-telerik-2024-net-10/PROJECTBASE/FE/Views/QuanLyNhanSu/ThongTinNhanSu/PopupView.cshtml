@@ -1,0 +1,589 @@
+﻿@model MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostThongTinNhanSuRequest
+@functions {
+    // ============================================================
+    // HELPER ĐỌC DỮ LIỆU TỪ MODEL THEO TÊN THUỘC TÍNH (giữ như bản cũ)
+    // View CV tổng hợp nhiều trường; helper thử lần lượt các tên,
+    // không có thì trả fallback -> view luôn biên dịch & không vỡ.
+    // ============================================================
+    private object RawVal(string name)
+    {
+        if (Model == null || string.IsNullOrEmpty(name)) return null;
+        var p = Model.GetType().GetProperty(name);
+        return p == null ? null : p.GetValue(Model);
+    }
+    private string Str(string fallback, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var v = RawVal(n);
+            if (v != null && !string.IsNullOrWhiteSpace(v.ToString())) return v.ToString();
+        }
+        return fallback;
+    }
+    private decimal Num(params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var v = RawVal(n);
+            if (v == null) continue;
+            decimal d;
+            if (decimal.TryParse(v.ToString(), out d)) return d;
+        }
+        return 0;
+    }
+    private DateTime? Dt(params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var v = RawVal(n);
+            if (v is DateTime) return (DateTime)v;
+        }
+        return null;
+    }
+    private string Money(decimal v) { return string.Format("{0:N0}", v).Replace(",", ".") + " đ"; }
+    private string D(DateTime? d) { return d.HasValue ? d.Value.ToString("dd/MM/yyyy") : "—"; }
+    private string DRange(DateTime? a, DateTime? b)
+    {
+        if (!a.HasValue && !b.HasValue) return "—";
+        return (a.HasValue ? a.Value.ToString("MM/yyyy") : "…") + " – " + (b.HasValue ? b.Value.ToString("MM/yyyy") : "nay");
+    }
+    // Nhãn enum (dùng mã sẵn có trong model, không cần API trả tên)
+    private string LblGioiTinh(int? id)
+    {
+        switch (id) { case 0: return "Nam"; case 1: return "Nữ"; case 2: return "Khác"; default: return null; }
+    }
+    private string LblLoaiNV(int? id)
+    {
+        switch (id)
+        {
+            case 1: return "Chính thức"; case 2: return "Thử việc"; case 3: return "Cộng tác viên";
+            case 4: return "Tập sự"; case 5: return "Thực tập"; case 6: return "Không trả lương";
+            case 7: return "Trả lương theo ngày"; case 8: return "Khoán theo tháng"; case 9: return "Thời vụ"; default: return null;
+        }
+    }
+    private string LblLoaiHD(int? id)
+    {
+        switch (id) { case 1: return "Thử việc"; case 2: return "Xác định thời hạn"; case 3: return "Không xác định thời hạn"; default: return null; }
+    }
+    private string LblTrinhDoCM(int? id)
+    {
+        switch (id)
+        {
+            case 1: return "Sơ cấp"; case 2: return "Trung cấp"; case 3: return "Cao đẳng";
+            case 4: return "Đại học"; case 5: return "Thạc sỹ"; case 6: return "Tiến sỹ"; case 7: return "Khác"; default: return null;
+        }
+    }
+    private string Or(string a, string b) { return string.IsNullOrWhiteSpace(a) ? b : a; }
+}
+@{
+    var M = Model ?? new MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostThongTinNhanSuRequest();
+
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+
+    var maNhanSu = Or(M.MaNhanSu, "—");
+    var hoTen = Or(M.HoTen, "—");
+    var tenGoiKhac = M.TenGoiKhac;
+    var phongBan = Str("", "TenPhongBan", "PhongBan", "TenDonVi", "TenChucVu");
+    var viTri = Str("", "TenViTriViecLam", "ViTriViecLam", "TenChucVu", "ChucVu", "TenChucDanh");
+    var chucDanh = Str("", "TenChucDanh", "ChucDanh");
+    var loaiNhanSu = Or(Str("", "TenLoaiNhanVien", "LoaiNhanSu"), LblLoaiNV(M.LoaiNhanVienId));
+    var hinhThucHD = Or(Str("", "TenLoaiHopDong", "HinhThucHopDong"), LblLoaiHD(M.LoaiHopDongId));
+    var trinhDoCM = Or(Str("", "TenTrinhDoChuyenMon", "TrinhDoChuyenMon"), Or(LblTrinhDoCM(M.TrinhDoChuyenMonId), M.TrinhDoChuyenMonKhac));
+    var gioiTinh = LblGioiTinh(M.GioiTinhId);
+
+    var luongHienHuong = Num("MucLuong", "LuongHienHuong", "TongLuong");
+    var isDangLam = M.IsActived != false;
+
+    // Giới thiệu: ưu tiên công việc chính + sở trường
+    var gioiThieu = string.Join(" ", new[] {
+        string.IsNullOrWhiteSpace(M.CongViecChinhDuocGiao) ? null : M.CongViecChinhDuocGiao.Trim().TrimEnd('.') + ".",
+        string.IsNullOrWhiteSpace(M.SoTruongCongTac) ? null : "Sở trường: " + M.SoTruongCongTac.Trim().TrimEnd('.') + "."
+    }.Where(x => x != null));
+
+    // Ảnh đại diện (giữ logic an toàn của bản cũ)
+    var hinhAnhPath = (M.HinhAnh ?? "").Trim();
+    var hinhAnhUrl = "";
+    if (!string.IsNullOrWhiteSpace(hinhAnhPath))
+    {
+        Uri absImg;
+        if (Uri.TryCreate(hinhAnhPath, UriKind.Absolute, out absImg) && (absImg.Scheme == "https" || absImg.Scheme == "http"))
+            hinhAnhUrl = absImg.AbsoluteUri;
+        else if (hinhAnhPath.StartsWith("~/"))
+            hinhAnhUrl = Url.Content(hinhAnhPath);
+        else
+            hinhAnhUrl = string.IsNullOrWhiteSpace(beAddress) ? Url.Content("~/" + hinhAnhPath.TrimStart('/')) : beAddress.TrimEnd('/') + "/" + hinhAnhPath.TrimStart('/');
+        if (Context.Request.IsHttps && (hinhAnhUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || hinhAnhUrl.StartsWith("//"))) hinhAnhUrl = "";
+    }
+    var chuCaiDau = (hoTen == "—") ? "NS" : hoTen.Trim().Split(' ').Last().Substring(0, 1).ToUpper();
+
+    // Các danh sách lịch sử (model đã khởi tạo rỗng sẵn -> không null)
+    var dsCongTac = M.ListQuaTrinhCongTac;
+    var dsDaoTao = M.ListQuaTrinhDaoTao;
+    var dsGiaDinh = M.ListQuanHeGiaDinh;
+    var dsKhen = M.ListKhenThuong;
+    var dsKyLuat = M.ListKyLuat;
+    var dsChucDanh = M.ListDienBienChucDanh;
+
+    bool coLichSu = dsCongTac.Any() || dsDaoTao.Any() || dsGiaDinh.Any() || dsKhen.Any() || dsKyLuat.Any() || dsChucDanh.Any();
+}
+
+@* =====================================================================
+   HỒ SƠ NHÂN SỰ KIỂU CV (popup toàn màn hình, chỉ xem, in được)
+   - Màu lấy 100% từ biến theme (:root). Lớp riêng tiền tố .cvns- để không
+     đụng style chung. Bố cục 2 cột như hồ sơ ứng tuyển; màn nhỏ -> 1 cột.
+   ===================================================================== *@
+<style>
+    #modalLoading { --cv-primary: var(--primary-color, #1f6fb2); }
+    .cvns-wrap { background: var(--background-grey, #eef1f5); }
+    .cvns-accent { color: var(--cv-primary); }
+    .cvns-sheet {
+        max-width: 1120px; margin: 0 auto; background: var(--color-white, #fff);
+        box-shadow: 0 2px 18px rgba(0,0,0,.12); border-radius: var(--radius-lg, 10px);
+        overflow: hidden; display: grid; grid-template-columns: 340px 1fr;
+    }
+    .cvns-aside { background: var(--cv-primary); color: var(--color-white, #fff); padding: 26px 22px; }
+    .cvns-aside .cvns-sec-title { color: var(--color-white, #fff); border-color: rgba(255,255,255,.55); }
+    .cvns-aside a { color: var(--color-white, #fff); }
+    .cvns-main { padding: 28px 30px; color: var(--font-color, #2b2f36); }
+    .cvns-photo {
+        width: 150px; height: 180px; object-fit: cover; border-radius: 8px;
+        border: 3px solid rgba(255,255,255,.85); background: rgba(255,255,255,.15); display: block; margin: 0 auto 14px;
+    }
+    .cvns-photo-ph { display:flex; align-items:center; justify-content:center; font-size: 60px; font-weight: 800; color: var(--cv-primary); background: var(--color-white,#fff); }
+    .cvns-name { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: .3px; color: var(--text-title-color, #1f2733); margin: 0; text-transform: uppercase; }
+    .cvns-name:after { content: ""; display: block; width: 72px; height: 5px; background: var(--cv-primary); margin-top: 10px; border-radius: 3px; }
+    .cvns-role { font-size: 14px; font-weight: 700; color: var(--cv-primary); letter-spacing: 1.5px; text-transform: uppercase; margin: 10px 0 4px; }
+    .cvns-tags { display:flex; flex-wrap:wrap; gap: 6px; margin: 10px 0 2px; }
+    .cvns-tag { font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--primary-color-soft, #e8f0fe); color: var(--cv-primary); border: 1px solid var(--border-color, #dfe3e8); }
+    .cvns-sec-title {
+        font-size: 13px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase;
+        color: var(--cv-primary); border-bottom: 2px solid var(--cv-primary);
+        padding-bottom: 5px; margin: 20px 0 12px; display:flex; align-items:center; gap:8px;
+    }
+    .cvns-aside .cvns-sec-title:first-of-type, .cvns-main .cvns-sec-title:first-of-type { margin-top: 6px; }
+    .cvns-kv { display:flex; gap: 8px; font-size: 13px; line-height: 1.5; margin-bottom: 7px; }
+    .cvns-kv .k { flex: 0 0 auto; opacity: .9; }
+    .cvns-kv .v { font-weight: 600; word-break: break-word; }
+    .cvns-main .cvns-kv .k { color: var(--font-color-secondary, #6b7280); min-width: 118px; font-weight: 600; }
+    .cvns-intro { font-size: 13px; line-height: 1.7; color: var(--font-color, #2b2f36); margin: 0; }
+    .cvns-tl { position: relative; padding-left: 18px; }
+    .cvns-tl:before { content:""; position:absolute; left: 4px; top: 4px; bottom: 4px; width: 2px; background: var(--border-color, #dfe3e8); }
+    .cvns-tl-item { position: relative; padding: 0 0 14px; }
+    .cvns-tl-item:before { content:""; position:absolute; left: -17px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--cv-primary); box-shadow: 0 0 0 3px var(--color-white,#fff); }
+    .cvns-tl-when { font-size: 11.5px; font-weight: 700; color: var(--cv-primary); }
+    .cvns-tl-what { font-size: 13.5px; font-weight: 700; color: var(--text-title-color,#1f2733); }
+    .cvns-tl-where { font-size: 13px; color: var(--font-color-secondary,#6b7280); }
+    .cvns-tl-desc { font-size: 13px; color: var(--font-color,#2b2f36); margin-top: 2px; }
+    .cvns-table { width: 100%; font-size: 13px; border-collapse: collapse; }
+    .cvns-table th, .cvns-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-color-grid, #eceff3); text-align: left; vertical-align: top; }
+    .cvns-table th { color: var(--font-color-secondary,#6b7280); font-weight: 700; white-space: nowrap; background: var(--primary-color-soft-2, #f5f8ff); }
+    .cvns-chip { display:inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+    .cvns-chip.ok { background: var(--color-success, #1e9e5a); color:var(--button-primary-text,#fff); }
+    .cvns-chip.off { background: var(--color-secondary, #8a919a); color:#fff; }
+    .cvns-chip.warn { background: var(--color-warning, #e0a106); color:var(--button-primary-text,#fff); }
+    .cvns-empty { font-size: 13px; font-style: italic; color: var(--font-color-secondary,#9aa1a9); }
+    /* [02/12] lấp đầy popup: thẻ CV kín bề ngang + cao tối thiểu bằng khung (cột trái kéo tới đáy), bỏ nền xám/viền/bóng quanh thẻ */
+    #modalLoading .cvns-wrap { display: flex; flex-direction: column; padding: 0 !important; background: var(--color-white, #fff); }
+    #modalLoading .cvns-sheet { flex: 1 0 auto; width: 100%; max-width: none; margin: 0; border-radius: 0; box-shadow: none; grid-template-columns: minmax(280px, 26%) 1fr; }
+    #modalLoading .cvns-main { padding: 28px clamp(24px, 3vw, 48px); }
+    @@media (max-width: 860px) { .cvns-sheet, #modalLoading .cvns-sheet { grid-template-columns: 1fr; } .cvns-aside { padding: 20px; } .cvns-main, #modalLoading .cvns-main { padding: 20px; } }
+    @@media print {
+        .cvns-wrap { background:var(--bg-card, #fff) !important; }
+        .cvns-sheet { box-shadow:none; max-width:none; border-radius:0; }
+        .cvns-noprint { display:none !important; }
+    }
+</style>
+
+<div class="modal-content d-flex flex-column border-0 rounded-0 overflow-hidden" id="modalLoading">
+    @Html.HiddenFor(model => model.Id)
+
+    @* ===================== THANH TIÊU ĐỀ (02/12): KHÔNG chiếm chỗ =====================
+       Thẻ CV bên dưới đã có ảnh/tên/trạng thái → bỏ thanh riêng. Họ tên lên thanh cửa sổ «Hồ sơ nhân sự · Họ tên»,
+       nút In nhỏ gắn trên thanh cửa sổ cạnh nút tắt (gỡ khi đóng vì cửa sổ dùng chung). Màu theo theme. *@
+    <style>
+        html body .k-window-titlebar .cvns-tb-in { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0 10px 0 auto; padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--radius-control, 8px); background: var(--primary-color-soft); color: var(--button-primary-ink, var(--primary-color-ink)); font-size: 9pt; font-weight: 600; line-height: 1; cursor: pointer; }
+        html body .k-window-titlebar .cvns-tb-in:hover { background: var(--primary-color-soft-2); }
+        html body .k-window-titlebar .cvns-tb-in:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+        @@media print { .cvns-tb-in { display: none !important; } }
+    </style>
+    <script>
+        (function ($) {
+            if (!$) return;
+            var w = $("#popupWindowModal").data("kendoWindow"); if (!w) return;
+            var ten = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(hoTen == "—" ? "" : hoTen));
+            w.title("Hồ sơ nhân sự" + (ten ? " · " + ten : ""));
+            var $tb = w.wrapper.find(".k-window-titlebar").first();
+            $tb.find(".cvns-tb-in").remove();
+            var $b = $("<button type='button' class='cvns-tb-in' title='In hồ sơ (Ctrl+P)' aria-label='In hồ sơ'><i class='fas fa-print' aria-hidden='true'></i><span>In</span></button>").on("click", function () { window.print(); });
+            var $act = $tb.children(".k-window-actions").first();
+            if ($act.length) $b.insertBefore($act); else $b.appendTo($tb);
+            w.one("close", function () { $tb.find(".cvns-tb-in").remove(); });
+            setTimeout(function () { w.one("refresh", function () { $tb.find(".cvns-tb-in").remove(); }); }, 0);   // cửa sổ nạp nội dung khác (gắn sau lần refresh hiện tại)
+        })(window.jQuery);
+    </script>
+
+    @* ===================== 13/12/2026 DẠNG XEM MỚI (mặc định) =====================
+       Bố cục «Thông tin cá nhân» như Hồ sơ của tôi (sb-hoso-cuatoi.js, chế độ nhanSuId): thẻ đầu + 4 ô số + 6 tab,
+       sửa tại chỗ theo quyền Thông tin nhân sự (nsn-*), BE kiểm thật. Dạng CV cũ bên dưới giữ nguyên; chọn dạng nhớ theo tài khoản. *@
+    <div class="flex-grow-1 overflow-auto hsx-wrap py-3 px-2 px-lg-3" data-hsx-moi hidden><div data-hsx-goc></div></div>
+    <style>
+        .hsx-doidang { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 8px 0 auto; padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--radius-control, 8px); background: var(--bg-card, #fff); color: var(--primary-color); font-size: 9pt; font-weight: 600; cursor: pointer; }
+        .k-window-titlebar .cvns-tb-in + .hsx-doidang, .k-window-titlebar .hsx-doidang + .cvns-tb-in { margin-left: 0; }
+        .hsx-thanh { display: flex; justify-content: flex-end; padding: 8px 10px 0; }
+        .hsx-thanh .hsx-doidang { min-height: var(--sb-nut, 41px); margin: 0; }
+        @@media print { .hsx-doidang, .hsx-thanh { display: none !important; } }
+    </style>
+    <script>
+        (function ($) {
+            if (!$) return;
+            var nsId = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(M.Id.ToString()));
+            var $goc = $("#modalLoading").last(), $moi = $goc.find("[data-hsx-moi]"), $cv = $goc.find("[data-ns-scroll]");
+            var khoa = "SmartBee.UI:" + (document.documentElement.getAttribute("data-sb-user") || "") + ":hosoDang";
+            var w = $("#popupWindowModal").data("kendoWindow"), trongCuaSo = w && $goc.closest("#popupWindowModal").length;
+            function doc() { try { return localStorage.getItem(khoa) === "cu" ? "cu" : "moi"; } catch (e) { return "moi"; } }
+            function ghi(d) { try { localStorage.setItem(khoa, d); } catch (e) { } }
+            function nutCv() {   // ở dạng CV: nút «Dạng mới» trên thanh cửa sổ (popup) hoặc thanh trong trang (ngăn kéo / trang nhúng)
+                var $b = $("<button type='button' class='hsx-doidang' title='Chuyển sang dạng xem mới (nhớ theo tài khoản)'><i class='far fa-columns' aria-hidden='true'></i><span>Dạng mới</span></button>").on("click", function () { dat("moi"); });
+                if (trongCuaSo) {
+                    var $tb = w.wrapper.find(".k-window-titlebar").first(); $tb.find(".hsx-doidang").remove();
+                    var $in = $tb.find(".cvns-tb-in").first(); if ($in.length) $b.insertBefore($in); else $b.insertBefore($tb.children(".k-window-actions").first());
+                    w.one("close", function () { $tb.find(".hsx-doidang").remove(); });
+                } else { $goc.find(".hsx-thanh").remove(); $("<div class='hsx-thanh'></div>").append($b).insertBefore($cv); }
+            }
+            var daMount = false;
+            function dat(d) {
+                ghi(d);
+                if (d === "cu") {
+                    $moi.attr("hidden", true); $cv.removeAttr("hidden").show(); nutCv();
+                    if (trongCuaSo) w.wrapper.find(".cvns-tb-in").show();
+                    return;
+                }
+                if (trongCuaSo) w.wrapper.find(".hsx-doidang").remove(); else $goc.find(".hsx-thanh").remove();
+                if (trongCuaSo) w.wrapper.find(".cvns-tb-in").hide();   // In dành cho dạng CV
+                $cv.attr("hidden", true).hide(); $moi.removeAttr("hidden");
+                if (daMount) return;
+                daMount = true;
+                var gan = function () { window.SBHoSoCuaToi.mount($moi.find("[data-hsx-goc]")[0], { nhanSuId: nsId, doiDang: dat }); };
+                if (window.SBHoSoCuaToi && window.SBHoSoCuaToi.mount) gan();
+                else $.ajax({ url: "/js/sb-hoso-cuatoi.js?v=1515hs5", dataType: "script", cache: true }).done(gan).fail(function () { daMount = false; dat("cu"); });
+            }
+            $(function () { dat(doc()); });
+        })(window.jQuery);
+    </script>
+
+    @* ===================== THÂN: CV cuộn toàn bộ ===================== *@
+    <div class="flex-grow-1 overflow-auto cvns-wrap py-3 px-2 px-lg-3" data-ns-scroll>
+        <div class="cvns-sheet">
+
+            @* ---------------- CỘT TRÁI ---------------- *@
+            <aside class="cvns-aside">
+                @if (!string.IsNullOrEmpty(hinhAnhUrl))
+                {
+                    <img src="@hinhAnhUrl" alt="@hoTen" class="cvns-photo"
+                         onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');" />
+                    <div class="cvns-photo cvns-photo-ph d-none">@chuCaiDau</div>
+                }
+                else
+                {
+                    <div class="cvns-photo cvns-photo-ph">@chuCaiDau</div>
+                }
+
+                <div class="text-center mb-2">
+                    <span class="cvns-chip @(isDangLam ? "ok" : "off")"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>@(isDangLam ? "Đang làm việc" : "Ngừng làm việc")</span>
+                </div>
+
+                @* LIÊN HỆ *@
+                <div class="cvns-sec-title"><i class="fas fa-address-book" aria-hidden="true"></i>Liên hệ</div>
+                @if (!string.IsNullOrWhiteSpace(M.Email)) { <div class="cvns-kv"><span class="k"><i class="fas fa-envelope fa-fw"></i></span><span class="v">@M.Email</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.SoDienThoai)) { <div class="cvns-kv"><span class="k"><i class="fas fa-phone fa-fw"></i></span><span class="v">@M.SoDienThoai</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.NoiOHienTai) || !string.IsNullOrWhiteSpace(M.ThuongTru)) { <div class="cvns-kv"><span class="k"><i class="fas fa-map-marker-alt fa-fw"></i></span><span class="v">@Or(M.NoiOHienTai, M.ThuongTru)</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.QueQuan)) { <div class="cvns-kv"><span class="k"><i class="fas fa-home fa-fw"></i></span><span class="v">Quê: @M.QueQuan</span></div> }
+
+                @* THÔNG TIN CÁ NHÂN *@
+                <div class="cvns-sec-title"><i class="fas fa-user" aria-hidden="true"></i>Cá nhân</div>
+                <div class="cvns-kv"><span class="k">Mã NS:</span><span class="v">@maNhanSu</span></div>
+                @if (M.NgaySinh.HasValue) { <div class="cvns-kv"><span class="k">Ngày sinh:</span><span class="v">@D(M.NgaySinh)</span></div> }
+                @if (gioiTinh != null) { <div class="cvns-kv"><span class="k">Giới tính:</span><span class="v">@gioiTinh</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.CCCD)) { <div class="cvns-kv"><span class="k">CCCD:</span><span class="v">@M.CCCD@(M.NgayCap.HasValue ? " · " + D(M.NgayCap) : "")</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.MaSoThueCaNhan)) { <div class="cvns-kv"><span class="k">MST:</span><span class="v">@M.MaSoThueCaNhan</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.MaSoBHXH)) { <div class="cvns-kv"><span class="k">Số BHXH:</span><span class="v">@M.MaSoBHXH</span></div> }
+
+                @* TRÌNH ĐỘ *@
+                <div class="cvns-sec-title"><i class="fas fa-graduation-cap" aria-hidden="true"></i>Trình độ</div>
+                @if (!string.IsNullOrWhiteSpace(trinhDoCM)) { <div class="cvns-kv"><span class="k">Chuyên môn:</span><span class="v">@trinhDoCM</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.ChuyenMonNghiepVu)) { <div class="cvns-kv"><span class="k">Nghiệp vụ:</span><span class="v">@M.ChuyenMonNghiepVu</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.NgoaiNgu)) { <div class="cvns-kv"><span class="k">Ngoại ngữ:</span><span class="v">@M.NgoaiNgu</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.TinHoc)) { <div class="cvns-kv"><span class="k">Tin học:</span><span class="v">@M.TinHoc</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.LyLuanChinhTri)) { <div class="cvns-kv"><span class="k">LL chính trị:</span><span class="v">@M.LyLuanChinhTri</span></div> }
+                @if (!string.IsNullOrWhiteSpace(M.BacTho)) { <div class="cvns-kv"><span class="k">Bậc thợ:</span><span class="v">@M.BacTho</span></div> }
+                @if (string.IsNullOrWhiteSpace(trinhDoCM) && string.IsNullOrWhiteSpace(M.ChuyenMonNghiepVu) && string.IsNullOrWhiteSpace(M.NgoaiNgu) && string.IsNullOrWhiteSpace(M.TinHoc))
+                { <div class="cvns-empty">Chưa cập nhật trình độ.</div> }
+
+                @* ĐOÀN THỂ / KHÁC *@
+                @if (M.IsDangVien == true || M.NgayNhapNgu.HasValue || !string.IsNullOrWhiteSpace(M.TinhTrangSucKhoe) || !string.IsNullOrWhiteSpace(M.NhomMau))
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-flag" aria-hidden="true"></i>Khác</div>
+                    @if (M.IsDangVien == true) { <div class="cvns-kv"><span class="k"><i class="fas fa-star fa-fw"></i></span><span class="v">Đảng viên</span></div> }
+                    @if (M.NgayNhapNgu.HasValue) { <div class="cvns-kv"><span class="k">Nhập ngũ:</span><span class="v">@D(M.NgayNhapNgu)@(M.NgayXuatNgu.HasValue ? " – " + D(M.NgayXuatNgu) : "")</span></div> }
+                    @if (!string.IsNullOrWhiteSpace(M.TinhTrangSucKhoe)) { <div class="cvns-kv"><span class="k">Sức khỏe:</span><span class="v">@M.TinhTrangSucKhoe</span></div> }
+                    @if (!string.IsNullOrWhiteSpace(M.NhomMau)) { <div class="cvns-kv"><span class="k">Nhóm máu:</span><span class="v">@M.NhomMau</span></div> }
+                }
+            </aside>
+
+            @* ---------------- CỘT PHẢI ---------------- *@
+            <main class="cvns-main">
+                @* 07/12/2026: thẻ QR chấm công riêng luôn hiện cạnh tên (SBChamNhanh.qrNguoi — lệnh the-ma; chưa phát thẻ / không quyền → tự ẩn) *@
+                <div class="d-flex align-items-start" style="gap:12px">
+                    <h1 class="cvns-name flex-grow-1" style="min-width:0">@hoTen</h1>
+                    @if (M.Id != Guid.Empty) { <button type="button" class="sbqr-nho sbqr-ng lon" data-sbqr-ns="@M.Id"></button> }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(tenGoiKhac)) { <div class="text-muted small mt-1">Tên gọi khác: @tenGoiKhac</div> }
+                <div class="cvns-role">@Or(viTri, Or(chucDanh, "Nhân sự"))</div>
+
+                <div class="cvns-tags">
+                    @if (!string.IsNullOrWhiteSpace(phongBan)) { <span class="cvns-tag"><i class="far fa-building mr-1"></i>@phongBan</span> }
+                    @if (!string.IsNullOrWhiteSpace(loaiNhanSu)) { <span class="cvns-tag"><i class="fas fa-users mr-1"></i>@loaiNhanSu</span> }
+                    @if (!string.IsNullOrWhiteSpace(hinhThucHD)) { <span class="cvns-tag"><i class="far fa-file-alt mr-1"></i>@hinhThucHD</span> }
+                    @if (luongHienHuong > 0) { <span class="cvns-tag"><i class="fas fa-wallet mr-1"></i>@Money(luongHienHuong)/tháng</span> }
+                </div>
+
+                @* GIỚI THIỆU *@
+                @if (!string.IsNullOrWhiteSpace(gioiThieu))
+                {
+                    <div class="cvns-sec-title"><i class="far fa-user-circle" aria-hidden="true"></i>Giới thiệu</div>
+                    <p class="cvns-intro">@gioiThieu</p>
+                }
+
+                @* CÔNG VIỆC & HỢP ĐỒNG *@
+                <div class="cvns-sec-title"><i class="fas fa-briefcase" aria-hidden="true"></i>Công việc &amp; hợp đồng</div>
+                <div class="row">
+                    <div class="col-12 col-md-6">
+                        <div class="cvns-kv"><span class="k">Vị trí việc làm:</span><span class="v">@Or(viTri, "—")</span></div>
+                        <div class="cvns-kv"><span class="k">Chức danh:</span><span class="v">@Or(chucDanh, "—")</span></div>
+                        <div class="cvns-kv"><span class="k">Phòng ban:</span><span class="v">@Or(phongBan, "—")</span></div>
+                        <div class="cvns-kv"><span class="k">Loại nhân sự:</span><span class="v">@Or(loaiNhanSu, "—")</span></div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <div class="cvns-kv"><span class="k">Ngày vào công ty:</span><span class="v">@D(M.NgayVaoCty)</span></div>
+                        <div class="cvns-kv"><span class="k">Ngày ký HĐ:</span><span class="v">@D(M.NgayKyHopDong)</span></div>
+                        <div class="cvns-kv"><span class="k">Thời hạn HĐ:</span><span class="v">@D(M.NgayKyHopDong) – @D(M.NgayKetThucHopDong)</span></div>
+                        @* 03/12/2026: một nguồn với Quá trình thâm niên (Sổ lương) — Lương CB hiệu lực hôm nay + bậc / hệ số / mức đóng của giai đoạn hiện hành; số trong hồ sơ chỉ là dự phòng khi chưa tải được *@
+                        <div class="cvns-kv"><span class="k">Lương CB / Bậc · Hệ số:</span><span class="v" id="cvnsLuongQT" data-ns="@M.Id">@Money(luongHienHuong)@((M.BacLuong.HasValue || M.HeSoLuong.HasValue) ? " · bậc " + (M.BacLuong?.ToString() ?? "—") + " · hệ số " + (M.HeSoLuong?.ToString() ?? "—") : "")</span></div>
+                        <script>
+                            (function () {
+                                var el = document.getElementById("cvnsLuongQT"); if (!el || !el.getAttribute("data-ns")) return;
+                                var h = new Date(), homNay = h.toISOString().slice(0, 10), so = function (v) { return (+v || 0).toLocaleString("vi-VN"); };
+                                $.ajax({ url: "/Luong/TncnApi/qt-ns", type: "POST", contentType: "application/json", dataType: "json", global: false,
+                                         data: JSON.stringify({ Nam: h.getFullYear(), Thang: h.getMonth() + 1, NhanSuId: el.getAttribute("data-ns") }) })
+                                    .done(function (r) {
+                                        if (!r || !r.IsSuccess || !r.Data) return;
+                                        var d = r.Data, lcb = (d.LuongCB || []).filter(function (x) { return String(x.NgayApDung).slice(0, 10) <= homNay; }).sort(function (a, b) { return String(b.NgayApDung).localeCompare(String(a.NgayApDung)); })[0];
+                                        var q = (d.Dong || []).filter(function (x) { return x.HienHanh; })[0];
+                                        if (!lcb && !q) return;
+                                        el.textContent = (lcb ? so(lcb.LuongCoBan) + " đ" : "—") + (q ? " · " + (q.TenChucVu || "") + " · bậc " + (q.Bac || "—") + "/" + (q.SoBac || 9) + " · hệ số " + (+q.HeSo || 0).toLocaleString("vi-VN", { maximumFractionDigits: 4 }) + " · mức đóng " + so(q.MucDong) + " đ" : "");
+                                        el.title = "Theo Quá trình thâm niên (Sổ lương) — một nguồn với lương";
+                                    });
+                            })();
+                        </script>
+                    </div>
+                </div>
+
+                @* QUÁ TRÌNH CÔNG TÁC *@
+                @if (dsCongTac.Any())
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-route" aria-hidden="true"></i>Quá trình công tác</div>
+                    <div class="cvns-tl">
+                        @foreach (var x in dsCongTac.OrderByDescending(a => a.TuNgay ?? DateTime.MinValue))
+                        {
+                            <div class="cvns-tl-item">
+                                <div class="cvns-tl-when">@DRange(x.TuNgay, x.DenNgay)</div>
+                                <div class="cvns-tl-what">@Or(x.ChucDanh, "—")</div>
+                                @if (!string.IsNullOrWhiteSpace(x.DonVi)) { <div class="cvns-tl-where">@x.DonVi</div> }
+                                @if (!string.IsNullOrWhiteSpace(x.MoTa)) { <div class="cvns-tl-desc">@x.MoTa</div> }
+                            </div>
+                        }
+                    </div>
+                }
+
+                @* QUÁ TRÌNH ĐÀO TẠO *@
+                @if (dsDaoTao.Any())
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-school" aria-hidden="true"></i>Quá trình đào tạo</div>
+                    <table class="cvns-table">
+                        <thead><tr><th>Thời gian</th><th>Trường</th><th>Chuyên ngành</th><th>Hình thức</th><th>Văn bằng</th></tr></thead>
+                        <tbody>
+                            @foreach (var x in dsDaoTao.OrderByDescending(a => a.TuNgay ?? DateTime.MinValue))
+                            {
+                                <tr>
+                                    <td>@DRange(x.TuNgay, x.DenNgay)</td>
+                                    <td>@Or(x.TruongDaoTao, "—")</td>
+                                    <td>@Or(x.ChuyenNganhDaoTao, "—")</td>
+                                    <td>@Or(x.HinhThuc, "—")</td>
+                                    <td>@Or(x.VanBangChungChi, "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @* DIỄN BIẾN CHỨC DANH *@
+                @if (dsChucDanh.Any())
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-layer-group" aria-hidden="true"></i>Diễn biến chức danh</div>
+                    <table class="cvns-table">
+                        <thead><tr><th>Ngày áp dụng</th><th>Chức danh</th><th>Hệ số</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var x in dsChucDanh.OrderByDescending(a => a.NgayApDung ?? DateTime.MinValue))
+                            {
+                                <tr>
+                                    <td>@D(x.NgayApDung)</td>
+                                    <td>@Or(x.ChucDanh, "—")</td>
+                                    <td>@x.HeSoDienBien</td>
+                                    <td>@if (x.IsChucDanhChinh) { <span class="cvns-chip ok">Chính</span> }</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @* KHEN THƯỞNG – KỶ LUẬT *@
+                @if (dsKhen.Any() || dsKyLuat.Any())
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-trophy" aria-hidden="true"></i>Khen thưởng – Kỷ luật</div>
+                    @if (dsKhen.Any())
+                    {
+                        <div class="font-weight-bold small text-success mb-1"><i class="fas fa-medal mr-1"></i>Khen thưởng</div>
+                        <table class="cvns-table mb-2">
+                            <thead><tr><th>Ngày</th><th>Hình thức / Danh hiệu</th><th>Lý do / Thành tích</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in dsKhen.OrderByDescending(a => a.NgayKhenThuong ?? a.NgayQuyetDinh))
+                                {
+                                    <tr>
+                                        <td>@D(x.NgayKhenThuong ?? x.NgayQuyetDinh)</td>
+                                        <td>@Or(x.TenDanhHieu, Or(x.TenHinhThuc, "—"))</td>
+                                        <td>@Or(x.ThanhTichDatDuoc, Or(x.LyDoKhenThuong, "—"))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    @if (dsKyLuat.Any())
+                    {
+                        <div class="font-weight-bold small text-danger mb-1"><i class="fas fa-gavel mr-1"></i>Kỷ luật</div>
+                        <table class="cvns-table">
+                            <thead><tr><th>Thời gian</th><th>Hình thức</th><th>Mức độ</th><th>Hành vi</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in dsKyLuat.OrderByDescending(a => a.THKyLuat_TuNgay ?? a.NgayQuyetDinh))
+                                {
+                                    <tr>
+                                        <td>@DRange(x.THKyLuat_TuNgay, x.THKyLuat_DenNgay)</td>
+                                        <td>@Or(x.HinhThucKyLuat, "—")</td>
+                                        <td>@Or(x.TenMucDoViPham, "—")</td>
+                                        <td>@Or(x.HanhViViPham, "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                }
+
+                @* QUAN HỆ GIA ĐÌNH *@
+                @if (dsGiaDinh.Any())
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-users" aria-hidden="true"></i>Quan hệ gia đình</div>
+                    <table class="cvns-table">
+                        <thead><tr><th>Quan hệ</th><th>Họ tên</th><th>Năm sinh</th><th>Nghề nghiệp</th><th>Đơn vị công tác</th></tr></thead>
+                        <tbody>
+                            @foreach (var x in dsGiaDinh)
+                            {
+                                <tr>
+                                    <td>@Or(x.TenMoiQuanHe, "—")</td>
+                                    <td>@Or(x.HoTenNguoiThan, "—")</td>
+                                    <td>@(x.NamSinh?.ToString() ?? "—")</td>
+                                    <td>@Or(x.NgheNghiepNguoiThan, "—")</td>
+                                    <td>@Or(x.DonViCongTac, "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @if (!coLichSu)
+                {
+                    <div class="cvns-sec-title"><i class="fas fa-info-circle" aria-hidden="true"></i>Hồ sơ chi tiết</div>
+                    <div class="cvns-empty">Chưa có dữ liệu quá trình công tác, đào tạo, khen thưởng hay quan hệ gia đình.</div>
+                }
+            </main>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Stub: một số layout/partial dùng chung có thể gọi các callback sửa; ở chế độ xem chỉ cần tồn tại.
+    (function (w) {
+        ["readURL", "donViId_onChange", "chucVuId_onChange", "loaiNhanVienId_onChange", "ngayKyHopDong_onChange"].forEach(function (name) {
+            if (typeof w[name] !== "function") { w[name] = function (e) { if (e && e.preventDefault) e.preventDefault(); return false; }; }
+        });
+    })(window);
+
+    function closePopUp() {
+        if (typeof refreshGrid === "function") refreshGrid();
+        var win = $("#modalLoading").closest(".k-window-content").data("kendoWindow");
+        if (win) win.close();
+        else if (typeof hideModal === "function") hideModal();
+    }
+
+    $(document).ready(function () {
+        var $root = $("#modalLoading");
+        var $frame = $root.closest(".k-window, .modal-dialog");
+        var $host = $root.closest(".k-window-content");
+        var win = $host.data("kendoWindow") || ($frame.is(".k-window") ? $frame.children(".k-window-content").data("kendoWindow") : null);
+
+        function setBox(el, h) {
+            el.style.setProperty("height", h + "px", "important");
+            el.style.setProperty("min-height", h + "px", "important");
+            el.style.setProperty("max-height", "none", "important");
+        }
+        function fitPersonnelWindow() {
+            var width = window.innerWidth, height = window.innerHeight;
+            if (win) {
+                if (win.options.isMaximized) win.restore();
+                win.wrapper.addClass("overflow-hidden border-0 rounded-0 shadow-none p-0");
+                win.setOptions({ width: width, height: height, resizable: false, draggable: false, position: { top: 0, left: 0 } });
+                $frame.css({ position: "fixed", top: 0, left: 0 });
+            }
+            if ($frame.is(".modal-dialog")) {
+                $frame.addClass("m-0 mw-100");
+                $frame.css({ width: width + "px", maxWidth: "none" });
+                $frame.get(0).style.setProperty("margin", "0", "important");
+                $frame.closest(".modal").addClass("p-0");
+            }
+            if ($frame.length) $frame.get(0).style.setProperty("border-radius", "0", "important");
+
+            var $kWindow = $root.closest(".k-window");
+            var titleBar = $kWindow.children(".k-window-titlebar").outerHeight() || 0;
+            var avail = height - titleBar;
+            if ($kWindow.length && !$kWindow.is($frame)) setBox($kWindow.get(0), height);
+
+            $root.add($root.parentsUntil($frame.length ? $frame : "body")).each(function () {
+                if (this !== $root.get(0)) $(this).addClass("p-0 border-0 bg-transparent overflow-hidden");
+                setBox(this, avail);
+                this.style.setProperty("border-radius", "0", "important");
+            });
+            if ($frame.length) setBox($frame.get(0), $frame.is(".k-window") || !$kWindow.length ? height : avail);
+            if ($kWindow.length && !$kWindow.is($frame)) {
+                $frame.parentsUntil($kWindow).each(function () { $(this).addClass("p-0 overflow-hidden"); setBox(this, avail); });
+            }
+            var overshoot = Math.ceil($root.get(0).getBoundingClientRect().bottom - window.innerHeight);
+            if (overshoot > 0) { avail -= overshoot; $root.add($root.parentsUntil($frame.length ? $frame : "body")).each(function () { setBox(this, avail); }); }
+
+            var scroller = $root.find("[data-ns-scroll]").get(0);
+            // [02/12] khoảng cách đáy 31px đặt TRONG thẻ CV (thẻ lấp đầy popup, không chừa dải trống dưới cùng)
+            if (scroller) { scroller.style.setProperty("padding-bottom", "0", "important"); $(scroller).find(".cvns-main, .cvns-aside").each(function () { this.style.setProperty("padding-bottom", "31px", "important"); }); }
+            if (window.kendo) kendo.resize($root);
+        }
+        fitPersonnelWindow();
+        $(window).off("resize.hsPersonnel").on("resize.hsPersonnel", fitPersonnelWindow);
+        if (win) win.one("close", function () { $(window).off("resize.hsPersonnel"); });
+    });
+</script>

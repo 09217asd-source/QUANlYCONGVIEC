@@ -1,0 +1,3 @@
+-- «Có gì mới»: Chấm công sản lượng (New) Đợt 4. Đã chạy DEV + PROD 16/12/2026 (chủ dự án: «Ghi cả hai»). Chạy lại không trùng.
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b26', @PhienBan='v2026.12.13-b1', @Muc=N'Chấm công – Sản lượng dự án', @NoiDung=N'**Chấm công sản lượng (New) – nhập nhanh hơn**: vuốt trái / phải để sang ngày sau / ngày trước, chọn ngày ngay trên đầu bảng, cột người và dòng tiêu đề đứng yên khi cuộn; thêm bảng «Tổng hợp» CV1–CV4 như mẫu «Bảng chấm công»; nhập từ Excel (xem trước, hoàn tác được) và xuất Excel theo đúng mẫu — [/ChamCongNhanSuDuAn/SanLuongMoi](/ChamCongNhanSuDuAn/SanLuongMoi)', @Nguoi='claude:ccsl-new';
+GO

@@ -1,0 +1,1228 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.DUAN.QUANLYDUAN.Dtos
+@model ProjectInfoVm
+
+@{
+    var duAnId = Model.Id.ToString();
+    var viewId = "duan_tracking_" + Guid.NewGuid().ToString("N");
+    var collapseId = "divFilterTracking_" + viewId;
+}
+
+<script>
+    function getTaskFilter_@(viewId)() {
+        var stageWidget = $("#ddlStage_@(viewId)").data("kendoDropDownList");
+        var statusWidget = $("#ddlStatus_@(viewId)").data("kendoDropDownList");
+        var deadlineWidget = $("#ddlDeadline_@(viewId)").data("kendoDropDownList");
+
+        return {
+            DuAnId: "@duAnId",
+            GiaiDoanId: stageWidget ? (stageWidget.value() || null) : null,
+            TrangThaiId: statusWidget ? (statusWidget.value() || null) : null,
+            TextSearch: $("#txtSearch_@(viewId)").val() || null,
+            OnlyTreHan: deadlineWidget && deadlineWidget.value() === "true" ? true : null
+        };
+    }
+</script>
+
+<div id="@viewId" class="dt-page" data-duanid="@duAnId">
+    <div class="dt-header">
+        <div class="dt-header-left">
+            <div class="dt-breadcrumb">Dự án / Theo dõi công việc</div>
+            <div class="dt-title" id="dtProjectName_@viewId" style="display:none">Đang tải...</div>
+            <div class="dt-meta" id="dtProjectMeta_@viewId"></div>
+        </div>
+
+        <div class="dt-header-right">
+            <a id="btnReloadDashboard_@viewId" class="dt-icon-btn" title="Tải lại">
+                <i class="fas fa-sync-alt"></i>
+            </a>
+
+            <a class="dt-icon-btn"
+               data-toggle="collapse"
+               href="#@collapseId"
+               role="button"
+               aria-expanded="false"
+               aria-controls="@collapseId"
+               title="Bộ lọc">
+                <i class="fas fa-filter"></i>
+            </a>
+        </div>
+    </div>
+
+    <div id="@collapseId" class="accordion-collapse collapse show">
+        <div class="dt-overview">
+            <div class="dt-overview-main">
+                <div class="dt-card dt-progress-card">
+                    <div class="dt-progress-head">
+                        <div class="dt-card-title">Tiến độ tổng thể dự án</div>
+                        <div class="dt-progress-number" id="dtSummaryProgressText_@viewId">0%</div>
+                    </div>
+
+                    <div class="dt-progress-bar-wrap">
+                        <div class="dt-progress-bar" id="dtSummaryProgressBar_@viewId" style="width:0%;"></div>
+                    </div>
+
+                    <div class="dt-progress-meta" id="dtSummaryMeta_@viewId"></div>
+                </div>
+
+                <div class="dt-kpis" id="dtKpis_@viewId"></div>
+            </div>
+
+            <div class="dt-overview-side">
+                <div class="dt-card">
+                    <div class="dt-card-title">Thông tin dự án</div>
+                    <div class="dt-project-info" id="dtProjectInfo_@viewId"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="dt-card dt-filter-card">
+            <div class="dt-filter-row">
+                <div class="dt-filter-item dt-filter-search">
+                    <label>Tìm kiếm</label>
+                    <input id="txtSearch_@viewId" class="k-textbox" placeholder="Tên công việc, giai đoạn, người thực hiện..." />
+                </div>
+
+                <div class="dt-filter-item">
+                    <label>Giai đoạn</label>
+                    <input id="ddlStage_@viewId" />
+                </div>
+
+                <div class="dt-filter-item">
+                    <label>Trạng thái</label>
+                    <input id="ddlStatus_@viewId" />
+                </div>
+
+                <div class="dt-filter-item">
+                    <label>Hạn</label>
+                    <input id="ddlDeadline_@viewId" />
+                </div>
+
+                <div class="dt-filter-actions">
+                    <button type="button" class="dt-btn dt-btn-primary" id="btnSearch_@viewId">Lọc</button>
+                    <button type="button" class="dt-btn" id="btnClear_@viewId">Xóa lọc</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="dt-card dt-stage-card">
+            <div class="dt-card-title">Tiến độ theo giai đoạn</div>
+            <div class="dt-stage-wrap" id="dtStageWrap_@viewId"></div>
+        </div>
+    </div>
+
+    <div class="dt-card dt-grid-card">
+        <div class="dt-card-title">Danh sách công việc</div>
+
+        @(Html.Kendo().Grid<ProjectTaskVm>()
+                .Name("gridTask_" + viewId)
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Scrollable(scroll => scroll.Height(320))
+                .Columns(columns =>
+                {
+                    columns.Bound("TenCongViec")
+                    .Title("Tên công việc")
+                    .Width(300)
+                    .ClientTemplate(
+                    "<div class='dt-task-name'>#= TenCongViec || '' #</div>" +
+                    "<div class='dt-task-sub'>#= TenCongViecTrongGiaiDoan || '---' #</div>" +
+                    "# if(GhiChu){ #" +
+                    "<div class='dt-task-note'>#= GhiChu #</div>" +
+                    "# } #"
+                    );
+
+                    columns.Bound("TenNguoiThucHien")
+                    .Title("Thực hiện")
+                    .Width(170)
+                    .ClientTemplate(
+                    "<div><b>TH:</b> #= TenNguoiThucHien || '---' #</div>" +
+                    "<div><b>KT:</b> #= TenNguoiKiemTra || '---' #</div>" +
+                    "<div><b>AS:</b> #= TenAssignTo || '---' #</div>"
+                    );
+
+                    columns.Bound("TenTrangThai")
+                    .Title("Trạng thái")
+                    .Width(140)
+                    .ClientTemplate(
+                    "# var cls = getStatusClass(TrangThaiId); #" +
+                    "<span class='dt-status #= cls #'>#= TenTrangThai || '---' #</span>"
+                    );
+
+                    columns.Bound("TenGiaiDoan")
+                    .Title("Giai đoạn")
+                    .Width(150);
+
+                    columns.Bound("DuKienTuNgay")
+                    .Title("Timeline")
+                    .Width(180)
+                    .ClientTemplate(
+                    "<div>#= formatDate(DuKienTuNgay) #</div>" +
+                    "<div class='dt-muted'>→ #= formatDate(DuKienDenNgay) #</div>" +
+                    "<div class='dt-muted'>KH: #= formatNumber(GioCongDuKien) # h</div>"
+                    );
+
+                    columns.Bound("TongTaskCon")
+                    .Title("Task con")
+                    .Width(130)
+                    .ClientTemplate(
+                    "<div>Tổng: <b>#= TongTaskCon #</b></div>" +
+                    "<div class='dt-success'>Xong: #= TaskConHoanThanh #</div>" +
+                    "<div class='dt-warning'>Chưa: #= TaskConChuaHoanThanh #</div>"
+                    );
+
+                    columns.Bound("TyLeHoanThanhTaskCon")
+                    .Title("Tiến độ")
+                    .Width(170)
+                    .ClientTemplate(
+                    "<div class='dt-cell-progress'>" +
+                    "<div class='dt-cell-progress-track'>" +
+                    "<div class='dt-cell-progress-bar' style='width:#= TyLeHoanThanhTaskCon #%;'></div>" +
+                    "</div>" +
+                    "<div class='dt-cell-progress-text'>#= formatNumber(TyLeHoanThanhTaskCon) #%</div>" +
+                    "</div>"
+                    );
+
+                    columns.Bound("IsTreHan")
+                    .Title("Cảnh báo")
+                    .Width(180)
+                    .ClientTemplate(
+                    "# if(IsTreHan){ #" +
+                    "<span class='dt-pill danger'>Trễ hạn</span>" +
+                    "# } #" +
+                    "# if(SoBlocked > 0){ #" +
+                    "<span class='dt-pill warning'>Block #= SoBlocked #</span>" +
+                    "# } #" +
+                    "# if(SoTraLai > 0){ #" +
+                    "<span class='dt-pill gray'>Trả #= SoTraLai #</span>" +
+                    "# } #" +
+                    "# if(SoOT > 0){ #" +
+                    "<span class='dt-pill purple'>OT #= SoOT #</span>" +
+                    "# } #"
+                    );
+                })
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .ClientDetailTemplateId("task-detail-template-" + viewId)
+                .DataSource(ds => ds
+                .Ajax()
+                .Model(m => m.Id(p => p.Id))
+                .Read(read => read.Action("GetTaskList", "QuanLyDuAn").Data("getTaskFilter_" + viewId))
+                .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                )
+                .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("<div class='no-detail-message'>Chưa có công việc nào</div>"))
+                .Excel(excel => excel.FileName("DanhSachCongViec.xlsx").Filterable(true).AllPages(true))
+                )
+    </div>
+</div>
+
+<script id="task-detail-template-@viewId" type="text/x-kendo-template">
+    <div class="dt-detail-box" data-taskid="#= Id #">
+        <div class="dt-detail-left">
+            <div class="dt-detail-card">
+                <div class="dt-detail-title">Thông tin thực hiện</div>
+                <div class="dt-detail-info">
+                    <div><span>Tiến độ</span><b>#= formatNumber(TienDo) #%</b></div>
+                    <div><span>Giờ thực tế</span><b>#= formatNumber(SoGioThucTe) # h</b></div>
+                    <div><span>Giờ test</span><b>#= formatNumber(ThoiGianTest) # h</b></div>
+                    <div><span>Tổng thời gian</span><b>#= formatNumber(TongThoiGianThucHien) # h</b></div>
+                    <div><span>Ngày hoàn thành</span><b>#= formatDate(NgayHoanThanh) #</b></div>
+                    <div><span>Xác nhận</span><b>#= IsXacNhan ? 'Đã xác nhận' : 'Chưa xác nhận' #</b></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="dt-detail-right">
+            <div class="dt-detail-card">
+                <div class="dt-detail-title">Task con</div>
+                <div class="dt-subtask-loading">Đang tải task con...</div>
+                <div class="dt-subtask-list"></div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script>
+    (function () {
+        const rootId = "@viewId";
+        const duAnId = "@duAnId";
+        const collapseId = "@collapseId";
+
+        window["formatDate"] = function (value) {
+            if (!value) return "---";
+            const d = new Date(value);
+            if (isNaN(d.getTime())) return "---";
+            const dd = String(d.getDate()).padStart(2, "0");
+            const mm = String(d.getMonth() + 1).padStart(2, "0");
+            const yyyy = d.getFullYear();
+            const hh = String(d.getHours()).padStart(2, "0");
+            const mi = String(d.getMinutes()).padStart(2, "0");
+            return `${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+        };
+
+        window["formatNumber"] = function (value) {
+            const n = Number(value || 0);
+            return n.toLocaleString("vi-VN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        };
+
+        window["getStatusClass"] = function (statusId) {
+            switch (Number(statusId)) {
+                case 1: return "gray";
+                case 2: return "orange";
+                case 3: return "blue";
+                case 4: return "cyan";
+                case 5: return "purple";
+                case 6: return "green";
+                default: return "gray";
+            }
+        };
+
+        function normalizeItems(res) {
+            if (Array.isArray(res)) return res;
+            if (res && Array.isArray(res.data)) return res.data;
+            if (res && Array.isArray(res.Data)) return res.Data;
+            return [];
+        }
+
+        function getVal(obj, pascal, camel) {
+            if (!obj) return null;
+            if (obj[pascal] !== undefined) return obj[pascal];
+            if (obj[camel] !== undefined) return obj[camel];
+            return null;
+        }
+
+        function initFilters() {
+            $("#ddlStage_" + rootId).kendoDropDownList({
+                optionLabel: "Tất cả giai đoạn",
+                dataTextField: "tenGiaiDoan",
+                dataValueField: "giaiDoanId",
+                dataSource: []
+            });
+
+            $("#ddlStatus_" + rootId).kendoDropDownList({
+                optionLabel: "Tất cả trạng thái",
+                dataTextField: "text",
+                dataValueField: "value",
+                dataSource: [
+                    { text: "Khởi tạo", value: 1 },
+                    { text: "Chờ thực hiện", value: 2 },
+                    { text: "Đã giao", value: 3 },
+                    { text: "Đang thực hiện", value: 4 },
+                    { text: "Đang kiểm tra", value: 5 },
+                    { text: "Hoàn thành", value: 6 }
+                ]
+            });
+
+            $("#ddlDeadline_" + rootId).kendoDropDownList({
+                optionLabel: "Tất cả hạn",
+                dataTextField: "text",
+                dataValueField: "value",
+                dataSource: [
+                    { text: "Trễ hạn", value: "true" }
+                ]
+            });
+        }
+
+        async function loadDashboard() {
+            try {
+                const res = await fetch(`/QuanLyDuAn/GetDashboard?id=${duAnId}`);
+                const rs = await res.json();
+
+                if (!rs.success) {
+                    kendo.alert(rs.message || "Không tải được dữ liệu");
+                    return;
+                }
+
+                const data = rs.data || {};
+                renderProject(data.Project || data.project || {});
+                renderSummary(data.Summary || data.summary || {});
+                renderStages(data.Stages || data.stages || []);
+                bindStageFilter(data.Stages || data.stages || []);
+
+                const grid = $("#gridTask_" + rootId).data("kendoGrid");
+                if (grid) grid.dataSource.read();
+
+                adjustGridHeight();
+            } catch (e) {
+                console.error(e);
+                kendo.alert("Có lỗi khi tải dashboard");
+            }
+        }
+
+        function renderProject(project) {
+            $("#dtProjectName_" + rootId).text(project.TenDuAn || project.tenDuAn || "---");
+            $("#dtProjectMeta_" + rootId).html(`
+                <span><b>Mã:</b> ${project.MaDuAn || project.maDuAn || "---"}</span>
+                <span><b>Chủ đầu tư:</b> ${project.ChuDauTu || project.chuDauTu || "---"}</span>
+                <span><b>Giai đoạn:</b> ${project.TenGiaiDoanDuAn || project.tenGiaiDoanDuAn || "---"}</span>
+                <span><b>Phiên bản:</b> ${project.PhienBan || project.phienBan || "---"}</span>
+            `);
+
+            $("#dtProjectInfo_" + rootId).html(`
+                <div><span>Bắt đầu</span><b>${formatDate(project.NgayBatDau || project.ngayBatDau)}</b></div>
+                <div><span>Bàn giao</span><b>${formatDate(project.NgayBanGiao || project.ngayBanGiao)}</b></div>
+                <div><span>Giá trị HĐ</span><b>${formatNumber(project.GiaTriHD || project.giaTriHD)}</b></div>
+                <div><span>Tổng dự toán</span><b>${formatNumber(project.TongDuToan || project.tongDuToan)}</b></div>
+                <div><span>Chi phí hồ sơ</span><b>${formatNumber(project.ChiPhiHoSo || project.chiPhiHoSo)}</b></div>
+                <div><span>Chi phí triển khai</span><b>${formatNumber(project.ChiPhiTrienKhai || project.chiPhiTrienKhai)}</b></div>
+                <div><span>Chi phí code</span><b>${formatNumber(project.ChiPhiCode || project.chiPhiCode)}</b></div>
+            `);
+        }
+
+        function renderSummary(sum) {
+            const tyle = sum.TyLeHoanThanhTheoWeight ?? sum.tyLeHoanThanhTheoWeight ?? 0;
+            const tongCongViec = sum.TongCongViec ?? sum.tongCongViec ?? 0;
+            const hoanThanh = sum.HoanThanh ?? sum.hoanThanh ?? 0;
+            const tongCongViecChiTiet = sum.TongCongViecChiTiet ?? sum.tongCongViecChiTiet ?? 0;
+            const treHan = sum.TreHan ?? sum.treHan ?? 0;
+            const tongGioCongDuKien = sum.TongGioCongDuKien ?? sum.tongGioCongDuKien ?? 0;
+            const tongGioThucTe = sum.TongGioThucTe ?? sum.tongGioThucTe ?? 0;
+            const soTaskBiBlock = sum.SoTaskBiBlock ?? sum.soTaskBiBlock ?? 0;
+            const soTaskOT = sum.SoTaskOT ?? sum.soTaskOT ?? 0;
+            const chuaHoanThanh = sum.ChuaHoanThanh ?? sum.chuaHoanThanh ?? 0;
+
+            $("#dtSummaryProgressText_" + rootId).text(`${formatNumber(tyle)}%`);
+            $("#dtSummaryProgressBar_" + rootId).css("width", `${tyle}%`);
+
+            $("#dtSummaryMeta_" + rootId).html(`
+                <span>Hoàn thành: <b>${hoanThanh} / ${tongCongViec}</b></span>
+                <span>Task con: <b>${tongCongViecChiTiet}</b></span>
+                <span>Trễ hạn: <b class="text-danger">${treHan}</b></span>
+            `);
+
+            $("#dtKpis_" + rootId).html(`
+                <div class="dt-kpi-card"><div class="dt-kpi-label">Tổng công việc</div><div class="dt-kpi-value">${tongCongViec}</div></div>
+                <div class="dt-kpi-card success"><div class="dt-kpi-label">Hoàn thành</div><div class="dt-kpi-value">${hoanThanh}</div></div>
+                <div class="dt-kpi-card warning"><div class="dt-kpi-label">Chưa hoàn thành</div><div class="dt-kpi-value">${chuaHoanThanh}</div></div>
+                <div class="dt-kpi-card danger"><div class="dt-kpi-label">Trễ hạn</div><div class="dt-kpi-value">${treHan}</div></div>
+                <div class="dt-kpi-card info"><div class="dt-kpi-label">Giờ dự kiến</div><div class="dt-kpi-value">${formatNumber(tongGioCongDuKien)}</div></div>
+                <div class="dt-kpi-card violet"><div class="dt-kpi-label">Giờ thực tế</div><div class="dt-kpi-value">${formatNumber(tongGioThucTe)}</div></div>
+                <div class="dt-kpi-card dark"><div class="dt-kpi-label">Task block</div><div class="dt-kpi-value">${soTaskBiBlock}</div></div>
+                <div class="dt-kpi-card orange"><div class="dt-kpi-label">Task OT</div><div class="dt-kpi-value">${soTaskOT}</div></div>
+            `);
+        }
+
+        function renderStages(stages) {
+            const html = (stages || []).map(st => {
+                const total = Number(st.TongCongViec ?? st.tongCongViec ?? 0);
+                const done = Number(st.HoanThanh ?? st.hoanThanh ?? 0);
+                const percent = total === 0 ? 0 : ((done * 100) / total).toFixed(2);
+
+                return `
+                    <div class="dt-stage-mini">
+                        <div class="dt-stage-head">
+                            <div class="dt-stage-name">${st.TenGiaiDoan || st.tenGiaiDoan || "---"}</div>
+                            <div class="dt-stage-count">${done}/${total}</div>
+                        </div>
+                        <div class="dt-stage-progress">
+                            <div class="dt-stage-progress-bar" style="width:${percent}%"></div>
+                        </div>
+                        <div class="dt-stage-foot">
+                            <span>TB: ${formatNumber(st.TienDoTrungBinh ?? st.tienDoTrungBinh ?? 0)}%</span>
+                            <span class="text-danger">Trễ: ${st.TreHan ?? st.treHan ?? 0}</span>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            $("#dtStageWrap_" + rootId).html(html);
+        }
+
+        function bindStageFilter(stages) {
+            const ddl = $("#ddlStage_" + rootId).data("kendoDropDownList");
+            if (!ddl) return;
+
+            const normalized = (stages || []).map(x => ({
+                giaiDoanId: x.GiaiDoanId ?? x.giaiDoanId,
+                tenGiaiDoan: x.TenGiaiDoan ?? x.tenGiaiDoan
+            }));
+
+            ddl.setDataSource(new kendo.data.DataSource({ data: normalized }));
+            ddl.select(0);
+        }
+
+        function reloadGrid() {
+            const grid = $("#gridTask_" + rootId).data("kendoGrid");
+            if (!grid) return;
+            grid.dataSource.page(1);
+        }
+
+        function adjustGridHeight() {
+            const grid = $("#gridTask_" + rootId).data("kendoGrid");
+            if (!grid) return;
+
+            setTimeout(function () {
+                const page = $("#" + rootId);
+                if (!page.length) return;
+
+                const winH = $(window).height();
+                const pageTop = page.offset()?.top || 0;
+                const headerH = page.find(".dt-header").outerHeight(true) || 0;
+                const collapseH = $("#" + collapseId + ".show").outerHeight(true) || 0;
+                const spaceBottom = 16;
+                const extra = 76;
+
+                let availableHeight = winH - pageTop - headerH - collapseH - spaceBottom - extra;
+                if (availableHeight < 280) availableHeight = 280;
+
+                const wrapper = grid.wrapper;
+                const gridHeaderHeight = wrapper.find(".k-grid-header").outerHeight() || 0;
+                const pagerHeight = wrapper.find(".k-pager-wrap").outerHeight() || 0;
+                const toolbarHeight = wrapper.find(".k-grid-toolbar").outerHeight() || 0;
+
+                let contentHeight = availableHeight - gridHeaderHeight - pagerHeight - toolbarHeight;
+                if (contentHeight < 413) contentHeight = 413;
+
+                wrapper.height(availableHeight);
+                wrapper.find(".k-grid-content").css({
+                    height: contentHeight + "px",
+                    overflowY: "auto"
+                });
+
+                grid.resize();
+            }, 150);
+        }
+
+        function renderTaskDetails(listBox, items) {
+            if (!items || items.length === 0) {
+                listBox.html("<div class='dt-empty'>Chưa có task con</div>");
+                adjustGridHeight();
+                return;
+            }
+
+            let html = "";
+
+            for (const d of items) {
+                const item = {
+                    TrangThaiId: getVal(d, "TrangThaiId", "trangThaiId"),
+                    TenCongViecCon: getVal(d, "TenCongViecCon", "tenCongViecCon"),
+                    TenTrangThai: getVal(d, "TenTrangThai", "tenTrangThai"),
+                    SoGioCong: getVal(d, "SoGioCong", "soGioCong"),
+                    Weight: getVal(d, "Weight", "weight"),
+                    Priority: getVal(d, "Priority", "priority"),
+                    ReturnCount: getVal(d, "ReturnCount", "returnCount"),
+                    BlockedFlag: getVal(d, "BlockedFlag", "blockedFlag"),
+                    IsOT: getVal(d, "IsOT", "isOT"),
+                    LyDoOT: getVal(d, "LyDoOT", "lyDoOT")
+                };
+
+                const subClass = getStatusClass(item.TrangThaiId);
+
+                html += `
+                    <div class="dt-subtask-item">
+                        <div class="dt-subtask-top">
+                            <div class="dt-subtask-name">${item.TenCongViecCon || "---"}</div>
+                            <span class="dt-status ${subClass}">${item.TenTrangThai || "---"}</span>
+                        </div>
+                        <div class="dt-subtask-meta">
+                            <span>Giờ công: <b>${formatNumber(item.SoGioCong)}</b></span>
+                            <span>Weight: <b>${formatNumber(item.Weight)}</b></span>
+                            <span>Priority: <b>${item.Priority ?? 0}</b></span>
+                            <span>Return: <b>${item.ReturnCount ?? 0}</b></span>
+                            <span>Blocked: <b>${item.BlockedFlag ? "Có" : "Không"}</b></span>
+                            <span>OT: <b>${item.IsOT ? "Có" : "Không"}</b></span>
+                        </div>
+                        ${item.LyDoOT ? `<div class="dt-subtask-note">Lý do OT: ${item.LyDoOT}</div>` : ""}
+                    </div>
+                `;
+            }
+
+            listBox.html(html);
+            adjustGridHeight();
+        }
+
+        $(document).ready(function () {
+            initFilters();
+
+            const grid = $("#gridTask_" + rootId).data("kendoGrid");
+            if (!grid) return;
+
+            grid.bind("dataBound", function () {
+                adjustGridHeight();
+            });
+
+            grid.bind("detailExpand", function () {
+                adjustGridHeight();
+            });
+
+            grid.bind("detailCollapse", function () {
+                adjustGridHeight();
+            });
+
+            grid.bind("detailInit", function (e) {
+                const taskId = e.data.Id || e.data.id;
+                const detailBox = e.detailRow.find(".dt-detail-box");
+                const listBox = detailBox.find(".dt-subtask-list");
+                const loading = detailBox.find(".dt-subtask-loading");
+
+                $.get(`/QuanLyDuAn/GetTaskDetail`, { DuAnId: duAnId, CongViecId: taskId })
+                    .done(function (res) {
+                        loading.hide();
+                        const items = normalizeItems(res);
+                        renderTaskDetails(listBox, items);
+                    })
+                    .fail(function (xhr) {
+                        console.error("GetTaskDetail fail:", xhr);
+                        loading.hide();
+                        listBox.html("<div class='dt-empty'>Không tải được task con</div>");
+                        adjustGridHeight();
+                    });
+            });
+
+            $("#btnSearch_" + rootId).on("click", function () {
+                reloadGrid();
+            });
+
+            $("#btnClear_" + rootId).on("click", function () {
+                $("#txtSearch_" + rootId).val("");
+                $("#ddlStage_" + rootId).data("kendoDropDownList").select(0);
+                $("#ddlStatus_" + rootId).data("kendoDropDownList").select(0);
+                $("#ddlDeadline_" + rootId).data("kendoDropDownList").select(0);
+                reloadGrid();
+            });
+
+            $("#txtSearch_" + rootId).on("keypress", function (e) {
+                if (e.which === 13) reloadGrid();
+            });
+
+            $("#btnReloadDashboard_" + rootId).on("click", function () {
+                loadDashboard();
+            });
+
+            $("#" + collapseId).on("shown.bs.collapse hidden.bs.collapse", function () {
+                adjustGridHeight();
+            });
+
+            $(window).on("resize." + rootId, function () {
+                adjustGridHeight();
+            });
+
+            loadDashboard();
+                moveProjectTitleToKendoWindow("#" + rootId);
+
+        });
+    })();
+
+    function moveProjectTitleToKendoWindow(rootSelector) {
+        const $root = $(rootSelector);
+        if (!$root.length) return;
+
+        function getProjectTitleElement() {
+            return $root.find(".dt-title, .pa-title").first();
+        }
+
+        function getKendoWindowTitlebar() {
+            const $windowContent = $root.closest(".k-window-content");
+            if (!$windowContent.length) return $();
+
+            const $window = $windowContent.closest(".k-window");
+            if (!$window.length) return $();
+
+            return $window.find(".k-window-titlebar").first();
+        }
+
+        function ensureCustomTitleNode($titlebar) {
+            let $customTitle = $titlebar.find(".js-project-window-title");
+
+            if (!$customTitle.length) {
+                const $defaultTitle = $titlebar.find(".k-window-title").first();
+
+                $customTitle = $("<span class='k-window-title js-project-window-title'></span>");
+
+                if ($defaultTitle.length) {
+                    $defaultTitle.replaceWith($customTitle);
+                } else {
+                    $titlebar.prepend($customTitle);
+                }
+            }
+
+            return $customTitle;
+        }
+
+        function syncTitle() {
+            const $sourceTitle = getProjectTitleElement();
+            const $titlebar = getKendoWindowTitlebar();
+
+            if (!$sourceTitle.length || !$titlebar.length) return;
+
+            const titleText = $.trim($sourceTitle.text()) || "Chi tiết dự án";
+            const $customTitle = ensureCustomTitleNode($titlebar);
+
+            $customTitle.text(titleText);
+            $sourceTitle.addClass("is-window-title-moved");
+        }
+
+        syncTitle();
+
+        const titleEl = getProjectTitleElement().get(0);
+        if (!titleEl) return;
+
+        const observer = new MutationObserver(function () {
+            syncTitle();
+        });
+
+        observer.observe(titleEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        $root.data("projectTitleObserver", observer);
+    }
+</script>
+<style>
+    :root {
+        --dt-bg: var(--bg-color);
+        --dt-panel: #f9f9f9;
+        --dt-line: #e5e7eb;
+        --dt-text: var(--text-color);
+        --dt-muted: #6b7280;
+        --dt-primary: var(--color-primary);
+        --dt-green: #16a34a;
+        --dt-orange: #ea580c;
+        --dt-red: #dc2626;
+        --dt-blue: #2563eb;
+        --dt-cyan: #0891b2;
+        --dt-purple: #7c3aed;
+        --dt-shadow: var(--shadow-soft);
+        --dt-radius: 14px;
+    }
+
+    .dt-page {
+        padding: 19px;
+        background: var(--dt-bg);
+        color: var(--dt-text);
+        height: calc(100vh - 31px);
+        overflow-y: auto;
+        overflow-x: hidden;
+        box-sizing: border-box;
+    }
+
+    .dt-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 15px;
+        margin-bottom: 15px;
+    }
+
+    .dt-header-right {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+    }
+
+    .dt-breadcrumb {
+        font-size: 11px;
+        color: var(--dt-muted);
+        margin-bottom: 4px;
+    }
+
+    .dt-title {
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 1.15;
+    }
+
+    .dt-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-top: 8px;
+        color: var(--dt-muted);
+        font-size: 13px;
+    }
+
+    .dt-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid var(--dt-line);
+        background: var(--bg-card, #fff);
+        color: var(--dt-text);
+        cursor: pointer;
+        text-decoration: none;
+    }
+
+    .dt-card,
+    .dt-kpi-card,
+    .dt-stage-mini {
+        background: var(--dt-panel);
+        border: 1px solid var(--dt-line);
+        border-radius: var(--dt-radius);
+        box-shadow: var(--dt-shadow);
+    }
+    .dt-kpi-card
+    {
+        min-height: 68px;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+    }
+    .dt-card {
+        padding: 15px;
+    }
+
+    .dt-card-title {
+        font-size: 15px;
+        font-weight: 800;
+        margin-bottom: 11px;
+    }
+
+    .dt-overview {
+        display: grid;
+        grid-template-columns: minmax(0,1fr) 320px;
+        gap: 15px;
+        margin-bottom: 15px;
+    }
+
+    .dt-progress-card {
+        margin-bottom: 15px;
+    }
+
+    .dt-progress-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 11px;
+    }
+
+    .dt-progress-number {
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--dt-primary);
+    }
+
+    .dt-progress-bar-wrap {
+        height: 10px;
+        background: #e9edf5;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    .dt-progress-bar {
+        height: 100%;
+        background: linear-gradient(90deg, var(--dt-primary), #1fb6ff);
+    }
+
+    .dt-progress-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 19.4px;
+        margin-top: 10px;
+        font-size: 13px;
+        color: var(--dt-muted);
+    }
+
+    .dt-kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(140px, 1fr));
+        gap: 11px;
+    }
+
+    .dt-kpi-card {
+        padding: 14px;
+    }
+
+    .dt-kpi-label {
+        font-size: 11px;
+        color: var(--dt-muted);
+        margin-bottom: 8px;
+    }
+
+    .dt-kpi-value {
+        font-size: 26px;
+        font-weight: 800;
+        line-height: 1;
+    }
+
+    .dt-kpi-card.success .dt-kpi-value {
+        color: var(--dt-green);
+    }
+
+    .dt-kpi-card.warning .dt-kpi-value {
+        color: var(--color-warning-text, #ca8a04);
+    }
+
+    .dt-kpi-card.danger .dt-kpi-value {
+        color: var(--dt-red);
+    }
+
+    .dt-kpi-card.info .dt-kpi-value {
+        color: var(--dt-blue);
+    }
+
+    .dt-kpi-card.violet .dt-kpi-value {
+        color: var(--dt-purple);
+    }
+
+    .dt-kpi-card.dark .dt-kpi-value {
+        color: #111827;
+    }
+
+    .dt-kpi-card.orange .dt-kpi-value {
+        color: var(--dt-orange);
+    }
+
+    .dt-project-info {
+        display: grid;
+        gap: 10px;
+    }
+
+        .dt-project-info div {
+            display: flex;
+            justify-content: space-between;
+            gap: 11px;
+            font-size: 13px;
+            padding-bottom: 8px;
+            border-bottom: 1px dashed var(--border-color, #edf2f7);
+        }
+
+        .dt-project-info span {
+            color: var(--dt-muted);
+        }
+
+    .dt-filter-card,
+    .dt-stage-card,
+    .dt-grid-card {
+        margin-bottom: 15px;
+    }
+
+    .dt-filter-row {
+        display: grid;
+        grid-template-columns: minmax(260px, 1fr) 220px 220px 180px auto;
+        gap: 11px;
+        align-items: end;
+    }
+
+    .dt-filter-item label {
+        display: block;
+        font-size: 11px;
+        font-weight: 700;
+        margin-bottom: 6px;
+        color: var(--dt-muted);
+    }
+
+    .dt-filter-actions {
+        display: flex;
+        gap: 10px;
+        align-items: end;
+    }
+
+    .dt-btn {
+        height: 40px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--dt-line);
+        background: var(--bg-card, #fff);
+        cursor: pointer;
+        font-weight: 700;
+    }
+
+    .dt-btn-primary {
+        background: var(--dt-primary);
+        color: #fff;
+        border-color: var(--dt-primary);
+    }
+
+    .dt-stage-wrap {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 11px;
+    }
+
+    .dt-stage-mini {
+        padding: 11px;
+    }
+
+    .dt-stage-head,
+    .dt-stage-foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .dt-stage-name {
+        font-weight: 700;
+    }
+
+    .dt-stage-progress {
+        margin: 10px 0 8px;
+        height: 8px;
+        background: #e9edf5;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    .dt-stage-progress-bar {
+        height: 100%;
+        background: linear-gradient(90deg, var(--dt-primary), #1fb6ff);
+    }
+
+    .dt-stage-foot {
+        font-size: 11px;
+        color: var(--dt-muted);
+    }
+
+    .dt-task-name {
+        font-size: 14px;
+        font-weight: 800;
+        margin-bottom: 4px;
+    }
+
+    .dt-task-sub,
+    .dt-task-note,
+    .dt-muted {
+        color: var(--dt-muted);
+        font-size: 11px;
+    }
+
+    .dt-status {
+        display: inline-flex;
+        min-height: 28px;
+        align-items: center;
+        justify-content: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        white-space: nowrap;
+    }
+
+        .dt-status.gray {
+            background: var(--bg-body, #f3f4f6);
+            color: var(--text-main, #374151);
+        }
+
+        .dt-status.orange {
+            background: var(--warning-bg, #ffedd5);
+            color: #c2410c;
+        }
+
+        .dt-status.blue {
+            background: var(--primary-light, #dbeafe);
+            color: var(--primary-color, #1d4ed8);
+        }
+
+        .dt-status.cyan {
+            background: #cffafe;
+            color: #0f766e;
+        }
+
+        .dt-status.purple {
+            background: #ede9fe;
+            color: #6d28d9;
+        }
+
+        .dt-status.green {
+            background: var(--success-bg, #dcfce7);
+            color: var(--color-success-text, #15803d);
+        }
+
+    .dt-pill {
+        display: inline-block;
+        margin: 2px 4px 2px 0;
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+    }
+
+        .dt-pill.danger {
+            background: #fee2e2;
+            color: var(--color-danger-text, #b91c1c);
+        }
+
+        .dt-pill.warning {
+            background: var(--warning-bg, #ffedd5);
+            color: #c2410c;
+        }
+
+        .dt-pill.gray {
+            background: var(--bg-body, #f3f4f6);
+            color: var(--color-label, #4b5563);
+        }
+
+        .dt-pill.purple {
+            background: #f3e8ff;
+            color: #7e22ce;
+        }
+
+    .dt-success {
+        color: var(--dt-green);
+        font-size: 11px;
+    }
+
+    .dt-warning {
+        color: var(--dt-orange);
+        font-size: 11px;
+    }
+
+    .dt-cell-progress-track {
+        width: 100%;
+        height: 8px;
+        background: #e9edf5;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 6px;
+    }
+
+    .dt-cell-progress-bar {
+        height: 100%;
+        background: linear-gradient(90deg, var(--dt-primary), #1fb6ff);
+    }
+
+    .dt-cell-progress-text {
+        font-size: 11px;
+        color: var(--dt-muted);
+        font-weight: 700;
+    }
+
+    .dt-detail-box {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        gap: 14px;
+        padding: 8px 0;
+    }
+
+    .dt-detail-card {
+        background: var(--bg-card, #fff);
+        border: 1px solid var(--dt-line);
+        border-radius: 11px;
+        padding: 14px;
+    }
+
+    .dt-detail-title {
+        font-size: 15px;
+        font-weight: 800;
+        margin-bottom: 11px;
+    }
+
+    .dt-detail-info {
+        display: grid;
+        gap: 8px;
+    }
+
+        .dt-detail-info div {
+            display: flex;
+            justify-content: space-between;
+            gap: 11px;
+            padding-bottom: 6px;
+            border-bottom: 1px dashed var(--border-color, #eef2f7);
+        }
+
+        .dt-detail-info span {
+            color: var(--dt-muted);
+        }
+
+    .dt-subtask-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .dt-subtask-item {
+        border: 1px solid var(--border-color, #edf2f7);
+        border-radius: 11px;
+        padding: 11px;
+        background: #fafcff;
+    }
+
+    .dt-subtask-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+
+    .dt-subtask-name {
+        font-weight: 700;
+    }
+
+    .dt-subtask-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 15px;
+        color: var(--dt-muted);
+        font-size: 11px;
+    }
+
+    .dt-subtask-note {
+        margin-top: 6px;
+        color: var(--dt-orange);
+        font-size: 11px;
+    }
+
+    .dt-empty,
+    .dt-subtask-loading {
+        color: var(--dt-muted);
+        font-style: italic;
+    }
+
+    .text-danger {
+        color: var(--dt-red);
+    }
+
+    .dt-grid-card .k-grid {
+        border-radius: 11px;
+        overflow: hidden;
+    }
+
+    .dt-grid-card .k-grid-content {
+        min-height: 153px;
+    }
+
+    @@media (max-width: 1280px) {
+        .dt-overview {
+            grid-template-columns: 1fr;
+        }
+
+        .dt-kpis {
+            grid-template-columns: repeat(2, minmax(140px, 1fr));
+        }
+
+        .dt-filter-row {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .dt-filter-actions {
+            grid-column: 1 / -1;
+        }
+
+        .dt-detail-box {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .dt-page {
+            padding: 10px;
+            height: calc(100vh - 10px);
+        }
+
+        .dt-header {
+            flex-direction: column;
+        }
+
+        .dt-title {
+            font-size: 22px;
+        }
+
+        .dt-kpis {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .dt-filter-row {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>

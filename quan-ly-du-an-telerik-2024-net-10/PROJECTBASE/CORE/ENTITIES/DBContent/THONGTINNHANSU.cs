@@ -1,0 +1,179 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace ENTITIES.DBContent;
+
+public partial class THONGTINNHANSU
+{
+    public Guid Id { get; set; }
+
+    public string? MaNhanSu { get; set; }
+
+    public string? HoTen { get; set; }
+
+    public DateTime? NgaySinh { get; set; }
+
+    public int? GioiTinhId { get; set; }
+
+    public Guid? DonViId { get; set; }
+
+    public Guid? PhongBanId { get; set; }
+
+    public string? CCCD { get; set; }
+
+    public DateTime? NgayCap { get; set; }
+
+    public string? NoiCap { get; set; }
+
+    public int? QuocTichId { get; set; }
+
+    public Guid? DanTocId { get; set; }
+
+    public Guid? TonGiaoId { get; set; }
+
+    public string? MaSoThueCaNhan { get; set; }
+
+    public string? ThuongTru { get; set; }
+
+    public string? SoDienThoai { get; set; }
+
+    public string? Email { get; set; }
+
+    /// <summary>
+    /// 1: Tiến sĩ 2: Thạc sĩ 3: Đại học 4: Cao đẳng 5: Trung cấp
+    /// </summary>
+    public int? TrinhDoHocVanId { get; set; }
+
+    public DateTime? NgayVaoCty { get; set; }
+
+    public DateTime? NgayKyHopDong { get; set; }
+
+    public double? MucLuong { get; set; }
+
+    public double? BacLuong { get; set; }
+
+    /// <summary>
+    /// 1: Thử việc 2: Xác định thời hạn 3: Không xác định thời hạn
+    /// </summary>
+    public int? LoaiHopDongId { get; set; }
+
+    public DateTime? NgayKetThucHopDong { get; set; }
+
+    public Guid? ChucVuId { get; set; }
+
+    /// <summary>
+    /// 1: Chuyển khoản 2: Tiền mặt
+    /// </summary>
+    public int? HinhThucTraLuong { get; set; }
+
+    public string? SoTaiKhoan { get; set; }
+
+    public string? NganHang { get; set; }
+
+    public string? ChiNhanh { get; set; }
+
+    public string? HinhAnh { get; set; }
+
+    public DateTime NgayTao { get; set; }
+
+    public string NguoiTao { get; set; } = null!;
+
+    public DateTime? NgaySua { get; set; }
+
+    public string? NguoiSua { get; set; }
+
+    public DateTime? NgayXoa { get; set; }
+
+    public string? NguoiXoa { get; set; }
+
+    public bool IsActived { get; set; }
+
+    public bool IsDeleted { get; set; }
+
+    public decimal? HeSoLuong { get; set; }
+
+    /// <summary>
+    /// 1: Nhân viên chính thức; 2: Nhân viên khoán
+    /// </summary>
+    public int? LoaiNhanVienId { get; set; }
+
+    public Guid? NgachLuongId { get; set; }
+
+    public Guid? BacLuongId { get; set; }
+
+    public int? ThuTu { get; set; }
+
+    public Guid? PhuCapId { get; set; }
+
+    public bool? IsChamCong { get; set; }
+
+    public string? TenGoiKhac { get; set; }
+
+    public string? NoiSinh { get; set; }
+
+    public string? NoiDangKyKhaiSinh { get; set; }
+
+    public string? QueQuan { get; set; }
+
+    public string? NguyenQuan { get; set; }
+
+    public string? NoiTamTru { get; set; }
+
+    public string? NoiOHienTai { get; set; }
+
+    public int? TinhTrangHonNhan { get; set; }
+
+    public string? ChuTaiKhoan { get; set; }
+
+    public bool? IsDangVien { get; set; }
+
+    public string? MaSoBHXH { get; set; }
+
+    public DateTime? NgayCapSoBHXH { get; set; }
+
+    public Guid? ChucDanhId { get; set; }
+
+    public string? CongViecChinhDuocGiao { get; set; }
+
+    public string? SoTruongCongTac { get; set; }
+
+    public string? BacTho { get; set; }
+
+    public int? TrinhDoChuyenMonId { get; set; }
+
+    public string? TrinhDoChuyenMonKhac { get; set; }
+
+    public string? ChuyenMonNghiepVu { get; set; }
+
+    public string? LyLuanChinhTri { get; set; }
+
+    public string? NgoaiNgu { get; set; }
+
+    public string? TinHoc { get; set; }
+
+    public int? QuanLyNhaNuocId { get; set; }
+
+    public string? NgayThamGiaTCCTXH { get; set; }
+
+    public DateTime? NgayNhapNgu { get; set; }
+
+    public DateTime? NgayXuatNgu { get; set; }
+
+    public string? ToChucXaHoiKhac { get; set; }
+
+    public string? ThuongBinhLoai { get; set; }
+
+    public string? GiaDinhLietSi { get; set; }
+
+    public string? GiaDinhCoCong { get; set; }
+
+    public string? TinhTrangSucKhoe { get; set; }
+
+    public string? ChieuCao { get; set; }
+
+    public double? CanNang { get; set; }
+
+    public string? NhomMau { get; set; }
+
+    public virtual ICollection<NHANSU_KYNANG> NHANSU_KYNANGs { get; set; } = new List<NHANSU_KYNANG>();
+}

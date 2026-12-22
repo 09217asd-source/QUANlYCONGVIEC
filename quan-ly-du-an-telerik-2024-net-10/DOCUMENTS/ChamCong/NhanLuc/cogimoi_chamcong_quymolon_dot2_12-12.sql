@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: Chấm công dự án quy mô lớn (Đợt 2). Ghi chú DOCUMENTS/ClaudeMemory/nhanluc-chamcong-dot2-1212.md
+-- Chạy DEV ✓ 12/12. PROD ✓ 12/12 (chủ dự án «Chạy PROD»).
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Chấm công – Sản lượng dự án',
+  @NoiDung=N'**Chấm công dự án hàng nghìn người — theo tổ**: màn Chấm công sản lượng có thêm tab **«Theo tổ»** — hôm nay mỗi tổ có mặt / vắng / chưa điểm danh / đã có công, giờ, sản lượng, tiền tạm tính và theo công việc; bấm một tổ là **điểm danh cả tổ**: «✓ Cả tổ có mặt», **«Như hôm qua»** (lấy trạng thái lần điểm danh gần nhất), chỉ bấm người vắng / ½ ngày / phép rồi **Lưu một lần**. Tab **«Cần xử lý (n)»** gom một hàng đợi: tự khai chờ duyệt, đăng ký QR, đề xuất, sai sót, thiếu CCCD / SĐT — lọc theo loại / tổ, chọn cả tổ rồi duyệt một lần. Mở lưới / Bảng công **nhanh hơn**: không tính lại thành tiền cả tháng mỗi lần mở khi số liệu không đổi — [/ChamCongNhanSuDuAn](/ChamCongNhanSuDuAn)',
+  @Nguoi='claude:nhanluc-quymolon';

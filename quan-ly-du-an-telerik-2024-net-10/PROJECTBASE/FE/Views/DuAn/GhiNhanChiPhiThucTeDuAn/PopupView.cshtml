@@ -1,0 +1,747 @@
+﻿@using MODELS.COMMON
+@model MODELS.DUAN.GHINHANCHIPHITHUCTEDUAN.Requests.PostGhiNhanChiPhiThucTeDuAnRequest
+
+@{
+    // Quyền cập nhật: controller (ShowViewPopup) gán ViewBag.IsCapNhat = quyền cập nhật của người dùng.
+    var coQuyenCapNhat = ViewBag.IsCapNhat != null && (bool)ViewBag.IsCapNhat;
+    var vi = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+}
+@* =====================================================================
+   POPUP XEM GHI NHẬN CHI PHÍ THỰC TẾ DỰ ÁN (chỉ xem)
+   - Chỉ lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-popup="tall", data-popup-header, data-kpi, data-panel, data-text). Không <style>, không lớp tự định nghĩa.
+   - Mọi ô nhập ở chế độ xem (khóa). Bấm một khoản chi để xem chi tiết + chứng từ.
+   - Nút "Chỉnh sửa" chỉ hiện khi có quyền cập nhật (ViewBag.IsCapNhat) → đóng popup xem, mở popup cập nhật.
+   ===================================================================== *@
+
+<script>
+    // Loại khoản chi (chỉ hiển thị): nút đang chọn tô màu chính + icon chấm tròn đặc
+    $(document).off('change.gnXemLoai', 'input[name="LoaiKhoanChi"]').on('change.gnXemLoai', 'input[name="LoaiKhoanChi"]', function () {
+        $('[data-loai-option]').each(function () {
+            var on = $(this).find('input').is(':checked');
+            $(this).toggleClass('active btn-primary', on).toggleClass('btn-outline-primary', !on)
+                .find('i').attr('class', (on ? 'fas fa-dot-circle' : 'far fa-circle') + ' mr-2');
+        });
+        onLoaiKhoanChiChange();
+    });
+
+    // Chế độ xem: khoản phát sinh không có dòng kế hoạch / nhóm việc → ẩn hai ô này
+    function onLoaiKhoanChiChange() {
+        var phatSinh = $('input[name="LoaiKhoanChi"]:checked').val() == "2";
+        $("#divDongKeHoach, #divNhomViec").toggleClass("d-none", phatSinh);
+        $("#divNoiDungChi").toggleClass("col-md-6 col-xl-3", !phatSinh).toggleClass("col-md-12 col-xl-9", phatSinh);
+    }
+
+    // Chỉnh sửa (khi có quyền): đóng popup xem rồi mở popup cập nhật của cùng kế hoạch
+    function chuyenSangChinhSua() {
+        var id = '@Model.Id';
+        hideModal();
+        setTimeout(function () {
+            if (typeof suaThongTinNew === "function") suaThongTinNew(id);
+            else showModal('@Url.Action("ShowUpdatePopup", "GhiNhanChiPhiThucTeDuAn")' + "?id=" + id, "ls");
+        }, 250);
+    }
+
+    function DongKeHoachFilter(){
+        return {
+            KeHoachId: '@Model.Id',
+        };
+    }
+
+    function tinhThanhTienThucTe() {
+        /* Code cũ:
+        var khoiLuong = $("#KhoiLuongDat").data("kendoNumericTextBox")?.value() || 0;
+        var donGia = $("#DonGiaChi").data("kendoNumericTextBox")?.value() || 0;
+        var thanhTien = khoiLuong * donGia;
+        */
+        var soLuong = $("#SoLuong").data("kendoNumericTextBox")?.value() || 0;
+        var thoiGian = $("#ThoiGian").data("kendoNumericTextBox")?.value() || 0;
+        var donGia = $("#DonGiaChi").data("kendoNumericTextBox")?.value() || 0;
+
+        var thanhTien = soLuong * donGia * thoiGian;
+
+        $("#ThanhTienThucTe").data("kendoNumericTextBox").value(thanhTien);
+    }
+
+    function getThongTinDongKeHoach_Change()
+    {
+        var dongKeHoachId = $("#DongKeHoachId").data("kendoDropDownList").value();
+        showLoading(true);
+        $.ajax({
+            url: '@Url.Action("GetDongKeHoachById", "GhiNhanChiPhiThucTeDuAn")',
+            type: 'POST',
+            data: {
+                Id: dongKeHoachId
+            },
+            success: function (res) {
+                if (res.IsSuccess) {
+                    $("#NhomViecId").data("kendoDropDownList").value(res.Data.NhomViecId);
+                    $("#NoiDungChi").val(res.Data.NoiDungChi);
+                    $("#DVT").val(res.Data.DVT || "");
+                    if ($("#SoLuong").data("kendoNumericTextBox")) {
+                        $("#SoLuong").data("kendoNumericTextBox").value(res.Data.SoLuong);
+                    }
+                    if ($("#ThoiGian").data("kendoNumericTextBox")) {
+                        $("#ThoiGian").data("kendoNumericTextBox").value(res.Data.ThoiGian);
+                    }
+                    if ($("#DonGiaChi").data("kendoNumericTextBox")) {
+                        $("#DonGiaChi").data("kendoNumericTextBox").value(res.Data.DonGia);
+                    }
+                    tinhThanhTienThucTe();
+                } else {
+                    showErrorNotify(res.Message);
+                }
+            },
+            error: function () {
+                showErrorNotify(errorMessage);
+            },
+            complete: function () {
+                showLoading(false);
+            }
+        });
+    }
+    //Các hàm của grid
+
+    function resetDetailForm() {
+        var ddlDongKeHoach = $("#DongKeHoachId").data("kendoDropDownList");
+        if (ddlDongKeHoach) ddlDongKeHoach.value("");
+
+        var ddlNhom = $("#NhomViecId").data("kendoDropDownList");
+        if (ddlNhom) ddlNhom.value("");
+
+        $("#NoiDungChi").val("");
+        $("#KhoanChi_Id").val('@Guid.Empty');
+
+        $("#NgayChi").data("kendoDatePicker").value('@DateTime.Now');
+
+        /* Code cũ:
+        var nsBox = $("#SoNhanSu").data("kendoNumericTextBox");
+        if (nsBox) nsBox.value(null);
+
+        var klBox = $("#KhoiLuongDat").data("kendoNumericTextBox");
+        if (klBox) klBox.value(null);
+        */
+
+        $("#DVT").val("");
+        var slBox = $("#SoLuong").data("kendoNumericTextBox");
+        if (slBox) slBox.value(null);
+
+        var tgBox = $("#ThoiGian").data("kendoNumericTextBox");
+        if (tgBox) tgBox.value(null);
+
+        var dgBox = $("#DonGiaChi").data("kendoNumericTextBox");
+        if (dgBox) dgBox.value(null);
+
+        var ttBox = $("#ThanhTienThucTe").data("kendoNumericTextBox");
+        if (ttBox) ttBox.value(null);
+
+        $("#GhiChu").val("");
+
+        var ddlTrangThai = $("#TrangThaiId").data("kendoDropDownList");
+        if (ddlTrangThai) ddlTrangThai.value("0");
+
+        // Reset trạng thái file cho dòng mới
+        $("#FolderUpload").val("");
+        $("#KhoanChi_TepDinhKemIDs").val("[]");
+        $("#IsTepDinhKem").val("false");
+
+        $("#ListTepDinhKem").val("[]");
+
+        var gridTepDinhKem = $("#gridDinhKemBase").data("kendoGrid");
+
+        if (gridTepDinhKem) {
+            gridTepDinhKem.dataSource.data([]);
+        }
+
+        var upload = $("#uploadFileBase").data("kendoUpload");
+
+        if (upload) {
+            upload.clearAllFiles();
+        }
+
+        $('input[name="LoaiKhoanChi"][value="1"]').prop('checked', true).trigger('change');
+    }
+
+    function editDetailRow(button) {
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        var $tr = $(button).is("tr") ? $(button) : $(button).closest("tr");
+        var dataItem = grid.dataItem($tr);
+
+        if (!dataItem) return;
+
+        var id = dataItem.Id;
+        grid.clearSelection();
+        grid.select($tr);
+        showLoading(true);
+
+        $.ajax({
+            url: '@Url.Action("GetById", "GhiNhanChiPhiThucTeDuAn")',
+            type: 'POST',
+            data: {
+                Id: id
+            },
+            success: function (res) {
+                if (res.IsSuccess) {
+                    var data = res.Data;
+                    $("#KhoanChi_Id").val(data.Id);
+                    $("#NgayChi").data("kendoDatePicker").value(data.NgayChi);
+                    /* Code cũ:
+                    $("#SoNhanSu").data("kendoNumericTextBox").value(data.SoNhanSu);
+                    $("#KhoiLuongDat").data("kendoNumericTextBox").value(data.KhoiLuongDat);
+                    */
+                    $("#DVT").val(data.DVT || "");
+                    if ($("#SoLuong").data("kendoNumericTextBox")) $("#SoLuong").data("kendoNumericTextBox").value(data.SoLuong);
+                    if ($("#ThoiGian").data("kendoNumericTextBox")) $("#ThoiGian").data("kendoNumericTextBox").value(data.ThoiGian);
+                    $("#DonGiaChi").data("kendoNumericTextBox").value(data.DonGiaChi);
+                    $("#ThanhTienThucTe").data("kendoNumericTextBox").value(data.ThanhTienThucTe);
+                    $("#NoiDungChi").val(data.NoiDungChi);
+                    $("#GhiChu").val(data.GhiChu);
+
+                    $('input[name="LoaiKhoanChi"][value="' + data.NguonId + '"]').prop('checked', true).trigger('change');
+
+                    var ddlDongKeHoach = $("#DongKeHoachId").data("kendoDropDownList");
+                    if (ddlDongKeHoach) ddlDongKeHoach.value(data.DongKeHoachId?.toUpperCase());
+
+                    var ddlNhom = $("#NhomViecId").data("kendoDropDownList");
+                    if (ddlNhom) ddlNhom.value(data.NhomViecId);
+
+                    var ddlTrangThai = $("#TrangThaiId").data("kendoDropDownList");
+                    if (ddlTrangThai) ddlTrangThai.value(data.TrangThaiId != null ? data.TrangThaiId.toString() : "0");
+
+                    // Load danh sách file đính kèm của dòng chi tiết
+                    loadFileDinhKem(data.ListTepDinhKem || []);
+                    // Đồng bộ thông tin file vào hidden input
+                    getAttachments();
+                    // Hiển thị nút "Bỏ chọn" + cuộn tới khung chi tiết, viền nhấp nháy ngắn
+                    $("#btnCancelEditDetail").removeClass("d-none");
+                    $("#lblDangXem").text("Đang xem: " + (data.NoiDungChi || "khoản chi"));
+                    onLoaiKhoanChiChange();
+                    var box = document.getElementById("boxNhapKhoanChi");
+                    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+                    $(box).addClass("border-primary shadow");
+                    setTimeout(function () { $(box).removeClass("border-primary shadow"); }, 1500);
+
+                } else {
+                    showErrorNotify(res.Message);
+                }
+            },
+            error: function () {
+                showErrorNotify(errorMessage);
+            },
+            complete: function () {
+                showLoading(false);
+            }
+        });
+    }
+
+    function cancelEditDetail()
+    {
+        $("#editDetailIndex").val("-1");
+        resetDetailForm();
+        $("#btnCancelEditDetail").addClass("d-none");
+        $("#lblDangXem").text("Bấm một khoản chi bên dưới để xem chi tiết");
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        if (grid) grid.clearSelection();
+    }
+
+    function getFileDetailTemp() {
+        // Đồng bộ thông tin file vào hidden input
+        getAttachments();
+
+        return {
+            FolderUpload: $("#FolderUpload").val() || "",
+            TepDinhKemIDs: $("#TepDinhKemIDs").val() || "",
+            IsTepDinhKem: $("#IsTepDinhKem").val() === "true",
+            IsView: "true"
+        };
+    }
+
+    function ensureFolderUpload() {
+        var folder = $("#FolderUpload").val();
+
+        if (!folder) {
+            folder = kendo.guid();
+            $("#FolderUpload").val(folder);
+        }
+
+        return folder;
+    }
+
+    function loadFileDinhKem(listDinhKem, isview = true) {
+        $.ajax({
+            url: '/GhiNhanChiPhiThucTeDuAn/LoadFileDinhKem_View?isview=' + isview,
+            type: 'POST',
+            contentType: 'application/json; charset=utf-8',
+            data: JSON.stringify(listDinhKem || []),
+            success: function (html) {
+                $("#divUploadFileBase").html(html);
+            },
+            error: function (xhr) {
+                console.error(xhr.responseText);
+            }
+        });
+    }
+
+    function closePopUp() {
+        refreshGrid()
+        hideModal();
+    }
+
+    var groupRowNumberMap = {};
+    var currentGroupKeyForSTT = null;
+    var groupRowNumber = 0;
+
+    function onDataBindingChiTiet(e) {
+        currentGroupKeyForSTT = null;
+        groupRowNumber = 0;
+        groupRowNumberMap = {};
+
+        if (e && e.sender && e.sender.dataSource) {
+            var view = e.sender.dataSource.view();
+            if (view && view.length > 0) {
+                for (var g = 0; g < view.length; g++) {
+                    var grp = view[g];
+                    if (grp && grp.items && grp.items.length > 0) {
+                        for (var i = 0; i < grp.items.length; i++) {
+                            var item = grp.items[i];
+                            var key = item.uid || item.Id;
+                            if (key) {
+                                groupRowNumberMap[key] = i + 1;
+                            }
+                        }
+                    } else if (grp) {
+                        var flatKey = grp.uid || grp.Id;
+                        if (flatKey) {
+                            groupRowNumberMap[flatKey] = g + 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function renderGroupRowNumber(data) {
+        if (data) {
+            var key = data.uid || data.Id;
+            if (key && groupRowNumberMap[key] != null) {
+                return groupRowNumberMap[key];
+            }
+            var groupKey = (data.TenNhomViec != null) ? String(data.TenNhomViec) : "__empty__";
+            if (groupKey !== currentGroupKeyForSTT) {
+                currentGroupKeyForSTT = groupKey;
+                groupRowNumber = 0;
+            }
+            return ++groupRowNumber;
+        }
+        return ++groupRowNumber;
+    }
+
+    // Cho phép click vào toàn bộ thanh group để đóng/mở
+    $(document).off("click.kendoGroupToggle", "#gridChiTiet tr.k-grouping-row").on("click.kendoGroupToggle", "#gridChiTiet tr.k-grouping-row", function (e) {
+        if ($(e.target).closest(".k-icon, a.k-i-expand, a.k-i-collapse").length) {
+            return;
+        }
+
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        if (!grid) return;
+
+        var $tr = $(this).closest("tr.k-grouping-row");
+        var icon = $tr.find(".k-icon");
+
+        if (icon.hasClass("k-i-collapse") || $tr.find(".k-i-collapse").length > 0) {
+            grid.collapseGroup($tr);
+        } else {
+            grid.expandGroup($tr);
+        }
+        $tr.removeClass("k-state-selected k-selected");
+    });
+
+    // Bấm vào dòng khoản chi → xem chi tiết
+    $(document).off("click.gnXemRow", "#gridChiTiet tbody tr:not(.k-grouping-row)").on("click.gnXemRow", "#gridChiTiet tbody tr:not(.k-grouping-row)", function (e) {
+        if ($(e.target).closest("button, a").length) return;
+        editDetailRow(this);
+    });
+
+    // Thanh tiến độ: đã chi + chờ duyệt so với kế hoạch
+    $(function () {
+        var keHoach = Number('@((Model.TongKeHoach ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))') || 0;
+        var daChi = Number('@((Model.TongThucTe ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))') || 0;
+        var choDuyet = Number('@((Model.TongChoDuyet ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))') || 0;
+        var pct = function (v) { return keHoach > 0 ? Math.max(0, Math.min(100, v * 100 / keHoach)) : 0; };
+        var pChi = pct(daChi), pCho = Math.min(100 - pChi, pct(choDuyet));
+        var used = keHoach > 0 ? Math.round((daChi + choDuyet) * 100 / keHoach) : 0;
+        $("#gnBarDaChi").css("width", pChi + "%").attr("aria-valuenow", Math.round(pChi));
+        $("#gnBarChoDuyet").css("width", pCho + "%").attr("aria-valuenow", Math.round(pCho));
+        $("#gnTiLeSuDung").text(used + "%").toggleClass("text-danger", used > 100);
+    });
+
+    function gridChiTietFilter(){
+        return {
+            Id: '@Model.Id',
+        };
+    }
+
+    var isInitialGroupCollapsed = false;
+
+    function collapseAllGroups() {
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        if (!grid) return;
+        grid.element.find("tr.k-grouping-row").each(function () {
+            grid.collapseGroup(this);
+        });
+    }
+
+    function onGridChiTietDataBound(e) {
+        // Ẩn dòng chân tổng của Kendo (tổng hiển thị riêng bên dưới lưới)
+        e.sender.wrapper.find(".k-grid-footer").addClass("d-none");
+
+        // Tính tổng thành tiền hiển thị
+        tinhTongThanhTienThucTe();
+
+        // Mới mở popup lên thì đóng tất cả các group lại
+        if (!isInitialGroupCollapsed) {
+            collapseAllGroups();
+            isInitialGroupCollapsed = true;
+        }
+    }
+
+    function tinhTongThanhTienThucTe() {
+        var grid = $("#gridChiTiet").data("kendoGrid");
+
+        if (!grid) {
+            $("#lblTongKeHoach").text("0 đ");
+            return;
+        }
+
+        var list = grid.dataSource.data();
+        var tongTien = 0;
+
+        $.each(list, function (index, item) {
+            tongTien += Number(item.ThanhTienThucTe) || 0;
+        });
+
+        $("#lblTongKeHoach").text(kendo.toString(tongTien, "n0") + " đ");
+        $("#lblSoKhoanChi").text(kendo.toString(list.length, "n0"));
+
+        return tongTien;
+    }
+</script>
+
+
+<div class="modal-content d-flex flex-column border-0 rounded-0 overflow-hidden cpx-pop" id="modalLoading" data-popup="tall">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmGhiNhanChiPhiThucTeDuAn", @class = "d-flex flex-column flex-grow-1 overflow-hidden h-100 mb-0", data_val = "false" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(m => m.Id)
+        @Html.HiddenFor(m => m.IsEdit)
+        @Html.HiddenFor(m => m.DuAnId)
+        @Html.HiddenFor(m => m.MaDuAn)
+        @Html.HiddenFor(m => m.FolderUpload)
+        @Html.HiddenFor(m => m.TepDinhKemIDs)
+        @Html.HiddenFor(m => m.IsTepDinhKem)
+        @Html.HiddenFor(m => m.KhoanChi_TepDinhKemIDs)
+        @Html.HiddenFor(m => m.KhoanChi_FolderTemp)
+        @Html.HiddenFor(m => m.KhoanChi_Id)
+        @Html.HiddenFor(m => m.ListTepDinhKem)
+
+        @* ===================== THANH TIÊU ĐỀ ===================== *@
+        <div class="modal-header d-flex align-items-center justify-content-between rounded-0 flex-shrink-0 px-4 py-2" data-popup-header>
+            <div class="d-flex align-items-center overflow-hidden">
+                <span class="bg-primary text-white rounded-lg shadow-sm flex-shrink-0 mr-3" aria-hidden="true"><i class="fas fa-receipt fa-fw"></i></span>
+                <div class="overflow-hidden">
+                    <h5 class="h5 font-weight-bold text-primary text-truncate mb-0">Ghi nhận chi phí thực tế dự án <span class="badge badge-pill badge-light border text-muted font-weight-normal align-middle ml-1"><i class="far fa-eye mr-1" aria-hidden="true"></i>Chỉ xem</span></h5>
+                    <div class="d-flex flex-wrap align-items-center">
+                        <small class="text-muted text-truncate mr-2" title="@Model.TenDuAn"><i class="fas fa-project-diagram mr-1" aria-hidden="true"></i>@Model.TenDuAn</small>
+                        @if (!string.IsNullOrWhiteSpace(Model.MaDuAn))
+                        {
+                            <span class="badge badge-light border text-primary font-weight-normal"><i class="fas fa-hashtag text-muted mr-1" aria-hidden="true"></i>@Model.MaDuAn</span>
+                        }
+                </div>
+            </div>
+        </div>
+        <button type="button" class="btn btn-light border rounded-circle flex-shrink-0 ml-3" onclick="closePopUp();" title="Đóng" aria-label="Đóng">
+            <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    @* ===================== NỘI DUNG (cuộn) ===================== *@
+    <div class="modal-body flex-grow-1 overflow-auto bg-light px-4 py-3" data-popup-scroll>
+
+        @* ----- Tổng quan ngân sách ----- *@
+        <section class="row align-items-stretch mx-n1" aria-label="Tổng quan chi phí">
+            <div class="col-6 col-xl-3 px-1 mb-2">
+                <div class="alert alert-info h-100 mb-0" data-kpi="sm">
+                    <span class="d-flex align-items-start justify-content-between w-100">
+                        <span class="h6 d-block font-weight-bold text-info text-truncate mb-1">Tổng kế hoạch</span>
+                        <span class="bg-info text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-file-invoice-dollar fa-fw" aria-hidden="true"></i></span>
+                    </span>
+                    <strong class="h3 d-block font-weight-bold text-info text-truncate mb-0">@(Model.TongKeHoach?.ToString("N0", vi) ?? "0") đ</strong>
+                    <small class="d-block text-muted text-truncate mt-auto">Ngân sách được duyệt</small>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 px-1 mb-2">
+                <div class="alert alert-primary h-100 mb-0" data-kpi="sm">
+                    <span class="d-flex align-items-start justify-content-between w-100">
+                        <span class="h6 d-block font-weight-bold text-primary text-truncate mb-1">Thực tế đã chi</span>
+                        <span class="bg-primary text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-wallet fa-fw" aria-hidden="true"></i></span>
+                    </span>
+                    <strong class="h3 d-block font-weight-bold text-primary text-truncate mb-0">@(Model.TongThucTe?.ToString("N0", vi) ?? "0") đ</strong>
+                    <small class="d-block text-muted text-truncate mt-auto">Khoản chi trạng thái "Đã chi"</small>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 px-1 mb-2">
+                <div class="alert alert-warning h-100 mb-0" data-kpi="sm">
+                    <span class="d-flex align-items-start justify-content-between w-100">
+                        <span class="h6 d-block font-weight-bold text-warning text-truncate mb-1">Chờ duyệt</span>
+                        <span class="bg-warning text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="far fa-clock fa-fw" aria-hidden="true"></i></span>
+                    </span>
+                    <strong class="h3 d-block font-weight-bold text-warning text-truncate mb-0">@(Model.TongChoDuyet?.ToString("N0", vi) ?? "0") đ</strong>
+                    <small class="d-block text-muted text-truncate mt-auto">Đã ghi nhận, chưa duyệt chi</small>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 px-1 mb-2">
+                <div class="alert @((Model.TongConLai ?? 0) < 0 ? "alert-danger" : "alert-success") h-100 mb-0" data-kpi="sm">
+                    <span class="d-flex align-items-start justify-content-between w-100">
+                        <span class="h6 d-block font-weight-bold text-success text-truncate mb-1">Còn lại</span>
+                        <span class="bg-success text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-piggy-bank fa-fw" aria-hidden="true"></i></span>
+                    </span>
+                    <strong class="h3 d-block font-weight-bold text-success text-truncate mb-0">@(Model.TongConLai?.ToString("N0", vi) ?? "0") đ</strong>
+                    <small class="d-block text-muted text-truncate mt-auto">Kế hoạch − đã chi − chờ duyệt</small>
+                </div>
+            </div>
+        </section>
+
+        <div class="bg-white border rounded-lg px-3 py-2 mb-3">
+            <div class="d-flex align-items-center justify-content-between small mb-1">
+                <span class="text-muted"><i class="fas fa-tachometer-alt text-primary mr-2" aria-hidden="true"></i>Đã sử dụng kế hoạch</span>
+                <strong class="text-body" id="gnTiLeSuDung">0%</strong>
+            </div>
+            <div class="progress progress-xs d-flex">
+                <div class="progress-bar bg-success" id="gnBarDaChi" role="progressbar" aria-label="Đã chi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+                <div class="progress-bar bg-warning" id="gnBarChoDuyet" role="progressbar" aria-label="Chờ duyệt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+            </div>
+            <div class="d-flex flex-wrap small text-muted mt-1">
+                <span class="mr-3"><i class="fas fa-square text-success mr-1" aria-hidden="true"></i>Đã chi</span>
+                <span><i class="fas fa-square text-warning mr-1" aria-hidden="true"></i>Chờ duyệt</span>
+            </div>
+        </div>
+
+        @* ----- Nhập khoản chi ----- *@
+        <div class="card border mb-3" data-panel id="boxNhapKhoanChi">
+            <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between py-2">
+                <div class="d-flex align-items-center my-1 mr-3">
+                    <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-search-dollar"></i></span>
+                    <div class="overflow-hidden">
+                        <h6 class="h6 font-weight-bold text-primary mb-0">Thông tin khoản chi thực tế</h6>
+                        <small class="d-block text-muted text-truncate" id="lblDangXem">Bấm một khoản chi bên dưới để xem chi tiết</small>
+                    </div>
+                </div>
+                <input type="hidden" id="editDetailIndex" value="-1" />
+                <div class="btn-group btn-group-sm my-1" role="radiogroup" aria-label="Loại khoản chi">
+                    <label class="btn btn-sm btn-primary active mb-0 disabled" data-loai-option>
+                        <input type="radio" name="LoaiKhoanChi" value="1" class="d-none" checked disabled />
+                        <i class="fas fa-dot-circle mr-2" aria-hidden="true"></i>Theo kế hoạch
+                    </label>
+                    <label class="btn btn-sm btn-outline-primary mb-0 disabled" data-loai-option>
+                        <input type="radio" name="LoaiKhoanChi" value="2" class="d-none" disabled />
+                        <i class="far fa-circle mr-2" aria-hidden="true"></i>Phát sinh ngoài kế hoạch
+                    </label>
+                </div>
+            </div>
+
+            <div class="card-body px-3 pt-3 pb-2">
+                <div class="form-row">
+                    <div class="form-group col-md-6 col-xl-3 mb-2" id="divDongKeHoach">
+                        <label class="small font-weight-bold text-muted mb-1" for="DongKeHoachId"><i class="fas fa-list-ol text-primary mr-2" aria-hidden="true"></i>Dòng kế hoạch</label>
+                        @(Html.Kendo().DropDownListFor(m => m.DongKeHoachId)
+                                                .DataTextField("Text").DataValueField("Value")
+                                                .OptionLabel("Chưa chọn").Filter(FilterType.Contains).Enable(false)
+                                                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GhiNhanChiPhiThucTeDuAn", "GhiNhanChiPhiThucTeDuAn").Data("DongKeHoachFilter"))))
+                                                .Height(300)
+                                                .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                   </div>
+                                                                                                   <div class="form-group col-md-6 col-xl-3 mb-2" id="divNhomViec">
+                                                                                                       <label class="small font-weight-bold text-muted mb-1" for="NhomViecId"><i class="fas fa-tasks text-primary mr-2" aria-hidden="true"></i>Nhóm việc</label>
+                        @(Html.Kendo().DropDownListFor(m => m.NhomViecId)
+                                                .DataTextField("Text").DataValueField("Value")
+                                                .OptionLabel("Chưa chọn").Filter(FilterType.Contains)
+                                                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetCongViecGiaiDoan", "CongViecTrongGiaiDoan"))))
+                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                .Enable(false))
+                                                           </div>
+                                                           <div class="form-group col-md-6 col-xl-3 mb-2" id="divNoiDungChi">
+                                                               <label class="small font-weight-bold text-muted mb-1" for="NoiDungChi"><i class="far fa-file-alt text-primary mr-2" aria-hidden="true"></i>Nội dung chi</label>
+                        @(Html.Kendo().TextBoxFor(m => m.NoiDungChi).Readonly(true)
+                                                .HtmlAttributes(new { @class = "form-control font-weight-bold text-primary w-100" }))
+                                                                                                                                 </div>
+                                                                                                                                 <div class="form-group col-md-6 col-xl-3 mb-2" id="divTrangThai">
+                                                                                                                                     <label class="small font-weight-bold text-muted mb-1" for="TrangThaiId"><i class="fas fa-flag text-primary mr-2" aria-hidden="true"></i>Trạng thái</label>
+                        @(Html.Kendo().DropDownListFor(m => m.TrangThaiId)
+                                                .DataTextField("Text").DataValueField("Value")
+                                                .Filter(FilterType.Contains).BindTo(SYS_CONFIG.CHIPHIDUAN_TRANGTHAI)
+                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                .Enable(false))
+                                                           </div>
+
+                    <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                        <label class="small font-weight-bold text-muted mb-1" for="NgayChi"><i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Ngày chi</label>
+                        @(Html.Kendo().DatePickerFor(m => m.NgayChi).Format("dd/MM/yyyy").Value(Model.NgayChi ?? DateTime.Now).Enable(false)
+                                                .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                   </div>
+                                                                                                   <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                                                                                                       <label class="small font-weight-bold text-muted mb-1" for="DVT"><i class="fas fa-ruler text-primary mr-2" aria-hidden="true"></i>ĐVT</label>
+                                                                                                       @(Html.Kendo().TextBoxFor(m => m.DVT).Readonly(true).HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                   </div>
+                                                                                                   <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                                                                                                       <label class="small font-weight-bold text-muted mb-1" for="SoLuong"><i class="fas fa-sort-numeric-up text-primary mr-2" aria-hidden="true"></i>Số lượng</label>
+                        @(Html.Kendo().NumericTextBoxFor<double>(m => m.SoLuong).Format("n2").Decimals(2).Min(0).Spinners(false).Enable(false)
+                                                .HtmlAttributes(new { @class = "form-control font-weight-bold text-primary w-100" }))
+                                                                                                                                 </div>
+                                                                                                                                 <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                                                                                                                                     <label class="small font-weight-bold text-muted mb-1" for="DonGiaChi"><i class="fas fa-tag text-primary mr-2" aria-hidden="true"></i>Đơn giá chi (đ)</label>
+                        @(Html.Kendo().NumericTextBoxFor<double>(m => m.DonGiaChi).Format("n0").Min(0).Spinners(false).Enable(false)
+                                                .HtmlAttributes(new { @class = "form-control font-weight-bold text-primary w-100" }))
+                                                                                                                                 </div>
+                                                                                                                                 <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                                                                                                                                     <label class="small font-weight-bold text-muted mb-1" for="ThoiGian"><i class="far fa-hourglass text-primary mr-2" aria-hidden="true"></i>Thời gian</label>
+                        @(Html.Kendo().NumericTextBoxFor<double>(m => m.ThoiGian).Format("n2").Decimals(2).Min(0).Spinners(false).Enable(false)
+                                                .HtmlAttributes(new { @class = "form-control font-weight-bold text-primary w-100" }))
+                                                                                                                                 </div>
+                                                                                                                                 <div class="form-group col-6 col-md-4 col-xl-2 mb-2">
+                                                                                                                                     <label class="small font-weight-bold text-muted mb-1" for="ThanhTienThucTe"><i class="fas fa-calculator text-primary mr-2" aria-hidden="true"></i>Thành tiền (đ)</label>
+                        @(Html.Kendo().NumericTextBoxFor<double>(m => m.ThanhTienThucTe).Format("n0").Min(0).Spinners(false).Enable(false)
+                                                .HtmlAttributes(new { @class = "form-control font-weight-bold text-success w-100" }))
+                                                                                                                                     <small class="d-block text-muted mt-1">= Số lượng × Đơn giá × Thời gian</small>
+                                                                                                                                 </div>
+
+                    <div class="form-group col-lg-6 mb-2">
+                        <div id="divGhiChu">
+                            <label class="small font-weight-bold text-muted mb-1" for="GhiChu"><i class="far fa-sticky-note text-primary mr-2" aria-hidden="true"></i>Ghi chú</label>
+                            @(Html.Kendo().TextAreaFor(m => m.GhiChu).Rows(4).Readonly(true)
+                                                        .HtmlAttributes(new { @class = "form-control w-100 mw-100" }))
+                        </div>
+                    </div>
+                    <div class="form-group col-lg-6 mb-2">
+                        <label class="small font-weight-bold text-muted mb-1"><i class="fas fa-paperclip text-primary mr-2" aria-hidden="true"></i>Chứng từ đính kèm</label>
+                        <div id="divUploadFileBase">
+                            @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                                                        new MODELS.BASE.MODELUploadFileBase
+                                                        {
+                                                            FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit,
+                                                            FileValidate = MODELS.COMMON.CommonConst._fileValid,
+                                                            FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                                                            MultiFile = true,
+                                                            ListTepDinhKem = Model.ListTepDinhKem,
+                                                            IsView = true
+                                                        })
+                                                       </div>
+                                                   </div>
+                                               </div>
+                                           </div>
+                                           <div class="card-footer bg-transparent d-flex justify-content-end py-2">
+                                               <button type="button" class="btn btn-light border d-none" id="btnCancelEditDetail" onclick="cancelEditDetail()">
+                                                   <i class="fas fa-times mr-2" aria-hidden="true"></i>Bỏ chọn khoản chi
+                                               </button>
+                                           </div>
+                                       </div>
+
+        @* ----- Danh sách khoản chi đã ghi nhận ----- *@
+        <div class="card border mb-0" data-panel data-text="sm">
+            <div class="card-header bg-transparent d-flex align-items-center justify-content-between py-2">
+                <div class="d-flex align-items-center">
+                    <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-list-alt"></i></span>
+                    <h6 class="h6 font-weight-bold text-primary mb-0">Các khoản chi đã ghi nhận <span class="badge badge-pill badge-light border text-primary ml-1" id="lblSoKhoanChi">0</span></h6>
+                </div>
+                <small class="text-muted">Bấm vào dòng để xem · bấm thanh nhóm để thu / mở</small>
+            </div>
+            @(Html.Kendo().Grid<MODELS.DUAN.GHINHANCHIPHITHUCTEDUAN.Requests.PostGhiNhanChiPhiThucTeDuAn_KhoanChiRequest>()
+                        .Name("gridChiTiet")
+                        .HtmlAttributes(new { @class = "border-0 w-100" })
+                        .Columns(columns =>
+                        {
+                            columns.Template(
+                            "<span class='text-nowrap'>" +
+                            "<button type='button' class='btn btn-sm btn-outline-primary mx-1' onclick='event.stopPropagation(); editDetailRow(this)' data-id='#= Id #' title='Xem chi tiết' aria-label='Xem chi tiết'><i class='fas fa-eye'></i></button>" +
+                            "</span>"
+                            ).Title("Xem").Width(70)
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound("").ClientTemplate("#= renderGroupRowNumber(data) #")
+                            .Title("STT").Width(55)
+                            .HtmlAttributes(new { @class = "text-center text-muted" })
+                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound(c => c.TenNhomViec).Title("Nhóm việc").Width(130)
+                            .ClientGroupHeaderTemplate("<span class='font-weight-bold text-primary'><i class='fas fa-folder-open text-warning mr-2'></i>#= kendo.htmlEncode(value || 'Chưa phân nhóm') #</span>#= (aggregates && aggregates.ThanhTienThucTe) ? '<span class=\"badge badge-pill badge-light border text-success font-weight-bold ml-2\">' + kendo.toString(aggregates.ThanhTienThucTe.sum, 'n0') + ' đ</span>' : '' #")
+                            .Hidden(true);
+
+                            columns.Bound(c => c.NgayChi).Title("Ngày chi").Width(110).Format("{0:dd/MM/yyyy}")
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound(c => c.NoiDungChi).Title("Nội dung chi").Width(240)
+                            .ClientTemplate("<span class='d-block font-weight-bold text-body text-break'>#: NoiDungChi || '' #</span>");
+
+                            columns.Bound(c => c.TenNguon).Title("Nguồn").Width(140)
+                            .ClientTemplate("# if (TenNguon) { #<span class='badge badge-pill #= NguonId == 2 ? 'badge-warning' : 'badge-light border text-primary' # px-2 py-1'><i class='fas #= NguonId == 2 ? 'fa-bolt' : 'fa-list-ol' # mr-1'></i>#: TenNguon #</span># } #");
+
+                            columns.Bound(c => c.DVT).Title("ĐVT").Width(80)
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+
+                            columns.Bound(c => c.SoLuong).Title("Số lượng").Width(90).Format("{0:n2}")
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+
+                            columns.Bound(c => c.DonGiaChi).Title("Đơn giá").Width(115).Format("{0:n0}")
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+
+                            columns.Bound(c => c.ThoiGian).Title("Thời gian").Width(90).Format("{0:n2}")
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+
+                            columns.Bound(c => c.ThanhTienThucTe).Title("Thành tiền").Width(130)
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" })
+                            .ClientTemplate("<span class='font-weight-bold text-success text-nowrap'>#= kendo.toString(ThanhTienThucTe || 0, 'n0') # <small class='text-muted'>đ</small></span>");
+
+                            columns.Bound(c => c.TrangThaiId).Title("Trạng thái").Width(115)
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate(
+                            "# if (TrangThaiId == 1) { #" +
+                            "<span class='badge badge-pill badge-success px-2 py-1'><i class='fas fa-check mr-1'></i>Đã chi</span>" +
+                            "# } else { #" +
+                            "<span class='badge badge-pill badge-warning px-2 py-1'><i class='far fa-clock mr-1'></i>Chờ duyệt</span>" +
+                            "# } #");
+                        })
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .ServerOperation(false)
+                        .Group(groups => groups.Add(p => p.TenNhomViec))
+                        .Aggregates(aggregates => aggregates.Add(p => p.ThanhTienThucTe).Sum())
+                        .Model(model => model.Id(p => p.Id))
+                        .Read(read => read.Action("GhiNhanChiPhiThucTeDuAn_ChiTiet_GetList", "GhiNhanChiPhiThucTeDuAn").Data("gridChiTietFilter"))
+                        .Events(e => e.Error("xoFunc.onErrorGrid")))
+                        .Selectable(s => s.Mode(GridSelectionMode.Single).Type(GridSelectionType.Row))
+                        .Resizable(x => x.Columns(true))
+                        .Scrollable(s => s.Height("auto"))
+                        .Events(e => e
+                        .DataBinding("onDataBindingChiTiet")
+                        .DataBound("onGridChiTietDataBound"))
+                        .NoRecords(x => x.Template("<div class='text-center text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Chưa có khoản chi thực tế nào</div>")))
+            <div class="card-footer bg-transparent d-flex justify-content-end align-items-center py-2">
+                <span class="font-weight-bold text-muted mr-3">Tổng cộng</span>
+                <strong class="h5 font-weight-bold text-success mb-0" id="lblTongKeHoach">0 đ</strong>
+            </div>
+        </div>
+    </div>
+
+        @* ===================== CHÂN POPUP ===================== *@
+        <div class="modal-footer d-flex align-items-center justify-content-between bg-white border-top flex-shrink-0 px-4 py-2">
+            <button type="button" class="btn btn-light border" onclick="closePopUp();">
+                <i class="fas fa-arrow-left mr-2" aria-hidden="true"></i>Đóng
+            </button>
+        @if (coQuyenCapNhat)
+            {
+                <button type="button" class="btn btn-primary" onclick="chuyenSangChinhSua();">
+                    <i class="fas fa-pen mr-2" aria-hidden="true"></i>Chỉnh sửa
+                </button>
+            }
+        </div>
+    }
+</div>

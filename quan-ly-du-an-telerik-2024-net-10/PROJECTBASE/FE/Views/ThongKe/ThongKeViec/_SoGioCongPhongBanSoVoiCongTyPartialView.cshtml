@@ -1,0 +1,172 @@
+﻿@{
+    DateTime now = DateTime.Now;
+    int daysInMonth = DateTime.DaysInMonth(now.Year, now.Month);
+    DateTime firstDay = new DateTime(now.Year, now.Month, 1);
+    DateTime lastDay = new DateTime(now.Year, now.Month, daysInMonth);
+    Guid DonViId = ViewBag.DonViId;
+}
+
+<script>
+    var GioCongPhongBanSoVoiCongTy = 0;
+
+    function GioCongPhongBanSoVoiCongTy_gridDataFilter() {
+        var tuNgay = $("#dpTuNgay").data("kendoDatePicker").value();
+        var denNgay = $("#dpDenNgay").data("kendoDatePicker").value();
+        var donviId = $("#GioCongPhongBanSoVoiCongTy_FilterDonViId").data("kendoDropDownList").value();
+        filter = {
+            TuNgay: tuNgay,
+            DenNgay: denNgay,
+            DonViId: donviId,
+        }
+        return filter;
+    }
+
+    // clear grid
+    function GioCongPhongBanSoVoiCongTy_refreshGrid() {
+        var grid = $("#GioCongPhongBanSoVoiCongTy_gridData").data("kendoGrid");
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+
+    function GioCongPhongBanSoVoiCongTy_RequestEnd(e) {
+        var response = e.response;
+        $("#GioCongPhongBanSoVoiCongTy_TongGioCong").text(response.TongGioCong)
+
+        renderPieChartGioCongPhongBanSoVoiCongTy(response.Data)
+    }
+
+    function renderPieChartGioCongPhongBanSoVoiCongTy(data) {
+        var chartData = data.map(function (item) {
+            return {
+                category: item.PhongBan_Ma + " - " + item.PhongBan_TenGoi,
+                value: item.TongSoGio
+            };
+        });
+
+        $("#PieChartGioCongPhongBanSoVoiCongTy").kendoChart({
+            series: [{
+                type: "bar",
+                data: chartData,
+                field: "value",
+                categoryField: "category",
+                labels: {
+                    visible: false,
+                    template: "#= category #: #= value #"
+                },
+                gap: 5
+            }],
+            tooltip: {
+                visible: true,
+                template: "#= category #: #= value # giờ công"
+            }
+        });
+    }
+</script>
+
+<div class="table-responsive">
+    <div id="accordion">
+        <div class="card card-info">
+            <div class="card-header w-100">
+                <h4 class="card-title w-100 d-flex justify-content-between align-items-center">
+                    <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                        <i class="fas fa-filter"></i> Lọc danh sách
+                    </a>
+                </h4>
+            </div>
+
+            <div id="divFilter" class="accordion-collapse collapse show" data-parent="#accordion" style="overflow-y:auto">
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-3">
+                            @(Html.Kendo().DropDownList().Name("GioCongPhongBanSoVoiCongTy_FilterDonViId")
+                                 .DataTextField("Text")
+                                 .DataValueField("Value")
+                                 .Filter(FilterType.Contains)
+                                 .DataSource(source => source
+                                 .Custom()
+                                 .Transport(transport => transport
+                                    .Read(read => { read.Action("GetList_Combobox", "DonVi"); })
+                                 ))
+                                 .Value(DonViId.ToString())
+                                 .Events(e => e.Change("GioCongPhongBanSoVoiCongTy_refreshGrid"))
+                                 .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                            )
+                        </div>
+                        @Html.Partial("~/Views/Shared/PartialTemplates/PartialViewDatetimeFilterStyle3.cshtml", new MODELS.BASE.MODELPartialViewDateTimeFilter
+                        {
+                            EventReload = "GioCongPhongBanSoVoiCongTy_refreshGrid",
+                            Loai = 1,
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-6">
+            <div class="chartCard">
+                <div class="chartBox" style="width: 100%;">
+                    <div id="PieChartGioCongPhongBanSoVoiCongTy" style="height: 700px"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            @(Html.Kendo().Grid<MODELS.THONGKE.THONGKEVIEC.Dtos.MODELSoGioCongPhongBanSoVoiCongTy>()
+                 .Name("GioCongPhongBanSoVoiCongTy_gridData")
+                 .HtmlAttributes(new { @class = "table table-hover", @style= "height: 700px" })
+                 .Columns(columns =>
+                 {
+                     columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(72).Filterable(false)
+                     .Sortable(false).HtmlAttributes(new { @class = "text-center" });
+
+                     columns.Bound("")
+                        .Title("Phòng ban")
+                        .ClientTemplate("#= PhongBan_Ma # - #= PhongBan_TenGoi #")
+                        .HtmlAttributes(new { @class = "text-center" });
+
+                     columns.Bound(c => c.TongSoGio)
+                       .Title("Tổng giờ")
+                       .ClientTemplate("#= kendo.toString(TongSoGio, 'n1') # giờ")
+                       .HtmlAttributes(new { @class = "text-center" });
+
+                     columns.Bound(c => c.TyLe)
+                        .Title("Tỷ lệ")
+                        .ClientTemplate("#= kendo.toString(TyLe, 'n2') #%")
+                        .HtmlAttributes(new { @class = "text-center" });
+                 })
+                 .Sortable()
+                 .ToolBar(toolbar =>
+                 {
+                     toolbar.ClientTemplateId("GioCongPhongBanSoVoiCongTy_GridToolbarTemplate");
+                 })
+                 .AutoBind(false)
+                 .Resizable(x => x.Columns(true))
+                 .Pageable()
+                 .EnableCustomBinding(true)
+                 .PersistSelection()
+                 .Scrollable()
+                 .DataSource(dataSource => dataSource
+                 .Ajax()
+                 .Model(model => model.Id(p => p.PhongBanId))
+                 .Read(read => read.Action("GetListSoGioCongPhongBanSoVoiCongTy", "ThongKeViec").Data("GioCongPhongBanSoVoiCongTy_gridDataFilter"))
+                 .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                 .Events(e => e.Error("xoFunc.onErrorGrid").RequestEnd("GioCongPhongBanSoVoiCongTy_RequestEnd"))
+                 )
+                 .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); })
+                 .Pageable(pager => pager.Refresh(true))
+                 .NoRecords(n => n.Template("Không có dữ liệu"))
+             )
+        </div>
+    </div>
+</div>
+
+<script id="GioCongPhongBanSoVoiCongTy_GridToolbarTemplate" type="text/x-kendo-template">
+    @{
+        <div class="row">
+            <h4 class="card-title w-100 d-flex align-items-center">
+                Tổng số giờ công: <span id="GioCongPhongBanSoVoiCongTy_TongGioCong" class="ml-1 mr-1">0</span> giờ
+            </h4>
+        </div>
+    }
+</script>

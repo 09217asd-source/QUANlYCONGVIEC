@@ -1,0 +1,1499 @@
+﻿@using Newtonsoft.Json
+@using Kendo.Mvc.UI
+@model MODELS.THONGKE.THONGKESOGIOCONG.Requests.GetThongKeSoGioCongRequest
+
+<link href="~/lib/bootstrap-5.3.3/css/bootstrap.min.css" asp-append-version="true" rel="stylesheet" />
+<link href="~/lib/bootstrap-icons/bootstrap-icons.min.css" asp-append-version="true" rel="stylesheet" />
+
+<script src="~/lib/bootstrap-5.3.3/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+
+@{
+    // ===== Values từ server =====
+    var userId = (Model.userId).ToString();
+    var phongBanId = (Model.PhongBanId).ToString();
+    var teamUserIds =new List<Guid>();
+    var isManager = (Model.IsManager);
+
+    var area = (ViewContext.RouteData.Values["area"] ?? "").ToString();
+
+    // ===== URLS =====
+    var urlEmpSummary = Url.Action("GetEmployeeSummary", "QuanLyCongViec", new { area = area });
+    var urlEmpPriority = Url.Action("GetEmployeePriorityTasks", "QuanLyCongViec", new { area = area });
+    var urlEmpTrend = Url.Action("GetEmployeeTrend", "QuanLyCongViec", new { area = area });
+
+    var urlMgrSummary = Url.Action("GetManagerSummary", "QuanLyCongViec", new { area = area });
+    var urlProjectHealth = Url.Action("GetProjectHealth", "QuanLyCongViec", new { area = area });
+    var urlWorkload = Url.Action("GetWorkload", "QuanLyCongViec", new { area = area });
+    var urlMgrAlerts = Url.Action("GetManagerAlerts", "QuanLyCongViec", new { area = area });
+
+    var urlGetPhongBanByTaiKhoan = Url.Action("GetPhongBanByTaiKhoan", "TaiKhoan", new { area = area });
+
+    // JSON
+    var teamUserIdsJson = JsonConvert.SerializeObject(teamUserIds);
+}
+
+@Html.AntiForgeryToken()
+
+<style>
+    :root {
+        --bg: #f4f6fb;
+        --txt: rgba(15,23,42,.92);
+        --muted: rgba(15,23,42,.62);
+        --glass0: rgba(255,255,255,.92);
+        --glass1: rgba(255,255,255,.68);
+        --bd: rgba(15,23,42,.10);
+        --sh1: 0 14px 34px rgba(15,23,42,.10);
+        --sh2: 0 30px 70px rgba(15,23,42,.14);
+        --r-xl: 22px;
+        --r-lg: 15.3px;
+    }
+
+
+
+    .wrap { padding: 13px 13px 26px; }
+
+    .glass {
+       
+        border: 1px solid var(--bd);
+        border-radius: var(--r-xl);
+        box-shadow: var(--sh2);
+        backdrop-filter: blur(15.3px) saturate(140%);
+        -webkit-backdrop-filter: blur(15.3px) saturate(140%);
+        overflow: hidden;
+    }
+
+    .hd {
+        padding: 19px 19px 13px;
+        border-bottom: 1px solid rgba(15,23,42,.08);
+       
+    }
+
+    .title { margin: 0; font-weight: 900; font-size: 19px; }
+
+    .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(15,23,42,.10);
+        
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    .btn-glass {
+        border-radius: 999px;
+        border: 1px solid rgba(15,23,42,.12);
+        
+        box-shadow: 0 10px 20px rgba(15,23,42,.08);
+    }
+
+    .tabs .nav-link {
+        border: 1px solid rgba(15,23,42,.10);
+        
+        color: rgba(15,23,42,.78);
+        border-radius: 999px;
+        padding: 8px 13px;
+        margin-right: 8px;
+        box-shadow: 0 8px 19px rgba(15,23,42,.08);
+    }
+    .tabs .nav-link.active {
+        
+        color: rgba(15,23,42,.92);
+        border-color: rgba(99,102,241,.22);
+        box-shadow: 0 13px 26px rgba(15,23,42,.10);
+    }
+    .tabs .nav-link.disabled { opacity: .45; pointer-events: none; }
+
+    .kpi {
+        border-radius: var(--r-lg);
+        border: 1px solid rgba(15,23,42,.10);
+        
+        box-shadow: var(--sh1);
+        padding: 14px;
+        height: 100%;
+    }
+    .kpi-name { font-size: 13px; color: var(--muted); margin: 0; }
+    .kpi-val  { font-weight: 900; font-size: 22px; margin: 0; }
+
+    .panel {
+        border-radius: var(--r-xl);
+        border: 1px solid rgba(15,23,42,.10);
+        
+        box-shadow: var(--sh1);
+        overflow: hidden;
+        height: 100%;
+    }
+    .panel-hd {
+        padding: 14px 15.3px;
+        border-bottom: 1px solid rgba(15,23,42,.08);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    .panel-hd h6 { margin: 0; font-weight: 900; font-size: 14px; }
+    .panel-bd { padding: 13px 15.3px 15.3px; }
+
+    .muted { color: var(--muted); }
+
+    /* BADGE: chỉ màu chữ */
+    .badge-soft {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        font-weight: 900;
+        font-size: 13px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        line-height: 1.2;
+    }
+    .soft-danger { color: rgba(239,68,68,1) !important; }
+    .soft-warn   { color: rgba(245,158,11,1) !important; }
+    .soft-ok     { color: rgba(16,185,129,1) !important; }
+    .soft-info   { color: rgba(59,130,246,1) !important; }
+
+    /* Skeleton */
+    .sk { position: relative; overflow: hidden; border-radius: 13px; background: rgba(15,23,42,.06); }
+    .sk::after {
+        content: ""; position: absolute; top: 0; left: -50%;
+        width: 50%; height: 100%;
+        
+        animation: sk 1.1s infinite;
+    }
+    @@keyframes sk { to { left: 120%; } }
+    .sk-line { height: 13px; margin: 10px 0; }
+    .sk-card { height: 120px; }
+
+    .err {
+        border: 1px solid rgba(239,68,68,.25);
+        background: rgba(239,68,68,.08);
+        padding: 10px 13px;
+        border-radius: 14px;
+        color: rgba(15,23,42,.9);
+        display: none;
+    }
+
+    /* PRIORITY LIST */
+    #empPriorityWrap { max-height: 314px; overflow: auto; }
+    #empPriorityWrap::-webkit-scrollbar { width: 10px; height: 10px; }
+    #empPriorityWrap::-webkit-scrollbar-thumb {
+        background: rgba(15,23,42,.18);
+        border-radius: 10px;
+        border: 2px solid rgba(255,255,255,.55);
+    }
+    #empPriorityWrap::-webkit-scrollbar-track {
+        background: rgba(15,23,42,.06);
+        border-radius: 10px;
+    }
+    .priority-list { display: grid; gap: 10px; }
+    .priority-item {
+        border-radius: 14px;
+        border: 1px solid rgba(15,23,42,.10);
+        background: rgba(255,255,255,.66);
+        box-shadow: 0 10px 22px rgba(15,23,42,.06);
+        padding: 13px 13px;
+    }
+    .priority-title { font-weight: 900; line-height: 1.25; word-break: break-word; overflow-wrap: anywhere; }
+    .priority-row {
+        margin-top: 8px; padding-top: 8px;
+        border-top: 1px dashed rgba(15,23,42,.12);
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .priority-sub {
+        margin: 0; font-size: 11.3px; color: var(--muted);
+        word-break: break-word; overflow-wrap: anywhere;
+        flex: 1 1 auto; min-width: 180px;
+    }
+    .priority-meta {
+        margin: 0; padding: 0; border: none;
+        display: flex; align-items: center; gap: 10px;
+        flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end;
+    }
+    .priority-meta-row { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .priority-meta-label { font-size: 13px; color: var(--muted); }
+
+    /* ================== MANAGER BLOCK HEIGHT LIMIT ==================
+       Yêu cầu: đoạn "Sức khoẻ dự án" + "Tải công việc" không quá 413px
+    */
+    .mgr-block-413 {
+        max-height: 413px;
+        overflow: hidden;
+    }
+    .mgr-panel-413 {
+        height: 413px;          /* cố định chiều cao 2 panel */
+        display: flex;
+        flex-direction: column;
+    }
+    .mgr-panel-413 .panel-bd {
+        flex: 1 1 auto;
+        overflow: auto;         /* nội dung dài thì scroll trong panel */
+        max-height: calc(413px - 56px); /* trừ header approx */
+    }
+
+    @@media (max-width: 575.98px) {
+        .panel-hd { padding: 13px 13px; }
+        .panel-bd { padding: 10px 13px 13px; }
+        .kpi-val { font-size: 20px; }
+        .priority-row { align-items: flex-start; }
+        .priority-meta { justify-content: flex-start; }
+
+        .mgr-panel-413 { height: auto; }
+        .mgr-panel-413 .panel-bd { max-height: 413px; }
+    }
+</style>
+
+<div class="wrap">
+
+    <!-- ================= FILTER ROW ================= -->
+    <div class="row g-2 align-items-end mb-1">
+        <!-- PHÒNG BAN -->
+        <div class="col-sm-auto dv-phong-ban">
+            <div class="form-group">
+                <label>Phòng ban</label>
+                @(Html.Kendo().DropDownList()
+                    .Name("PhongBanId")
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .OptionLabel("-- Chọn --")
+                    .Filter(FilterType.Contains)
+                    .Height(413)
+                    .DataSource(source => source.Custom()
+                        .Transport(t => t.Read(r => r.Action("GetList_ComboboxWithCaNhan", "PhongBan")))
+                    )
+                    .Events(e => e.Change("onPhongBanChange").DataBound("onPhongBanDataBound"))
+                    .HtmlAttributes(new { @class = "form-control", style = "width:100%; max-width:none;" })
+                )
+            </div>
+        </div>
+
+        <!-- NHÂN VIÊN -->
+        <div class="col-sm-auto dv-nguoi-thuc-hien">
+            <div class="form-group">
+                <label>Nhân viên</label>
+                @(Html.Kendo().DropDownList()
+                    .Name("FilterNguoiThucHienId")
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Height(413)
+                    .OptionLabel("----")
+                    .Filter(FilterType.Contains)
+                    .AutoBind(false)
+                    .DataSource(source => source.Custom().Transport(transport => transport.Read(read =>
+                    {
+                        read.Action("GetList_ComboboxWithCaNhan", "TaiKhoan")
+                            .Data(@<text>
+                                function () {
+                                    var ddl = $("#PhongBanId").data("kendoDropDownList");
+                                    var id = ddl ? ddl.value() : ($("#PhongBanId").val() || "");
+                                    return { id: id };
+                                }
+                            </text>);
+                    })))
+                    .Events(e => e.Change("onNguoiThucHienChange").DataBound("onNguoiThucHienDataBound"))
+                    .HtmlAttributes(new { @class = "form-control", style = "width:100%; max-width:none;" })
+                )
+            </div>
+        </div>
+
+        <!-- MODE CHỌN THỜI GIAN -->
+        <div class="col-sm-auto">
+            <div class="form-group">
+                <label class="kpi-title mb-1">Chế độ thời gian</label>
+                <select id="TimeMode" class="form-control form-control-sm">
+                    <option value="custom">Theo khoảng ngày</option>
+                    <option value="current-month">Trong tháng hiện tại</option>
+                    <option value="month">Theo tháng / năm</option>
+                    <option value="year">Theo năm</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- THÁNG / NĂM -->
+        <div class="col-sm-auto" id="wrapMonthYear" style="display:none;">
+            <div class="form-group">
+                <label class="kpi-title mb-1">Tháng / Năm</label>
+                <div class="d-flex gap-1">
+                    <select id="MonthSelect" class="form-control form-control-sm" style="min-width:90px;">
+                        <option value="">Tháng</option>
+                    </select>
+                    <select id="YearForMonthSelect" class="form-control form-control-sm" style="min-width:110px;">
+                        <option value="">Năm</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- NĂM -->
+        <div class="col-sm-auto" id="wrapYearOnly" style="display:none;">
+            <div class="form-group">
+                <label class="kpi-title mb-1">Năm</label>
+                <select id="YearSelect" class="form-control form-control-sm" style="min-width:110px;">
+                    <option value="">Năm</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- TỪ / ĐẾN -->
+        <div class="col-sm-auto">
+            <div class="form-group">
+                <label class="kpi-title mb-1">Từ ngày</label>
+                <input type="date" class="form-control form-control-sm" id="TuNgayTKCVCN" />
+            </div>
+        </div>
+
+        <div class="col-sm-auto">
+            <div class="form-group">
+                <label class="kpi-title mb-1">Đến ngày</label>
+                <input type="date" class="form-control form-control-sm" id="DenNgayTKCVCN" />
+            </div>
+        </div>
+
+        <div class="col-sm-auto">
+            <div class="small d-none" id="ThongKeError"></div>
+        </div>
+    </div>
+
+    <!-- ================= DASHBOARD ================= -->
+    <div class="glass">
+        <div class="hd">
+            <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap">
+                <div>
+                    <h1 class="title"><i class="bi bi-speedometer2 me-2"></i>Tổng quan giờ công</h1>
+                </div>
+
+                <ul class="nav tabs ml-auto" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active"
+                                id="tab-emp-btn"
+                                data-bs-toggle="tab"
+                                data-bs-target="#tab-emp"
+                                type="button" role="tab"
+                                aria-controls="tab-emp"
+                                aria-selected="true">
+                            <i class="bi bi-person-check me-1"></i>Nhân viên
+                        </button>
+                    </li>
+
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link @((bool)isManager ? "" : "disabled")"
+                                id="tab-mgr-btn"
+                                data-bs-toggle="tab"
+                                data-bs-target="#tab-mgr"
+                                type="button" role="tab"
+                                aria-controls="tab-mgr"
+                                aria-selected="false"
+                                tabindex="@((bool)isManager ? "0" : "-1")">
+                            <i class="bi bi-briefcase me-1"></i>Quản lý
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button class="btn btn-glass " id="btnReloadAll" type="button">
+                        <i class="bi bi-arrow-repeat me-1"></i>Làm mới
+                    </button>
+                </div>
+            </div>
+
+            <div class="err mt-3" id="errBox"></div>
+        </div>
+
+        <div class="tab-content p-3 p-lg-4">
+            <!-- ================= EMPLOYEE ================= -->
+            <div class="tab-pane fade show active" id="tab-emp" role="tabpanel" aria-labelledby="tab-emp-btn">
+                <div id="empDashWrap">
+                    <div class="row g-3">
+                        <div class="col-6 col-lg">
+                            <div class="kpi">
+                                <p class="kpi-name">Việc hôm nay</p>
+                                <p class="kpi-val" id="empTodayVal"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                                <div class="muted" style="font-size:13px">Công việc rơi vào hôm nay</div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-lg">
+                            <div class="kpi">
+                                <p class="kpi-name">Sắp trễ (24h)</p>
+                                <p class="kpi-val" id="empDue24Val"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                                <div class="muted" style="font-size:13px">Hạn hoàn thành ≤ 24h tới</div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-lg">
+                            <div class="kpi">
+                                <p class="kpi-name">Quá hạn</p>
+                                <p class="kpi-val" id="empOverdueVal"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                                <div class="muted" style="font-size:13px">Hạn hoàn thành &lt; hiện tại</div>
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-lg">
+                            <div class="kpi">
+                                <p class="kpi-name">% đúng hạn</p>
+                                <p class="kpi-val" id="empOnTimeVal"><span class="sk sk-line" style="width:86px;display:inline-block"></span></p>
+                                <div class="muted" style="font-size:13px">Hoàn thành ≤ hạn</div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg">
+                            <div class="kpi">
+                                <p class="kpi-name">Năng suất (điểm/giờ)</p>
+                                <p class="kpi-val" id="empScoreVal"><span class="sk sk-line" style="width:96px;display:inline-block"></span></p>
+                                <div class="muted" style="font-size:13px">Σ(Trọng số×Q×OT)/Giờ</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mt-1">
+                        <div class="col-12 col-lg-6">
+                            <div class="panel">
+                                <div class="panel-hd">
+                                    <h6><i class="bi bi-list-check me-2"></i>Việc cần làm trước</h6>
+                                    <button class="btn btn-glass " id="btnEmpPriority" type="button">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Tải lại
+                                    </button>
+                                </div>
+                                <div class="panel-bd">
+                                    <div id="empPrioritySk">
+                                        <div class="sk sk-line" style="width:95%"></div>
+                                        <div class="sk sk-line" style="width:90%"></div>
+                                        <div class="sk sk-line" style="width:92%"></div>
+                                    </div>
+                                    <div id="empPriorityWrap" style="display:none">
+                                        <div id="empPriorityList" class="priority-list"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-6">
+                            <div class="panel">
+                                <div class="panel-hd">
+                                    <h6><i class="bi bi-activity me-2"></i>Xu hướng</h6>
+                                    <span class="chip d-none d-md-inline-flex">
+                                        <i class="bi bi-graph-up"></i> Khối lượng hoàn thành & Giờ
+                                    </span>
+                                </div>
+                                <div class="panel-bd">
+                                    <div id="empTrendSk" class="sk sk-card"></div>
+                                    <canvas id="empTrendChart" height="130" style="display:none"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="empDashEmpty" class="chip" style="display:none;">
+                    <i class="bi bi-info-circle"></i> Vui lòng chọn nhân viên để xem KPI / Ưu tiên / Xu hướng.
+                </div>
+
+                <div class="row g-3 mt-2">
+                    <div class="col-12">
+                        <div class="panel">
+                            <div class="panel-hd">
+                                <h6><i class="bi bi-trophy me-2"></i>Xếp hạng đội</h6>
+                                <button class="btn btn-glass " id="btnTeamRanking" type="button">
+                                    <i class="bi bi-arrow-repeat me-1"></i>Tải lại
+                                </button>
+                            </div>
+                            <div class="panel-bd">
+                                @(
+                                    Html.Kendo().Grid<MODELS.DUAN.QUANLYCONGVIEC.Dtos.TeamRankingRowDto>()
+                                        .Name("gridData")
+                                        .HtmlAttributes(new { style = "background:transparent;" })
+                                        .Columns(columns =>
+                                        {
+                                            columns.Bound(c => c.UserId)
+                                                .Title("Nhân sự")
+                                                .Width(131)
+                                                .ClientTemplate(
+                                                    "<a href='javascript:void(0);' class='tkcn-name-link' " +
+                                                    "onclick=\"onGridHoTenClick('#= UserId #')\">" +
+                                                    "#= DisplayName #" +
+                                                    "</a>"
+                                                )
+                                                .Encoded(false);
+
+                                            columns.Bound(c => c.Score)
+                                                .Title("Điểm")
+                                                .Width(131)
+                                                .HtmlAttributes(new { @class = "text-end" })
+                                                .ClientTemplate("#= kendo.toString(Score, 'n2') #");
+
+                                            columns.Bound(c => c.DoneCount)
+                                                .Title("Hoàn thành")
+                                                .Width(131)
+                                                .HtmlAttributes(new { @class = "text-end" })
+                                                .ClientTemplate("#= kendo.toString(DoneCount, 'n0') #");
+
+                                            columns.Bound(c => c.DoneWeight)
+                                                .Title("Khối lượng HT")
+                                                .Width(131)
+                                                .HtmlAttributes(new { @class = "text-end" })
+                                                .ClientTemplate("#= kendo.toString(DoneWeight, 'n0') #");
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .Scrollable()
+                                        .PersistSelection()
+                                        .EnableCustomBinding(true)
+                                        .DataSource(dataSource => dataSource
+                                            .Ajax()
+                                            .Model(model => model.Id(p => p.UserId))
+                                            .Read(read => read.Action("GetDanhSachCapDuoiDashboard", "QuanLyCongViec").Data("gridDataFilter"))
+                                            .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        )
+                                        .Events(e => e.DataBound("onGridDataBound"))
+                                        .NoRecords(n => n.Template("Không có dữ liệu"))
+                                        .Excel(excel => excel.FileName("DanhSachCapDuoi.xlsx").Filterable(true).AllPages(true))
+                                )
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= MANAGER ================= -->
+            <div class="tab-pane fade" id="tab-mgr" role="tabpanel" aria-labelledby="tab-mgr-btn">
+                <div class="row g-3">
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Công việc mở</p>
+                            <p class="kpi-val" id="mgrOpenVal"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Chưa hoàn thành</div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Tỷ lệ quá hạn</p>
+                            <p class="kpi-val" id="mgrOverdueRateVal"><span class="sk sk-line" style="width:86px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Quá hạn / Mở</div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Dự án rủi ro</p>
+                            <p class="kpi-val" id="mgrRiskProjVal"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Dự án có việc quá hạn</div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Nhân sự quá tải</p>
+                            <p class="kpi-val" id="mgrOverloadVal"><span class="sk sk-line" style="width:70px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Chỉ số tải &gt; 1.2</div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Tốc độ đội (trọng số)</p>
+                            <p class="kpi-val" id="mgrVelocityVal"><span class="sk sk-line" style="width:90px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Σ trọng số hoàn thành</div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-lg">
+                        <div class="kpi">
+                            <p class="kpi-name">Tỷ lệ trả về</p>
+                            <p class="kpi-val" id="mgrReturnRateVal"><span class="sk sk-line" style="width:86px;display:inline-block"></span></p>
+                            <div class="muted" style="font-size:13px">Có trả về / Hoàn thành</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ✅ Limit height <= 413px -->
+                <div class="mgr-block-413 mt-2">
+                    <div class="row g-3 mt-1">
+                        <div class="col-12 col-lg-7">
+                            <div class="panel mgr-panel-413">
+                                <div class="panel-hd">
+                                    <h6><i class="bi bi-diagram-3 me-2"></i>Dự án cần quan tâm</h6>
+                                    <button class="btn btn-glass " id="btnProjectHealth" type="button">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Tải lại
+                                    </button>
+                                </div>
+                                <div class="panel-bd">
+                                    <div id="projSk">
+                                        <div class="sk sk-line" style="width:96%"></div>
+                                        <div class="sk sk-line" style="width:92%"></div>
+                                    </div>
+                                    <div class="table-responsive" id="projWrap" style="display:none">
+                                        <table class="table table-borderless mb-0">
+                                            <thead>
+                                                <tr>
+                                                    <th>Dự án</th>
+                                                    <th>Tiến độ</th>
+                                                    <th>Quá hạn</th>
+                                                    <th>SPI</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="projBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-5">
+                            <div class="panel mgr-panel-413">
+                                <div class="panel-hd">
+                                    <h6><i class="bi bi-people me-2"></i>Tải công việc</h6>
+                                    <button class="btn btn-glass " id="btnWorkload" type="button">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Tải lại
+                                    </button>
+                                </div>
+                                <div class="panel-bd">
+                                    <div id="workSk" class="sk sk-card"></div>
+                                    <canvas id="workChart" height="150" style="display:none"></canvas>
+                                    <div class="muted mt-2" style="font-size:13px">
+                                        Chỉ số tải = Trọng số mở / Năng lực (demo năng lực = 40)
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-2">
+                    <div class="col-12">
+                        <div class="panel">
+                            <div class="panel-hd">
+                                <h6><i class="bi bi-bell me-2"></i>Cảnh báo quản lý</h6>
+                                <button class="btn btn-glass " id="btnMgrAlerts" type="button">
+                                    <i class="bi bi-arrow-repeat me-1"></i>Tải lại
+                                </button>
+                            </div>
+                            <div class="panel-bd">
+                                <div id="alertSk">
+                                    <div class="sk sk-line" style="width:72%"></div>
+                                    <div class="sk sk-line" style="width:68%"></div>
+                                </div>
+                                <div id="alertWrap" style="display:none"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div><!-- /tab-mgr -->
+        </div>
+    </div>
+</div>
+
+<script>
+    // ================= URLS =================
+    const URLS = {
+        empSummary: "@urlEmpSummary",
+        empPriority: "@urlEmpPriority",
+        empTrend: "@urlEmpTrend",
+        mgrSummary: "@urlMgrSummary",
+        projectHealth: "@urlProjectHealth",
+        workload: "@urlWorkload",
+        mgrAlerts: "@urlMgrAlerts"
+    };
+
+    // ================= CFG =================
+    const CFG = {
+        userId: "@userId",
+        phongBanId: "@phongBanId",
+        isManager: "@isManager".toLowerCase() === "true",
+        teamUserIds: @Html.Raw(teamUserIdsJson)
+    };
+
+    const URL_GET_PHONGBAN_BY_TAIKHOAN = "@urlGetPhongBanByTaiKhoan";
+
+    // ================= UI helpers =================
+    function showErr(msg) {
+        const box = document.getElementById("errBox");
+        if (!box) return;
+        box.style.display = "block";
+        box.innerHTML = `<b><i class="bi bi-exclamation-triangle me-1"></i>Lỗi</b>: ${msg}`;
+    }
+    function clearErr() {
+        const box = document.getElementById("errBox");
+        if (!box) return;
+        box.style.display = "none";
+        box.innerHTML = "";
+    }
+    function setLoading(isLoading) {
+        const btn = document.getElementById("btnReloadAll");
+        if (!btn) return;
+        btn.disabled = !!isLoading;
+        btn.innerHTML = isLoading
+            ? '<span class="spinner-border spinner-border-sm me-2"></span>Đang tải...'
+            : '<i class="bi bi-arrow-repeat me-1"></i>Làm mới';
+    }
+
+    function unwrapOrError(res) {
+        if (!res) return { ok: true, data: res };
+        if (typeof res === "object") {
+            if (res.Errors || res.errors) return { ok: false, msg: (res.Errors || res.errors) };
+            if (res.Status === false) return { ok: false, msg: (res.Message || "Yêu cầu thất bại") };
+            if (res.Data !== undefined) return { ok: true, data: res.Data };
+            if (res.data !== undefined) return { ok: true, data: res.data };
+        }
+        return { ok: true, data: res };
+    }
+
+    function isEmptyGuid(v) {
+        const s = (v ?? "").toString().trim().toLowerCase();
+        return !s || s === "null" || s === "undefined" || s === "0"
+            || s === "00000000-0000-0000-0000-000000000000";
+    }
+
+    function getKendoValue(selector) {
+        const ddl = $(selector).data("kendoDropDownList");
+        if (ddl) return ddl.value() || "";
+        return $(selector).val() || "";
+    }
+
+    // ================= Date helpers =================
+    function parseYMDToISO(ymd, endOfDay) {
+        if (!ymd) return null;
+        const d = new Date(ymd + (endOfDay ? "T23:59:59" : "T00:00:00"));
+        return isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    function diffDaysInclusive(fromYmd, toYmd) {
+        if (!fromYmd || !toYmd) return null;
+        const f = new Date(fromYmd + "T00:00:00");
+        const t = new Date(toYmd + "T00:00:00");
+        if (isNaN(f.getTime()) || isNaN(t.getTime())) return null;
+        const ms = (t.getTime() - f.getTime());
+        const days = Math.floor(ms / 86400000) + 1;
+        return days > 0 ? days : null;
+    }
+
+    function esc(s) {
+        return (s ?? "").toString().replace(/[&<>"']/g, m => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+        }[m]));
+    }
+    function fmtPct(x) {
+        const n = Number(x || 0);
+        const v = (n > 1.0001) ? n : n * 100;
+        return (Math.round(v * 10) / 10) + "%";
+    }
+    function badge(text, kind) {
+        const cls = kind === "danger" ? "soft-danger"
+            : kind === "warn" ? "soft-warn"
+            : kind === "ok" ? "soft-ok"
+            : "soft-info";
+        return `<span class="badge-soft ${cls}">${text}</span>`;
+    }
+
+    function statusBadge(s) {
+        const raw = (s ?? "").toString().trim();
+        const v = raw.toLowerCase();
+
+        const isDone =
+            v === "done" || v.includes("done") ||
+            v.includes("hoàn thành") || v.includes("hoanthanh");
+
+        const isBlocked =
+            v === "blocked" || v.includes("blocked") ||
+            v.includes("bị chặn") || v.includes("bi chan") ||
+            v.includes("bị dừng") || v.includes("bi dung") ||
+            v === "dung" || v.includes("dừng");
+
+        const isReview =
+            v === "review" || v.includes("review") ||
+            v.includes("duyệt") || v.includes("chờ duyệt") || v.includes("cho duyet");
+
+        const isDoing =
+            v === "doing" || v.includes("doing") ||
+            v.includes("đang làm") || v.includes("dang lam") ||
+            (v.includes("đang") && !v.includes("đang chờ")) ||
+            (v.includes("dang") && !v.includes("dang cho"));
+
+        if (isDone) return badge("Hoàn thành", "ok");
+        if (isBlocked) return badge("Bị dừng", "danger");
+        if (isReview) return badge("Chờ duyệt", "info");
+        if (isDoing) return badge("Đang làm", "warn");
+        return badge("Chưa làm", "info");
+    }
+
+    // ================= Build payloads =================
+    // ✅ Employee payload KHÔNG gửi teamUserIds để tránh URL quá dài
+    function buildEmpPayload(extra) {
+        const phongBanId = getKendoValue("#PhongBanId");
+        const selectedUserId = getKendoValue("#FilterNguoiThucHienId");
+
+        const tuNgayYmd = $("#TuNgayTKCVCN").val();
+        const denNgayYmd = $("#DenNgayTKCVCN").val();
+
+        const fromIso = parseYMDToISO(tuNgayYmd, false);
+        const toIso = parseYMDToISO(denNgayYmd, true);
+
+        const daysCalc = diffDaysInclusive(tuNgayYmd, denNgayYmd);
+        const days = (daysCalc != null) ? daysCalc : 14;
+
+        const limit = (extra && extra.limit != null) ? Number(extra.limit) : 7;
+
+        const userId = (!isEmptyGuid(selectedUserId)) ? selectedUserId : (CFG.userId || "");
+
+        return {
+            userId: userId,
+            PhongBanId: (!isEmptyGuid(phongBanId)) ? phongBanId : (CFG.phongBanId || ""),
+            from: fromIso || new Date().toISOString(),
+            to: toIso || new Date().toISOString(),
+            now: new Date().toISOString(),
+            limit: limit,
+            days: days
+        };
+    }
+
+    // Manager payload: nếu backend cần teamUserIds thì để ở đây
+    function buildMgrPayload(extra) {
+        const p = buildEmpPayload(extra);
+        p.teamUserIds = CFG.teamUserIds || [];
+        return p;
+    }
+
+    // ================= AJAX GET =================
+    function callGet(url, data, onOk, onErr) {
+        if (!url) {
+            onErr && onErr("URL rỗng. Kiểm tra Url.Action Controller/Action/Area/Route.");
+            return $.Deferred().reject().promise();
+        }
+
+        return $.ajax({
+            url: url,
+            type: "GET",
+            dataType: "json",
+            data: data || {},
+            success: function (res) {
+                const u = unwrapOrError(res);
+                if (!u.ok) { onErr && onErr(u.msg); return; }
+                onOk && onOk(u.data);
+            },
+            error: function (xhr) {
+                onErr && onErr(`HTTP ${xhr.status}: ${xhr.responseText || "error"}`);
+            }
+        });
+    }
+
+    // ================= Charts =================
+    let empTrendChart = null;
+    let workChart = null;
+
+    function renderEmpTrend(points) {
+        const labels = (points || []).map(x => x.Date || x.date);
+        const doneWeight = (points || []).map(x => Number(x.DoneWeight ?? x.doneWeight ?? 0));
+        const hours = (points || []).map(x => Number(x.Hours ?? x.hours ?? 0));
+
+        $("#empTrendSk").hide();
+        $("#empTrendChart").show();
+
+        if (empTrendChart) empTrendChart.destroy();
+        empTrendChart = new Chart(document.getElementById("empTrendChart"), {
+            type: "line",
+            data: {
+                labels,
+                datasets: [
+                    { label: "Khối lượng hoàn thành", data: doneWeight, tension: .35 },
+                    { label: "Giờ", data: hours, tension: .35 }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: true } },
+                scales: { x: { grid: { display: false } }, y: { beginAtZero: true } }
+            }
+        });
+    }
+
+    function renderWorkload(rows) {
+        const labels = (rows || []).map(x => x.DisplayName ?? x.displayName ?? ("" + (x.UserId ?? x.userId ?? "")).slice(0, 8));
+        const values = (rows || []).map(x => Number(x.WorkloadIndex ?? x.workloadIndex ?? 0));
+
+        $("#workSk").hide();
+        $("#workChart").show();
+
+        if (workChart) workChart.destroy();
+        workChart = new Chart(document.getElementById("workChart"), {
+            type: "bar",
+            data: { labels, datasets: [{ label: "Chỉ số tải", data: values }] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: true } },
+                scales: { x: { grid: { display: false } }, y: { beginAtZero: true } }
+            }
+        });
+    }
+
+    // ================= Employee loaders =================
+    function loadEmpSummary() {
+        const payload = buildEmpPayload({ limit: 7 });
+        return callGet(URLS.empSummary, payload, function (d) {
+            $("#empTodayVal").text(d.TodayTasks ?? d.todayTasks ?? 0);
+            $("#empDue24Val").text(d.DueIn24h ?? d.dueIn24h ?? 0);
+            $("#empOverdueVal").text(d.Overdue ?? d.overdue ?? 0);
+            $("#empOnTimeVal").text(fmtPct(d.OnTimeRate ?? d.onTimeRate ?? 0));
+            $("#empScoreVal").text(Number(d.ProductivityScore ?? d.productivityScore ?? 0).toFixed(2));
+        }, showErr);
+    }
+
+    function loadEmpPriority() {
+        $("#empPriorityWrap").hide();
+        $("#empPrioritySk").show();
+
+        const payload = buildEmpPayload({ limit: 7 });
+        return callGet(URLS.empPriority, payload, function (list) {
+            const $list = $("#empPriorityList").empty();
+
+            (list || []).forEach(t => {
+                const dueRaw = t.DueDate ?? t.dueDate ?? t.DuKienDenNgay ?? t.duKienDenNgay;
+                const due = dueRaw ? new Date(dueRaw).toLocaleString("vi-VN") : "-";
+
+                const isOverdue = !!(t.IsOverdue ?? t.isOverdue);
+                const due24 = !!(t.DueIn24h ?? t.dueIn24h);
+                const blocked = !!(t.Blocked ?? t.blocked ?? t.BlockedFlag ?? t.blockedFlag);
+
+                let flags = "";
+                if (isOverdue) flags += badge("Quá hạn", "danger") + " ";
+                else if (due24) flags += badge("Sắp trễ (24h)", "warn") + " ";
+                if (blocked) flags += badge("Bị dừng", "danger") + " ";
+                if (!flags) flags = badge("Bình thường", "info");
+
+                const titleText = esc(t.Title ?? t.title ?? t.TenCongViec ?? t.tenCongViec ?? "");
+                const pri = esc(t.Priority ?? t.priority ?? "");
+                const w = esc(t.Weight ?? t.weight ?? "");
+
+                $list.append(`
+                    <div class="priority-item">
+                        <div class="priority-title">${titleText}</div>
+                        <div class="priority-row">
+                            <div class="priority-sub">
+                                Ưu tiên: <b>${pri}</b> • Trọng số: <b>${w}</b>
+                            </div>
+                            <div class="priority-meta">
+                                <div class="priority-meta-row">
+                                    <span class="priority-meta-label">Hạn:</span>
+                                    <strong>${esc(due)}</strong>
+                                </div>
+                                <div class="priority-meta-row">
+                                    ${statusBadge(t.Status ?? t.status)}
+                                    ${flags}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `);
+            });
+
+            $("#empPrioritySk").hide();
+            $("#empPriorityWrap").show();
+        }, function (msg) {
+            $("#empPrioritySk").hide();
+            showErr(msg);
+        });
+    }
+
+    function loadEmpTrend() {
+        $("#empTrendChart").hide();
+        $("#empTrendSk").show();
+
+        // ✅ FIX: Trend không gửi teamUserIds -> URL ngắn
+        const payload = buildEmpPayload({ limit: 7 });
+        return callGet(URLS.empTrend, payload, function (points) {
+            renderEmpTrend(points || []);
+        }, showErr);
+    }
+
+    // ================= Manager loaders =================
+    function loadMgrSummary() {
+        if (!CFG.isManager) return $.Deferred().resolve().promise();
+        const payload = buildMgrPayload({ limit: 7 });
+        return callGet(URLS.mgrSummary, payload, function (d) {
+            $("#mgrOpenVal").text(d.OpenTasks ?? d.openTasks ?? 0);
+            $("#mgrOverdueRateVal").text(fmtPct(d.OverdueRate ?? d.overdueRate ?? 0));
+            $("#mgrRiskProjVal").text(d.RiskProjects ?? d.riskProjects ?? 0);
+            $("#mgrOverloadVal").text(d.OverloadedPeople ?? d.overloadedPeople ?? 0);
+            $("#mgrVelocityVal").text(Number(d.TeamVelocityWeight ?? d.teamVelocityWeight ?? 0).toFixed(2));
+            $("#mgrReturnRateVal").text(fmtPct(d.ReturnRate ?? d.returnRate ?? 0));
+        }, showErr);
+    }
+
+    function loadMgrProjectHealth() {
+        if (!CFG.isManager) return $.Deferred().resolve().promise();
+
+        $("#projWrap").hide();
+        $("#projSk").show();
+
+        const payload = buildMgrPayload({ limit: 7 });
+        return callGet(URLS.projectHealth, payload, function (list) {
+            const $body = $("#projBody").empty();
+
+            (list || []).forEach(p => {
+                const prog = fmtPct(p.Progress ?? p.progress ?? 0);
+                const overdue = Number(p.OverdueTasks ?? p.overdueTasks ?? 0);
+                const spi = Number(p.Spi ?? p.spi ?? 1);
+
+                const pr = Number(p.Progress ?? p.progress ?? 0);
+                const progKind = (pr >= 0.75) ? "ok" : (pr >= 0.45) ? "warn" : "danger";
+                const overdueKind = overdue > 0 ? "danger" : "ok";
+                const spiKind = (spi >= 1) ? "ok" : (spi >= 0.9) ? "warn" : "danger";
+
+                $body.append(`
+                    <tr>
+                        <td>
+                            <div class="fw-bold">${esc(p.ProjectName ?? p.projectName ?? "")}</div>
+                            <div class="muted" style="font-size:13px">
+                                Khối lượng hoàn thành: <b>${Number(p.DoneWeight ?? p.doneWeight ?? 0).toFixed(2)}</b> /
+                                Tổng trọng số: <b>${Number(p.TotalWeight ?? p.totalWeight ?? 0).toFixed(2)}</b>
+                            </div>
+                        </td>
+                        <td>${badge(prog, progKind)}</td>
+                        <td>${badge(overdue.toLocaleString("vi-VN"), overdueKind)}</td>
+                        <td>${badge(spi.toFixed(2), spiKind)}</td>
+                    </tr>
+                `);
+            });
+
+            $("#projSk").hide();
+            $("#projWrap").show();
+        }, function (msg) {
+            $("#projSk").hide();
+            showErr(msg);
+        });
+    }
+
+    function loadMgrWorkload() {
+        if (!CFG.isManager) return $.Deferred().resolve().promise();
+
+        $("#workChart").hide();
+        $("#workSk").show();
+
+        const payload = buildMgrPayload({ limit: 7 });
+        return callGet(URLS.workload, payload, function (rows) {
+            renderWorkload(rows || []);
+        }, showErr);
+    }
+
+    function loadMgrAlerts() {
+        if (!CFG.isManager) return $.Deferred().resolve().promise();
+
+        $("#alertWrap").hide();
+        $("#alertSk").show();
+
+        const payload = buildMgrPayload({ limit: 7 });
+        return callGet(URLS.mgrAlerts, payload, function (list) {
+            const $wrap = $("#alertWrap").empty();
+
+            if (!list || list.length === 0) {
+                $wrap.html(`<div class="chip"><i class="bi bi-check2-circle"></i> Không có cảnh báo.</div>`);
+            } else {
+                list.forEach(a => {
+                    const sev = (a.Severity ?? a.severity ?? "info").toString().toLowerCase();
+                    const kind = sev.includes("error") ? "danger" : (sev.includes("warn") ? "warn" : "info");
+                    const sevText = sev.includes("error") ? "Lỗi" : (sev.includes("warn") ? "Cảnh báo" : "Thông tin");
+
+                    $wrap.append(`
+                        <div class="d-flex align-items-start gap-2 mb-2">
+                            ${badge(esc(sevText.toUpperCase()), kind)}
+                            <div>
+                                <div class="fw-bold">${esc(a.Code ?? a.code ?? "")}</div>
+                                <div class="muted">${esc(a.Message ?? a.message ?? "")}</div>
+                            </div>
+                        </div>
+                    `);
+                });
+            }
+
+            $("#alertSk").hide();
+            $("#alertWrap").show();
+        }, function (msg) {
+            $("#alertSk").hide();
+            showErr(msg);
+        });
+    }
+
+    // ================= Emp show/hide =================
+    function toggleEmpDashBySelectedUser() {
+        const ddl = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        const val = ddl ? ddl.value() : ($("#FilterNguoiThucHienId").val() || "");
+        const show = !isEmptyGuid(val);
+
+        $("#empDashWrap").toggle(show);
+        $("#empDashEmpty").toggle(!show);
+
+        if (!show) {
+            $("#empPriorityWrap").hide();
+            $("#empPrioritySk").hide();
+            $("#empTrendChart").hide();
+            $("#empTrendSk").hide();
+            if (empTrendChart) { empTrendChart.destroy(); empTrendChart = null; }
+        }
+        return show;
+    }
+
+    // ================= Grid filter =================
+    function gridDataFilter() {
+        const selectedUserId = getKendoValue("#FilterNguoiThucHienId");
+        const tuNgayYmd = $("#TuNgayTKCVCN").val();
+        const denNgayYmd = $("#DenNgayTKCVCN").val();
+
+        const fromIso = parseYMDToISO(tuNgayYmd, false);
+        const toIso = parseYMDToISO(denNgayYmd, true);
+
+        const userId = (!isEmptyGuid(selectedUserId)) ? selectedUserId : (CFG.userId || "");
+        return {
+            TuNgay: fromIso || new Date().toISOString(),
+            DenNgay: toIso || new Date().toISOString(),
+            TaiKhoanDangNhapId: userId
+        };
+    }
+
+    // ================= Team ranking grid =================
+    function getTeamGrid() { return $("#gridData").data("kendoGrid"); }
+    function reloadTeamRankingGrid(goFirstPage = true) {
+        const grid = getTeamGrid();
+        if (!grid) return;
+        if (goFirstPage) grid.dataSource.page(1);
+        else grid.dataSource.read();
+    }
+
+    // ================= reloadAll =================
+    function reloadAll() {
+        clearErr();
+        const canShowEmp = toggleEmpDashBySelectedUser();
+        setLoading(true);
+
+        const calls = [];
+
+        if (canShowEmp) {
+            calls.push(loadEmpSummary());
+            calls.push(loadEmpPriority());
+            calls.push(loadEmpTrend());
+        }
+
+        reloadTeamRankingGrid(true);
+
+        if (CFG.isManager) {
+            calls.push(loadMgrSummary());
+            calls.push(loadMgrProjectHealth());
+            calls.push(loadMgrWorkload());
+            calls.push(loadMgrAlerts());
+        }
+
+        $.when.apply($, calls).always(function () {
+            setLoading(false);
+        });
+    }
+
+    // ================= Filter behaviors =================
+    function togglePhongBanBlock(hasData) {
+        const el = document.querySelector(".dv-phong-ban");
+        if (!el) return;
+        el.style.display = hasData ? "" : "none";
+    }
+
+    function reloadNguoiThucHien(clearValue = true, autoReload = true) {
+        const ddlNguoi = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        if (!ddlNguoi) return Promise.resolve();
+
+        if (clearValue) ddlNguoi.value("");
+        ddlNguoi.close();
+
+        return ddlNguoi.dataSource.read().then(function () {
+            ddlNguoi.refresh();
+            toggleEmpDashBySelectedUser();
+            if (autoReload) reloadAll();
+        });
+    }
+
+    function onPhongBanChange(e) { reloadNguoiThucHien(true, true); }
+
+    function onPhongBanDataBound(e) {
+        const ddl = $("#PhongBanId").data("kendoDropDownList");
+        if (!ddl) return;
+
+        const dataItems = ddl.dataSource ? ddl.dataSource.data() || [] : [];
+        const hasData = dataItems && dataItems.length > 0;
+        togglePhongBanBlock(hasData);
+
+        let selectedIndexInData = -1;
+        for (let i = 0; i < dataItems.length; i++) {
+            if (dataItems[i].IsSelected === true) { selectedIndexInData = i; break; }
+        }
+
+        if (selectedIndexInData >= 0) {
+            const hasOptionLabel = !!ddl.options.optionLabel;
+            const kendoIndex = hasOptionLabel ? selectedIndexInData + 1 : selectedIndexInData;
+            ddl.select(kendoIndex);
+        } else {
+            ddl.select(ddl.options.optionLabel ? 0 : 0);
+        }
+
+        reloadNguoiThucHien(true, true);
+    }
+
+    function onNguoiThucHienDataBound(e) {
+        const ddl = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        if (!ddl) return;
+
+        const dataItems = ddl.dataSource ? ddl.dataSource.data() || [] : [];
+        if (!dataItems || dataItems.length === 0) {
+            ddl.value("");
+            toggleEmpDashBySelectedUser();
+            return;
+        }
+
+        let selectedIndexInData = -1;
+        for (let i = 0; i < dataItems.length; i++) {
+            if (dataItems[i].IsSelected === true) { selectedIndexInData = i; break; }
+        }
+
+        if (selectedIndexInData >= 0) {
+            const hasOptionLabel = !!ddl.options.optionLabel;
+            const kendoIndex = hasOptionLabel ? selectedIndexInData + 1 : selectedIndexInData;
+            ddl.select(kendoIndex);
+        } else {
+            ddl.select(ddl.options.optionLabel ? 0 : 0);
+        }
+
+        toggleEmpDashBySelectedUser();
+
+        if (!isEmptyGuid(ddl.value())) reloadAll();
+        else reloadTeamRankingGrid(true);
+    }
+
+    function onNguoiThucHienChange(e) {
+        const ddl = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        const val = ddl ? ddl.value() : ($("#FilterNguoiThucHienId").val() || "");
+        toggleEmpDashBySelectedUser();
+
+        if (!isEmptyGuid(val)) reloadAll();
+        else reloadTeamRankingGrid(true);
+    }
+
+    // ================= TIME MODE =================
+    function setDefaultDateRange() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const toYMD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+        const day = now.getDate();
+        let tuDate, denDate;
+
+        if (day < 5) {
+            tuDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            denDate = new Date(now.getFullYear(), now.getMonth(), 0);
+        } else {
+            tuDate = new Date(now.getFullYear(), now.getMonth(), 1);
+            denDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        }
+
+        const tuEl = document.getElementById("TuNgayTKCVCN");
+        const denEl = document.getElementById("DenNgayTKCVCN");
+        if (tuEl && !tuEl.value) tuEl.value = toYMD(tuDate);
+        if (denEl && !denEl.value) denEl.value = toYMD(denDate);
+    }
+
+    function initMonthYearOptions() {
+        const monthSel = document.getElementById("MonthSelect");
+        if (monthSel && monthSel.options.length <= 1) {
+            for (let m = 1; m <= 12; m++) {
+                const opt = document.createElement("option");
+                opt.value = m.toString().padStart(2, "0");
+                opt.textContent = "Tháng " + m;
+                monthSel.appendChild(opt);
+            }
+        }
+
+        const yearNow = (new Date()).getFullYear();
+        const years = [];
+        for (let y = yearNow - 3; y <= yearNow + 1; y++) years.push(y);
+
+        const yearMonthSel = document.getElementById("YearForMonthSelect");
+        const yearSel = document.getElementById("YearSelect");
+
+        [yearMonthSel, yearSel].forEach(sel => {
+            if (!sel) return;
+            if (sel.options.length <= 1) {
+                years.forEach(y => {
+                    const opt = document.createElement("option");
+                    opt.value = y.toString();
+                    opt.textContent = y.toString();
+                    sel.appendChild(opt);
+                });
+            }
+        });
+    }
+
+    function applyTimeRangeFromMode(triggerReload = true) {
+        const mode = document.getElementById("TimeMode")?.value || "custom";
+        const tuEl = document.getElementById("TuNgayTKCVCN");
+        const denEl = document.getElementById("DenNgayTKCVCN");
+        if (!tuEl || !denEl) return;
+
+        const pad = (n) => String(n).padStart(2, "0");
+        const toYMD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+        let tuDate = null;
+        let denDate = null;
+
+        if (mode === "current-month") {
+            const now = new Date();
+            tuDate = new Date(now.getFullYear(), now.getMonth(), 1);
+            denDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        } else if (mode === "month") {
+            const mVal = document.getElementById("MonthSelect")?.value;
+            const yVal = document.getElementById("YearForMonthSelect")?.value;
+            if (mVal && yVal) {
+                const monthIndex = parseInt(mVal, 10) - 1;
+                const year = parseInt(yVal, 10);
+                tuDate = new Date(year, monthIndex, 1);
+                denDate = new Date(year, monthIndex + 1, 0);
+            }
+        } else if (mode === "year") {
+            const yVal = document.getElementById("YearSelect")?.value;
+            if (yVal) {
+                const year = parseInt(yVal, 10);
+                tuDate = new Date(year, 0, 1);
+                denDate = new Date(year, 11, 31);
+            }
+        } else {
+            if (!tuEl.value || !denEl.value) setDefaultDateRange();
+        }
+
+        if (tuDate && denDate) {
+            tuEl.value = toYMD(tuDate);
+            denEl.value = toYMD(denDate);
+        }
+
+        if (triggerReload) reloadAll();
+    }
+
+    function onTimeModeChange() {
+        const mode = document.getElementById("TimeMode")?.value || "custom";
+        const wrapMonthYear = document.getElementById("wrapMonthYear");
+        const wrapYearOnly = document.getElementById("wrapYearOnly");
+
+        if (wrapMonthYear) wrapMonthYear.style.display = (mode === "month" ? "" : "none");
+        if (wrapYearOnly) wrapYearOnly.style.display = (mode === "year" ? "" : "none");
+
+        applyTimeRangeFromMode(true);
+    }
+
+    // ================= Grid hooks =================
+    function onGridDataBound(e) { }
+
+    // ================= Click name on grid =================
+    function onGridHoTenClick(taiKhoanId) {
+        if (!taiKhoanId) return;
+        taiKhoanId = taiKhoanId.toString().toLowerCase();
+
+        const ddlNguoi = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        const ddlPhong = $("#PhongBanId").data("kendoDropDownList");
+
+        if (ddlNguoi) ddlNguoi.value(taiKhoanId);
+
+        $.ajax({
+            url: URL_GET_PHONGBAN_BY_TAIKHOAN,
+            type: "GET",
+            data: { id: taiKhoanId },
+            success: function (res) {
+                const phongBanId = res?.Value || res?.value;
+
+                if (ddlPhong && phongBanId) {
+                    const ds = ddlPhong.dataSource.data();
+                    const item = ds.find(x =>
+                        (x.Value || "").toString().toLowerCase() === phongBanId.toString().toLowerCase()
+                    );
+                    if (item) ddlPhong.value(item.Value);
+                }
+
+                if (ddlNguoi && ddlNguoi.dataSource) {
+                    ddlNguoi.dataSource.read().then(function () {
+                        ddlNguoi.refresh();
+                        ddlNguoi.value(taiKhoanId);
+                        reloadAll();
+                    });
+                } else {
+                    reloadAll();
+                }
+            },
+            error: function () {
+                console.error("Không lấy được phòng ban theo tài khoản");
+                reloadAll();
+            }
+        });
+    }
+
+    // ================= INIT =================
+    $(document).ready(function () {
+        for (const k in URLS) {
+            if (!URLS[k]) {
+                showErr(`Url.Action không sinh ra được cho <b>${k}</b>. Kiểm tra Controller/Action/Area/Route.`);
+                break;
+            }
+        }
+
+        setDefaultDateRange();
+        initMonthYearOptions();
+        toggleEmpDashBySelectedUser();
+
+        $("#btnReloadAll").on("click", function () { clearErr(); reloadAll(); });
+
+        $("#TimeMode").on("change", onTimeModeChange);
+        $("#MonthSelect").on("change", function () { if ($("#TimeMode").val() === "month") applyTimeRangeFromMode(true); });
+        $("#YearForMonthSelect").on("change", function () { if ($("#TimeMode").val() === "month") applyTimeRangeFromMode(true); });
+        $("#YearSelect").on("change", function () { if ($("#TimeMode").val() === "year") applyTimeRangeFromMode(true); });
+
+        let _dateTimer = null;
+        $("#TuNgayTKCVCN, #DenNgayTKCVCN").on("change", function () {
+            clearTimeout(_dateTimer);
+            _dateTimer = setTimeout(function () {
+                clearErr();
+                applyTimeRangeFromMode(false);
+                reloadAll();
+            }, 250);
+        });
+
+        $("#btnEmpPriority").on("click", function () {
+            clearErr();
+            if (toggleEmpDashBySelectedUser()) loadEmpPriority();
+        });
+
+        $("#btnTeamRanking").on("click", function () {
+            clearErr();
+            reloadTeamRankingGrid(true);
+        });
+
+        $("#btnProjectHealth").on("click", function () { clearErr(); loadMgrProjectHealth(); });
+        $("#btnWorkload").on("click", function () { clearErr(); loadMgrWorkload(); });
+        $("#btnMgrAlerts").on("click", function () { clearErr(); loadMgrAlerts(); });
+
+        reloadTeamRankingGrid(true);
+
+        const ddl = $("#FilterNguoiThucHienId").data("kendoDropDownList");
+        if (ddl && !isEmptyGuid(ddl.value())) reloadAll();
+
+        const mgrBtn = document.getElementById("tab-mgr-btn");
+        if (mgrBtn) {
+            mgrBtn.addEventListener("shown.bs.tab", function () {
+                if (CFG.isManager) {
+                    clearErr();
+                    loadMgrSummary();
+                    loadMgrProjectHealth();
+                    loadMgrWorkload();
+                    loadMgrAlerts();
+                }
+            });
+        }
+    });
+</script>

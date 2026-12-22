@@ -1,0 +1,651 @@
+﻿@using Newtonsoft.Json
+@using Kendo.Mvc.UI
+@model MODELS.DUAN.QUANLYCONGVIEC.Requests.PostQuanLyCongViecRequest
+
+@{
+    ViewBag.FullWidth = true;
+    // 14/12/2026 P1-D Đợt 1 (chủ dự án «Gộp Sửa + Duyệt việc con»): MỘT view cho Duyệt việc con (mặc định) và Sửa việc con (ViewBag.CheDo = "sua",
+    // action EditViecCon). Trước đây EditViecCon.cshtml là bản chép ~90% tệp này. Khác nhau: tiêu đề, cảnh báo giờ ở việc chính đã chia việc con (chỉ Sửa),
+    // nguồn lưới GetListEditCongViecCon / GetListDuyetCongViecCon (nút trên dòng khác nhau). Nhãn đối chiếu tăng ca (chỉ hiển thị) nay có ở cả hai.
+    var laSua = (ViewBag.CheDo as string) == "sua";
+
+    // ✅ set default cho list (nếu model có list)
+    if (Model.listCongViecChiTiet != null)
+    {
+        foreach (var x in Model.listCongViecChiTiet)
+        {
+            x.Weight ??= 1.0;
+            x.Priority ??= 2;
+            x.ReturnCount ??= 0;
+            x.BlockedFlag ??= false;
+        }
+    }
+}
+
+<style>
+    /* --- Giới hạn chiều cao khu vực grid không quá 413px --- */
+    .subtask-wrap {
+        max-height: 413px;
+        overflow: auto;
+        border-radius: 13px;
+    }
+
+    .subtask-wrap::-webkit-scrollbar { width: 10px; height: 10px; }
+    .subtask-wrap::-webkit-scrollbar-thumb {
+        background: rgba(15,23,42,.18);
+        border-radius: 10px;
+        border: 2px solid rgba(255,255,255,.65);
+    }
+    .subtask-wrap::-webkit-scrollbar-track {
+        background: rgba(15,23,42,.06);
+        border-radius: 10px;
+    }
+
+    /* Wrap text cho cột dài */
+    .textWrapColumn {
+        white-space: normal !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .col-center { text-align: center !important; }
+
+    /* đẹp nút kendo trong action */
+    .k-grid td .k-button {
+        border-radius: 10px;
+        padding: 6px 10px;
+        line-height: 1.2;
+    }
+
+    .k-grid td .btn.duyet,.k-grid td .btn.loi {
+        border-radius: 10px;
+        padding: 6px 10px;
+        margin-left: 6px;
+    }
+
+    #modalLoading > form > .modal-header:first-child > .modal-title {
+        white-space: normal;
+    }
+       .k-window-titlebar {
+        display: flex;
+        background: var(--bg-color) !important;
+        box-shadow: var(--shadow-soft);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+ 
+
+    .k-window-actions {
+        color: var(--brand-color);
+        font-weight: 900;
+    }
+</style>
+
+<script>
+    // ===== Ngày dự kiến kết thúc từ Model (nullable) =====
+    var duKienDenNgay = @Html.Raw(Model.DuKienDenNgay.HasValue
+                ? "new Date('" + Model.DuKienDenNgay.Value.ToString("yyyy-MM-ddTHH:mm:ss") + "')"
+                : "null");
+
+    function formatDateVN(d) {
+        if (!d) return "";
+        var date = new Date(d);
+        var day = ("0" + date.getDate()).slice(-2);
+        var month = ("0" + (date.getMonth() + 1)).slice(-2);
+        var year = date.getFullYear();
+        return day + "/" + month + "/" + year;
+    }
+      function moveProjectTitleToKendoWindow() {
+    const $modalHeader = $(".modal-header").last();
+    if (!$modalHeader.length) {
+      
+        return;
+    }
+
+    function getProjectTitleElement() {
+        return $modalHeader.find(".modal-title").first();
+    }
+
+    function getModalHeaderElement() {
+        return $modalHeader;
+    }
+
+    function getKendoTitlebarInfo() {
+        let $content = $modalHeader.closest(".k-window-content");
+        if ($content.length) {
+            const $window = $content.closest(".k-window");
+            if ($window.length) {
+                return {
+                    type: "window",
+                    $container: $window,
+                    $titlebar: $window.find(".k-window-titlebar").first(),
+                    titleSelector: ".k-window-title"
+                };
+            }
+        }
+
+        $content = $modalHeader.closest(".k-dialog-content");
+        if ($content.length) {
+            const $dialog = $content.closest(".k-dialog");
+            if ($dialog.length) {
+                return {
+                    type: "dialog",
+                    $container: $dialog,
+                    $titlebar: $dialog.find(".k-dialog-titlebar").first(),
+                    titleSelector: ".k-dialog-title"
+                };
+            }
+        }
+
+        return null;
+    }
+
+    function ensureCustomTitleNode($titlebar, titleSelector) {
+        let $customTitle = $titlebar.find(".js-project-window-title");
+
+        if (!$customTitle.length) {
+            const $defaultTitle = $titlebar.find(titleSelector).first();
+            $customTitle = $("<span class='js-project-window-title'></span>");
+
+            if ($defaultTitle.length) {
+                $customTitle
+                    .addClass($defaultTitle.attr("class") || "")
+                    .addClass("js-project-window-title");
+
+                $defaultTitle.replaceWith($customTitle);
+            } else {
+                $customTitle.addClass("k-window-title");
+                $titlebar.prepend($customTitle);
+            }
+        }
+
+        return $customTitle;
+    }
+
+    function hideModalHeader() {
+        const $header = getModalHeaderElement();
+        if ($header.length) {
+            $header.hide();
+        }
+    }
+
+    function syncTitle() {
+        const $sourceTitle = getProjectTitleElement();
+        if (!$sourceTitle.length) {
+            console.warn("Không tìm thấy .modal-title");
+            return;
+        }
+
+        const info = getKendoTitlebarInfo();
+        if (!info || !info.$titlebar.length) {
+            console.warn("Không tìm thấy titlebar của Kendo Window/Dialog");
+            return;
+        }
+
+        const titleText = $.trim($sourceTitle.text()) || "Chi tiết công việc";
+        const $customTitle = ensureCustomTitleNode(info.$titlebar, info.titleSelector);
+
+        $customTitle.text(titleText);
+        $sourceTitle.addClass("is-window-title-moved");
+
+        hideModalHeader();
+    }
+
+    syncTitle();
+
+    const titleEl = getProjectTitleElement().get(0);
+    if (!titleEl) return;
+
+    const oldObserver = $modalHeader.data("projectTitleObserver");
+    if (oldObserver) {
+        oldObserver.disconnect();
+    }
+
+    const observer = new MutationObserver(function () {
+        syncTitle();
+    });
+
+    observer.observe(titleEl, {
+        childList: true,
+        characterData: true,
+        subtree: true
+    });
+
+    $modalHeader.data("projectTitleObserver", observer);
+}
+     $(document).ready(function () {
+                 moveProjectTitleToKendoWindow();
+        bindClosePopupForKendoDialog("#popupWindowModal");
+          });
+    function getNgayHoanThanhTemplate(dateVal) {
+        if (!dateVal) return "";
+        var d = new Date(dateVal);
+
+        if (duKienDenNgay && d > duKienDenNgay) {
+            return "<span style='color:#dc3545;font-weight:600'>" + formatDateVN(d) + " ⚠</span>";
+        }
+        return "<span>" + formatDateVN(d) + "</span>";
+    }
+
+    // ===== datasource (Text/Value) để HIỂN THỊ template =====
+    var dsWeight = [
+        { Text: "0.5 (Rất nhỏ)", Value: 0.5 },
+        { Text: "1 (Bình thường)", Value: 1.0 },
+        { Text: "2 (Cao)", Value: 2.0 },
+        { Text: "3 (Rất cao)", Value: 3.0 },
+        { Text: "5 (Siêu cao)", Value: 5.0 }
+    ];
+
+    var dsPriority = [
+        { Text: "1 - Thấp", Value: 1 },
+        { Text: "2 - Trung bình", Value: 2 },
+        { Text: "3 - Cao", Value: 3 },
+        { Text: "4 - Khẩn", Value: 4 },
+        { Text: "5 - Rất khẩn", Value: 5 }
+    ];
+
+    var dsReturnCount = (function () {
+        var a = [];
+        for (var i = 0; i <= 10; i++) a.push({ Text: i + " lần", Value: i });
+        return a;
+    })();
+
+    var dsBlockedFlag = [
+        { Text: "Bình thường", Value: false },
+        { Text: "Bị dừng", Value: true }
+    ];
+
+    // map Value -> Text (an toàn cho int/double/bool)
+    function getTextByValue(ds, v) {
+        if (v === null || v === undefined) return "";
+        for (var i = 0; i < ds.length; i++) {
+            if (String(ds[i].Value) === String(v)) return ds[i].Text;
+        }
+        return "";
+    }
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+
+    function refreshGridPheDuyet() {
+        var grid = $("#gridDataSubTask").data("kendoGrid");
+        if (!grid) return;
+        grid.dataSource.read();
+    }
+
+    // ===== Duyệt =====
+    window.PheDuyetCongViecCon = function (id) {
+        if (!id) return;
+
+        window.confirmXacNhanNhanh("Bạn có chắc muốn DUYỆT HOÀN THÀNH việc này không?", function () {
+            showLoading(true);
+
+            $.ajax({
+                url: '@Url.Action("PheDuyetCongViecCon", "QuanLyCongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: { id: id },
+                success: function (data) {
+                    if (data && data.IsSuccess) refreshGridPheDuyet();
+                    else showErrorNotify((data && data.Message) ? data.Message : "Duyệt thất bại.");
+                },
+                error: function (xhr) {
+                    console.log(xhr.status, xhr.responseText);
+                    showErrorNotify("Lỗi gọi API duyệt.");
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        });
+    };
+
+    window.XoaCongViecCon = function (id) {
+        if (!id) return;
+
+        window.confirmXacNhanNhanh("Bạn có chắc muốn XÓA CÔNG việc này không?", function () {
+            showLoading(true);
+
+            $.ajax({
+                url: '@Url.Action("XoaCongViecCon", "QuanLyCongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: { id: id },
+                success: function (data) {
+                    if (data && data.IsSuccess) refreshGridPheDuyet();
+                    else showErrorNotify((data && data.Message) ? data.Message : "Xóa thất bại.");
+                },
+                error: function (xhr) {
+                    console.log(xhr.status, xhr.responseText);
+                    showErrorNotify("Lỗi gọi API duyệt.");
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        });
+    };
+
+    // ===== lấy list subtask để submit tổng (giữ theo bạn) =====
+    function gridDataSusTask_GetListData() {
+        const listData = [];
+        const grid = $("#gridDataSubTask").data("kendoGrid");
+        if (!grid) return listData;
+
+        const data = grid.dataSource.data() || [];
+        for (let i = 0; i < data.length; i++) {
+            const item = data[i];
+
+            listData.push({
+                Id: item.Id,
+                CongViecId: "@(Model?.Id)",
+
+                TenCongViecCon: item.TenCongViecCon,
+                SoGioCong: item.SoGioCong,
+                NgayHoanThanh: item.NgayHoanThanh ? kendo.toString(kendo.parseDate(item.NgayHoanThanh), "yyyy-MM-ddT00:00:00") : null,   // 15/12/2026: đúng NGÀY đã chọn, không đổi sang UTC
+
+                TrangThaiId: item.ClientTrangThaiCongViec ? item.ClientTrangThaiCongViec.Value : item.TrangThaiId,
+
+                IsOT: item.IsOT === true,
+                LyDoOT: item.LyDoOT,
+
+                Weight: item.Weight,
+                ReturnCount: item.ReturnCount,
+                Priority: item.Priority,
+                BlockedFlag: item.BlockedFlag === true
+            });
+        }
+
+        return listData;
+    }
+
+    // ✅ Edit: show/hide nút trong ActionHtml (vì store render update/cancel display:none)
+    /* 10/12/2026 Đợt 9 (chấm công công ty): ĐỐI CHIẾU giờ tăng ca khai với chấm công — CHỈ HIỂN THỊ để người duyệt cân nhắc, không đổi luồng duyệt việc con.
+       Không chấm công ngày đó · khai vượt giờ có mặt ngoài ca · ngày nhân viên đã chọn nghỉ bù (chọn một: tăng ca hoặc nghỉ bù). Lỗi / không có quyền → không hiện gì. */
+    /* 12/12/2026 — nhãn «mục lớn» Đợt 3 rà soát công việc (CHỈ HIỂN THỊ, không chặn duyệt): dòng giờ trùng y hệt gắn ngay dòng; mục theo tháng của người làm
+       (không chấm công / vượt giờ có mặt / OT ngày nghỉ) hiện một dải trên lưới, bấm mở «Gợi ý xem lại». Nguồn nl-dong → dbo.sp_CV_NgoaiLe
+       (DOCUMENTS/DuAn/ngoaile_duyetviecon_nhan_12-12.sql); không quản lý người làm / lỗi → không hiện gì. */
+    function sbNlDong(g) {
+        var ids = [];
+        g.dataSource.view().forEach(function (r) { if (r.Id && !/^0{8}-/.test(String(r.Id))) ids.push(String(r.Id)); });
+        g.element.prev(".sbnl-dai").remove(); g.element.find(".sbnl-nhan").remove();
+        if (!ids.length) return;
+        var E = function (t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+        var lk = "/Home/Index?tab=congtoi#sbNgoaiLeGio-phong";
+        $.ajax({ url: "/ChamCongNhanVien/ChamNhanhApi/nl-dong", type: "POST", contentType: "application/json; charset=utf-8", data: JSON.stringify({ Ids: ids }), dataType: "json", global: false })
+            .done(function (r) {
+                if (!r || !r.IsSuccess || !r.Data) return;
+                var d = typeof r.Data === "string" ? JSON.parse(r.Data) : r.Data, theo = {};
+                (d.Dong || []).forEach(function (x) { theo[String(x.Id).toLowerCase()] = x; });
+                var cot = g.columns.filter(function (c) { return !c.hidden; }).map(function (c) { return c.field; }).indexOf("TenCongViecCon");
+                g.items().each(function () {
+                    var it = g.dataItem(this), x = it && theo[String(it.Id).toLowerCase()];
+                    if (!x) return;
+                    var $o = cot >= 0 ? $(this).children("td:not(.k-hierarchy-cell):not(.k-group-cell)").eq(cot) : $();
+                    ($o.length ? $o : $(this).children("td:visible").first()).append("<a class='sbnl-nhan' href='" + lk + "' target='_blank' title='" + E(x.MoTa) + "' style='display:inline-block;margin:2px 0 0 4px;padding:0 6px;border-radius:8px;border:1px solid currentColor;font-size:11.5px;line-height:18px;white-space:nowrap;color:var(--warning-color,#c77700);text-decoration:none'>⚑ " + (x.TrangThai === "GIAITRINH" ? "Đã giải trình" : "Nên xem") + "</a>");
+                });
+                var th = d.Thang || [];
+                if (th.length) g.element.before("<div class='sbnl-dai' style='display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--border-color-grid,#e5e9ef);border-left:3px solid var(--warning-color,#c77700);border-radius:var(--sb-bo-o,8px);background:var(--bg-table-header,#f7f9fc);font-size:12.5px;color:var(--text-color,#374151)'>" +
+                    "<span style='flex:1 1 260px;min-width:0'>⚑ Nên xem cùng nhân viên: " + th.map(function (x) { return E(x.MoTa) + (x.TrangThai === "GIAITRINH" ? " (đã giải trình)" : ""); }).join(" · ") + "</span>" +
+                    "<a href='" + lk + "' target='_blank' style='min-width:max-content;color:var(--primary-color);font-weight:600'>Gợi ý xem lại ›</a></div>");
+            });
+    }
+    function sbOtLechDoiChieu(e) {
+        var g = e.sender, ids = [];
+        try { sbNlDong(g); } catch (x) { }   // 12/12: nhãn «mục lớn» (Đợt 3 rà soát công việc)
+        g.dataSource.view().forEach(function (r) { if (r.IsOT && r.Id && !/^0{8}-/.test(String(r.Id))) ids.push(String(r.Id)); });
+        if (!ids.length) return;
+        $.ajax({ url: "/ChamCongNhanVien/ChamNhanhApi/ctytd-ot-lech", type: "POST", contentType: "application/json; charset=utf-8", data: JSON.stringify({ Ids: ids }), dataType: "json", global: false })
+            .done(function (r) {
+                if (!r || !r.IsSuccess || !r.Data) return;
+                var ds = typeof r.Data === "string" ? JSON.parse(r.Data) : r.Data, theo = {};
+                (ds || []).forEach(function (x) { theo[String(x.Id).toLowerCase()] = x; });
+                g.element.find(".sbot-lech").each(function () {
+                    var x = theo[String(this.getAttribute("data-otid") || "").toLowerCase()], h = "";
+                    if (!x) { this.innerHTML = ""; return; }
+                    var nhan = function (mau, chu, tde) { return "<span title='" + tde.replace(/'/g, "&#39;") + "' style='display:inline-block;margin:2px 0 0 4px;padding:0 6px;border-radius:8px;border:1px solid currentColor;font-size:11.5px;line-height:18px;white-space:nowrap;color:" + mau + "'>" + chu + "</span>"; };
+                    if (x.Lech === "KHONGCHAM") h += nhan("var(--warning-color,#c77700)", "⚠ Không chấm công", "Ngày hoàn thành việc con này nhân viên không có chấm công nào (công ty, dự án, từ xa, công tác).");
+                    else if (x.Lech === "VUOT") h += nhan("var(--warning-color,#c77700)", "⚠ Vượt giờ có mặt", "Khai tăng ca " + (+x.GioOtNgay || 0) + " giờ trong ngày, giờ có mặt ngoài ca theo chấm công " + (+x.GioNgoaiCa || 0) + " giờ.");
+                    if (x.NghiBu > 0) h += nhan("var(--primary-color,#2563eb)", "Đã chọn nghỉ bù " + (+x.NghiBu) + "h", "Ngày này nhân viên đã chọn nghỉ bù — chọn một: tăng ca hoặc nghỉ bù; cân nhắc trước khi duyệt tăng ca.");
+                    this.innerHTML = h;
+                });
+            });
+    }
+    function onEditSubTask(e) {
+        // khi đang edit: ẩn edit, hiện save/cancel
+        e.container.find(".k-grid-edit").hide();
+        e.container.find(".k-grid-update, .k-grid-cancel").show();
+    }
+
+    // ✅ chặn edit nếu click vào button/link trong row (giữ logic bạn từng dùng)
+    function onBeforeEditSubTask(e) {
+        if ($(e.container).find("a,button").length > 0) {
+            // nếu click trực tiếp action html thì kendo vẫn tự handle
+            // phần này chỉ để chặn các trường hợp click ngoài ý muốn
+        }
+    }
+
+    // ✅ requestEnd update: đọc {IsSuccess, Message}
+    function onRequestEndSubTask(e) {
+        if (e.type !== "update") return;
+
+        var res = e.response || {};
+        if (res.IsSuccess) {
+            if (typeof showSuccessNotify === "function") showSuccessNotify(res.Message || "Đã lưu.");
+        } else {
+            if (typeof showErrorNotify === "function") showErrorNotify(res.Message || "Lưu thất bại.");
+            var grid = $("#gridDataSubTask").data("kendoGrid");
+            if (grid) grid.dataSource.cancelChanges();
+        }
+    }
+
+    function onErrorSubTask(e) {
+        if (typeof showErrorNotify === "function") showErrorNotify("Có lỗi khi cập nhật.");
+        var grid = $("#gridDataSubTask").data("kendoGrid");
+        if (grid) grid.dataSource.cancelChanges();
+    }
+
+    // ✅ đóng modal focusin bootstrap
+    $(document).ready(function () {
+        $('#frmQuanLyCongViec').on('shown.bs.modal', function () { $(document).off('focusin.modal'); });
+
+        $("#frmQuanLyCongViec").find("span.field-validation-valid").hide();
+
+        var validator = $("#frmQuanLyCongViec").kendoValidator().data("kendoValidator");
+
+        $("#btnLuu").click(function (event) {
+            event.preventDefault();
+            LuuThongTin(false);
+        });
+
+        async function LuuThongTin(isThemTiep = false) {
+
+            var listSubTask = [];
+            if (typeof gridDataSusTask_GetListData === "function") {
+                listSubTask = gridDataSusTask_GetListData();
+            }
+
+            showLoadingElement(true, 'modalLoading');
+
+            var param = $("#frmQuanLyCongViec").serializeArray();
+            param.push({ name: "Json_ListSubTask", value: JSON.stringify(listSubTask) });
+            param.push({ name: "Id", value: '@Model.Id' });
+
+            $.ajax({
+                url: '/QuanLyCongViec/PostCongViecCon',
+                type: "POST",
+                data: param,
+                success: function (data) {
+                    closePopUp();
+                },
+                complete: function () {
+                    showLoadingElement(false, 'modalLoading');
+                }
+            });
+        }
+    });
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyCongViec", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header">
+            @if (Model.IsXacNhan)
+            {
+                @if (laSua)
+                {
+                    <div class="modal-title" style="color:var(--color-success);">Cập nhật công việc: '@Model.TenCongViec'</div>
+                }
+                else
+                {
+                    <div class="modal-title" style="color:var(--color-primary);">Duyệt công việc: '@Model.TenCongViec'</div>
+                }
+            }
+            else
+            {
+                <div class="modal-title" style="color:var(--color-danger);">@Model.TenCongViec (Chưa được xác nhận)</div>
+            }
+
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="subtask-wrap table-responsive modal-body shadow">
+            @if (laSua)
+            {
+                @* 10/12/2026 — việc chính đã chia công việc con: giờ ghi ở đây không tính điểm tích luỹ (chỉ cảnh báo, không chặn) *@
+                <div id="sbViecConCbSua"></div>
+                <script>window.sbViecConCanhBao && sbViecConCanhBao("@Model.Id", document.getElementById("sbViecConCbSua"));</script>
+            }
+            @(
+                Html.Kendo().Grid<MODELS.DUAN.QUANLICONGVIEC_CHITIET.Requests.PostQuanLiCongViec_ChiTietRequest>()
+                    .Name("gridDataSubTask")
+                    .HtmlAttributes(new { @class = "table table-hover" })
+
+                    .Columns(columns =>
+                    {
+                        
+                        columns.Bound(c => c.ActionHtml)
+                            .Title(" ")
+                            .Encoded(false)
+                            .HtmlAttributes(new { @class = "col-center" })
+                            .Width(227);
+
+                        columns.Bound(c => c.TenCongViecCon)
+                            .Title("Tên chi tiết công việc")
+                            .HtmlAttributes(new { @class = "textWrapColumn" })
+                            .Width(268);
+
+                        columns.Bound(c => c.SoGioCong)
+                            .Title("Số giờ công")
+                            .Width(131)
+                            .HtmlAttributes(new { style = "text-align:right!important" });
+
+                        columns.Bound(c => c.NgayHoanThanh)
+                            .Title("Ngày hoàn thành")
+                            .Width(143)
+                            .HtmlAttributes(new { style = "text-align:center" })
+                            .ClientTemplate("#= getNgayHoanThanhTemplate(NgayHoanThanh) #");
+
+                        columns.Bound(c => c.Weight)
+                            .Title("Độ khó")
+                            .Width(154)
+                            .HtmlAttributes(new { @class = "col-center" })
+                            .EditorTemplateName("WeightEditor")
+                            .ClientTemplate("#= getTextByValue(dsWeight, Weight) #");
+
+                        columns.Bound(c => c.Priority)
+                            .Title("Mức độ ưu tiên")
+                            .Width(150)
+                            .HtmlAttributes(new { @class = "col-center" })
+                            .EditorTemplateName("PriorityEditor")
+                            .ClientTemplate("#= getTextByValue(dsPriority, Priority) #");
+
+                        columns.Bound(c => c.ReturnCount)
+                            .Title("Số lần Trả về")
+                            .Width(135)
+                            .HtmlAttributes(new { @class = "col-center" })
+                            .EditorTemplateName("ReturnCountEditor")
+                            .ClientTemplate("#= getTextByValue(dsReturnCount, ReturnCount) #");
+
+                        columns.Bound(c => c.BlockedFlag)
+                            .Title("Trạng thái")
+                            .Width(154)
+                            .HtmlAttributes(new { @class = "col-center" })
+                            .EditorTemplateName("BlockedFlagEditor")
+                            .ClientTemplate("#= getTextByValue(dsBlockedFlag, BlockedFlag) #");
+
+                        columns.Bound(c => c.IsOT)
+                            .Title("OT")
+                            .Width(86)
+                            .HtmlAttributes(new { style = "text-align:center" })
+                            .ClientTemplate("<input type='checkbox' #= IsOT ? checked='checked' :'' # disabled='disabled' /><span class='sbot-lech' data-otid='#= Id #'></span>");   // 10/12 Đợt 9: đối chiếu chấm công (sbOtLechDoiChieu)
+
+                        columns.Bound(c => c.LyDoOT)
+                            .Title("Lý do OT")
+                            .HtmlAttributes(new { @class = "textWrapColumn" })
+                            .Width(227);
+                    })
+
+                    // ✅ Inline edit (để k-grid-edit / update / cancel hoạt động)
+                    .Editable(ed =>
+                    {
+                        if (Model.IsEdit)
+                        {
+                            ed.Mode(GridEditMode.InLine)
+                              .DisplayDeleteConfirmation(false);
+                        }
+                    })
+
+                    .Resizable(r => r.Columns(true))
+                    .Scrollable(s => s.Height("auto"))
+                    .Navigatable(true)
+
+                    .DataSource(ds => ds
+                        .Ajax()
+                        .Batch(false) // ✅ update theo từng dòng
+
+                        .Model(m =>
+                        {
+                            m.Id(x => x.Id);
+                            m.Field(x => x.Id).Editable(false);
+                            m.Field(x => x.ActionHtml).Editable(false);
+                            m.Field(x => x.CongViecId).DefaultValue(Model?.Id);
+
+                            m.Field(x => x.Weight).DefaultValue(1.0);
+                            m.Field(x => x.Priority).DefaultValue(2);
+                            m.Field(x => x.ReturnCount).DefaultValue(0);
+                            m.Field(x => x.BlockedFlag).DefaultValue(false);
+
+                            m.Field(x => x.ClientTrangThaiCongViec)
+                                .DefaultValue(new MODELS.BASE.MODELCombobox());
+                        })
+
+                        .Read(r => r.Action(laSua ? "GetListEditCongViecCon" : "GetListDuyetCongViecCon", "QuanLyCongViec", new { CongViecId = Model.Id }))
+                        .Update(u => u.Action("CapNhatCongViecCon", "QuanLyCongViec"))
+
+                        .Events(ev => ev.RequestEnd("onRequestEndSubTask").Error("onErrorSubTask"))
+                    )
+
+                    .Events(e => e
+                        .DataBinding("xoFunc.onDataBindingGrid")
+                        .DataBound("sbOtLechDoiChieu")
+                        .BeforeEdit("onBeforeEditSubTask")
+                        .Edit("onEditSubTask")
+                    )
+
+                    .NoRecords(n => n.Template("Không có công việc nào mới"))
+            )
+        </div>
+
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-caret-square-left"></i></button>
+            
+        </div>
+    }
+</div>

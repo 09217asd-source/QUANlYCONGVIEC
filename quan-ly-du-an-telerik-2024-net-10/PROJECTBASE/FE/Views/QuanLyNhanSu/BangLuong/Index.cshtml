@@ -1,0 +1,332 @@
+﻿@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Bảng lương tổng hợp";
+    var now = DateTime.Today;
+    var defMonth = now.Day < 15 ? now.AddMonths(-1) : now;
+}
+
+<link rel="stylesheet" href="~/css/payroll-ui.css" />
+<style>
+    /* Đánh dấu số liệu đã sửa tay (khác số tính theo nguyên tắc) */
+    .pl-adj-actions { display:flex; gap:6px; justify-content:center; }
+    .pl-ibtn { width:28px; height:28px; border:1px solid var(--border-color-second, #d7dce5); background:var(--bg-card, #fff); border-radius:7px; color:var(--color-label, #5b6472); cursor:pointer; line-height:1; transition:.15s; }
+    .pl-ibtn:hover { border-color:var(--warning-color, #b7791f); color:var(--color-warning-text, #b7791f); box-shadow:0 1px 4px rgba(183,121,31,.18); }
+    .pl-ibtn--warn:hover { border-color:var(--danger-color, #c0392b); color:var(--color-danger-text, #c0392b); box-shadow:0 1px 4px rgba(192,57,43,.18); }
+    tr.pl-row-adj > td { background:linear-gradient(90deg, rgba(183,121,31,.08), transparent 60%); }
+    tr.pl-row-adj > td:first-child { box-shadow:inset 3px 0 0 0 #c99a2e; }
+    td.pl-cell-adj { position:relative; font-weight:700 !important; color:var(--color-warning-text, #9a6a12) !important; }
+    td.pl-cell-adj::after { content:""; position:absolute; top:6px; right:6px; width:7px; height:7px; border-radius:50%; background:var(--warning-color, #d99a1c); box-shadow:0 0 0 2px #fff; }
+    .pl-adj-badge { display:inline-flex; align-items:center; gap:5px; background:#fef3e2; color:var(--color-warning-text, #9a6a12); border:1px solid #efc98a; border-radius:20px; padding:1px 9px; font-size:11px; font-weight:600; margin-left:8px; vertical-align:middle; }
+    /* Modal sửa tay */
+    .pl-adjm-mask { position:fixed; inset:0; background:rgba(22,28,38,.45); z-index:12000; display:none; align-items:flex-start; justify-content:center; }
+    .pl-adjm { background:var(--bg-card, #fff); width:560px; max-width:94vw; margin-top:7vh; border-radius:14px; box-shadow:0 24px 70px rgba(0,0,0,.3); overflow:hidden; }
+    .pl-adjm__h { padding:15px 20px; background:linear-gradient(120deg,#2d3b55,#1f2a3d); color:#fff; display:flex; align-items:center; justify-content:space-between; }
+    .pl-adjm__h b { font-size:15.5px; } .pl-adjm__h small { opacity:.75; font-weight:400; }
+    .pl-adjm__x { background:transparent; border:0; color:#fff; font-size:20px; cursor:pointer; opacity:.85; }
+    .pl-adjm__b { padding:14px 20px 4px; max-height:56vh; overflow:auto; }
+    .pl-adjrow { display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:8px; align-items:center; padding:7px 0; border-bottom:1px dashed var(--border-color, #eef0f4); }
+    .pl-adjrow b { font-size:13px; color:var(--text-main, #333); } .pl-adjrow .pl-goc { text-align:right; color:var(--text-muted, #6b7280); font-size:13px; }
+    .pl-adjrow input { width:100%; height:34px; border:1px solid var(--border-color-second, #d7dce5); border-radius:8px; padding:0 9px; text-align:right; font-weight:600; }
+    .pl-adjrow input.pl-changed { border-color:var(--warning-color, #d99a1c); background:#fffdf6; }
+    .pl-adjm__head3 { display:grid; grid-template-columns:1.1fr 1fr 1fr; gap:8px; font-size:11.5px; color:#8a93a3; text-transform:uppercase; letter-spacing:.3px; padding:2px 0 6px; }
+    .pl-adjm__reason { padding:10px 0 4px; } .pl-adjm__reason textarea { width:100%; min-height:52px; border:1px solid var(--border-color-second, #d7dce5); border-radius:8px; padding:8px 10px; resize:vertical; }
+    .pl-adjm__f { padding:12px 20px 16px; display:flex; justify-content:flex-end; gap:9px; border-top:1px solid var(--border-color, #f0f2f5); }
+    .pl-adjm__note { font-size:12px; color:#8a93a3; padding:2px 0 8px; }
+</style>
+
+<div class="pl-ui">
+    @{ ViewData["PayrollTab"] = "bangluong"; }
+    @Html.Partial("~/Views/QuanLyNhanSu/Payroll/_PayrollTabs.cshtml")
+
+    <div class="pl-topbar">
+        <div class="pl-topbar__title">
+            <span class="pl-topbar__ic"><i class="fas fa-wallet"></i></span>
+            <div>
+                <div class="pl-topbar__t">Bảng lương</div>
+                <div class="pl-topbar__s">Kỳ lương tháng <span id="blKyText">@defMonth.ToString("MM/yyyy")</span></div>
+            </div>
+        </div>
+        <div class="pl-topbar__actions">
+            @(Html.Kendo().DatePicker()
+                .Name("blThangNam")
+                .Start(CalendarView.Year).Depth(CalendarView.Year)
+                .Format("MM/yyyy")
+                .Value(new DateTime(defMonth.Year, defMonth.Month, 1))
+                .Events(e => e.Change("blReload"))
+                .HtmlAttributes(new { style = "width:150px;" }))
+            <span class="pl-badge pl-badge--draft" id="blStatus"><i class="fas fa-pen"></i> Đang tính (nháp)</span>
+        </div>
+    </div>
+
+    <div class="pl-steps">
+        <b><i class="fas fa-play"></i> Tính</b><i class="fas fa-chevron-right"></i>
+        <span>Rà soát</span><i class="fas fa-chevron-right"></i>
+        <span>Chốt (khoá)</span><i class="fas fa-chevron-right"></i>
+        <span>In / Xuất</span>
+    </div>
+
+    <div class="pl-kpis">
+        <div class="pl-kpi"><div class="pl-kpi__k">Tổng nhân sự</div><div class="pl-kpi__v" id="kpiNS">0</div></div>
+        <div class="pl-kpi"><div class="pl-kpi__k">Tổng lương cơ bản</div><div class="pl-kpi__v" id="kpiCB">0</div></div>
+        <div class="pl-kpi"><div class="pl-kpi__k">Tổng thực lĩnh</div><div class="pl-kpi__v pl-kpi__v--ok" id="kpiTL">0</div></div>
+        <div class="pl-kpi"><div class="pl-kpi__k">Trạng thái kỳ</div><div class="pl-kpi__v" style="font-size:16px;" id="kpiTT">Chưa chốt</div></div>
+    </div>
+
+    <div class="pl-toolbar">
+        <div class="pl-toolbar__left">
+            <input id="blKeyword" type="search" class="form-control" placeholder="Tìm tên / mã nhân sự" aria-label="Tìm tên / mã nhân sự" style="flex:1; min-width:140px; min-height:41px;" />
+        </div>
+        <div class="pl-toolbar__right">
+            <button type="button" class="pl-btn" onclick="blReload()"><i class="fas fa-sync-alt"></i> Tính lại</button>
+            <button type="button" class="pl-btn pl-btn--ok" onclick="blChotKy()"><i class="fas fa-lock"></i> Chốt kỳ</button>
+            <button type="button" class="pl-btn pl-btn--primary" onclick="blExport()"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+        </div>
+    </div>
+
+    <div class="pl-card">
+        @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PAYROLL.Dtos.PayrollMonthModel>()
+            .Name("gridBangLuong").HtmlAttributes(new Dictionary<string, object> { ["data-hn-thanh"] = "", ["data-hn-truong"] = "VTVL:Vị trí việc làm,TenChucVu:Chức vụ,BacLuongText:Bậc lương" })   /* 04/12: thanh lọc nhanh + gom nhóm (site.js) */
+            .Columns(c =>
+            {
+                c.Bound(p => p.STT).Title("STT").Width(55).HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                c.Bound(p => p.HoTen).Title("Nhân sự").Width(220).ClientTemplate(
+                    "<div style='display:flex;align-items:center;gap:9px;'>" +
+                    "<span class='pl-avatar'>#= (MaNhanSu||'') #</span>" +
+                    "<span class='pl-name'>#= HoTen #<small>#= VTVL || '' #</small></span></div>");
+                c.Bound(p => p.ThanhTien).Title("Lương CB").Width(120).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.TruBaoHiem).Title("Trừ BH").Width(110).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num pl-sub" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.SoNgayCongThucTe).Title("Chấm công").Width(95).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.PCComTrua).Title("Cơm trưa").Width(110).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.PC).Title("Tổng phụ cấp").Width(120).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.ThucLinh).Title("Thực lĩnh").Width(130).Format("{0:n0}").HtmlAttributes(new { @class = "pl-num pl-net" }).HeaderHtmlAttributes(new { @class = "pl-num" });
+                c.Bound(p => p.GhiChu).Title("Ghi chú").Width(120);
+                c.Bound("").Title("Điều chỉnh").Width(132).Sortable(false).HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" }).ClientTemplate(
+                    "<div class='pl-adj-actions'>" +
+                    "<button type='button' class='pl-ibtn' title='Sửa tay số liệu' onclick=\"blAdjust('#= NhanSuId #')\"><i class='fas fa-pen'></i></button>" +
+                    "# if(IsDieuChinh){ #<button type='button' class='pl-ibtn pl-ibtn--warn' title='Phục hồi về số liệu tính theo nguyên tắc' onclick=\"blRestore('#= NhanSuId #')\"><i class='fas fa-rotate-left'></i></button># } #" +
+                    "</div>");
+            })
+            .Sortable()
+            .Scrollable(s => s.Height("calc(100vh - 330px)"))
+            .Resizable(r => r.Columns(true))
+            .Events(e => e.DataBound("blDataBound"))
+            .DataSource(ds => ds
+                .Ajax()
+                .PageSize(500)
+                .Read(read => read.Action("GetListPaging", "Luong").Data("blGridParams"))
+            )
+        )
+    </div>
+</div>
+
+<script>
+    function blGetThangNam() {
+        var dp = $("#blThangNam").data("kendoDatePicker");
+        var d = dp && dp.value() ? dp.value() : new Date();
+        return { Nam: d.getFullYear(), Thang: d.getMonth() + 1, ThangNamStr: kendo.toString(d, "yyyy-MM-01"), label: kendo.toString(d, "MM/yyyy") };
+    }
+    function blGridParams() {
+        var t = blGetThangNam();
+        return { Nam: t.Nam, Thang: t.Thang, Keyword: $("#blKeyword").val() || "" };
+    }
+    function blReload() {
+        $("#blKyText").text(blGetThangNam().label);
+        var g = $("#gridBangLuong").data("kendoGrid");
+        if (g) g.dataSource.read();
+    }
+    // Nhãn chỉ tiêu có thể điều chỉnh (field -> tiêu đề + cột tiền)
+    window.BL_CHITIEU = [
+        { f: "ThanhTien", t: "Lương CB" },
+        { f: "TruBaoHiem", t: "Trừ BH" },
+        { f: "PCComTrua", t: "Cơm trưa" },
+        { f: "PC", t: "Tổng phụ cấp" },
+        { f: "ThucLinh", t: "Thực lĩnh" }
+    ];
+    window._blRowByNs = {};
+    function blFieldColIndex(grid) {
+        var map = {};
+        var cols = grid.columns || [];
+        // bỏ qua cột ẩn? ở đây cột hiển thị theo thứ tự khai báo
+        var idx = 0;
+        for (var i = 0; i < cols.length; i++) { map[cols[i].field] = i; }
+        return map;
+    }
+    function blParseAdj(row) {
+        var raw = row.DieuChinhJson;
+        if (!raw) return null;
+        try { var a = (typeof raw === "string") ? JSON.parse(raw) : raw; var m = {}; (a || []).forEach(function (x) { m[x.chiTieu] = x; }); return m; }
+        catch (ex) { return null; }
+    }
+    function blDataBound(e) {
+        var grid = this;
+        var data = grid.dataSource.view();
+        var ns = data.length, cb = 0, tl = 0, soAdj = 0;
+        var colMap = blFieldColIndex(grid);
+        window._blRowByNs = {};
+        for (var i = 0; i < ns; i++) {
+            cb += Number(data[i].ThanhTien) || 0;
+            tl += Number(data[i].ThucLinh) || 0;
+            window._blRowByNs[String(data[i].NhanSuId)] = data[i];
+            if (data[i].IsDieuChinh) {
+                soAdj++;
+                var tr = grid.tbody.find("tr[data-uid='" + data[i].uid + "']");
+                tr.addClass("pl-row-adj");
+                var adj = blParseAdj(data[i]);
+                if (adj) {
+                    for (var f in adj) {
+                        if (colMap[f] == null) continue;
+                        var td = tr.children("td").eq(colMap[f]);
+                        td.addClass("pl-cell-adj");
+                        var x = adj[f];
+                        var title = "Đã sửa tay\nSố tính (nguyên tắc): " + Number(x.goc || 0).toLocaleString("vi-VN") +
+                            "\nSố điều chỉnh: " + Number(x.moi || 0).toLocaleString("vi-VN") +
+                            (x.lyDo ? "\nLý do: " + x.lyDo : "") +
+                            (x.nguoiSua ? "\nNgười sửa: " + x.nguoiSua : "") +
+                            (x.ngaySua ? "\nLúc: " + x.ngaySua : "");
+                        td.attr("title", title);
+                    }
+                }
+            }
+        }
+        $("#kpiNS").text(ns);
+        $("#kpiCB").text(cb.toLocaleString("vi-VN"));
+        $("#kpiTL").text(tl.toLocaleString("vi-VN"));
+        // badge tổng số dòng đã điều chỉnh trên tiêu đề
+        var $b = $("#blAdjCount");
+        if (!$b.length) { $("#blKyText").after(" <span id='blAdjCount' class='pl-adj-badge' style='display:none;'></span>"); $b = $("#blAdjCount"); }
+        if (soAdj > 0) { $b.html("<i class='fas fa-pen-nib'></i> " + soAdj + " dòng đã sửa tay").show(); } else { $b.hide(); }
+    }
+
+    // ===== Hộp sửa tay số liệu (đánh dấu + cho phép phục hồi) =====
+    function blAdjust(nsId) {
+        var row = window._blRowByNs[String(nsId)];
+        if (!row) return;
+        var adj = blParseAdj(row) || {};
+        var rows = window.BL_CHITIEU.map(function (c) {
+            var goc = (adj[c.f] != null) ? Number(adj[c.f].goc) : (Number(row[c.f]) || 0); // số tính theo nguyên tắc
+            var cur = (adj[c.f] != null) ? Number(adj[c.f].moi) : goc;
+            return "<div class='pl-adjrow'>" +
+                "<b>" + c.t + "</b>" +
+                "<div class='pl-goc' data-goc='" + goc + "'>" + goc.toLocaleString("vi-VN") + "</div>" +
+                "<input type='text' inputmode='numeric' data-f='" + c.f + "' value='" + (cur ? cur.toLocaleString("vi-VN") : "") + "' placeholder='giữ nguyên'/>" +
+                "</div>";
+        }).join("");
+        var lyDo = "";
+        for (var k in adj) { if (adj[k] && adj[k].lyDo) { lyDo = adj[k].lyDo; break; } }
+        $("#blAdjMask").remove();
+        var html =
+            "<div id='blAdjMask' class='pl-adjm-mask'><div class='pl-adjm'>" +
+            "<div class='pl-adjm__h'><div><b>Sửa tay số liệu lương</b><br/><small>" + (row.HoTen || "") + " · " + (row.MaNhanSu || "") + " · kỳ " + blGetThangNam().label + "</small></div>" +
+            "<button class='pl-adjm__x' onclick=\"$('#blAdjMask').remove()\">&times;</button></div>" +
+            "<div class='pl-adjm__b'>" +
+            "<div class='pl-adjm__head3'><span>Chỉ tiêu</span><span style='text-align:right'>Số tính (nguyên tắc)</span><span style='text-align:center'>Số điều chỉnh</span></div>" +
+            rows +
+            "<div class='pl-adjm__reason'><textarea id='blAdjReason' placeholder='Lý do điều chỉnh (khuyến nghị)'>" + (lyDo || "") + "</textarea></div>" +
+            "<div class='pl-adjm__note'><i class='fas fa-circle-info'></i> Ô để trống = giữ theo số tính tự động. Ô đã sửa sẽ được đánh dấu và luôn có thể bấm <i class='fas fa-rotate-left'></i> để phục hồi.</div>" +
+            "</div>" +
+            "<div class='pl-adjm__f'>" +
+            "<button class='pl-btn' onclick=\"$('#blAdjMask').remove()\">Đóng</button>" +
+            "<button class='pl-btn pl-btn--primary' onclick=\"blAdjustSave('" + nsId + "')\"><i class='fas fa-floppy-disk'></i> Lưu điều chỉnh</button>" +
+            "</div></div></div>";
+        $("body").append(html);
+        $("#blAdjMask").css("display", "flex");
+        $("#blAdjMask input[data-f]").on("input", function () {
+            var raw = (this.value || "").replace(/[^\d]/g, "");
+            var goc = Number($(this).closest(".pl-adjrow").find(".pl-goc").data("goc")) || 0;
+            $(this).toggleClass("pl-changed", raw !== "" && Number(raw) !== goc);
+        });
+    }
+    function blAdjustSave(nsId) {
+        var t = blGetThangNam();
+        var items = [], restores = [];
+        $("#blAdjMask input[data-f]").each(function () {
+            var f = $(this).data("f");
+            var goc = Number($(this).closest(".pl-adjrow").find(".pl-goc").data("goc")) || 0;
+            var raw = (this.value || "").replace(/[^\d]/g, "");
+            if (raw === "") { restores.push(f); return; }          // bỏ trống -> phục hồi chỉ tiêu
+            var val = Number(raw);
+            if (val !== goc) items.push({ TenChiTieu: f, GiaTriGoc: goc, GiaTriDieuChinh: val });
+        });
+        var reason = $("#blAdjReason").val() || "";
+        if (!items.length && !restores.length) { $("#blAdjMask").remove(); return; }
+        var payload = { NhanSuId: nsId, Nam: t.Nam, Thang: t.Thang, LyDo: reason, Items: items, Restores: restores };
+        $.ajax({
+            url: "/Luong/LuuDieuChinh", type: "POST", contentType: "application/json", data: JSON.stringify(payload)
+        }).done(function () {
+            $("#blAdjMask").remove();
+            if (typeof showSuccessNotify === "function") showSuccessNotify("Đã lưu điều chỉnh và đánh dấu.");
+            blReload();
+        }).fail(function (xhr) {
+            if (typeof showErrorNotify === "function") showErrorNotify("Lưu điều chỉnh thất bại. " + (xhr && xhr.responseText || "")); else alert("Lưu thất bại");
+        });
+    }
+    function blRestore(nsId) {
+        var row = window._blRowByNs[String(nsId)];
+        var ten = row ? (row.HoTen || "") : "";
+        var t = blGetThangNam();
+        var doRestore = function () {
+            $.ajax({
+                url: "/Luong/PhucHoiDieuChinh", type: "POST", contentType: "application/json",
+                data: JSON.stringify({ NhanSuId: nsId, Nam: t.Nam, Thang: t.Thang })
+            }).done(function () {
+                if (typeof showSuccessNotify === "function") showSuccessNotify("Đã phục hồi về số liệu tính theo nguyên tắc.");
+                blReload();
+            }).fail(function (xhr) {
+                if (typeof showErrorNotify === "function") showErrorNotify("Phục hồi thất bại. " + (xhr && xhr.responseText || "")); else alert("Phục hồi thất bại");
+            });
+        };
+        if (typeof confirmDialogYesNo === "function")
+            confirmDialogYesNo("Phục hồi toàn bộ số liệu đã sửa tay của <b>" + ten + "</b> về đúng số tính theo nguyên tắc?", "Phục hồi số liệu", doRestore, "Phục hồi", "Huỷ");
+        else if (confirm("Phục hồi số liệu của " + ten + "?")) doRestore();
+    }
+    function blChotKy() {
+        if (typeof showErrorNotify === "function") showErrorNotify("Chức năng Chốt/khoá kỳ sẽ bật khi cấu hình khoá kỳ (HR_CAUHINH_LUONG.IsKhoa) được kích hoạt.");
+        else alert("Chốt kỳ: sắp có.");
+    }
+    function blExport() {
+        var t = blGetThangNam();
+        var form = new URLSearchParams();
+        form.append("nam", t.Nam); form.append("thang", t.Thang);
+        fetch("/BangLuongTongHop/Export", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }, body: form.toString() })
+            .then(function (res) {
+                if (!res.ok) { return res.text().then(function (x) { throw new Error(x || "Không xuất được file."); }); }
+                var disp = res.headers.get("Content-Disposition") || "";
+                var m = disp.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+                var name = m && m[1] ? decodeURIComponent(m[1].replace(/"/g, "")) : ("BangLuongTongHop_" + t.Nam + ("0" + t.Thang).slice(-2) + ".xlsx");
+                return res.blob().then(function (b) { return { blob: b, name: name }; });
+            })
+            .then(function (r) {
+                var url = window.URL.createObjectURL(r.blob);
+                var a = document.createElement("a"); a.href = url; a.download = r.name;
+                document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
+            })
+            .catch(function (err) {
+                var msg = (err && err.message) ? err.message : "Xuất Excel thất bại.";
+                if (typeof showErrorNotify === "function") showErrorNotify(msg); else alert(msg);
+            });
+    }
+    $(function () {
+        var t;
+        $("#blKeyword").on("keyup", function () { clearTimeout(t); t = setTimeout(blReload, 400); });
+    });
+</script>
+
+@* 04/12/2026: THẺ RIÊNG trên điện thoại (sbTheLuoi) — họ tên + vị trí + nút sửa / phục hồi; công + cơm trưa; 4 ô số (lương CB · phụ cấp · trừ BH · thực lĩnh). CSS .lkt-* chung (sb-chuan-giao-dien.css). *@
+<script>
+    $(function () {
+        if (typeof sbTheLuoi !== "function") return;
+        var E = function (v) { return kendo.htmlEncode(v == null ? "" : String(v)); }, so = function (v) { return kendo.toString(+v || 0, "n0"); };
+        sbTheLuoi("#gridBangLuong", function (x) {
+            return "<div class='lkt'>" +
+                "<div class='lkt-dau'><div class='lkt-ten'><b>" + E(x.HoTen) + "</b><small>" + E([x.MaNhanSu, x.VTVL].filter(Boolean).join(" · ")) + "</small></div>" +
+                (x.IsDieuChinh ? "<span class='sbt-st' data-t='warn' title='Đã sửa tay'>Đã sửa</span>" : "<span></span>") +
+                "<div class='lkt-nut'><button type='button' class='lkt-sua' onclick=\"blAdjust('" + x.NhanSuId + "')\" title='Sửa tay số liệu' aria-label='Sửa tay số liệu " + E(x.HoTen) + "'><i class='fas fa-pen'></i></button>" +
+                (x.IsDieuChinh ? "<button type='button' class='lkt-sua' onclick=\"blRestore('" + x.NhanSuId + "')\" title='Phục hồi về số liệu tính theo nguyên tắc' aria-label='Phục hồi'><i class='fas fa-rotate-left'></i></button>" : "") + "</div></div>" +
+                "<div class='lkt-cc'><span><i class='far fa-calendar-check'></i>Công " + so(x.SoNgayCongThucTe) + "</span><span>Cơm trưa " + so(x.PCComTrua) + "</span></div>" +
+                "<div class='lkt-so'><div><span>Lương CB</span><b>" + so(x.ThanhTien) + "</b></div><div><span>Tổng phụ cấp</span><b>" + so(x.PC) + "</b></div>" +
+                "<div><span>Trừ BH</span><b class='" + (+x.TruBaoHiem ? "lkt-xau" : "") + "'>" + so(x.TruBaoHiem) + "</b></div><div class='lkt-chinh'><span>Thực lĩnh</span><b>" + so(x.ThucLinh) + "</b></div></div>" +
+                (x.GhiChu ? "<p class='lkt-ghi'>" + E($("<div>").html(x.GhiChu).text()) + "</p>" : "") + "</div>";
+        });
+    });
+</script>

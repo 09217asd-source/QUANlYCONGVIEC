@@ -1,0 +1,876 @@
+@model MODELS.DUAN.QUANLYCONGVIEC.Requests.PostQuanLyCongViecRequest
+@*
+    06/12/2026 — XEM CÔNG VIỆC (chỉ xem) thiết kế lại theo hướng ĐỌC NHANH (bàn giao: DOCUMENTS/ClaudeMemory/qlcv-popupview-0612.md)
+    - Phần đầu tóm tắt: trạng thái · hạn (còn/quá) · tiến độ · người thực hiện / đang xử lý / kiểm tra / người giao · dự án › giai đoạn › nhóm · giờ công · thanh bước.
+    - Tab gạch chân: Tổng quan · Việc con · Kiểm thử · Tệp · Bình luận · Lịch sử — tab nào cũng TẢI KHI MỞ LẦN ĐẦU (không còn 8 combobox + lưới Kendo lúc mở).
+    - Thao tác theo quyền (máy chủ kiểm lại): Duyệt việc mới · Bắt đầu · Duyệt hoàn thành / Trả lại · Theo dõi · Bình luận (@nhắc tên) · Sửa / xử lý (PopupDetail).
+    - Bình luận: giữ sbBlToiId / sbBlQuanTri / sbBlCuaToi (05/12 — Sửa chỉ người viết, Xoá người viết hoặc ceo/admin); nội dung HTML được làm sạch trước khi hiện.
+    - Tệp: TepTatCa (việc + lỗi + nội dung + trao đổi) → trình xem chung sbXemTepDs; Tệp đã xoá + Phục hồi giữ như cũ.
+*@
+@{
+    // ShowViewPopup đặt IsEdit = false cho mọi việc → xét «việc đã có» theo dữ liệu (việc luôn có tên; Id không tồn tại thì BE trả việc trống)
+    bool daLuu = !string.IsNullOrWhiteSpace(Model.TenCongViec) && Model.Id != Guid.Empty;
+    string N(DateTime? d) => d.HasValue ? d.Value.ToString("dd/MM/yyyy") : "";
+    var qvDuLieu = new
+    {
+        Model.Id, Model.TenCongViec, Model.DuAnId, Model.TenDuAn, Model.GiaiDoanId, Model.CongViecGiaiDoanId, Model.LoaiCongViecId,
+        Model.NguoiThucHienId, Model.NguoiThucHien, Model.NguoiKiemTraId, Model.AssignTo, Model.AssignName, Model.Sender,
+        Model.TrangThaiId, Model.TrangThai, Model.IsXacNhan, IsEdit = daLuu, Model.IsTruongPhong, Model.IsCEO, Model.IsAllowedToUpdate, Model.IsDashBoard,
+        DuKienTuNgay = N(Model.DuKienTuNgay), DuKienDenNgay = N(Model.DuKienDenNgay), HanIso = Model.DuKienDenNgay?.ToString("yyyy-MM-dd"),
+        ThucTeTuNgay = N(Model.ThucTeTuNgay), ThucTeDenNgay = N(Model.ThucTeDenNgay), NgayHoanThanh = N(Model.NgayHoanThanh),
+        Model.GioCongDuKien, Model.SoGioThucTe, Model.ThoiGianTest, Model.TongThoiGianThucHien, Model.TienDo, Model.LAT, Model.LON,
+        ListChungTuId = Model.ListChungTuId ?? new List<Guid>(),
+        SoViecCon = Model.listCongViecChiTiet?.Count ?? 0,
+        SoViecConXong = Model.listCongViecChiTiet?.Count(x => x.TrangThaiId == 6) ?? 0,
+        UuTien = Model.listCongViecChiTiet?.Where(x => x.TrangThaiId != 6).Max(x => x.Priority) ?? 0,
+        SoTep = Model.ListTepDinhKem?.Count ?? 0
+    };
+    var qvJson = Newtonsoft.Json.JsonConvert.SerializeObject(qvDuLieu, new Newtonsoft.Json.JsonSerializerSettings { StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml });
+    bool coBinhLuan = daLuu;
+}
+
+<script>
+    /* ---------- giữ các hàm cũ (gọi từ nơi khác / onclick) ---------- */
+    function closePopUp() { hideModal(); }
+
+    /* 05/12/2026: Sửa chỉ hiện trên bình luận của mình; Xoá: của mình hoặc ceo/admin (BE cũng chặn). Không rõ Id thì vẫn hiện, BE chặn. */
+    var sbBlToiId = "@(Convert.ToString(ViewBag.UserId) ?? "")".toLowerCase();
+    var sbBlQuanTri = ["ceo", "admin"].indexOf("@(User.Identity?.Name ?? "")".toLowerCase()) >= 0 || @(FE.Helpers.Common.LaToanQuyen(User.Identity?.Name) || FE.Helpers.Common.CoChucNang(User.Identity?.Name, "qlcv_quantribinhluancontroller") ? "true" : "false");
+    function sbBlCuaToi(item) { return !sbBlToiId || String(item.NguoiGuiId || "").toLowerCase() === sbBlToiId; }
+
+    /* 06/12/2026: làm sạch HTML trước khi hiện (bình luận cũ / kết quả từ trình soạn thảo) — DOMParser không chạy script, không tải ảnh */
+    function qvSachHtml(html) {
+        try {
+            var doc = new DOMParser().parseFromString("<body>" + String(html || "") + "</body>", "text/html");
+            doc.body.querySelectorAll("script,style,iframe,frame,frameset,object,embed,link,meta,base,form,input,button,textarea,select,svg,math,template,noscript,noembed,noframes,xmp,plaintext,title").forEach(function (n) { n.remove(); });
+            doc.body.querySelectorAll("*").forEach(function (el) {
+                Array.prototype.slice.call(el.attributes).forEach(function (a) {
+                    var ten = a.name.toLowerCase(), gt = String(a.value || "").replace(/[\s\u0000-\u001f]+/g, "").toLowerCase();
+                    if (ten.indexOf("on") === 0 || ten === "srcdoc" || ten === "formaction") el.removeAttribute(a.name);
+                    else if ((ten === "href" || ten === "src" || ten === "xlink:href" || ten === "action") && /^(javascript|vbscript|data):/.test(gt) && !(ten === "src" && /^data:image\/(png|jpe?g|gif|webp);/.test(gt))) el.removeAttribute(a.name);
+                    else if (ten === "style" && /(expression|url\(|javascript:)/.test(gt)) el.removeAttribute(a.name);
+                });
+                if (el.tagName === "A") { el.setAttribute("target", "_blank"); el.setAttribute("rel", "noopener noreferrer"); }
+            });
+            return doc.body.innerHTML;
+        } catch (e) { return $("<div>").text(String(html || "")).html(); }
+    }
+    function qvE(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+    /* ---------- BÌNH LUẬN (giữ tên hàm cũ) ---------- */
+    function getListPhanHoi() {
+        var url = '@Url.Action("GetList", "PhanHoi_CongViec")' + "?CongViecId=@Model.Id";
+        $.ajax({
+            url: url, type: "GET", global: false,
+            success: function (data) {
+                var ds = Array.isArray(data) ? data : [];
+                if (!Array.isArray(data)) { $("#listPhanHoi").html("<p class='xcv-trong'>Không tải được bình luận" + (data && data.Errors ? ": " + qvE(data.Errors) : ".") + "</p>"); return; }
+                $('#listPhanHoi').html(ds.length ? ds.map(getHtmlFromPhanHoi).join("") : "<p class='xcv-trong'><i class='far fa-comments'></i> Chưa có bình luận. Hãy là người đầu tiên trao đổi.</p>");
+                $("[data-qv-dem='bl']").text(ds.length || "");
+            },
+            error: function () { $('#listPhanHoi').html("<p class='xcv-trong'>Không tải được bình luận.</p>"); }
+        });
+    }
+    function getHtmlFromPhanHoi(item) {
+        var d = new Date(item.NgayGui), ngay = isNaN(d) ? qvE(item.NgayGui || "") : new Intl.DateTimeFormat("vi-VN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d);
+        var ten = String(item.NguoiGui || "?"), chu = ten.trim().split(/\s+/).pop().charAt(0).toUpperCase();
+        var tra = item.PhanHoiByUsername ? "<span class='xcv-bl-tra'>@@" + qvE(item.PhanHoiByUsername) + "</span> " : "";
+        var id = qvE(item.Id), con = !(item.ParentId === "" || item.ParentId === null || item.ParentId === undefined);
+        return "<div class='xcv-bl" + (con ? " xcv-bl--con" : "") + "' id='" + id + "'>"
+            + "<span class='xcv-bl-av' aria-hidden='true'>" + qvE(chu) + "</span>"
+            + "<div class='xcv-bl-than'><div class='xcv-bl-dau'><b>" + qvE(ten) + "</b><time>" + ngay + "</time></div>"
+            + "<div class='xcv-bl-nd'>" + tra + qvSachHtml(item.NoiDungHtml) + "</div>"
+            + "<div class='xcv-bl-nut'>"
+            + "<button type='button' class='xcv-lk' onclick=\"showPhanHoiEditor('" + id + "')\"><i class='fas fa-reply'></i> Trả lời</button>"
+            + (sbBlCuaToi(item) ? "<button type='button' class='xcv-lk' onclick=\"showPhanHoiUpdateEditor('" + id + "')\"><i class='fas fa-pen'></i> Sửa</button>" : "")
+            + (sbBlCuaToi(item) || sbBlQuanTri ? "<button type='button' class='xcv-lk xcv-lk--do' onclick=\"XoaPhanHoi('" + id + "')\"><i class='fas fa-trash-alt'></i> Xoá</button>" : "")
+            + "</div></div></div>";
+    }
+    function qvEditor(id) {   // tạo Kendo Editor KHI CẦN (trước đây tạo sẵn 3 editor lúc mở popup)
+        var $t = $("#" + id), ed = $t.data("kendoEditor");
+        if (!ed && $t.length) {
+            $t.kendoEditor({ encoded: false, tools: ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList", "createLink", "unlink"] });
+            ed = $t.data("kendoEditor");
+            if (window.SBNHAC) SBNHAC.gan("#" + id);
+        }
+        return ed;
+    }
+    function showPhanHoiEditor(parentId) {
+        HuySubPhanHoiUpdate();
+        var $c = $('#SubCommentContainer'); $c.attr('data-parent-id', parentId); $('#' + parentId).after($c); $c.show();
+        var ed = qvEditor("SubCommentEditor"); if (ed) { ed.refresh(); setTimeout(function () { ed.focus(); }, 50); }
+    }
+    function HuySubPhanHoiUpdate() { var $c = $('#UpdateCommentContainer'); $c.hide(); var ed = $('#UpdateCommentEditor').data('kendoEditor'); if (ed) ed.value(''); $('#PhanHoiContainer').append($c); }
+    function HuySubPhanHoi() { var $c = $('#SubCommentContainer'); $c.hide(); var ed = $('#SubCommentEditor').data('kendoEditor'); if (ed) ed.value(''); $('#PhanHoiContainer').append($c); }
+    function showPhanHoiUpdateEditor(CommentId) {
+        HuySubPhanHoi();
+        var $c = $('#UpdateCommentContainer'); $c.attr('data-parent-id', CommentId); $('#' + CommentId).after($c); $c.show();
+        var ed = qvEditor("UpdateCommentEditor"); if (ed) ed.refresh();
+        $.ajax({ url: '@Url.Action("GetById", "PhanHoi_CongViec")' + "?Id=" + encodeURIComponent(CommentId), type: "GET", global: false, success: function (data) { if (ed) ed.value(qvSachHtml(data && data.NoiDungHtml)); } });
+    }
+    function LuuPhanHoiUpdate() {
+        var ed = $('#UpdateCommentEditor').data("kendoEditor"); if (!ed || !$.trim($("<div>").html(qvSachHtml(ed.value())).text())) return showErrorNotify("Nhập nội dung bình luận.");
+        var id = $('#UpdateCommentContainer').attr('data-parent-id'), html = ed.value();
+        $.ajax({
+            url: '/PhanHoi_CongViec/Update', type: "POST", data: { Id: id, NoiDungHtml: html },
+            success: function (data) { if (data.IsSuccess) { HuySubPhanHoiUpdate(); showSuccessNotify("Đã lưu bình luận"); getListPhanHoi(); } else showErrorNotify(data.Message); }
+        });
+    }
+    function XoaPhanHoi(idPhanHoi) {
+        var xoa = function () {
+            $.ajax({
+                url: '@Url.Action("Delete", "PhanHoi_CongViec")' + "?Id=" + encodeURIComponent(idPhanHoi), type: "POST",
+                success: function (data) { if (data.IsSuccess) { showSuccessNotify("Đã xoá bình luận"); getListPhanHoi(); } else showErrorNotify(data.Message); }
+            });
+        };
+        if (window.xoFunc && xoFunc.confirmDialogYesNo) return xoFunc.confirmDialogYesNo("Xoá bình luận này?", "Xác nhận", xoa);
+        if (confirm("Xoá bình luận này?")) xoa();
+    }
+    function LuuPhanHoi(isSubComment = false) {
+        var idEd = isSubComment ? "SubCommentEditor" : "CommentEditor", ed = $("#" + idEd).data("kendoEditor");
+        var html = ed ? ed.value() : "";
+        if (!$.trim($("<div>").html(qvSachHtml(html)).text())) { showErrorNotify("Nhập nội dung bình luận."); return; }
+        var $nut = $(isSubComment ? "#qvGuiCon" : "#qvGui").prop("disabled", true);
+        $.ajax({
+            url: '/PhanHoi_CongViec/Post', type: "POST",
+            data: { ParentId: isSubComment ? $('#SubCommentContainer').attr('data-parent-id') : "", LienKetId: "@Model.Id", NoiDungHtml: html },
+            success: function (data) {
+                if (data.IsSuccess) {
+                    if (isSubComment) HuySubPhanHoi(); else ed.value("");
+                    showSuccessNotify("Đã gửi bình luận");
+                    if (window.SBNHAC && SBNHAC.thongBao) SBNHAC.thongBao("@Model.Id", html);   // chuông cho người được @@nhắc + người theo dõi
+                    getListPhanHoi();
+                } else showErrorNotify(data.Message);
+            },
+            complete: function () { $nut.prop("disabled", false); }
+        });
+    }
+
+    /* cửa sổ phụ (lịch sử đầy đủ, dự án…) — giữ tên hàm cũ */
+    function showOverlayModal(url, size) {
+        var width = '30%';
+        if (size == 'md') width = '50%';
+        if (size == 'lg') width = '70%';
+        if (size == 'full' || window.innerWidth <= 991) width = '100%';
+        var $w = $("#popupLoiWindowModal"), dialogLoi = $w.data("kendoWindow");
+        if (!dialogLoi) dialogLoi = $w.kendoWindow({ actions: ["Close"], draggable: false, modal: true, scrollable: true, visible: false, close: function () { $w.empty(); } }).data("kendoWindow");
+        dialogLoi.setOptions({ actions: ["close"], modal: true, width: width, draggable: false, resizable: false, maxHeight: '100%' });
+        dialogLoi.refresh({ url: url });
+        dialogLoi.center().open();
+    }
+</script>
+
+<div class="modal-content xcv" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyCongViec", @class = "forms-sample xcv-form", onsubmit = "return false;" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(model => model.IsEdit)
+        @Html.HiddenFor(model => model.Id)
+        @Html.HiddenFor(model => model.IsXacNhan)
+        @Html.HiddenFor(model => model.FolderUpload)
+        @Html.HiddenFor(model => model.TepDinhKemIDs)
+        @Html.HiddenFor(model => model.IsTepDinhKem)
+        <script type="application/json" id="qvDuLieu">@Html.Raw(qvJson)</script>
+
+        <div class="modal-header">
+            <h4 class="modal-title">Xem công việc</h4>
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Đóng" title="Đóng (Esc)"><span aria-hidden="true">&times;</span></button>
+        </div>
+
+        <div class="modal-body xcv-than" id="qvGoc">
+            @* ===== TÓM TẮT ===== *@
+            <section class="xcv-dau" aria-label="Tóm tắt công việc">
+                <div class="xcv-nhan-hang" id="qvNhanHang"></div>
+                <div data-nd="day" data-nd-id="@Model.Id" style="margin-top:8px"></div>@* 15/12/2026: ưu tiên · độ khó + điểm · tác động (sb-cv-nhandien.js) *@
+                <h2 class="xcv-ten">@(string.IsNullOrWhiteSpace(Model.TenCongViec) ? "(Chưa đặt tên)" : Model.TenCongViec)</h2>
+                <div class="xcv-duongdan" id="qvDuongDan">
+                    <i class="fas fa-folder-open"></i>
+                    @if (Model.DuAnId.HasValue && Model.DuAnId != Guid.Empty)
+                    {
+                        <a href="javascript:void(0)" class="xcv-lk-duan" data-qv="duan" title="Mở dự án">@(string.IsNullOrWhiteSpace(Model.TenDuAn) ? "Dự án" : Model.TenDuAn)</a>
+                    }
+                    else
+                    {
+                        <span class="xcv-mo">Không thuộc dự án</span>
+                    }
+                    <span data-qv-ten="giaidoan" hidden></span><span data-qv-ten="nhom" hidden></span>
+                </div>
+                <div class="xcv-tiendo" title="Tiến độ">
+                    <div class="xcv-tiendo-thanh"><i id="qvTienDoThanh"></i></div><b id="qvTienDoSo"></b>
+                </div>
+                <dl class="xcv-luoi" id="qvLuoi">
+                    <div class="xcv-o"><dt><i class="far fa-calendar-alt"></i>Thời hạn</dt><dd id="qvHan"></dd></div>
+                    <div class="xcv-o"><dt><i class="far fa-user"></i>Người thực hiện</dt><dd data-qv-nguoi="NguoiThucHienId">—</dd></div>
+                    <div class="xcv-o"><dt><i class="fas fa-share"></i>Đang xử lý</dt><dd data-qv-nguoi="AssignTo">—</dd></div>
+                    <div class="xcv-o"><dt><i class="fas fa-user-check"></i>Người kiểm tra</dt><dd data-qv-nguoi="NguoiKiemTraId">—</dd></div>
+                    <div class="xcv-o"><dt><i class="fas fa-user-edit"></i>Người giao</dt><dd>@(string.IsNullOrWhiteSpace(Model.Sender) ? "—" : Model.Sender)</dd></div>
+                    <div class="xcv-o"><dt><i class="far fa-clock"></i>Giờ công</dt><dd id="qvGio"></dd></div>
+                </dl>
+                <ol class="xcv-buoc" id="qvBuoc" aria-label="Các bước xử lý"></ol>
+                <div class="xcv-cho" id="qvCho" hidden></div>
+                @await Html.PartialAsync("~/Views/DuAn/QuanLyCongViec/_QuyTrinhViec.cshtml", Model.Id.ToString())
+                <div class="xcv-hanhdong" id="qvHanhDong"></div>
+                <div class="xcv-form-nho" id="qvFormNho" hidden></div>
+                @* 06/12/2026: chấm sao Độ khó + Kết quả (sb-sao-congviec.js) — tự ẩn khi không có quyền và chưa có sao *@
+                <div class="xcv-sao-o" id="qvSao" hidden></div>
+            </section>
+
+            @* ===== NỘI DUNG — một trang đọc liền (06/12: bỏ tab theo yêu cầu chủ dự án), mọi mục tự tải khi mở ===== *@
+            <div class="xcv-2cot">
+                    @* 06/12/2026 — khung xem tệp ngay trong màn (máy tính: trải 2 cột; màn hẹp: JS chuyển xuống dưới danh sách tệp) *@
+                    <div id="xcvTepXem" class="xcv-tepxem" aria-live="polite"></div>
+                <div class="xcv-cot">
+                        <section class="xcv-the xcv-o1">
+                            <h3><i class="far fa-sticky-note"></i>Mô tả / ghi chú</h3>
+                            <div class="xcv-van" data-qv-van>@Model.GhiChu</div>
+                        </section>
+                        <section class="xcv-the xcv-o1">
+                            <h3><i class="fas fa-flag-checkered"></i>Kết quả công việc</h3>
+                            <div class="xcv-van" data-qv-van>@Model.KetQuaCongViec</div>
+                        </section>
+                        @if (!string.IsNullOrWhiteSpace(Model.HuongDanSuDungNhanh))
+                        {
+                            <section class="xcv-the xcv-o2">
+                                <h3><i class="far fa-question-circle"></i>Hướng dẫn sử dụng nhanh</h3>
+                                <div class="xcv-van" data-qv-van>@Model.HuongDanSuDungNhanh</div>
+                            </section>
+                        }
+                    <section class="xcv-the xcv-o3" data-qv-muc="ct">
+                        <h3><i class="fas fa-tasks"></i>Việc con <em data-qv-dem="ct"></em></h3>
+                        <div data-qv-ngan="ct"><div class="xcv-cho-tai">Đang tải…</div></div>
+                    </section>
+                    @if (daLuu && Model.IsXacNhan)
+                    {
+                        <section class="xcv-the xcv-o6" data-qv-muc="kt">
+                            <h3><i class="fas fa-vial"></i>Kiểm thử · lỗi <em data-qv-dem="kt"></em></h3>
+                            <div data-qv-ngan="kt"><div class="xcv-cho-tai">Đang tải…</div></div>
+                        </section>
+                    }
+                    @if (coBinhLuan)
+                    {
+                        <section class="xcv-the xcv-o7" data-qv-muc="bl" id="qvMucBL">
+                            <h3><i class="far fa-comments"></i>Bình luận <em data-qv-dem="bl"></em></h3>
+                    <div id="PhanHoiContainer">
+                        <div class="xcv-viet" id="qvViet">
+                            <button type="button" class="xcv-viet-mo" id="qvVietMo"><i class="far fa-edit"></i> Viết bình luận… (gõ @@ để nhắc tên)</button>
+                            <div class="xcv-viet-khung" id="qvVietKhung" hidden>
+                                <textarea id="CommentEditor" aria-label="Nội dung bình luận"></textarea>
+                                <div class="xcv-viet-nut">
+                                    <small>Ctrl+Enter để gửi · @@tên để nhắc</small>
+                                    <button type="button" class="btn btn-default xcv-nut" id="qvVietHuy">Huỷ</button>
+                                    <button type="button" class="btn btn-primary xcv-nut" id="qvGui" onclick="LuuPhanHoi(false)"><i class="fas fa-paper-plane"></i> Gửi</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="listPhanHoi" class="xcv-bl-ds"><div class="xcv-cho-tai">Đang tải…</div></div>
+                        <div class="xcv-viet-khung xcv-viet-khung--con" id="SubCommentContainer" data-parent-id="" style="display:none;">
+                            <textarea id="SubCommentEditor" aria-label="Trả lời bình luận"></textarea>
+                            <div class="xcv-viet-nut"><button type="button" class="btn btn-default xcv-nut" onclick="HuySubPhanHoi()">Huỷ</button><button type="button" class="btn btn-primary xcv-nut" id="qvGuiCon" onclick="LuuPhanHoi(true)"><i class="fas fa-reply"></i> Trả lời</button></div>
+                        </div>
+                        <div class="xcv-viet-khung xcv-viet-khung--con" id="UpdateCommentContainer" data-parent-id="" style="display:none;">
+                            <textarea id="UpdateCommentEditor" aria-label="Sửa bình luận"></textarea>
+                            <div class="xcv-viet-nut"><button type="button" class="btn btn-default xcv-nut" onclick="HuySubPhanHoiUpdate()">Huỷ</button><button type="button" class="btn btn-primary xcv-nut" onclick="LuuPhanHoiUpdate()"><i class="fas fa-check"></i> Lưu</button></div>
+                        </div>
+                    </div>
+                        </section>
+                    }
+                </div>
+                <div class="xcv-cot xcv-cot--phu">
+                        @if (daLuu)
+                        {
+                            <section class="xcv-the xcv-o4" id="qvMoRong">
+                                <h3><i class="far fa-check-square"></i>Checklist · Nhãn · Theo dõi</h3>
+                                <div class="xcv-cho-tai">Đang tải…</div>
+                            </section>
+                        }
+                    <section class="xcv-the xcv-o5" data-qv-muc="tep">
+                        <h3><i class="fas fa-paperclip"></i>Tệp đính kèm <em data-qv-dem="tep"></em><button type="button" class="xcv-h3-nut" id="qvChiaSe" hidden title="Chia sẻ tệp cho người khác (vào Hồ sơ dùng chung của họ)"><i class="fas fa-share-alt"></i>Chia sẻ</button></h3>
+                <div id="qvTepDs"><div class="xcv-cho-tai">Đang tải…</div></div>
+                @* 06/12/2026 — tệp đã xoá của công việc + Phục hồi (nhật ký HT_TEP_DAXOA) *@
+                <div class="xcv-tdx">
+                    <button type="button" id="qlcvTdxMo" class="btn btn-default xcv-nut"><i class="fas fa-trash-restore"></i> Tệp đã xoá…</button>
+                    <div id="qlcvTdxDs"></div>
+                </div>
+                    </section>
+                        <section class="xcv-the xcv-o8">
+                            <h3><i class="fas fa-info-circle"></i>Thông tin thêm</h3>
+                            <dl class="xcv-ds">
+                                <div><dt>Giai đoạn</dt><dd data-qv-ten="giaidoan">—</dd></div>
+                                <div><dt>Nhóm công việc</dt><dd data-qv-ten="nhom">—</dd></div>
+                                <div><dt>Vị trí công việc</dt><dd data-qv-ten="loai">—</dd></div>
+                                <div><dt>Chứng từ</dt><dd data-qv-ten="chungtu">—</dd></div>
+                                <div><dt>Dự kiến</dt><dd id="qvDuKien">—</dd></div>
+                                <div><dt>Thực tế</dt><dd id="qvThucTe">—</dd></div>
+                                <div><dt>Ngày hoàn thành</dt><dd id="qvNgayHT">—</dd></div>
+                                <div><dt>Giờ công</dt><dd id="qvGioCT">—</dd></div>
+                                <div><dt>Vị trí ghi nhận</dt><dd id="qvToaDo">—</dd></div>
+                            </dl>
+                        </section>
+                    <section class="xcv-the xcv-o9" data-qv-muc="ls">
+                        <h3><i class="fas fa-history"></i>Lịch sử</h3>
+                        <div data-qv-ngan="ls"><div class="xcv-cho-tai">Đang tải…</div></div>
+                    </section>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer xcv-chan">
+            <button type="button" class="btn btn-default xcv-nut" onclick="closePopUp();" title="Đóng (Esc)"><i class="fas fa-times"></i> Đóng</button>
+            <div class="qlcv-footer-actions xcv-chan-phai" id="qvChanPhai">
+                @if (coBinhLuan)
+                {
+                    <button type="button" class="btn btn-default xcv-nut" data-qv="binhluan" title="Bình luận" aria-label="Bình luận"><i class="far fa-comment-dots"></i> Bình luận</button>
+                }
+                @if (daLuu && Model.IsAllowedToUpdate)
+                {
+                    <button type="button" class="btn btn-primary xcv-nut" data-qv="sua"><i class="fas fa-pen"></i> Sửa / xử lý</button>
+                }
+            </div>
+        </div>
+    }
+</div>
+<div id="popupLoiWindowModal"></div>
+
+<style>
+    /* ===== XEM CÔNG VIỆC (06/12/2026) — chỉ trong .xcv; màu theo biến theme, nút trắng chữ màu, ô/nút ≥41px ===== */
+    .xcv { --qv-vien: var(--border-color, #e3e8ef); --qv-mo: var(--text-muted, #6b7280); --qv-chu: var(--text-color, #1f2937); --qv-chinh: var(--primary-color, #2f6fed); --qv-nhat: var(--primary-color-soft, #eef4ff); --qv-do: var(--danger-color, #c0392b); --qv-xanh: var(--success-color, #1e8e3e); --qv-cam: var(--warning-color, #b7791f); }
+    .xcv * { box-sizing: border-box; }
+    .xcv .xcv-than > *, .xcv .xcv-dau > *, .xcv .xcv-ngan > * { min-width: 0; max-width: 100%; }
+    .xcv .xcv-dau { width: 100%; }
+    .xcv .xcv-than { padding: 0 16px 16px !important; overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 150px); }
+    .xcv .xcv-dau { padding: 10px 0 12px; border-bottom: 1px solid var(--qv-vien); display: flex; flex-direction: column; gap: 10px; }
+    .xcv .xcv-nhan-hang { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .xcv .xcv-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 12px; border-radius: 14px; font-size: 13px; font-weight: 600; border: 1px solid currentColor; background: var(--bg-card, #fff); color: var(--qv-mo); white-space: nowrap; }
+    .xcv .xcv-pill i.xcv-cham { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
+    .xcv .xcv-pill.is-chinh { color: var(--qv-chinh); } .xcv .xcv-pill.is-xanh { color: var(--qv-xanh); } .xcv .xcv-pill.is-do { color: var(--qv-do); } .xcv .xcv-pill.is-cam { color: var(--qv-cam); }
+    .xcv .xcv-ten { margin: 0; font-size: 20px; line-height: 1.35; font-weight: 700; color: var(--qv-chu); word-break: break-word; }
+    .xcv .xcv-duongdan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--qv-mo); }
+    .xcv .xcv-duongdan > i { color: var(--qv-chinh); }
+    .xcv .xcv-duongdan [data-qv-ten]:not([hidden])::before { content: "›"; margin-right: 6px; color: var(--qv-mo); }
+    .xcv .xcv-lk-duan { color: var(--qv-chinh); font-weight: 600; text-decoration: none; }
+    .xcv .xcv-lk-duan:hover { text-decoration: underline; }
+    .xcv .xcv-tiendo { display: flex; align-items: center; gap: 10px; }
+    .xcv .xcv-dau > * { align-self: stretch !important; }
+    .xcv .xcv-dau > .xcv-tiendo { width: 100% !important; }
+    .xcv .xcv-tiendo > .xcv-tiendo-thanh { display: block !important; width: auto !important; min-width: 80px; }
+    .xcv .xcv-tiendo-thanh { flex: 1 1 auto; height: 8px; border-radius: 4px; background: var(--qv-nhat); overflow: hidden; }
+    .xcv .xcv-tiendo-thanh i { display: block; height: 100%; width: 0; background: var(--qv-chinh); border-radius: 4px; transition: width .3s; }
+    .xcv .xcv-tiendo-thanh i.is-du { background: var(--qv-xanh); }
+    .xcv .xcv-tiendo b { flex: 0 0 auto; min-width: 44px; text-align: right; font-size: 13px; color: var(--qv-chu); }
+    .xcv .xcv-luoi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+    .xcv .xcv-o { border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-o, 8px); padding: 8px 10px; background: var(--bg-card, #fff); min-width: 0; }
+    .xcv .xcv-o dt { font-size: 12px; font-weight: 500; color: var(--qv-mo); margin: 0 0 2px; display: flex; align-items: center; gap: 6px; }
+    .xcv .xcv-o dt i { color: var(--qv-chinh); width: 14px; text-align: center; }
+    .xcv .xcv-o dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--qv-chu); overflow-wrap: anywhere; }
+    .xcv .xcv-o dd small { display: block; font-weight: 500; font-size: 12px; color: var(--qv-mo); }
+    .xcv .xcv-o dd small.is-do { color: var(--qv-do); } .xcv .xcv-o dd small.is-cam { color: var(--qv-cam); } .xcv .xcv-o dd small.is-xanh { color: var(--qv-xanh); }
+    .xcv .xcv-buoc { list-style: none; margin: 0; padding: 2px 0; display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; }
+    .xcv .xcv-buoc li { flex: 1 0 auto; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 92px; padding: 0 4px; font-size: 12px; color: var(--qv-mo); text-align: center; white-space: nowrap; }
+    .xcv .xcv-buoc li::before { content: ""; position: absolute; top: 7px; left: -50%; right: 50%; height: 2px; background: var(--qv-vien); }
+    .xcv .xcv-buoc li:first-child::before { display: none; }
+    .xcv .xcv-buoc li i { position: relative; z-index: 1; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--qv-vien); background: var(--bg-card, #fff); }
+    .xcv .xcv-buoc li.is-qua { color: var(--qv-chu); } .xcv .xcv-buoc li.is-qua i { background: var(--qv-chinh); border-color: var(--qv-chinh); } .xcv .xcv-buoc li.is-qua::before, .xcv .xcv-buoc li.is-dang::before { background: var(--qv-chinh); }
+    .xcv .xcv-buoc li.is-dang { color: var(--qv-chinh); font-weight: 700; } .xcv .xcv-buoc li.is-dang i { border-color: var(--qv-chinh); box-shadow: 0 0 0 4px var(--qv-nhat); }
+    .xcv .xcv-buoc li.is-loi.is-dang, .xcv .xcv-buoc li.is-loi.is-qua { color: var(--qv-do); } .xcv .xcv-buoc li.is-loi.is-dang i { border-color: var(--qv-do); } .xcv .xcv-buoc li.is-loi.is-qua i { background: var(--qv-do); border-color: var(--qv-do); }
+    .xcv .xcv-cho { border: 1px solid var(--qv-chinh); background: var(--qv-nhat); color: var(--qv-chu); border-radius: var(--sb-bo-khung, 10px); padding: 10px 12px; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .xcv .xcv-cho > span { flex: 1 1 220px; }
+    .xcv .xcv-cho > span i { color: var(--qv-chinh); margin-right: 4px; }
+    .xcv .xcv-hanhdong { display: flex; flex-wrap: wrap; gap: 8px; }
+    .xcv .xcv-hanhdong:empty { display: none; }
+    .xcv .xcv-the h3 i { margin-right: 2px; }
+    .xcv .xcv-nut { min-height: 41px !important; min-width: max-content !important; padding: 0 14px !important; border-radius: var(--sb-bo-o, 8px) !important; display: inline-flex !important; align-items: center; justify-content: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+    .xcv .btn-default.xcv-nut { background: var(--bg-card, #fff) !important; border: 1px solid var(--qv-vien) !important; color: var(--qv-chu) !important; }
+    .xcv .btn-default.xcv-nut i { color: var(--qv-chinh); }
+    .xcv .btn-default.xcv-nut.is-xanh, .xcv .btn-default.xcv-nut.is-xanh i { color: var(--qv-xanh) !important; }
+    .xcv .btn-default.xcv-nut.is-do, .xcv .btn-default.xcv-nut.is-do i { color: var(--qv-do) !important; }
+    .xcv .btn-default.xcv-nut.is-on { border-color: var(--qv-chinh) !important; background: var(--qv-nhat) !important; }
+    .xcv .btn-default.xcv-nut:hover { border-color: var(--qv-chinh) !important; }
+    .xcv .xcv-form-nho { border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-khung, 10px); padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-card, #fff); }
+    .xcv .xcv-form-nho label { font-weight: 600; font-size: 13px; margin: 0; }
+    .xcv .xcv-form-nho textarea, .xcv .xcv-form-nho input { min-height: 41px; border-radius: var(--sb-bo-o, 8px); }
+    .xcv .xcv-form-nho .xcv-form-nut { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    /* tab cấp trên: gạch chân, chỉ cuộn ngang */
+    .xcv .xcv-the h3 em { font-style: normal; font-size: 12px; font-weight: 600; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--qv-nhat); color: var(--qv-chinh); display: inline-flex; align-items: center; justify-content: center; margin-left: auto; }
+    .xcv .xcv-the h3 em:empty { display: none; }
+    .xcv .xcv-the h3 .xcv-h3-nut { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--border-color, #e3e8ef); border-radius: 8px; background: var(--bg-card, #fff); color: var(--primary-color); font-size: 13px; font-weight: 600; white-space: nowrap; min-width: max-content; }
+    .xcv .xcv-the h3 .xcv-h3-nut[hidden] { display: none; }
+    .xcv .xcv-the h3 .xcv-h3-nut:hover { border-color: var(--primary-color); background: var(--primary-color-soft, #f3f7ff); }
+    .xcv .xcv-2cot { margin-top: 14px; }
+    .xcv .xcv-2cot { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    .xcv .xcv-cot { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .xcv .xcv-the { border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-khung, 10px); padding: 12px 14px; background: var(--bg-card, #fff); min-width: 0; }
+    .xcv .xcv-the h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--qv-chu); display: flex !important; align-items: center; gap: 8px; }
+    .xcv .xcv-the h3 i { color: var(--qv-chinh); }
+    .xcv .xcv-van { font-size: 14px; line-height: 1.6; color: var(--qv-chu); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .xcv .xcv-van.is-html { white-space: normal; }
+    .xcv .xcv-mo { color: var(--qv-mo); }
+    .xcv .xcv-van:empty::before { content: "Chưa có nội dung."; color: var(--qv-mo); font-size: 13px; }
+    .xcv p.xcv-trong { margin: 0; padding: 14px 0; text-align: center; }
+    .xcv p.xcv-trong::before { content: none; }
+    .xcv .xcv-ds { margin: 0; display: flex; flex-direction: column; }
+    .xcv .xcv-ds > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px dashed var(--qv-vien); font-size: 13px; }
+    .xcv .xcv-ds > div:last-child { border-bottom: 0; }
+    .xcv .xcv-ds dt { font-weight: 500; color: var(--qv-mo); margin: 0; }
+    .xcv .xcv-ds dd { margin: 0; color: var(--qv-chu); font-weight: 600; overflow-wrap: anywhere; }
+    .xcv .xcv-cho-tai { color: var(--qv-mo); font-size: 13px; padding: 14px 0; text-align: center; }
+    /* checklist · nhãn · theo dõi (chỉ xem) */
+    .xcv .xcv-cl { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+    .xcv .xcv-cl li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 3px 0; }
+    .xcv .xcv-cl li i { color: var(--qv-mo); margin-top: 3px; } .xcv .xcv-cl li.xong i { color: var(--qv-xanh); } .xcv .xcv-cl li.xong span { text-decoration: line-through; color: var(--qv-mo); }
+    .xcv .xcv-cl-thanh { height: 6px; background: var(--qv-nhat); border-radius: 3px; overflow: hidden; } .xcv .xcv-cl-thanh i { display: block; height: 100%; background: var(--qv-xanh); }
+    .xcv .xcv-phu-dau { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; margin: 10px 0 6px; color: var(--qv-chu); }
+    .xcv .xcv-phu-dau:first-child { margin-top: 0; }
+    .xcv .xcv-phu-dau span { font-weight: 500; color: var(--qv-mo); }
+    .xcv .xcv-chip-ds { display: flex; flex-wrap: wrap; gap: 6px; }
+    .xcv .xcv-chip { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 600; background: var(--qv-nhat); color: var(--qv-chu); }
+    /* việc con / kiểm thử / lịch sử */
+    .xcv .xcv-dong-ds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-khung, 10px); overflow: hidden; }
+    .xcv .xcv-dong-ds li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid var(--qv-vien); background: var(--bg-card, #fff); font-size: 14px; }
+    .xcv .xcv-dong-ds li:last-child { border-bottom: 0; }
+    .xcv .xcv-dong-ds li > i { margin-top: 3px; color: var(--qv-mo); width: 16px; text-align: center; }
+    .xcv .xcv-dong-ds li.is-xong > i { color: var(--qv-xanh); }
+    .xcv .xcv-dong-ds li.is-xong .xcv-dong-ten { text-decoration: line-through; color: var(--qv-mo); }
+    .xcv .xcv-dong-than { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .xcv .xcv-dong-ten { font-weight: 600; color: var(--qv-chu); overflow-wrap: anywhere; }
+    .xcv .xcv-dong-phu { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--qv-mo); }
+    .xcv .xcv-dong-phu b { font-weight: 600; } .xcv .xcv-dong-phu .is-do { color: var(--qv-do); } .xcv .xcv-dong-phu .is-cam { color: var(--qv-cam); } .xcv .xcv-dong-phu .is-xanh { color: var(--qv-xanh); }
+    .xcv .xcv-tomtat { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; color: var(--qv-mo); margin-bottom: 10px; }
+    .xcv .xcv-tomtat b { color: var(--qv-chu); }
+    .xcv .xcv-tomtat .xcv-tiendo-thanh { flex: 1 1 160px; }
+    .xcv .xcv-ls { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--qv-vien); display: flex; flex-direction: column; gap: 12px; }
+    .xcv .xcv-ls li { position: relative; font-size: 13px; }
+    .xcv .xcv-ls li::before { content: ""; position: absolute; left: -20px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg-card, #fff); border: 2px solid var(--qv-chinh); }
+    .xcv .xcv-ls time { display: block; font-size: 12px; color: var(--qv-mo); }
+    .xcv .xcv-ls b { color: var(--qv-chu); } .xcv .xcv-ls small { color: var(--qv-mo); } .xcv .xcv-ls p { margin: 2px 0 0; color: var(--qv-chu); overflow-wrap: anywhere; }
+    .xcv .xcv-ngan-chan { display: flex; justify-content: flex-end; margin-top: 10px; }
+    /* tệp */
+    .xcv .xcv-tep-ds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+    .xcv .xcv-tep { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); text-align: left; cursor: pointer; min-width: 0; width: 100%; }
+    .xcv .xcv-tep:hover { border-color: var(--qv-chinh); background: var(--qv-nhat); }
+    .xcv .xcv-tep.is-mat { opacity: .6; }
+    .xcv .xcv-tep[aria-current=true] { border-color: var(--qv-chinh); background: var(--qv-nhat); box-shadow: inset 3px 0 0 var(--qv-chinh); }
+    .xcv .xcv-tepxem { grid-column: 1 / -1; min-width: 0; }
+    .xcv .xcv-tepxem:empty { display: none; }
+    .xcv #qvTepDs > .xcv-tepxem .xt--nhung { margin-top: 10px; }
+    .xcv .xcv-tep-goiy { margin: 8px 0 0; font-size: 12px; color: var(--qv-mo); }
+    .xcv .xcv-tep-ic { flex: 0 0 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--qv-nhat); color: var(--qv-chinh); font-size: 18px; overflow: hidden; }
+    .xcv .xcv-tep-ic img { width: 100%; height: 100%; object-fit: cover; }
+    .xcv .xcv-tep-ic[data-l=pdf] { color: var(--color-danger-text,#e11d48); } .xcv .xcv-tep-ic[data-l=van] { color: var(--primary-color, #2563eb); } .xcv .xcv-tep-ic[data-l=bang] { color: var(--color-success-text, #15803d); } .xcv .xcv-tep-ic[data-l=chieu] { color: var(--color-warning-text,#ea580c); }
+    .xcv .xcv-tep-ten { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+    .xcv .xcv-tep-ten b { font-size: 13px; font-weight: 600; color: var(--qv-chu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .xcv .xcv-tep-ten small { font-size: 12px; color: var(--qv-mo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .xcv .xcv-tdx { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+    .xcv #qlcvTdxDs { width: 100%; }
+    .xcv #qlcvTdxDs .xcv-tdx-dong { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px dashed var(--qv-vien); border-radius: 8px; font-size: 13px; }
+    .xcv #qlcvTdxDs .xcv-tdx-dong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* bình luận */
+    .xcv .xcv-viet { margin-bottom: 12px; }
+    .xcv .xcv-viet-mo { width: 100%; min-height: 44px; text-align: left; padding: 0 14px; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); color: var(--qv-mo); font-size: 14px; cursor: text; }
+    .xcv .xcv-viet-mo:hover { border-color: var(--qv-chinh); }
+    .xcv .xcv-viet-khung { border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-khung, 10px); padding: 8px; background: var(--bg-card, #fff); }
+    .xcv .xcv-viet-khung--con { margin: 6px 0 10px 44px; }
+    .xcv .xcv-viet-khung .k-editor { border: 0; min-height: 120px; }
+    .xcv .xcv-viet-khung textarea { width: 100%; min-height: 120px; }
+    .xcv .xcv-viet-nut { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .xcv .xcv-viet-nut small { margin-right: auto; color: var(--qv-mo); font-size: 12px; }
+    .xcv .xcv-bl-ds { display: flex; flex-direction: column; gap: 10px; }
+    .xcv .xcv-bl { display: flex; gap: 10px; align-items: flex-start; }
+    .xcv .xcv-bl--con { margin-left: 44px; }
+    .xcv .xcv-bl-av { flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--qv-nhat); color: var(--qv-chinh); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+    .xcv .xcv-bl-than { flex: 1 1 auto; min-width: 0; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-khung, 10px); padding: 8px 12px 4px; background: var(--bg-card, #fff); }
+    .xcv .xcv-bl-dau { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
+    .xcv .xcv-bl-dau b { color: var(--qv-chu); } .xcv .xcv-bl-dau time { color: var(--qv-mo); font-size: 12px; }
+    .xcv .xcv-bl-nd { font-size: 14px; line-height: 1.55; color: var(--qv-chu); overflow-wrap: anywhere; margin-top: 4px; }
+    .xcv .xcv-bl-nd p { margin: 0 0 4px; } .xcv .xcv-bl-nd img { max-width: 100%; height: auto; }
+    .xcv .xcv-bl-tra { color: var(--qv-chinh); font-weight: 600; }
+    .xcv .xcv-bl-nut { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; }
+    .xcv .xcv-bl-nut > .xcv-lk { padding: 0 8px !important; min-height: 40px; font-size: 13px !important; flex: 0 0 auto !important; }
+    .xcv .xcv-lk { border: 0; background: none; padding: 0 6px; min-height: 36px; font-size: 13px; color: var(--qv-chinh); cursor: pointer; border-radius: 6px; }
+    .xcv .xcv-lk:hover { background: var(--qv-nhat); } .xcv .xcv-lk--do { color: var(--qv-do); }
+    /* chân */
+    html body #modalLoading.xcv > form > .modal-footer.xcv-chan { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px 10px !important; flex-wrap: wrap !important; padding: 10px 16px !important; border-top: 1px solid var(--qv-vien); }
+    html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai { margin-left: auto !important; display: flex !important; gap: 8px; flex-wrap: wrap; width: auto !important; }
+    @@media (max-width: 991.98px) {
+        /* một cột, thứ tự đọc: mô tả → kết quả → việc con → checklist → tệp → kiểm thử → bình luận → thông tin thêm → lịch sử */
+        .xcv .xcv-2cot { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+        .xcv .xcv-2cot .xcv-the { width: 100%; }
+        .xcv .xcv-cot { display: contents; }
+        .xcv .xcv-o1 { order: 1; } .xcv .xcv-o2 { order: 2; } .xcv .xcv-o3 { order: 3; } .xcv .xcv-o4 { order: 4; } .xcv .xcv-o5 { order: 5; } .xcv .xcv-o6 { order: 6; } .xcv .xcv-o7 { order: 7; } .xcv .xcv-o8 { order: 8; } .xcv .xcv-o9 { order: 9; }
+    }
+    @@media (max-width: 767.98px) {
+        .xcv .xcv-than { padding: 0 10px 12px !important; max-height: none; }
+        .xcv .xcv-ten { font-size: 18px; }
+        .xcv .xcv-luoi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .xcv .xcv-o dd { font-size: 13px; }
+        .xcv .xcv-cho > span { flex: 1 1 100% !important; }
+        /* 06/12/2026 — điện thoại GỌN như PopupDetail: chip một hàng nhỏ · 6 ô gộp một khung · chân một hàng (4 nút biểu tượng + Sửa / xử lý) */
+        html body #modalLoading.xcv .xcv-nhan-hang { display: flex !important; flex-wrap: wrap; gap: 6px; }
+        html body #modalLoading.xcv .xcv-nhan-hang > .xcv-pill { flex: 0 0 auto !important; width: auto !important; min-height: 28px !important; height: 28px; padding: 0 8px !important; font-size: 12px !important; gap: 4px !important; white-space: nowrap; }
+        html body #modalLoading.xcv .xcv-ten { margin-top: 8px !important; }
+        html body #modalLoading.xcv .xcv-luoi { gap: 0 !important; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-o, 8px); overflow: hidden; background: var(--bg-card, #fff); }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o { border: 0 !important; border-radius: 0 !important; padding: 8px 10px !important; border-bottom: 1px solid var(--qv-vien) !important; }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o:nth-child(odd) { border-right: 1px solid var(--qv-vien) !important; }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o:nth-last-child(-n+2) { border-bottom: 0 !important; }
+        html body #modalLoading.xcv .xcv-o dt { font-size: 12px !important; margin-bottom: 2px !important; }
+        html body #modalLoading.xcv .xcv-o dd { line-height: 1.35; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan { flex-wrap: nowrap !important; gap: 6px !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-nut[title^="Đóng"] { display: none !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .nh-nutnhan { flex: 0 0 42px !important; width: 42px !important; min-width: 42px !important; height: 42px !important; padding: 0 !important; margin: 0 !important; font-size: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .nh-nutnhan > i { font-size: 16px !important; margin: 0 !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai { flex: 1 1 auto !important; min-width: 0 !important; flex-wrap: nowrap !important; gap: 6px !important; }
+        html body #modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .xcv-nut:not(.btn-primary) { flex: 0 0 42px !important; width: 42px !important; min-width: 42px !important; max-width: 42px !important; padding: 0 !important; font-size: 0 !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .xcv-nut:not(.btn-primary) > i { font-size: 16px !important; margin: 0 !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .btn-primary { flex: 1 1 auto !important; min-width: max-content !important; height: 42px; }
+        .xcv .xcv-cho > .xcv-nut, .xcv .xcv-hanhdong > .xcv-nut { flex: 1 1 0 !important; width: auto !important; margin: 0 !important; }
+        .xcv .xcv-form-nut > .xcv-nut { flex: 1 1 0 !important; width: auto !important; margin: 0 !important; justify-content: center; }   /* 06/12: Huỷ · Xác nhận chia đều */
+        .xcv .xcv-ds > div { grid-template-columns: 112px minmax(0, 1fr); }
+        .xcv .xcv-tep-ds { grid-template-columns: 1fr; }
+        .xcv .xcv-bl--con, .xcv .xcv-viet-khung--con { margin-left: 22px; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan { padding: 10px !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-nut, html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai { flex: 1 1 0; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai { margin-left: 0 !important; }
+        html body #modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .xcv-nut { flex: 1 1 0; }
+    }
+    /* 06/12/2026 «dễ thao tác nhất» (điện thoại): chân popup = các nút đều nhau (tự chia theo số nút), biểu tượng trên + chữ dưới (không nút chỉ-icon khó đoán),
+       «Sửa / xử lý» rộng hơn, nền màu; vùng bấm 54px; Đóng ở nút ✕ đầu popup + Esc. */
+    @@media (max-width: 767.98px) {
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan { display: flex !important; flex-wrap: nowrap !important; gap: 6px !important; padding: 8px 10px !important; }
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai { display: contents !important; }
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan .nh-nutnhan,
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .xcv-nut { display: inline-flex !important; flex: 1 1 0 !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; gap: 3px !important; width: auto !important; min-width: 0 !important; max-width: none !important; height: 54px !important; padding: 4px 0 !important; margin: 0 !important; font-size: 12px !important; letter-spacing: -.1px !important; line-height: 1.1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; border-radius: var(--sb-bo-o, 8px) !important; }
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan .nh-nutnhan > i,
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .xcv-nut > i { font-size: 17px !important; margin: 0 !important; }
+        html body #modalLoading#modalLoading#modalLoading#modalLoading.xcv > form > .modal-footer.xcv-chan > .xcv-chan-phai > .btn-primary { flex: 1.3 1 0 !important; font-size: 13px !important; font-weight: 600 !important; }
+    }
+    /* 06/12/2026 — MÁY TÍNH GỌN (như PopupDetail): một trang không tab; 6 ô người–hạn–giờ gộp MỘT khung có vạch chia (không 6 khung rời),
+       «Theo dõi» lên cùng hàng chip trạng thái (bên phải, 36px), bỏ nút «Xem dự án» trùng với liên kết dự án ở dòng đường dẫn; khoảng cách đầu gọn. */
+    @@media (min-width: 768px) {
+        html body #modalLoading.xcv .xcv-dau { gap: 8px; padding: 8px 0 12px; }
+        html body #modalLoading.xcv .xcv-ten { font-size: 19px; }
+        html body #modalLoading.xcv .xcv-luoi { gap: 0 !important; border: 1px solid var(--qv-vien); border-radius: var(--sb-bo-o, 8px); overflow: hidden; background: var(--bg-card, #fff); }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o { border: 0 !important; border-radius: 0 !important; padding: 7px 12px !important; }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o:not(:nth-child(3n)) { border-right: 1px solid var(--qv-vien) !important; }
+        html body #modalLoading.xcv .xcv-luoi > .xcv-o:nth-child(-n+3) { border-bottom: 1px solid var(--qv-vien) !important; }
+        html body #modalLoading.xcv .xcv-nhan-hang > .xcv-hanhdong { margin-left: auto; gap: 6px; flex-wrap: nowrap; }
+        html body #modalLoading.xcv .xcv-nhan-hang > .xcv-hanhdong > .xcv-nut { min-height: 34px !important; height: 34px; padding: 0 12px !important; font-size: 13px; }
+        html body #modalLoading.xcv .xcv-nhan-hang > .xcv-hanhdong > .xcv-nut[data-qv="duan"] { display: none !important; }
+    }
+</style>
+
+<script src="~/js/sb-qlcv-nhacten.js" asp-append-version="true"></script>
+<script src="~/js/sb-sao-congviec.js" asp-append-version="true"></script>
+<script>
+(function ($, w) {
+    "use strict";
+    var X = {}; try { X = JSON.parse(document.getElementById("qvDuLieu").textContent || "{}"); } catch (e) { }
+    var TOI = sbBlToiId, $G = $("#qvGoc");
+    var E = qvE;
+    function la(a, b) { return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase(); }
+    function rong(g) { return !g || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(String(g)); }
+    function so(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+    function gio(v) { return so(v).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "h"; }
+    function d(v) { if (!v) return null; var x = new Date(v); return isNaN(x) ? null : x; }
+    function ngay(v, nam) { var x = d(v); return x ? ("0" + x.getDate()).slice(-2) + "/" + ("0" + (x.getMonth() + 1)).slice(-2) + (nam === false ? "" : "/" + x.getFullYear()) : ""; }
+    function gui(url, data) {
+        return $.ajax({ url: url, type: "POST", data: data, dataType: "json", global: false }).then(function (r) {
+            if (r && (r.IsSuccess || r.Status)) return r; return $.Deferred().reject((r && r.Message) || "Không thực hiện được.").promise();
+        }, function () { return $.Deferred().reject("Mất kết nối — thử lại.").promise(); });
+    }
+    function bao(ok, m) { if (!m) return; if (ok && w.showSuccessNotify) showSuccessNotify(m); else if (!ok && w.showErrorNotify) showErrorNotify(m); }
+    function moLai() {   // tải lại chính popup này + làm mới danh sách phía sau (nếu có)
+        var url = "/QuanLyCongViec/ShowViewPopup?id=" + encodeURIComponent(X.Id) + (X.IsDashBoard ? "&IsDashboard=true" : "");
+        var win = $("#popupWindowModal").data("kendoWindow"); if (win) win.refresh({ url: url }); else if (typeof w.showModal === "function") showModal(url, "full");
+        try { if (w.SBDongXL && SBDongXL.taiLai) SBDongXL.taiLai(X.Id); else if (typeof w.refreshGrid === "function") w.refreshGrid(); } catch (e) { }
+    }
+
+    /* ---------- 1. TÓM TẮT ---------- */
+    var TT = { 1: "Chưa phân công", 2: "Đã phân công", 3: "Đang thực hiện", 4: "Chờ duyệt / test", 5: "Lỗi", 6: "Hoàn thành", 7: "Đang sửa lỗi", 8: "Chờ test lại" };
+    var tt = so(X.TrangThaiId), ten = X.TrangThai || TT[tt] || "—";
+    var mauTT = tt === 6 ? "is-xanh" : (tt === 5 || tt === 7 || tt === 8) ? "is-do" : tt === 4 ? "is-cam" : tt === 3 ? "is-chinh" : "";
+    var homNay = new Date(new Date().toDateString()), han = X.HanIso ? new Date(X.HanIso + "T00:00:00") : null;
+    var conNgay = han ? Math.round((han - homNay) / 86400000) : null;
+    var nhan = "<span class='xcv-pill " + mauTT + "' title='Trạng thái'><i class='xcv-cham'></i>" + E(ten) + "</span>";
+    if (X.IsEdit && !X.IsXacNhan && tt !== 6) nhan += "<span class='xcv-pill is-cam'><i class='fas fa-hourglass-half'></i>Chờ xác nhận</span>";
+    if (han && tt !== 6) nhan += conNgay < 0 ? "<span class='xcv-pill is-do'><i class='fas fa-exclamation-triangle'></i>Quá hạn " + (-conNgay) + " ngày</span>"
+        : conNgay === 0 ? "<span class='xcv-pill is-cam'><i class='far fa-bell'></i>Đến hạn hôm nay</span>"
+        : conNgay <= 2 ? "<span class='xcv-pill is-cam'><i class='far fa-clock'></i>Còn " + conNgay + " ngày</span>" : "";
+    if (so(X.UuTien) >= 3) nhan += "<span class='xcv-pill " + (so(X.UuTien) >= 4 ? "is-do" : "is-cam") + "' title='Ưu tiên cao nhất trong các việc con chưa xong'><i class='fas fa-list-ul'></i>Việc con ưu tiên " + (["", "thấp", "trung bình", "cao", "khẩn", "rất khẩn"][so(X.UuTien)] || X.UuTien) + "</span>";
+    $("#qvNhanHang").html(nhan); if (window.SBNhanDien) SBNhanDien.quet($("#qvNhanHang").parent());
+
+    var td = Math.max(0, Math.min(100, Math.round(so(X.TienDo))));
+    $("#qvTienDoThanh").css("width", td + "%").toggleClass("is-du", td >= 100); $("#qvTienDoSo").text(td + "%");
+    $("#qvHan").html(X.DuKienDenNgay ? E(X.DuKienDenNgay) + (X.DuKienTuNgay ? "<small>từ " + E(X.DuKienTuNgay) + "</small>" : "")
+        + (tt === 6 ? (X.NgayHoanThanh ? "<small class='is-xanh'>xong " + E(X.NgayHoanThanh) + "</small>" : "") : han ? "<small class='" + (conNgay < 0 ? "is-do" : conNgay <= 2 ? "is-cam" : "") + "'>" + (conNgay < 0 ? "quá " + (-conNgay) + " ngày" : conNgay === 0 ? "hôm nay" : "còn " + conNgay + " ngày") + "</small>" : "") : "—");
+    var gThuc = X.SoGioThucTe, gDK = X.GioCongDuKien;
+    $("#qvGio").html((gThuc != null ? gio(gThuc) : "0h") + (gDK != null ? " <small>/ " + gio(gDK) + " dự kiến</small>" : ""));
+    $("#qvDuKien").text(X.DuKienTuNgay || X.DuKienDenNgay ? (X.DuKienTuNgay || "?") + " → " + (X.DuKienDenNgay || "?") + (gDK != null ? " · " + gio(gDK) : "") : "—");
+    $("#qvThucTe").text(X.ThucTeTuNgay || X.ThucTeDenNgay ? (X.ThucTeTuNgay || "?") + " → " + (X.ThucTeDenNgay || "…") : "—");
+    $("#qvNgayHT").text(X.NgayHoanThanh || "—");
+    $("#qvGioCT").html("Thực tế <b>" + gio(gThuc) + "</b> · Test <b>" + gio(X.ThoiGianTest) + "</b> · Tổng <b>" + gio(X.TongThoiGianThucHien) + "</b>");
+    if (X.LAT != null && X.LON != null && (so(X.LAT) || so(X.LON)))
+        $("#qvToaDo").html("<a href='https://www.google.com/maps?q=" + so(X.LAT) + "," + so(X.LON) + "' target='_blank' rel='noopener'><i class='fas fa-map-marker-alt'></i> " + so(X.LAT).toFixed(5) + ", " + so(X.LON).toFixed(5) + "</a>");
+
+    // thanh bước (như dòng xử lý ở Phân việc): 1 → 6, nhánh Lỗi chỉ đi qua khi có lỗi
+    (function () {
+        var hien = (tt === 7 || tt === 8) ? 5 : tt, B = [[1, "Chưa phân công"], [2, "Đã phân công"], [3, "Đang thực hiện"], [4, "Chờ duyệt / test"], [5, "Lỗi"], [6, "Hoàn thành"]];
+        $("#qvBuoc").html(B.filter(function (b) { return b[0] !== 5 || hien === 5; }).map(function (b) {
+            var v = b[0], lop = v === hien ? "is-dang" : v < hien ? "is-qua" : "";
+            if (v === 5) lop += " is-loi";
+            return "<li class='" + lop + "'><i></i>" + E(b[1]) + (v === hien && tt === 7 ? " · đang sửa" : v === hien && tt === 8 ? " · chờ test lại" : "") + "</li>";
+        }).join(""));
+        var ol = document.getElementById("qvBuoc"), dang = ol && ol.querySelector(".is-dang"); if (dang && ol.scrollWidth > ol.clientWidth) ol.scrollLeft = Math.max(0, dang.offsetLeft - ol.offsetLeft - 40);   // điện thoại: cuộn tới bước hiện tại
+    })();
+
+    // nội dung văn bản: có thẻ HTML (từ trình soạn thảo cũ) → hiện đã làm sạch; còn lại giữ xuống dòng
+    $G.find("[data-qv-van]").each(function () { var t = this.textContent; if (/<[a-z][\s\S]*>/i.test(t)) { this.innerHTML = qvSachHtml(t); this.classList.add("is-html"); } else this.textContent = t.trim(); });
+
+    /* ---------- tên người / danh mục: 1 lần đọc mỗi danh sách, CHỈ khi có Id (trước đây 8 combobox nạp lúc mở) ---------- */
+    function dsCombo(url) {
+        return $.ajax({ url: url, type: "GET", dataType: "json", global: false, cache: true }).then(function (r) { var l = Array.isArray(r) ? r : (r && (r.Data || r.data)) || []; return l; }, function () { return []; });
+    }
+    function timTen(l, id) { var x = (l || []).filter(function (o) { return la(o.Value || o.value || o.Id, id); })[0]; return x ? (x.Text || x.text || x.Ten || "") : ""; }
+    var nguoi = [["NguoiThucHienId", X.NguoiThucHien], ["AssignTo", X.AssignName], ["NguoiKiemTraId", null]];
+    nguoi.forEach(function (n) { if (n[1]) $G.find("[data-qv-nguoi='" + n[0] + "']").text(n[1]); });
+    if (nguoi.some(function (n) { return !rong(X[n[0]]) && !n[1]; })) dsCombo("/TaiKhoan/GetList_Combobox").done(function (l) {
+        nguoi.forEach(function (n) { var id = X[n[0]]; if (rong(id) || n[1]) return; var t = timTen(l, id); if (t) $G.find("[data-qv-nguoi='" + n[0] + "']").text(t); });
+        if (la(X.AssignTo, X.NguoiThucHienId)) $G.find("[data-qv-nguoi='AssignTo']").append(" <small>(người thực hiện)</small>");
+    });
+    function datTen(k, t) { var $e = $G.find("[data-qv-ten='" + k + "']"); if (t) $e.text(t).prop("hidden", false); }
+    setTimeout(function () {   // sau khi vẽ xong phần chính
+        if (!rong(X.GiaiDoanId)) dsCombo("/GiaiDoanDuAn/GetAllGiaiDoan").done(function (l) { datTen("giaidoan", timTen(l, X.GiaiDoanId)); });
+        if (!rong(X.CongViecGiaiDoanId) && !rong(X.GiaiDoanId)) dsCombo("/CongViecTrongGiaiDoan/GetCongViecGiaiDoan?GiaiDoanId=" + encodeURIComponent(X.GiaiDoanId)).done(function (l) { datTen("nhom", timTen(l, X.CongViecGiaiDoanId)); });
+        if (!rong(X.LoaiCongViecId)) dsCombo("/LoaiCongViec/GetList_Combobox").done(function (l) { datTen("loai", timTen(l, X.LoaiCongViecId)); });
+        if ((X.ListChungTuId || []).length) dsCombo("/QuanLyChungTu/GetAllComBoBox_ChungTu").done(function (l) {
+            var t = X.ListChungTuId.map(function (id) { return timTen(l, id); }).filter(Boolean); if (t.length) $G.find("[data-qv-ten='chungtu']").html(t.map(function (x) { return "<span class='xcv-chip'>" + E(x) + "</span>"; }).join(" "));
+        });
+    }, 120);
+
+    /* ---------- 2. THAO TÁC THEO QUYỀN (máy chủ kiểm lại mọi thao tác) ---------- */
+    var laAssign = la(X.AssignTo, TOI) && tt !== 6, laNTH = la(X.NguoiThucHienId, TOI);
+    // 06/12/2026: khớp SP (sp_QCV_XacNhanNhanh_03-12.sql) — IsCEO = tài khoản ceo (toàn quyền), IsTruongPhong ≈ fn_QCV_CoQuyenDuyet
+    //   (quản lý trực tiếp / quản lý ngoài phòng / người duyệt HT). Xác nhận (sp_QCV_DUYET_Moi = SanSangXN): ceo, hoặc có quyền duyệt & khác NTH — KHÔNG cần AssignTo.
+    //   Duyệt HT (sp_QCV_DUYETHT_DuyetNhanh = SanSangHT): ceo, hoặc AssignTo = tôi & có quyền duyệt & khác NTH. Trả lại (sp_QCV_DUYETHT_TraLai): luôn cần AssignTo = tôi (kể cả ceo).
+    var coDuyetMoi = X.IsEdit && !X.IsXacNhan && tt !== 6 && !rong(X.NguoiThucHienId) && (X.IsCEO || (X.IsTruongPhong && !laNTH));
+    var coDuyetHT = X.IsEdit && X.IsXacNhan && (tt === 4 || tt === 5) && (X.IsCEO || (laAssign && X.IsTruongPhong && !laNTH));
+    var coBatDau = X.IsEdit && X.IsXacNhan && tt === 2 && laAssign;
+    function veHanhDong(theoDoi) {
+        var h = "";
+        if (X.IsEdit) h += "<button type='button' class='btn btn-default xcv-nut" + (theoDoi ? " is-on" : "") + "' data-qv='theodoi' title='Nhận thông báo khi việc có cập nhật / bình luận'><i class='" + (theoDoi ? "fas" : "far") + " fa-eye'></i>" + (theoDoi ? "Đang theo dõi" : "Theo dõi") + "</button>";
+        if (!rong(X.DuAnId)) h += "<button type='button' class='btn btn-default xcv-nut' data-qv='duan'><i class='fas fa-folder-open'></i>Xem dự án</button>";
+        $("#qvHanhDong").html(h);
+    }
+    veHanhDong(false);
+    if (X.IsEdit && w.SBSao) setTimeout(function () { SBSao.ve("#qvSao", X.Id); }, 60);   // 06/12/2026: thẻ chấm sao
+    // 06/12/2026 máy tính: «Theo dõi» lên hàng chip (gọn, bớt một hàng); điện thoại giữ hàng riêng
+    if (w.matchMedia && w.matchMedia("(min-width: 768px)").matches) $("#qvHanhDong").appendTo("#qvNhanHang");
+    (function () {
+        var cho = "";
+        if (coDuyetMoi) cho = "<span><i class='fas fa-inbox'></i>Việc mới đang chờ <b>bạn xác nhận</b> để giao cho người thực hiện.</span><button type='button' class='btn btn-default xcv-nut is-xanh' data-qv='duyetmoi'><i class='fas fa-check'></i>Xác nhận việc</button>";
+        else if (coDuyetHT) cho = "<span><i class='fas fa-user-check'></i>Việc đã trình — chờ <b>bạn duyệt hoàn thành</b>.</span>" + (laAssign ? "<button type='button' class='btn btn-default xcv-nut is-do' data-qv='tralai'><i class='fas fa-undo'></i>Trả lại</button>" : "") + "<button type='button' class='btn btn-default xcv-nut is-xanh' data-qv='duyetht'><i class='fas fa-check-double'></i>Duyệt hoàn thành</button>";
+        else if (coBatDau) cho = "<span><i class='fas fa-play-circle'></i>Việc đã giao cho bạn, chưa bắt đầu.</span><button type='button' class='btn btn-default xcv-nut' data-qv='batdau'><i class='fas fa-play'></i>Bắt đầu thực hiện</button>";
+        if (cho) $("#qvCho").html(cho).prop("hidden", false);
+    })();
+    function formNho(html, luu) {
+        var $f = $("#qvFormNho").html(html + "<div class='xcv-form-nut'><button type='button' class='btn btn-default xcv-nut' data-qvf='huy'>Huỷ</button><button type='button' class='btn btn-primary xcv-nut' data-qvf='luu'><i class='fas fa-check'></i>Xác nhận</button></div>").prop("hidden", false);
+        $f.off(".qvf").on("click.qvf", "[data-qvf]", function () {
+            if (this.getAttribute("data-qvf") === "huy") return $f.prop("hidden", true).empty();
+            var $b = $(this).prop("disabled", true); luu($f).always(function () { $b.prop("disabled", false); });
+        });
+        setTimeout(function () { $f.find("textarea,input").first().trigger("focus"); }, 0);
+    }
+    $("#modalLoading.xcv").off(".xcv").on("click.xcv", "[data-qv]", function (e) {
+        e.preventDefault();
+        var a = this.getAttribute("data-qv"), $b = $(this);
+        if (a === "sua") { if (typeof w.suaThongTinNew === "function") return w.suaThongTinNew(X.Id); return showModal("/QuanLyCongViec/ShowUpdatePopup?id=" + encodeURIComponent(X.Id) + (X.IsDashBoard ? "&IsDashboard=true" : ""), "lx"); }
+        if (a === "binhluan") { moTab("bl"); return setTimeout(moViet, 300); }
+        if (a === "duan") return showOverlayModal("/QuanLyDuAn/ShowViewPopup?id=" + encodeURIComponent(X.DuAnId), "lg");
+        if (a === "lichsu") return showOverlayModal("/QuanLyCongViec/ShowWorkHistory?id=" + encodeURIComponent(X.Id), "lg");
+        if (a === "theodoi") { $b.prop("disabled", true); return coSBCV().then(function () { return SBCV.api("theo-doi", { CongViecId: X.Id }); }).then(function () { napMoRong(); }).catch(function (er) { bao(false, er && er.message); }).then(function () { $b.prop("disabled", false); }); }
+        if (a === "duyetmoi") { if (!w.confirm("Xác nhận công việc «" + (X.TenCongViec || "") + "»?\nViệc chuyển sang Đã phân công và giao cho người thực hiện.")) return; $b.prop("disabled", true); return gui("/QuanLyCongViec/DuyetMoi", { congViecId: X.Id }).done(function () { bao(true, "Đã xác nhận việc."); moLai(); }).fail(function (m) { bao(false, m); $b.prop("disabled", false); }); }
+        if (a === "batdau") { $b.prop("disabled", true); return gui("/QuanLyCongViec/XlDoiTrangThai", { congViecId: X.Id, trangThaiId: 3 }).done(function () { bao(true, "Đã chuyển sang «Đang thực hiện»."); moLai(); }).fail(function (m) { bao(false, m); $b.prop("disabled", false); }); }
+        if (a === "duyetht") {   // 06/12/2026: chấm sao Độ khó + Kết quả ngay trong form duyệt (một chạm mỗi hàng, không bắt buộc)
+            var moDuyet = function (s) {
+                formNho("<label>Duyệt hoàn thành «" + E(X.TenCongViec) + "»</label>" + (w.SBSao ? SBSao.formHtml(s) : "") + "<input type='text' class='form-control' data-f='nd' maxlength='500' placeholder='Nhận xét (không bắt buộc)'>",
+                    function ($f) {
+                        var dk = w.SBSao ? SBSao.docHang($f, "dk") : null, kq = w.SBSao ? SBSao.docHang($f, "kq") : null, nd = $f.find("[data-f=nd]").val();
+                        return gui("/QuanLyCongViec/DuyetHtNhanh", { congViecId: X.Id, noiDung: nd }).then(function () {
+                            if (!dk && !kq) return;
+                            return SBSao.luu(X.Id, { thaoTac: "CHAM", doKho: dk || "", ketQua: kq || "", nhanXet: nd || "" }).then(null, function (m) { bao(false, "Đã duyệt nhưng chưa lưu được sao: " + m); return $.Deferred().resolve().promise(); });
+                        }).done(function () { bao(true, "Đã duyệt hoàn thành" + (dk || kq ? " và chấm sao" : "") + "."); moLai(); }).fail(function (m) { bao(false, m); });
+                    });
+                if (w.SBSao) SBSao.ganForm("#qvFormNho", s);
+            };
+            if (!w.SBSao) return moDuyet(null);
+            $b.prop("disabled", true); return SBSao.lay(X.Id).then(function (d) { moDuyet(d && d.Sao); }, function () { moDuyet(null); }).always(function () { $b.prop("disabled", false); });
+        }
+        if (a === "tralai") return formNho("<label>Lý do trả lại</label><textarea class='form-control' rows='2' data-f='nd' maxlength='1000' placeholder='Cần sửa / bổ sung gì…'></textarea>",
+            function ($f) { var ly = $.trim($f.find("[data-f=nd]").val()); if (!ly) { bao(false, "Nhập lý do trả lại."); return $.Deferred().reject().promise(); } return gui("/QuanLyCongViec/DuyetHtTraLai", { congViecId: X.Id, lyDo: ly }).done(function () { bao(true, "Đã trả lại."); moLai(); }).fail(function (m) { bao(false, m); }); });
+    });
+
+    /* ---------- 3. TAB — mỗi tab tải khi mở lần đầu ---------- */
+    var daTai = {};
+    function moTab(k) {   // 06/12: không còn tab — cuộn tới mục
+        var el = $G.find("[data-qv-muc='" + k + "']")[0]; if (!el) return;
+        if (!daTai[k]) { daTai[k] = 1; ({ ct: napViecCon, kt: napKiemThu, tep: napTep, bl: getListPhanHoi, ls: napLichSu }[k] || $.noop)(); }
+        try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { el.scrollIntoView(); }
+    }
+    $("[data-qv-dem='ct']").text(X.SoViecCon ? X.SoViecConXong + "/" + X.SoViecCon : "");
+    $("[data-qv-dem='tep']").text(X.SoTep || "");
+
+    // Checklist · Nhãn · Theo dõi (sb-congviec-morong.js — tải script khi cần), CHỈ XEM
+    function coSBCV() { if (w.SBCV) return Promise.resolve(); return new Promise(function (ok, loi) { $.ajax({ url: "/js/sb-congviec-morong.js", dataType: "script", cache: true }).done(function () { ok(); }).fail(function () { loi(new Error("Không tải được khối Checklist.")); }); }); }
+    function napMoRong() {
+        var $k = $("#qvMoRong"); if (!$k.length) return;
+        coSBCV().then(function () { return SBCV.api("tong-hop", { CongViecId: X.Id }); }).then(function (dl) {
+            dl = dl || {}; var cl = dl.Checklist || [], xong = cl.filter(function (x) { return x.IsXong; }).length, nh = dl.Nhan || [], tdoi = dl.TheoDoi || [];
+            var h = "<div class='xcv-phu-dau'>Checklist<span>" + (cl.length ? xong + "/" + cl.length : "chưa có") + "</span></div>";
+            if (cl.length) h += "<div class='xcv-cl-thanh'><i style='width:" + Math.round(xong * 100 / cl.length) + "%'></i></div><ul class='xcv-cl'>" + cl.map(function (x) { return "<li class='" + (x.IsXong ? "xong" : "") + "'><i class='" + (x.IsXong ? "fas fa-check-square" : "far fa-square") + "'></i><span>" + E(x.NoiDung) + "</span></li>"; }).join("") + "</ul>";
+            h += "<div class='xcv-phu-dau'>Nhãn</div>" + (nh.length ? "<div class='xcv-chip-ds'>" + nh.map(function (n) { return "<span class='xcv-chip' style='background:" + E(/^#[0-9a-f]{3,8}$/i.test(n.Mau || "") ? n.Mau : "") + ";color:" + (n.Mau ? "#fff" : "") + "'>" + E(n.Ten) + "</span>"; }).join("") + "</div>" : "<small class='xcv-mo'>Chưa gắn nhãn.</small>");
+            h += "<div class='xcv-phu-dau'>Người theo dõi<span>" + tdoi.length + "</span></div>" + (tdoi.length ? "<div class='xcv-chip-ds'>" + tdoi.map(function (u) { return "<span class='xcv-chip' title='" + E(u.UserName) + "'>" + E(u.HoTen || u.UserName) + "</span>"; }).join("") + "</div>" : "<small class='xcv-mo'>Chưa có ai theo dõi.</small>");
+            $k.find(".xcv-cho-tai, .xcv-mr").remove(); $k.append("<div class='xcv-mr'>" + h + "</div>");
+            veHanhDong(!!dl.ToiTheoDoi);
+        }).catch(function (er) { $k.find(".xcv-cho-tai").text((er && er.message) || "Không tải được."); });
+    }
+    if (X.IsEdit) setTimeout(napMoRong, 200);
+
+    function napViecCon() {
+        var $m = $G.find("[data-qv-ngan='ct']");
+        $.ajax({ url: "/QuanLyCongViec/GetListChiTiet", type: "POST", data: { page: 1, pageSize: 300, CongViecId: X.Id }, dataType: "json", global: false }).done(function (r) {
+            var ds = (r && r.Data) || [], xong = ds.filter(function (c) { return so(c.TrangThaiId) === 6; }).length, tong = ds.reduce(function (s, c) { return s + so(c.SoGioCong); }, 0), pt = ds.length ? Math.round(xong * 100 / ds.length) : 0;
+            $("[data-qv-dem='ct']").text(ds.length ? xong + "/" + ds.length : "");
+            if (!ds.length) return $m.html("<p class='xcv-trong'>Chưa có việc con.</p>");
+            var UT = ["", "Thấp", "Trung bình", "Cao", "Khẩn", "Rất khẩn"];
+            $m.html("<div class='xcv-tomtat'><span>Hoàn thành <b>" + xong + "/" + ds.length + "</b></span><div class='xcv-tiendo-thanh'><i class='" + (pt === 100 ? "is-du" : "") + "' style='width:" + pt + "%'></i></div><span>Tổng giờ <b>" + gio(tong) + "</b></span></div>"
+                + "<ul class='xcv-dong-ds'>" + ds.map(function (c) {
+                    var ok = so(c.TrangThaiId) === 6, p = c.Priority == null ? 2 : so(c.Priority);
+                    var phu = [c.SoGioCong ? "<span><i class='far fa-clock'></i> " + gio(c.SoGioCong) + "</span>" : "", c.NgayHoanThanh ? "<span><i class='far fa-calendar'></i> " + ngay(c.NgayHoanThanh) + "</span>" : "",
+                        c.NguoiThucHien ? "<span><i class='far fa-user'></i> " + E(c.NguoiThucHien) + "</span>" : "", p >= 3 ? "<span class='" + (p >= 4 ? "is-do" : "is-cam") + "'><b>Ưu tiên " + E(UT[p] || p) + "</b></span>" : "",
+                        c.BlockedFlag ? "<span class='is-do'><b>Bị dừng</b></span>" : "", c.IsOT ? "<span class='is-cam' title='" + E(c.LyDoOT || "") + "'><b>OT</b>" + (c.LyDoOT ? " · " + E(c.LyDoOT) : "") + "</span>" : "",
+                        (c.ClientTrangThaiCongViec && c.ClientTrangThaiCongViec.Text) ? "<span>" + E(c.ClientTrangThaiCongViec.Text) + "</span>" : ""].filter(Boolean).join("");
+                    return "<li class='" + (ok ? "is-xong" : "") + "'><i class='" + (ok ? "fas fa-check-circle" : "far fa-circle") + "'></i><div class='xcv-dong-than'><span class='xcv-dong-ten'>" + E(c.TenCongViecCon || c.TenCongViec || "(không tên)") + "</span>" + (phu ? "<div class='xcv-dong-phu'>" + phu + "</div>" : "") + (c.GhiChu ? "<div class='xcv-dong-phu'>" + E(c.GhiChu) + "</div>" : "") + "</div></li>";
+                }).join("") + "</ul>");
+        }).fail(function () { $m.html("<p class='xcv-trong'>Không tải được việc con.</p>"); });
+    }
+    function napKiemThu() {
+        var $m = $G.find("[data-qv-ngan='kt']"), MD = { 1: ["Nghiêm trọng", "is-do"], 2: ["Bình thường", "is-cam"], 3: ["Không nghiêm trọng", "is-xanh"] };
+        $.ajax({ url: "/QuanLyCongViec_Loi/GetList", type: "POST", data: { page: 1, pageSize: 200, CongViecId: X.Id }, dataType: "json", global: false }).done(function (r) {
+            var ds = (r && r.Data) || [];
+            $("[data-qv-dem='kt']").text(ds.length || "");
+            if (!ds.length) return $m.html("<p class='xcv-trong'>Chưa có lần kiểm thử / lỗi nào.</p>");
+            var gT = ds.reduce(function (s, x) { return s + so(x.SoGioTest); }, 0), gF = ds.reduce(function (s, x) { return s + so(x.SoGioFix); }, 0);
+            $m.html("<div class='xcv-tomtat'><span>Số lỗi <b>" + ds.length + "</b></span><span>Giờ test <b>" + gio(gT) + "</b></span><span>Giờ sửa <b>" + gio(gF) + "</b></span></div><ul class='xcv-dong-ds'>" + ds.map(function (x) {
+                var md = MD[so(x.MucDoId)], daSua = !!(x.NgayFixText || x.SoGioFix);
+                return "<li class='" + (daSua ? "is-xong" : "") + "'><i class='fas fa-bug' style='color:inherit'></i><div class='xcv-dong-than'><span class='xcv-dong-ten' style='text-decoration:none'>" + E(x.TenChiTietCongViec || x.NoiDung || "Lỗi") + "</span><div class='xcv-dong-phu'>"
+                    + (md ? "<span class='" + md[1] + "'><b>" + md[0] + "</b></span>" : "") + (x.NgayTest ? "<span>Test " + ngay(x.NgayTest) + (x.SoGioTest ? " · " + gio(x.SoGioTest) : "") + "</span>" : "")
+                    + (daSua ? "<span class='is-xanh'>Sửa " + E(x.NgayFixText || "") + (x.SoGioFix ? " · " + gio(x.SoGioFix) : "") + "</span>" : "<span class='is-cam'>Chưa sửa</span>") + "</div></div></li>";
+            }).join("") + "</ul>");
+        }).fail(function () { $m.html("<p class='xcv-trong'>Không tải được kiểm thử.</p>"); });
+    }
+
+    /* tệp: gom mọi nguồn (việc · lỗi · nội dung · trao đổi) → trình xem chung sbXemTepDs */
+    var LOAI = [["anh", "file-image", /^\.(jpe?g|png|gif|webp|bmp|svg|jfif)$/i], ["pdf", "file-pdf", /^\.pdf$/i], ["van", "file-word", /^\.(docx?|odt|rtf)$/i], ["bang", "file-excel", /^\.(xlsx?|xlsm|csv|ods)$/i], ["chieu", "file-powerpoint", /^\.(pptx?|odp)$/i], ["nen", "file-archive", /^\.(zip|rar|7z)$/i], ["khac", "file", /./]];
+    var NGUON = { VIEC: "Công việc", LOI: "Kiểm thử, lỗi", NOIDUNG: "Trong nội dung việc", TRAODOI: "Trao đổi", YEUCAU: "Yêu cầu" };
+    function loai(t) { return LOAI.filter(function (l) { return l[2].test(t.MoRong || ""); })[0] || LOAI[6]; }
+    function dung(b) { b = so(b); return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b ? b + " B" : ""; }
+    var dsTep = [];
+    function veTep(ds, may) {
+        dsTep = ds; $("[data-qv-dem='tep']").text(ds.length || "");
+        var $xemCu = $("#qvTepDs > #xcvTepXem"); if ($xemCu.length) $xemCu.prependTo("#qvGoc .xcv-2cot");
+        if (!ds.length) return $("#qvTepDs").html("<p class='xcv-trong'><i class='far fa-folder-open'></i> Chưa có tệp đính kèm.</p>");
+        $("#qvTepDs").html("<div class='xcv-tep-ds'>" + ds.map(function (t, i) {
+            var l = loai(t), anh = l[0] === "anh" && t.Con !== false && may != null;
+            var td = typeof w.sbTepAnhDau === "function" ? w.sbTepAnhDau(t, { rong: 120 }) : "";   // 06/12: ảnh trang đầu PDF/Word/Excel/video + ảnh nhỏ (site.js)
+            var src = anh ? String(may || "").replace(/\/+$/, "") + "/" + encodeURI((function () { try { return decodeURI(t.Url); } catch (e) { return t.Url; } })()).replace(/#/g, "%23") : "";
+            return "<button type='button' class='xcv-tep" + (t.Con === false ? " is-mat" : "") + "' data-qv-tep='" + i + "' title='Xem: " + E((t.Ten || "") + (t.MoRong || "")) + "'>"
+                + "<span class='xcv-tep-ic' data-l='" + l[0] + "'>" + (td ? "<i class='fas fa-" + l[1] + "'" + td + "></i>" : anh ? "<img loading='lazy' alt='' src='" + E(src) + "' onerror=\"this.parentNode.innerHTML='<i class=&quot;fas fa-file-image&quot;></i>'\">" : "<i class='fas fa-" + l[1] + "'></i>") + "</span>"
+                + "<span class='xcv-tep-ten'><b>" + E(t.Ten || "Tệp") + E(t.MoRong || "") + "</b><small>" + E([NGUON[t.Nguon], dung(t.DoLon), t.Ngay ? ngay(t.Ngay) : ""].filter(Boolean).join(" · ") || "Đã lưu") + "</small></span></button>";
+        }).join("") + "</div><p class='xcv-tep-goiy'><i class='far fa-eye'></i> Bấm tệp để đọc ngay tại đây — ⤢ để xem toàn màn hình.</p>");
+        if (typeof w.sbTrangDau === "function") w.sbTrangDau($("#qvTepDs")[0]);
+    }
+    function napTep() {
+        $.ajax({ url: "/QuanLyDuAn/TepTatCa", data: { congViecId: X.Id }, dataType: "json", global: false, cache: false }).done(function (r) {
+            var ds = (r && r.IsSuccess && r.Data && r.Data.Tep) || null;
+            if (!ds) return veTepGoc();
+            ds.sort(function (a, b) { return String(b.Ngay || "").localeCompare(String(a.Ngay || "")); }); veTep(ds, r.May);
+            /* 06/12: «thấy tệp ở đâu chia sẻ được ở đó» — chia sẻ tệp vào Hồ sơ dùng chung người nhận (site.js sbChiaSeTep) */
+            $("#qvChiaSe").prop("hidden", !ds.length || typeof w.sbChiaSeTep !== "function").off("click").on("click", function () { w.sbChiaSeTep(ds, { ten: X.TenCongViec, chiaSe: r.Data.ChoChiaSe || r.Data.DacQuyen ? true : undefined }); });
+        }).fail(veTepGoc);
+    }
+    function veTepGoc() {   // dự phòng: tệp gắn trực tiếp của công việc (có sẵn trong model)
+        var goc = []; try { goc = JSON.parse(document.getElementById("qlcvExistingFiles").textContent || "[]") || []; } catch (e) { }
+        veTep(goc.map(function (f) { var nm = f.TenTapTinFull || f.TenFile || "Tệp", c = nm.lastIndexOf("."); return { Ten: c > 0 ? nm.slice(0, c) : nm, MoRong: f.TenMoRong ? "." + String(f.TenMoRong).replace(/^\./, "") : (c > 0 ? nm.slice(c) : ""), Url: f.Url, DoLon: f.DoLon, Nguon: "VIEC" }; }), null);
+    }
+    $("#qvTepDs").on("click", "[data-qv-tep]", function () {
+        var i = so(this.getAttribute("data-qv-tep")); if (!dsTep[i]) return;
+        // trình xem chung: tệp trong DB (Nguon+Id) đọc qua /QuanLyDuAn/TepDb, còn lại qua /Home/Download
+        // 06/12/2026: đọc tệp NGAY TRONG MÀN (khung nhúng của trình xem chung; nút ⤢ trong khung mở toàn màn hình)
+        var $xem = $("#xcvTepXem");
+        if (w.innerWidth < 992) $xem.appendTo("#qvTepDs"); else $xem.prependTo("#qvGoc .xcv-2cot");
+        $("#qvTepDs [data-qv-tep]").removeAttr("aria-current"); $(this).attr("aria-current", "true");
+        if (typeof w.sbXemTepDs === "function") return w.sbXemTepDs(dsTep, i, { nguon: NGUON[dsTep[i].Nguon] || "", vao: $xem[0], dong: function () { $("#qvTepDs [data-qv-tep]").removeAttr("aria-current"); } });
+        if (typeof w.sbXemTepUrl === "function") return w.sbXemTepUrl(dsTep[i].Url, dsTep[i].Ten, dsTep[i].MoRong);
+    });
+    // Tệp đã xoá → Phục hồi (giữ chức năng 06/12: nhật ký HT_TEP_DAXOA)
+    var tdxMo = false;
+    function tdxNap() {
+        var $ds = $('#qlcvTdxDs'); if (!tdxMo) return $ds.empty();
+        $ds.html('<small class="xcv-mo">Đang tải…</small>');
+        $.post('/QuanLyDuAn/TepDaXoaTheo', { id: X.Id }).done(function (r) {
+            if (!r || !r.IsSuccess) return $ds.html('<small class="text-danger">' + E((r && r.Message) || 'Không tải được.') + '</small>');
+            var rows = r.Data || [];
+            $ds.html(rows.length ? rows.map(function (x) {
+                return "<div class='xcv-tdx-dong'><span><i class='far fa-file'></i> " + E(x.TenFile || 'Tệp') + " <small class='xcv-mo'>· xoá " + ngay(x.NgayXoa) + " bởi " + E(x.NguoiXoa || '?') + "</small></span>"
+                    + (x.DuocPhucHoi ? "<button type='button' class='btn btn-default xcv-nut qlcv-tdx-ph' data-id='" + E(x.Id) + "'><i class='fas fa-undo'></i> Phục hồi</button>" : "<small class='xcv-mo'>không có quyền phục hồi</small>") + "</div>";
+            }).join('') : '<small class="xcv-mo">Không có tệp đã xoá.</small>');
+        });
+    }
+    $('#qlcvTdxMo').on('click', function () { tdxMo = !tdxMo; $(this).html(tdxMo ? '<i class="fas fa-chevron-up"></i> Ẩn tệp đã xoá' : '<i class="fas fa-trash-restore"></i> Tệp đã xoá…'); tdxNap(); });
+    $('#qlcvTdxDs').on('click', '.qlcv-tdx-ph', function () {
+        var $n = $(this).prop('disabled', true);
+        $.post('/QuanLyDuAn/TepPhucHoiGoc', { id: $n.data('id') }).done(function (r) {
+            if (!r || !r.IsSuccess) { bao(false, (r && r.Message) || 'Không phục hồi được.'); $n.prop('disabled', false); return; }
+            var t = r.Data || {}; bao(true, 'Đã phục hồi «' + (t.TenTapTinFull || 'tệp') + '»' + (t.CoTep === false ? ' (không còn tệp trên máy chủ, chỉ phục hồi dòng)' : '') + '.');
+            tdxNap(); napTep();
+        }).fail(function () { bao(false, 'Lỗi kết nối, hãy thử lại.'); $n.prop('disabled', false); });
+    });
+
+    function napLichSu() {
+        var $m = $G.find("[data-qv-ngan='ls']");
+        $.ajax({ url: "/QuanLyCongViec/GetLichSuTongHop", data: { congViecId: X.Id }, dataType: "json", cache: false, global: false }).done(function (r) {
+            var ds = (r && (r.IsSuccess || r.isSuccess) && (r.Data || r.data)) || [];
+            var v = function (o, k) { return o[k] != null ? o[k] : o[k.charAt(0).toLowerCase() + k.slice(1)]; };
+            var day = "<div class='xcv-ngan-chan'><button type='button' class='btn btn-default xcv-nut' data-qv='lichsu'><i class='fas fa-external-link-alt'></i>Lịch sử đầy đủ</button></div>";
+            if (!ds.length) return $m.html("<p class='xcv-trong'>Chưa có lịch sử.</p>" + day);
+            $m.html("<ol class='xcv-ls'>" + ds.slice(0, 8).map(function (h) {
+                var t = d(v(h, "CreatedDate") || v(h, "ThoiGian") || v(h, "NgayTao")), nd = $("<div>").text(new DOMParser().parseFromString(String(v(h, "NoiDung") || ""), "text/html").body.textContent || "").text().trim();
+                return "<li><time>" + (t ? ngay(t) + " " + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) : "") + "</time><b>" + E(v(h, "TieuDe") || v(h, "LoaiSuKien") || "Cập nhật") + "</b> <small>" + E(v(h, "TenNguoiThucHien") || v(h, "NguoiThucHien") || "") + "</small>" + (nd ? "<p>" + E(nd.length > 240 ? nd.slice(0, 240) + "…" : nd) + "</p>" : "") + "</li>";
+            }).join("") + "</ol>" + day);
+        }).fail(function () { $m.html("<p class='xcv-trong'>Không tải được lịch sử.</p><div class='xcv-ngan-chan'><button type='button' class='btn btn-default xcv-nut' data-qv='lichsu'><i class='fas fa-external-link-alt'></i>Lịch sử đầy đủ</button></div>"); });
+    }
+
+    /* ---------- 4. BÌNH LUẬN: ô viết mở khi bấm (tạo editor khi cần) ---------- */
+    function moViet() {
+        $("#qvVietMo").prop("hidden", true); $("#qvVietKhung").prop("hidden", false);
+        var ed = qvEditor("CommentEditor"); if (ed) setTimeout(function () { ed.focus(); }, 60);
+        if (ed && ed.body && !ed.body.__qvCtrl) { ed.body.__qvCtrl = 1; $(ed.body).on("keydown", function (e) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); LuuPhanHoi(false); } }); }
+    }
+    $("#qvVietMo").on("click", moViet);
+    $("#qvVietHuy").on("click", function () { var ed = $("#CommentEditor").data("kendoEditor"); if (ed) ed.value(""); $("#qvVietKhung").prop("hidden", true); $("#qvVietMo").prop("hidden", false); });
+    // mọi mục tự tải khi mở (nhẹ trước, nặng sau)
+    setTimeout(function () { ["ct", "tep", "bl", "kt", "ls"].forEach(function (k, i) { setTimeout(function () { if (daTai[k] || !$G.find("[data-qv-muc='" + k + "']").length) return; daTai[k] = 1; ({ ct: napViecCon, kt: napKiemThu, tep: napTep, bl: getListPhanHoi, ls: napLichSu })[k](); }, i * 120); }); }, 150);   // để có số bình luận trên tab
+
+    /* ---------- 5. Esc đóng · bàn phím ---------- */
+    $(document).off("keydown.qvXem").on("keydown.qvXem", function (e) {
+        if (!document.getElementById("qvGoc")) return $(document).off("keydown.qvXem");
+        if (e.key !== "Escape" || e.isDefaultPrevented()) return;
+        if ($(".k-window:visible").length > 1 || $(".xt-nen:visible, .sbnhac-hop:visible").length) return;   // để cửa sổ / trình xem phía trên tự đóng trước
+        if (!$("#qvFormNho").prop("hidden")) { $("#qvFormNho").prop("hidden", true).empty(); return; }
+        if ($(e.target).is("input, textarea, select")) return;
+        e.preventDefault(); closePopUp();
+    });
+
+    if (typeof w.moveProjectTitleToKendoWindow === "function") moveProjectTitleToKendoWindow();
+    if (typeof w.bindClosePopupForKendoDialog === "function") bindClosePopupForKendoDialog("#popupWindowModal");
+})(jQuery, window);
+</script>
+<script type="application/json" id="qlcvExistingFiles">@Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Model.ListTepDinhKem ?? new System.Collections.Generic.List<MODELS.BASE.MODELTepDinhKem>(), new Newtonsoft.Json.JsonSerializerSettings { StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml }))</script>

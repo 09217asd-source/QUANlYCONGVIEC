@@ -1,0 +1,249 @@
+﻿@model MODELS.DUAN.QUANLYVANBAN.Requests.PostQuanLyVanBanRequests
+<style>
+
+
+</style>
+<script>
+    function closePopUp() {
+        switch ('@ViewBag.ManHinh') {
+            case 'quanlyduan':
+                refreshGridVanBanDi()
+                break;
+            default:
+                refreshGrid();
+                break;
+        }
+        hideModal();
+    }
+
+    function ChangeNgayTheoLoai()
+    {
+        debugger;
+        var loai = this.value();
+        if(loai ==("6E756695-6051-4FB1-8168-78A522D42502").toLowerCase())
+        {
+            $("#divNgayPhatHanh").show();
+            $("#divNgayNhan").hide();
+        }
+        else
+        {
+            $("#divNgayPhatHanh").hide();
+            $("#divNgayNhan").show();
+        }
+    }
+    $(document).ready(function () {
+
+        const validator = $("#frmQuanLyVanBanDi").kendoValidator().data("kendoValidator");
+        $("#frmQuanLyVanBanDi").find("span.field-validation-valid").hide();
+        $("#btnLuuTiep").click(function (e) {
+            e.preventDefault();
+            if (validator.validate()) {
+                LuuThongTin(true);
+            }
+        });
+        $("#frmQuanLyVanBanDi").submit(function (e) {
+            e.preventDefault();
+            if (validator.validate()) {
+                LuuThongTin(false);
+            }
+        });
+        async function LuuThongTin(isThemTiep = false) {
+            showLoadingElement(true, 'modalLoading');
+
+            const checkUploadFile = await uploadFile();
+            const isEdit = $('#IsEdit').val();
+
+            if (checkUploadFile?.IsSuccess === true) {
+                $('#IsTepDinhKem').val(true);
+            }
+
+            if (isEdit === 'True') {
+                $('#z').val(true);
+            }
+
+        getAttachments();
+            const param = $("#frmQuanLyVanBanDi").serialize();
+
+            $.ajax({
+                url: '/QuanLyVanBanDi/Post',
+                type: "POST",
+                data: param,
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        if (data.Data) {
+                            showSuccessNotify(updateSuccess);
+                            closePopUp();
+                        } else {
+                            showSuccessNotify(addSuccess);
+                            if (isThemTiep) {
+                                const url = '@Url.Action("ShowInsertPopup", "QuanLyVanBanDi")';
+                                reloadModal(url);
+                            } else {
+                                closePopUp();
+                            }
+                        }
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                complete: function () {
+                    showLoadingElement(false, 'modalLoading');
+                }
+            });
+        }
+
+    });
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyVanBanDi", @class = "forms-sample", data_val = "false" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(m => m.IsEdit)
+        @Html.HiddenFor(m => m.Id)
+        @Html.HiddenFor(m => m.FolderUpload)
+        @Html.HiddenFor(m => m.TepDinhKemIDs)
+        @Html.HiddenFor(m => m.IsTepDinhKem)
+        
+            
+        <div class="modal-header">
+            <h4 class="modal-title">Thông tin văn bản</h4>
+            <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close" onclick="closePopUp();">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="modal-body shadow">
+            <div class="row mb-2">
+                <div class="col-md-6">
+                    <label>Loại  văn bản <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DropDownListFor(m => m.LoaiVanBanId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .Filter(FilterType.Contains)
+                        .Value(Model.LoaiVanBanId.ToString())
+                        .DataSource(source => source
+                        .Custom()
+                        .Transport(transport => transport
+                        .Read(read =>
+                        {
+                            read.Action("GetAllComBoBox", "QuanLyVanBanDi");
+                        })
+                        ))
+                        .HtmlAttributes(new { @class = "form-control kendo-compact", id = "ddlLoaiChungTu", @style = "width:100%; max-width:none;pointer-events: none;" })
+                        .Events(e => e.Change("ChangeNgayTheoLoai").DataBound("ChangeNgayTheoLoai"))
+                        )
+                    @Html.ValidationMessageFor(model => model.LoaiVanBanId, "", new { @class = "text-danger" })
+                
+                </div>
+                <div class="col-md-6">
+                     <label>Số văn bản <span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().TextBoxFor(model => model.SoVanBan).HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;pointer-events: none;" }))
+                        @Html.ValidationMessageFor(model => model.SoVanBan, "", new { @class = "text-danger" })
+                    </div>
+            </div>
+            <div class="row mb-3">
+                <div class="col-md-6"id="divNgayPhatHanh">
+                    <label>Ngày phát hành <span class="text-danger">(*)</span></label>
+                    <div>
+                        @(
+                        Html.Kendo().DatePickerFor(m => m.NgayPhatHanh)
+                            .Format("dd/MM/yyyy").Value(Model.NgayPhatHanh)
+                            .HtmlAttributes(new {
+                                style = "width: 100%;pointer-events: none;",
+                                //@data_val = "true",
+                                //@data_val_required = "Vui lòng nhập ngày phát hành văn bản."
+                            })
+                            )
+                        @Html.ValidationMessageFor(m => m.NgayPhatHanh, "", new { @class = "text-danger", style = "" })
+
+                    </div>
+                </div>
+                <div class="col-md-6"id="divNgayNhan">
+                    <label>Ngày nhận <span class="text-danger">(*)</span></label>
+                    <div>
+                        @(
+                        Html.Kendo().DatePickerFor(m => m.NgayNhan)
+                            .Format("dd/MM/yyyy").Value(Model.NgayNhan)
+                            .HtmlAttributes(new {
+                                style = "width: 100%;pointer-events: none;",
+                                //@data_val = "true",
+                                //@data_val_required = "Vui lòng nhập ngày phát hành văn bản."
+                            })
+                            )
+                        @Html.ValidationMessageFor(m => m.NgayNhan, "", new { @class = "text-danger", style = "" })
+
+                    </div>
+                </div>
+                 <div class="col-md-6">
+                     <label>Cơ quan phát hành</label>
+                        @(Html.Kendo().TextBoxFor(model => model.CoQuanPhatHanh).HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;pointer-events: none;" }))
+                        @Html.ValidationMessageFor(model => model.CoQuanPhatHanh, "", new { @class = "text-danger" })
+                 
+                </div>
+            </div>
+             <div class="row mb-3">
+               
+               <div class="col-md-6">
+                    <label>Dự án</label>
+                 @(Html.Kendo().DropDownListFor(m => m.DuAnId)
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Filter(FilterType.Contains)
+                    .DataSource(source => source
+                    .Custom()
+                    .Transport(transport => transport
+                    .Read(read =>
+                    {
+                        read.Action("GetAllComboBox", "QuanLyDuAn");
+                    })
+                    )
+                    )
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;pointer-events: none;" }))                    
+                @Html.ValidationMessageFor(model => model.DuAnId, "", new { @class = "text-danger" })
+                </div>
+            </div>
+                <div class="row mb-3">
+                    <div class="col-md-12" style="pointer-events: none;">
+                        <label>Tệp đính kèm</label>
+                        @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                                 new MODELS.BASE.MODELUploadFileBase
+                    {
+                        FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit,
+                        FileValidate = MODELS.COMMON.CommonConst._fileValid,
+                        FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                        MultiFile = true,
+                        ListTepDinhKem = Model.ListTepDinhKem,
+                        IsView = true
+                    })
+                    </div>
+                </div>
+            <div class="row mb-3">
+                <div class="col-md-12">
+                    <label>Nội dung <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().TextAreaFor(m => m.NoiDung)
+                        .HtmlAttributes(new { style = "width: 100%;height: 200px;pointer-events: none;", rows = "5", placeholder = "Nhập nội dung...",
+                            @data_val = "true",
+                          
+                        }))
+                </div>
+            </div>
+
+            @if (Model.Id != Guid.Empty)
+            {
+                ViewData["VbArea"] = "QuanLyVanBanDi";
+                @Html.Partial("~/Views/DuAn/QuanLyVanBan_LuanChuyen/_LuanChuyenVanBan.cshtml", Model)
+            }
+        </div>
+
+        <div class="modal-footer justify-content-center">
+            <button type="button" class="btn btn-light border px-5 vb-btn-huy" onclick="closePopUp();">
+                <i class="fas fa-times mr-1"></i> Hủy
+            </button>
+        </div>
+        <style>
+            .vb-btn-huy { min-width: 150px; }
+            @@media (max-width: 575.98px) { .vb-btn-huy { width: 100%; min-width: 0; } }
+        </style>
+    }
+</div>

@@ -1,0 +1,566 @@
+﻿@model MODELS.QUANLYTAISAN.THONGTINTAISAN.Requests.PostThongTinTaiSanRequest
+@{
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+}
+<script>
+    $(document).ready(function () {
+        $("#frmThongTinTaiSan").find("span.field-validation-valid").hide();
+        var validator = $("#frmThongTinTaiSan").kendoValidator().data("kendoValidator");
+
+        // Gửi form – dùng chung cho "Lưu" và "Lưu và thêm"
+        async function luuThongTin(onSuccess) {
+            if (!validator.validate()) {
+                var pane = $("#frmThongTinTaiSan .k-invalid").first().closest(".tab-pane");
+                if (pane.length) {
+                    $("#tabQuanLyTaiSan [data-target='#" + pane.attr("id") + "']").tab("show");
+                }
+                return;
+            }
+            showLoadingElement(true, 'modalLoading');
+            try {
+                //UPLOAD FILE
+                await uploadFile();
+                getAttachments();
+                //END UPLOAD FILE
+                var param = $("#frmThongTinTaiSan").serializeArray();
+                param.push({ name: "Json_ListLichSuSuDungTaiSan", value: JSON.stringify(GridDataLichSuSuDungTaiSan_GetListData()) });
+
+                $.ajax({
+                    url: '/ThongTinTaiSan/Post',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            onSuccess(data);
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            } catch (err) {
+                showLoadingElement(false, 'modalLoading');
+                showErrorNotify(errorMessage);
+            }
+        }
+
+        $("#tabQuanLyTaiSan").on("shown.bs.tab", "[data-toggle='tab']", function () {
+            kendo.resize($(this.getAttribute("data-target")));
+        });
+
+        //Lưu và thêm
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            luuThongTin(function () {
+                showSuccessNotify(addSuccess);
+                reloadModal('@Url.Action("ShowInsertPopup", "ThongTinTaiSan")');
+            });
+        });
+
+        //Lưu
+        $("#frmThongTinTaiSan").submit(function (event) {
+            event.preventDefault();
+            luuThongTin(function (data) {
+                showSuccessNotify(data.Data ? updateSuccess : addSuccess);
+                closePopUp();
+            });
+        });
+    });
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+
+    function donViQuanLyId_onChange() {
+        $("#PhongBanQuanLyId").data("kendoDropDownList").dataSource.read();
+    }
+
+    function showTepDinhKem_ChuyenGiao(listDinhKem) {
+        // 06/12/2026: ô tệp dùng chung (chip biểu tượng · tên · tải) — site.js sbTepOLuoi
+        return window.sbTepOLuoi(listDinhKem);
+    }
+
+    function gridDataChuyenGiaoFilter() {
+        return { TaiSanId: '@Model.Id' };
+    }
+
+    function refreshGridChuyenGiao() {
+        var grid = $("#gridDataChuyenGiao").data("kendoGrid");
+        if (!grid) return;
+        grid.dataSource.page(1); // trang Kendo bắt đầu từ 1
+        showLoading(false);
+    }
+
+    async function OnSaveGridChuyenGiao(e) {
+        e.preventDefault();
+        var grid = $("#gridDataChuyenGiao").data("kendoGrid");
+        var editor = $("#gridDataChuyenGiao .k-grid-update");
+        var dataItem = grid.dataItem(editor.closest("tr"));
+
+        var param = {
+            Id: dataItem.Id,
+            TaiSanId: "@Model.Id",
+            NguoiQuanLyId: dataItem.NguoiQuanLyId,
+            IsXacNhan: dataItem.IsXacNhan,
+            GhiChu: dataItem.ChuyenGiao_GhiChu,
+            FolderUpload: dataItem.FolderUpload,
+            TepDinhKemIDs: getTepDinhKemUploadFile(),
+            IsEdit: dataItem.IsEdit
+        };
+
+        showLoading(true);
+        await uploadFileInGrid(param.FolderUpload);
+
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("PostChuyenGiao", "ThongTinTaiSan")',
+            data: param,
+            success: function (data) {
+                showLoading(false);
+                if (data.IsSuccess) {
+                    refreshGridChuyenGiao();
+                } else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+                showLoading(false);
+            }
+        });
+    }
+
+    function OnEditGridChuyenGiao(e) {
+        $.ajax({
+            url: "/Home/ShowPartialUploadFileInGrid",
+            type: "POST",
+            data: { obj: e.model.ListTepDinhKem.toJSON() },
+            success: function (data) {
+                $('#divUploadFilePartial').html(data);
+            },
+            error: function (xhr, status, err) {
+                showErrorNotify(err);
+            }
+        });
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmThongTinTaiSan", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+        <style>@@media (max-width: 767.98px) { html body .modal-header.ts-dau-trung[data-popup-header] { display: none !important; } }</style>@* 06/12: điện thoại — đầu popup chỉ lặp tiêu đề + ✕ đã có ở thanh tiêu đề Kendo / nút Đóng chân → ẩn cho gọn *@
+        <div class="modal-header ts-dau-trung" data-popup-header>
+            <div class="d-flex align-items-center">
+                <div class="bg-primary text-white rounded-lg mr-3"><i class="fas fa-boxes"></i></div>
+                <div>
+                    <h4 class="h5 font-weight-bold mb-1">@(Model.IsEdit ? "Cập nhật thông tin tài sản" : "Thêm mới thông tin tài sản")</h4>
+                    <small>Quản lý hồ sơ, phân bổ và lịch sử sử dụng tài sản</small>
+                </div>
+            </div>
+            <button type="button" class="btn btn-light rounded-circle ml-2" onclick="closePopUp();" aria-label="Đóng"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div class="ul-scroll">
+            <ul class="nav nav-tabs" id="tabQuanLyTaiSan" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="thongtinchung-tab" data-toggle="tab" data-target="#thongtinchung"
+                            type="button" role="tab" aria-controls="thongtinchung" aria-selected="true">
+                        <i class="fas fa-id-card mr-1"></i> Hồ sơ tài sản
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="phanbotaisan-tab" data-toggle="tab" data-target="#phanbotaisan"
+                            type="button" role="tab" aria-controls="phanbotaisan" aria-selected="false">
+                        <i class="fas fa-map-marker-alt mr-1"></i> Quản lý &amp; phân bổ
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="lichsutaisan-tab" data-toggle="tab" data-target="#lichsutaisan" type="button" role="tab" aria-controls="lichsutaisan" aria-selected="false">
+                        <i class="fas fa-history mr-1"></i> Lịch sử sử dụng &amp; chuyển giao
+                    </button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="modal-body p-3">
+            @Html.HiddenFor(model => model.IsEdit)
+            @Html.HiddenFor(model => model.Id)
+            @Html.HiddenFor(model => model.FolderUpload)
+            @Html.HiddenFor(model => model.TepDinhKemIDs)
+            @Html.HiddenFor(model => model.IsXacNhan)
+
+            <div class="tab-content" id="tabQuanLyDuAnContent">
+                @* ===================== THÔNG TIN CHUNG ===================== *@
+                <div class="tab-pane fade show active" id="thongtinchung" role="tabpanel" aria-labelledby="thongtinchung-tab">
+                    <div class="card border shadow-sm mb-3">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-tag text-primary mr-2"></i>01. Nhận dạng và phân loại</h3></div>
+                        <div class="card-body pb-0">
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label for="MaTaiSan">Mã tài sản <span class="text-danger">(*)</span></label>
+                                    @(Html.Kendo().TextBoxFor(model => model.MaTaiSan).HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.MaTaiSan, "", new { @class = "text-danger" })
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label for="TenTaiSan">Tên tài sản <span class="text-danger">(*)</span></label>
+                                    @(Html.Kendo().TextBoxFor(model => model.TenTaiSan).HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.TenTaiSan, "", new { @class = "text-danger" })
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label for="SoLuong">Số lượng <span class="text-danger">(*)</span></label>
+                                    @(Html.Kendo().NumericTextBoxFor<int>(model => model.SoLuong).Format("n0").Min(0)
+                                                                    .Value(Model.SoLuong.HasValue ? Model.SoLuong : 1)
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.SoLuong, "", new { @class = "text-danger" })
+                                                                                                          </div>
+
+                                <div class="form-group col-md-4">
+                                    <label for="DonViTinhId">Đơn vị tính</label>
+                                    @(Html.Kendo().DropDownListFor(m => m.DonViTinhId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "DonViTinh"); })))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.DonViTinhId, "", new { @class = "text-danger" })
+                                                                                                          </div>
+                                                                                                          <div class="form-group col-md-4">
+                                                                                                              <label for="ChungLoaiTaiSanId">Chủng loại tài sản <span class="text-danger">(*)</span></label>
+                                    @(Html.Kendo().DropDownListFor(m => m.ChungLoaiTaiSanId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("-- Chọn chủng loại tài sản --")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "ChungLoaiTaiSan"); })))
+                                                                    .HtmlAttributes(new { @class = "w-100" })
+                                                                    .Events(e => e.Change(@<text>
+                                                                                               function () {
+                                                                                               $("#LoaiTaiSanId").data("kendoDropDownList").dataSource.read();
+                                                                                               }
+                                                                                           </text>)))
+                                                                                           @Html.ValidationMessageFor(model => model.ChungLoaiTaiSanId, "", new { @class = "text-danger" })
+                                                                                       </div>
+                                                                                       <div class="form-group col-md-4">
+                                                                                           <label for="LoaiTaiSanId">Loại tài sản <span class="text-danger">(*)</span></label>
+                                    @(Html.Kendo().DropDownListFor(m => m.LoaiTaiSanId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("-- Chọn loại tài sản --")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read =>
+                                                                    {
+                                                                        read.Action("GetList_Combobox", "LoaiTaiSan").Data(@<text>
+                                                                                                                                function () {
+                                                                                                                                return { ChungLoaiTaiSanId: $("#ChungLoaiTaiSanId").data("kendoDropDownList").value() };
+                                                                                                                                }
+                                                                                                                            </text>);
+                                                                    })))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.LoaiTaiSanId, "", new { @class = "text-danger" })
+                                                                                                          </div>
+
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card border shadow-sm mb-3">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-coins text-primary mr-2"></i>02. Mua sắm và hiện trạng</h3></div>
+                        <div class="card-body pb-0">
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label for="NguyenGia">Nguyên giá (VNĐ)</label>
+                                    @(Html.Kendo().NumericTextBoxFor<double>(model => model.NguyenGia).HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.NguyenGia, "", new { @class = "text-danger" })
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label for="NgayMua">Ngày mua</label>
+                                    @(Html.Kendo().DatePickerFor(m => m.NgayMua).Format("dd/MM/yyyy").HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.NgayMua, "", new { @class = "text-danger" })
+                                </div>
+                                <div class="form-group col-md-4">
+                                    <label for="NamSanXuat">Năm sản xuất</label>
+                                    @(Html.Kendo().NumericTextBoxFor(model => model.NamSanXuat).Format("yyyy")
+                                                                    .Value(Model.NamSanXuat.HasValue ? Model.NamSanXuat : DateTime.Now.Year)
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.NamSanXuat, "", new { @class = "text-danger" })
+                                                                                                          </div>
+
+                                <div class="form-group col-md-4">
+                                    <label for="TrangThaiId">Trạng thái</label>
+                                    @(Html.Kendo().DropDownListFor(model => model.TrangThaiId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Read(read => { read.Action("GetList_Combobox", "TrangThaiTaiSan"); }))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                            </div>
+                            <div class="form-group col-md-4">
+                                @* Phân loại kế toán TSCĐ / CCDC (lưu vào IsCongCuDungCu) + gợi ý tự nhận dạng theo nguyên giá và tên tài sản *@
+                                <label class="d-block">Phân loại <span class="text-muted small">(dùng cho sổ Kế toán)</span></label>
+                                <div class="btn-group btn-group-sm w-100 ts-pl" role="group" aria-label="Phân loại tài sản">
+                                    <button type="button" class="btn btn-outline-primary" data-pl="TSCD"><i class="fas fa-building mr-1" aria-hidden="true"></i>TSCĐ</button>
+                                    <button type="button" class="btn btn-outline-primary" data-pl="CCDC"><i class="fas fa-tools mr-1" aria-hidden="true"></i>CCDC</button>
+                                </div>
+                                <small class="d-block mt-1 ts-pl-goiy text-muted" aria-live="polite"></small>
+                                <div class="d-none">@(Html.Kendo().CheckBoxFor(model => model.IsCongCuDungCu).Label("Là công cụ dụng cụ"))</div>
+                            </div>
+                            <script>
+                                // Gợi ý nhận dạng TSCĐ / CCDC: TT45/2013 — TSCĐ khi nguyên giá từ 30 triệu và dùng trên 1 năm; tên tài sản hỗ trợ khi chưa nhập giá.
+                                // Người dùng bấm chọn thì giữ lựa chọn đó (không tự đổi nữa). Đồng thời gợi ý tỷ lệ khấu hao nếu ô còn trống.
+                                (function () {
+                                    var NGUONG = 30000000, tuChon = false;
+                                    var CCDC = /(bàn|ghế|tủ|kệ|quạt|chuột|bàn phím|tai nghe|ổ cắm|đèn|bình|ấm|cốc|ly|thảm|rèm|bảng|loa nhỏ|webcam|usb|ổ cứng di động|dao|kéo|thước|dụng cụ|đồ nghề|router|bộ phát wifi|switch nhỏ)/i;
+                                    var TSCD = /(ô tô|xe tải|xe con|xe máy|nhà|công trình|kho|máy chủ|server|máy phát|máy phát điện|máy toàn đạc|máy đo|máy ủi|máy xúc|thiết bị đo|trạm|hệ thống|dây chuyền)/i;
+                                    function chk() { return $("#IsCongCuDungCu"); }
+                                    function ve() { var cc = chk().prop("checked"); $(".ts-pl [data-pl]").each(function () { var on = (this.getAttribute("data-pl") === "CCDC") === cc; $(this).toggleClass("active btn-primary", on).toggleClass("btn-outline-primary", !on).attr("aria-pressed", on); }); }
+                                    function dat(cc) { chk().prop("checked", cc).trigger("change"); ve(); }
+                                    function giaTri() { var n = $("#NguyenGia").data("kendoNumericTextBox"); return n ? Number(n.value() || 0) : 0; }
+                                    function tyLe(cc, ten) { return cc ? 50 : /(máy tính|laptop|pc|điện thoại|máy in|máy chiếu|camera)/i.test(ten) ? 33.33 : /(ô tô|xe)/i.test(ten) ? 16.67 : /(nhà|công trình|kho)/i.test(ten) ? 4 : 20; }
+                                    function goiY() {
+                                        var ten = $("#TenTaiSan").val() || "", ng = giaTri(), cc = null, ly = "";
+                                        if (ng > 0) { cc = ng < NGUONG; ly = cc ? "nguyên giá dưới 30 triệu" : "nguyên giá từ 30 triệu"; }
+                                        else if (TSCD.test(ten)) { cc = false; ly = "tên giống tài sản cố định"; }
+                                        else if (CCDC.test(ten)) { cc = true; ly = "tên giống công cụ dụng cụ"; }
+                                        if (cc === null) { $(".ts-pl-goiy").text("Nhập nguyên giá hoặc tên để được gợi ý phân loại."); return; }
+                                        $(".ts-pl-goiy").html("<i class='fas fa-magic text-primary mr-1'></i>Gợi ý: <b>" + (cc ? "CCDC" : "TSCĐ") + "</b> (" + ly + ")" + (tuChon && chk().prop("checked") !== cc ? " · <a href='#' class='ts-pl-ap'>Áp dụng</a>" : ""));
+                                        if (!tuChon) dat(cc);
+                                        var tl = $("#TyLeKhauHao").data("kendoNumericTextBox"); if (tl && !tl.value()) tl.value(tyLe(chk().prop("checked"), ten));
+                                    }
+                                    $(function () {
+                                        // Bản ghi đã có thì coi phân loại hiện tại là do người dùng chọn
+                                        tuChon = !!($("#Id").val() && $("#Id").val() !== "00000000-0000-0000-0000-000000000000");
+                                        ve(); goiY();
+                                        $(document).off(".tspl")
+                                            .on("click.tspl", ".ts-pl [data-pl]", function () { tuChon = true; dat(this.getAttribute("data-pl") === "CCDC"); goiY(); })
+                                            .on("click.tspl", ".ts-pl-ap", function (e) { e.preventDefault(); tuChon = false; goiY(); })
+                                            .on("input.tspl change.tspl", "#TenTaiSan", goiY);
+                                        var n = $("#NguyenGia").data("kendoNumericTextBox"); if (n) n.bind("change", goiY).bind("spin", goiY);
+                                    });
+                                })();
+                            </script>
+
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="card border shadow-sm mb-3">
+                                                    <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-clipboard-list text-primary mr-2"></i>03. Thông số và ghi chú</h3></div>
+                                                    <div class="card-body pb-0">
+                                                        <div class="form-row">
+                                                            <div class="form-group col-md-6">
+                                                                <label for="ThongSoKyThuat">Thông số kỹ thuật</label>
+                                                                @(Html.Kendo().TextAreaFor(m => m.ThongSoKyThuat).Rows(4).HtmlAttributes(new { @class = "w-100" }))
+                                                            </div>
+                                                            <div class="form-group col-md-6">
+                                                                <label for="GhiChu">Ghi chú</label>
+                                                                @(Html.Kendo().TextAreaFor(m => m.GhiChu).Rows(4).HtmlAttributes(new { @class = "w-100" }))
+                                                                @Html.ValidationMessageFor(model => model.GhiChu, "", new { @class = "text-danger" })
+                                                            </div>
+
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="card border shadow-sm mb-0">
+                                                    <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-paperclip text-primary mr-2"></i>04. Hồ sơ đính kèm</h3><div class="sb-ocr-wrap d-inline-flex align-items-center flex-wrap ml-2" style="gap:8px"><button type="button" class="sb-ocr-nut btn btn-sm btn-light border" data-ocr='{"upload":"#uploadFileBase","map":{"trichYeu":"TenTaiSan","ngay":"NgayMua"}}' title="Quét ảnh/scan hóa đơn mua để tự điền tên/ngày mua và tự đính kèm bản scan"><i class="fas fa-camera mr-1"></i>Quét OCR</button><input type="file" accept="image/*" capture="environment" class="sb-ocr-file" hidden /><span class="sb-ocr-tt small text-muted ml-1"></span></div>
+<script src="~/js/sb-ocr.js" asp-append-version="true"></script></div>
+                                                    <div class="card-body">
+                                                        <div class="form-group mb-0">
+                                                            @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                                                            new MODELS.BASE.MODELUploadFileBase
+                                                            {
+                                                                FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit, //Megabyte (Giới hạn độ lớn file)
+                                                                FileValidate = MODELS.COMMON.CommonConst._fileValid, //Kiểm tra định dạng file
+                                                                FileValidateText = MODELS.COMMON.CommonConst._fileValidString, //Text hiển thị định dạng file cho phép
+                                                                MultiFile = true, //Chọn nhiều file hay không
+                                                                ListTepDinhKem = Model.ListTepDinhKem //Hiển thị danh sách tệp đính kèm hiện có
+                                                            })
+                                                           </div>
+                                                       </div>
+                                                   </div>
+                                               </div>
+
+                @* ===================== PHÂN BỐ TÀI SẢN ===================== *@
+                <div class="tab-pane fade" id="phanbotaisan" role="tabpanel" aria-labelledby="phanbotaisan-tab">
+                    <div class="card border shadow-sm mb-3">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-chart-line text-primary mr-2"></i>01. Khấu hao và hao mòn</h3></div>
+                        <div class="card-body pb-0">
+                            <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <label for="TyLeKhauHao">Tỷ lệ khấu hao (%)</label>
+                                    @(Html.Kendo().NumericTextBoxFor<double>(model => model.TyLeKhauHao).HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.TyLeKhauHao, "", new { @class = "text-danger" })
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <label for="TyLeHaoMon">Tỷ lệ hao mòn (%)</label>
+                                    @(Html.Kendo().NumericTextBoxFor<double>(model => model.TyLeHaoMon).HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.TyLeHaoMon, "", new { @class = "text-danger" })
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card border shadow-sm mb-0">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-users text-primary mr-2"></i>02. Trách nhiệm quản lý và bàn giao</h3></div>
+                        <div class="card-body pb-0">
+                            <div class="alert alert-light border d-flex align-items-center py-2 mb-3" role="status">
+                                <i class="fas fa-info-circle text-primary mr-2"></i>
+                                <span>Thông tin người quản lý và thời gian bàn giao hiện tại. Theo dõi dự án, địa điểm và các lần chuyển giao tại tab Lịch sử.</span>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label for="DonViQuanLyId">Đơn vị quản lý</label>
+                                    @(Html.Kendo().DropDownListFor(m => m.DonViQuanLyId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("-- Chọn đơn vị quản lý --")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "DonVi"); })))
+                                                                    .Events(e => e.Change("donViQuanLyId_onChange"))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.DonViQuanLyId, "", new { @class = "text-danger" })
+                                                                                                          </div>
+
+                                <div class="form-group col-md-4">
+                                    <label for="PhongBanQuanLyId">Phòng ban quản lý</label>
+                                    @* Phòng ban được nạp lại khi đổi Đơn vị (donViQuanLyId_onChange).
+                               Đã bỏ .CascadeFrom("DonViId") vì không có phần tử #DonViId (không có tác dụng). *@
+                                    @(Html.Kendo().DropDownListFor(m => m.PhongBanQuanLyId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("-- Chọn phòng ban --")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read =>
+                                                                    {
+                                                                        read.Action("GetList_ComboboxWithDonVi", "PhongBan").Data(@<text>
+                                                                                                                                       function () {
+                                                                                                                                       return { donViId: $("#DonViQuanLyId").data("kendoDropDownList").value() };
+                                                                                                                                       }
+                                                                                                                                   </text>);
+                                                                    })))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.PhongBanQuanLyId, "", new { @class = "text-danger" })
+                                                                                                          </div>
+                                                                                                          <div class="form-group col-md-4">
+                                                                                                              <label for="NguoiQuanLyId">Người quản lý</label>
+                                    @(Html.Kendo().DropDownListFor(m => m.NguoiQuanLyId)
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("Không")
+                                                                    .Filter(FilterType.Contains)
+                                                                    .DataSource(source => source.Custom()
+                                                                    .Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "ThongTinNhanSu"); })))
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.NguoiQuanLyId, "", new { @class = "text-danger" })
+                                                                                                          </div>
+                                                                                                          <div class="form-group col-md-4">
+                                                                                                              <label for="NgayDuocGiao">Ngày được giao</label>
+                                    @(Html.Kendo().DateTimePickerFor(m => m.NgayDuocGiao)
+                                                                    .Format("dd/MM/yyyy HH:mm")
+                                                                    .TimeFormat("HH:mm")
+                                                                    .HtmlAttributes(new { @class = "w-100" }))
+                                                                                                              @Html.ValidationMessageFor(model => model.NgayDuocGiao, "", new { @class = "text-danger" })
+                                                                                                          </div>
+
+                                <div class="form-group col-md-4">
+                                    <label for="NgaySuDung">Ngày sử dụng</label>
+                                    @(Html.Kendo().DatePickerFor(m => m.NgaySuDung).Format("dd/MM/yyyy").HtmlAttributes(new { @class = "w-100" }))
+                                    @Html.ValidationMessageFor(model => model.NgaySuDung, "", new { @class = "text-danger" })
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+                <div class="tab-pane fade" id="lichsutaisan" role="tabpanel" aria-labelledby="lichsutaisan-tab">
+                    <div class="card border shadow-sm mb-3">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-map-marked-alt text-primary mr-2"></i>01. Lịch sử sử dụng theo dự án và nơi làm việc</h3></div>
+                        <div class="card-body p-2">
+                            @(Html.Partial("_LichSuSuDung.cshtml", new MODELS.QUANLYTAISAN.THONGTINTAISAN.Dtos.MODELGridLichSuSuDungTaiSan()
+                            {
+                                GridName = "GridDataLichSuSuDungTaiSan",
+                                ListData = Model.ListLichSuSuDung
+                            }))
+                           </div>
+                       </div>
+
+                    <div class="card border shadow-sm mb-0">
+                        <div class="card-header bg-white py-2"><h3 class="card-title font-weight-bold mb-0"><i class="fas fa-exchange-alt text-primary mr-2"></i>02. Lịch sử chuyển giao và xác nhận</h3></div>
+                        <div class="card-body p-2">
+                            @(Html.Kendo().Grid<MODELS.QUANLYTAISAN.CHUYENGIAOTAISAN.Dtos.MODELChuyenGiaoTaiSan>()
+                                                    .Name("gridDataChuyenGiao")
+                                                    .Columns(columns =>
+                                                    {
+                                                        columns.Command(command =>
+                                                    {
+                                                        command.Edit().Text("Sửa").UpdateText("Lưu").CancelText("Hủy");
+                                                    })
+                                                    .HtmlAttributes(new { @class = "text-center" })
+                                                    .HeaderHtmlAttributes(new { @class = "text-center" })
+                                                    .Title("Hành động")
+                                                    .Width(170);
+                                                        columns.Bound(c => c.NguoiQuanLy).Title("Người quản lý").Width(170);
+                                                        columns.Bound(c => c.NgayGiao).Title("Thời gian").Format("{0:dd/MM/yyyy HH:mm}")
+                                                    .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" }).Width(170);
+                                                        columns.Bound(c => c.IsXacNhan).Title("Trạng thái").ClientTemplate(
+                                                    "# if(IsXacNhan) { #" +
+                                                    "<span class='badge badge-success'><i class='fas fa-check mr-1'></i>Đã xác nhận</span>" +
+                                                    "# } else { #" +
+                                                    "<span class='badge badge-warning'><i class='fas fa-clock mr-1'></i>Chưa xác nhận</span>" +
+                                                    "# } #")
+                                                    .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" }).Width(170);
+                                                        columns.Bound(c => c.ChuyenGiao_GhiChu).Title("Ghi chú").Width(200);
+                                                        columns.Bound(c => c.ListTepDinhKem).Title("Tệp đính kèm").Width(240).ClientTemplate("#=showTepDinhKem_ChuyenGiao(ListTepDinhKem)#");
+                                                    })
+                                                    .Editable(editable => editable.Mode(GridEditMode.InLine).DisplayDeleteConfirmation(false))
+                                                    .Resizable(x => x.Columns(true))
+                                                    .PersistSelection()
+                                                    .EnableCustomBinding(true)
+                                                    .Scrollable()
+                                                    .Navigatable(true)
+                                                    .Pageable(pager => pager
+                                                    .Refresh(true).Input(true).Numeric(false)
+                                                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                                    .NoRecords(n => n.Template("Không có dữ liệu"))
+                                                    .DataSource(dataSource => dataSource
+                                                    .Ajax()
+                                                    .Batch(true)
+                                                    .Model(model =>
+                                                    {
+                                                        model.Id(p => p.Id);
+                                                        model.Field(m => m.NguoiQuanLy).Editable(false);
+                                                        model.Field(m => m.NgayTao).Editable(false);
+                                                        model.Field(m => m.IsXacNhan).Editable(false);
+                                                        model.Field(m => m.FolderUpload).DefaultValue(Guid.NewGuid().ToString());
+                                                        model.Field(m => m.ListTepDinhKem).DefaultValue(new List<MODELS.BASE.MODELTepDinhKem>());
+                                                    })
+                                                    .Read(read => read.Action("GetListChuyenGiao", "ThongTinTaiSan").Data("gridDataChuyenGiaoFilter"))
+                                                    .Events(e => e.Error("xoFunc.onErrorGrid")))
+                                                    .Events(e => e.DataBinding("xoFunc.onDataBindingGrid")
+                                                    .Save("OnSaveGridChuyenGiao")
+                                                    .Edit("OnEditGridChuyenGiao"))
+                                                    )
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();" title="Quay lại" aria-label="Quay lại"><i class="fas fa-arrow-left mr-1"></i> Đóng</button>
+        @if (!Model.IsEdit)
+            {
+                <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fas fa-plus"></i> Lưu và thêm</button>
+            }
+            <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-save mr-1"></i> Lưu tài sản</button>
+        </div>
+    }
+</div>

@@ -1,0 +1,1066 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 2 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+    var DauNam = new DateTime(DateTime.Now.Year, 1, 1);
+    var HomNay = DateTime.Now.Date;
+}
+
+
+<script>
+    var leaveDashboardRequestId = 0;
+    var leavePanelSyncTimer = null;
+
+    function getListIdSelected() {
+        var grid = $("#gridData").getKendoGrid();
+        return grid ? grid.selectedKeyNames() : [];
+    }
+
+    function getKendoWidget(selector, widgetName) {
+        var $element = $(selector);
+        if (!$element.length) return null;
+        return $element.data(widgetName) || null;
+    }
+
+    function getKendoValue(selector, widgetName) {
+        var widget = getKendoWidget(selector, widgetName);
+        return widget && typeof widget.value === "function" ? widget.value() : null;
+    }
+
+    function toJsonDate(value) {
+        return value && typeof value.toJSON === "function" ? value.toJSON() : null;
+    }
+
+    function getStartOfCurrentYear() {
+        var now = new Date();
+        return new Date(now.getFullYear(), 0, 1);
+    }
+
+    function getToday() {
+        var now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    function gridDataFilter() {
+        var tuNgay = getKendoValue("#FilterTuNgay", "kendoDatePicker");
+        var denNgay = getKendoValue("#FilterDenNgay", "kendoDatePicker");
+        return {
+            LoaiPhepId: getKendoValue("#FilterLoaiPhepId", "kendoDropDownList"),
+            TrangThaiDuyetId: getKendoValue("#FilterTrangThaiDuyetId", "kendoDropDownList"),
+            TuNgay: toJsonDate(tuNgay),
+            DenNgay: toJsonDate(denNgay),
+            TextSearch: $("#TextSearch").length ? ($("#TextSearch").val() || "").trim() : ""
+        };
+    }
+
+    function resetFilter() {
+        var loaiPhep = getKendoWidget("#FilterLoaiPhepId", "kendoDropDownList");
+        var trangThai = getKendoWidget("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        var tuNgay = getKendoWidget("#FilterTuNgay", "kendoDatePicker");
+        var denNgay = getKendoWidget("#FilterDenNgay", "kendoDatePicker");
+        if (loaiPhep) loaiPhep.value("");
+        if (trangThai) trangThai.value("");
+        if (tuNgay) tuNgay.value(getStartOfCurrentYear());
+        if (denNgay) denNgay.value(getToday());
+        $("#TextSearch").val("");
+        $("#btnXetDuyet").addClass("d-none");
+        updateLeavePeriodText();
+        setActiveLeaveStatus(null);
+        refreshGrid();
+    }
+
+    function startLeaveProgress() {
+        $("#leaveProgress").removeClass("d-none");
+        $("#leaveGridCard").attr("aria-busy", "true");
+    }
+
+    function finishLeaveProgress() {
+        $("#leaveProgress").addClass("d-none");
+        $("#leaveGridCard").removeAttr("aria-busy");
+    }
+
+    function onGridRequestStart(e) {
+        if (e.type === "read") startLeaveProgress();
+    }
+
+    function onGridRequestEnd(e) {
+        if (e.type === "read") finishLeaveProgress();
+    }
+
+    function onGridError(e) {
+        finishLeaveProgress();
+        xoFunc.onErrorGrid(e);
+    }
+
+    function formatLeaveDate(value) {
+        if (!value) return "";
+        var date = value instanceof Date ? value : new Date(value);
+        if (isNaN(date.getTime())) return "";
+        return String(date.getDate()).padStart(2, "0") + "/" + String(date.getMonth() + 1).padStart(2, "0") + "/" + date.getFullYear();
+    }
+
+    function updateLeavePeriodText() {
+        var from = getKendoValue("#FilterTuNgay", "kendoDatePicker");
+        var to = getKendoValue("#FilterDenNgay", "kendoDatePicker");
+        var text = "Tất cả thời gian";
+        if (from && to) text = formatLeaveDate(from) + " - " + formatLeaveDate(to);
+        else if (from) text = "Từ " + formatLeaveDate(from);
+        else if (to) text = "Đến " + formatLeaveDate(to);
+        $("#leavePeriodText").text(text);
+    }
+
+    function getDashboardTotal(data) {
+        if (!data) return 0;
+        if (typeof data.Total !== "undefined") return parseInt(data.Total || 0);
+        if (typeof data.total !== "undefined") return parseInt(data.total || 0);
+        return 0;
+    }
+
+    function buildDashboardRequest(statusId, todayOnly) {
+        var filter = gridDataFilter();
+        var data = {
+            page: 1,
+            pageSize: 1,
+            skip: 0,
+            take: 1,
+            TextSearch: filter.TextSearch,
+            LoaiPhepId: filter.LoaiPhepId
+        };
+        if (statusId !== null && typeof statusId !== "undefined") data.TrangThaiDuyetId = statusId;
+        if (todayOnly) {
+            var today = getToday();
+            data.TuNgay = toJsonDate(today);
+            data.DenNgay = toJsonDate(today);
+        } else {
+            data.TuNgay = filter.TuNgay;
+            data.DenNgay = filter.DenNgay;
+        }
+        return data;
+    }
+
+    function getLeaveCount(statusId, todayOnly) {
+        return $.ajax({
+            url: '@Url.Action("GetList", "NghiPhep")',
+            type: "GET",
+            cache: false,
+            dataType: "json",
+            data: buildDashboardRequest(statusId, todayOnly)
+        });
+    }
+
+    function setLeaveDashboardValue(selector, value) {
+        $(selector).text(value == null ? "0" : value);
+    }
+
+    function loadLeaveDashboard() {
+        var requestId = ++leaveDashboardRequestId;
+        $("#leaveDashboard").attr("aria-busy", "true");
+        $.when(
+            getLeaveCount(null, false),
+            getLeaveCount(0, false),
+            getLeaveCount(1, false),
+            getLeaveCount(2, false),
+            getLeaveCount(3, false),
+            getLeaveCount(2, true)
+        ).done(function (allResult, draftResult, pendingResult, approvedResult, rejectedResult, todayResult) {
+            if (requestId !== leaveDashboardRequestId) return;
+            var all = getDashboardTotal(allResult[0]);
+            var draft = getDashboardTotal(draftResult[0]);
+            var pending = getDashboardTotal(pendingResult[0]);
+            var approved = getDashboardTotal(approvedResult[0]);
+            var rejected = getDashboardTotal(rejectedResult[0]);
+            var today = getDashboardTotal(todayResult[0]);
+            setLeaveDashboardValue("#leaveTotalCount", all);
+            setLeaveDashboardValue("#leaveDraftCount", draft);
+            setLeaveDashboardValue("#leavePendingCount", pending);
+            setLeaveDashboardValue("#leaveApprovedCount", approved);
+            setLeaveDashboardValue("#leaveRejectedCount", rejected);
+            setLeaveDashboardValue("#leaveTodayCount", today);
+            setLeaveDashboardValue("#tabAllCount", all);
+            setLeaveDashboardValue("#tabDraftCount", draft);
+            setLeaveDashboardValue("#tabPendingCount", pending);
+            setLeaveDashboardValue("#tabApprovedCount", approved);
+            setLeaveDashboardValue("#tabRejectedCount", rejected);
+            $("#leaveDashboard").removeAttr("aria-busy");
+            syncLeavePanelHeight();
+        }).fail(function () {
+            if (requestId !== leaveDashboardRequestId) return;
+            $("#leaveDashboard").removeAttr("aria-busy");
+        });
+    }
+
+    function setActiveLeaveStatus(statusId) {
+        var key = statusId === null || statusId === "" || typeof statusId === "undefined" ? "all" : String(statusId);
+        $("#leaveDashboard [data-status], #leaveStatusTabs [data-status]").each(function () {
+            var active = $(this).attr("data-status") === key;
+            $(this).toggleClass("active", active).attr("aria-pressed", String(active));
+        });
+    }
+
+    function applyLeaveStatus(statusId) {
+        var status = getKendoWidget("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        if (status) status.value(statusId === null ? "" : String(statusId));
+        $("#btnXetDuyet").toggleClass("d-none", String(statusId) !== "1");
+        setActiveLeaveStatus(statusId);
+        refreshGrid();
+    }
+
+    function applyTodayLeave() {
+        var status = getKendoWidget("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        var tuNgay = getKendoWidget("#FilterTuNgay", "kendoDatePicker");
+        var denNgay = getKendoWidget("#FilterDenNgay", "kendoDatePicker");
+        var today = getToday();
+        if (status) status.value("2");
+        if (tuNgay) tuNgay.value(today);
+        if (denNgay) denNgay.value(today);
+        $("#btnXetDuyet").addClass("d-none");
+        setActiveLeaveStatus("today");
+        updateLeavePeriodText();
+        refreshGrid();
+    }
+
+    // 03/12: thời gian 1 chạm (như QuanLyTamUng) + nút đang chọn nổi màu theme
+    function leaveKyRange(kind) {
+        var n = new Date(), from, to = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+        if (kind === "month") from = new Date(n.getFullYear(), n.getMonth(), 1);
+        else if (kind === "lastmonth") { from = new Date(n.getFullYear(), n.getMonth() - 1, 1); to = new Date(n.getFullYear(), n.getMonth(), 0); }
+        else if (kind === "quarter") from = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1);
+        else from = new Date(n.getFullYear(), 0, 1);
+        return [from, to];
+    }
+    function leaveKy(kind) {
+        var r = leaveKyRange(kind), a = $("#FilterTuNgay").data("kendoDatePicker"), b = $("#FilterDenNgay").data("kendoDatePicker");
+        if (a) a.value(r[0]); if (b) b.value(r[1]); leaveFilterChanged();
+    }
+    function syncLeaveKy() {
+        var a = $("#FilterTuNgay").data("kendoDatePicker"), b = $("#FilterDenNgay").data("kendoDatePicker"); if (!a || !b) return;
+        var d0 = function (x) { return x ? kendo.toString(x, "yyyyMMdd") : ""; }, on = "";
+        ["month", "lastmonth", "quarter", "year"].forEach(function (k) { var r = leaveKyRange(k); if (d0(r[0]) === d0(a.value()) && d0(r[1]) === d0(b.value())) on = k; });
+        $("#leaveKy [data-leave-ky]").each(function () {
+            var bat = this.getAttribute("data-leave-ky") === on, st = this.style; $(this).toggleClass("active", bat).attr("aria-pressed", bat ? "true" : "false");
+            if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); st.setProperty("z-index", "2"); }
+            else ["background", "color", "border-color", "font-weight", "z-index"].forEach(function (k) { st.removeProperty(k); });
+        });
+    }
+    $(function () { [400, 1500, 3000].forEach(function (t) { setTimeout(syncLeaveKy, t); }); });
+    function leaveFilterChanged() {
+        updateLeavePeriodText();
+        syncLeaveKy();
+        var status = getKendoValue("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        setActiveLeaveStatus(status === "" || status === null ? null : parseInt(status));
+        $("#btnXetDuyet").toggleClass("d-none", String(status) !== "1");
+        refreshGrid();
+    }
+
+    function syncLeavePanelHeight() {
+        clearTimeout(leavePanelSyncTimer);
+        leavePanelSyncTimer = setTimeout(function () {
+            var grid = $("#gridData").data("kendoGrid");
+            if (!grid || !grid.wrapper.is(":visible")) return;
+            var available = window.innerHeight - grid.wrapper[0].getBoundingClientRect().top - 16;
+            grid.wrapper.height(Math.max(320, available));
+            grid.resize(true);
+        }, 40);
+    }
+
+    function initLeavePanelHeightSync() {
+        $(window).off("resize.leaveHeight").on("resize.leaveHeight", syncLeavePanelHeight);
+        $("#divFilter").off(".leaveHeight").on("shown.bs.collapse.leaveHeight hidden.bs.collapse.leaveHeight", function (e) {
+            if (e.target === this) syncLeavePanelHeight();
+        });
+        syncLeavePanelHeight();
+    }
+
+    function resizeLeaveGrid() {
+        syncLeavePanelHeight();
+    }
+
+    function toggleLeaveSide(forceOpen) {
+        var panel = $("#divFilter");
+        if (panel.length) panel.collapse(typeof forceOpen === "boolean" ? (forceOpen ? "show" : "hide") : "toggle");
+    }
+
+    function loadLeaveGridWhenReady(attempt) {
+        attempt = attempt || 0;
+
+        var grid = $("#gridData").data("kendoGrid");
+        var loaiPhep = getKendoWidget("#FilterLoaiPhepId", "kendoDropDownList");
+        var trangThai = getKendoWidget("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        var tuNgay = getKendoWidget("#FilterTuNgay", "kendoDatePicker");
+        var denNgay = getKendoWidget("#FilterDenNgay", "kendoDatePicker");
+
+        if (!grid || !loaiPhep || !trangThai || !tuNgay || !denNgay) {
+            if (attempt < 60) {
+                setTimeout(function () {
+                    loadLeaveGridWhenReady(attempt + 1);
+                }, 50);
+            }
+            return;
+        }
+
+        // Lần đầu mở view luôn về tab Tất cả.
+        trangThai.value("");
+        $("#btnXetDuyet").addClass("d-none");
+        setActiveLeaveStatus(null);
+        updateLeavePeriodText();
+
+        // AutoBind(false) nên phải chủ động đọc dữ liệu lần đầu.
+        // Đảm bảo request đầu tiên luôn ở trang 1 và không giữ selection cũ.
+        isKeepSelected = false;
+        $("#chkAll").prop("checked", false);
+        grid.clearSelection();
+
+        if (grid.dataSource.page() && grid.dataSource.page() !== 1) {
+            grid.dataSource.page(1);
+        } else {
+            grid.dataSource.read();
+        }
+
+        loadLeaveDashboard();
+    }
+
+    $(function () {
+        if (!$("#gridData").length) return;
+        initLeavePanelHeightSync();
+        loadLeaveGridWhenReady(0);
+    });
+
+    function exportWord() {
+        var ids = getListIdSelected();
+        if (ids.length === 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        if (ids.length > 1) {
+            showErrorNotify("Chỉ được chọn 1 dữ liệu");
+            return;
+        }
+        exportWordNew(ids[0]);
+    }
+
+    function exportWordNew(id) {
+        showLoading(true);
+        $.ajax({
+            url: '/NghiPhep/ExportWord',
+            type: 'POST',
+            dataType: 'json',
+            data: { Id: id },
+            success: function (data) {
+                if (data.IsSuccess && data.Data) window.location.href = data.Data.Host + data.Data.DocumentUrl;
+                else if (!data.IsSuccess) showErrorNotify(data.Message);
+            },
+            error: function () {
+                showErrorNotify("Có lỗi xảy ra khi xuất.");
+            },
+            complete: function () {
+                showLoading(false);
+            }
+        });
+    }
+
+    function onGridChange() {
+        var hasSelected = getListIdSelected().length > 0;
+        $("#btnXoaThongTin").toggleClass("d-none", !hasSelected);
+        $("#leaveSelectedCount").text(getListIdSelected().length);
+    }
+</script>
+
+<script>
+    function toggleLeaveFocusMode(forceState) {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        var focus = typeof forceState === "boolean" ? forceState : $("#btnLeaveFocus").attr("aria-pressed") !== "true";
+        var rows = grid.tbody.children("tr[data-uid]");
+        if (focus) {
+            var selected = grid.select();
+            if (selected.length !== 1) {
+                showErrorNotify("Hãy chọn đúng 1 đơn để tập trung.");
+                return;
+            }
+            rows.not(selected).addClass("d-none");
+        } else rows.removeClass("d-none");
+        $("#btnLeaveFocus").attr("aria-pressed", String(focus));
+        $("#btnLeaveFocus").toggleClass("active", focus);
+        syncLeavePanelHeight();
+    }
+
+    function celebrateLeaveSuccess() {
+        // Thông báo thành công đã được hiển thị bởi showSuccessNotify.
+    }
+
+    $(function () {
+        $(document).off("keydown.leaveQuickAdd").on("keydown.leaveQuickAdd", function (e) {
+            var tag = (e.target && e.target.tagName || "").toLowerCase();
+            var typing = tag === "input" || tag === "textarea" || $(e.target).is("[contenteditable='true']");
+            if (!typing && e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "n" || e.key === "N") && $("#btnLeaveCreate").length) {
+                e.preventDefault();
+                $("#btnLeaveCreate").trigger("click");
+            }
+            if (e.key === "Escape" && $("#btnLeaveFocus").attr("aria-pressed") === "true") toggleLeaveFocusMode(false);
+        });
+    });
+
+    function renderLeaveStatus(dataItem) {
+        var statuses = {
+            0: ["secondary", "Chưa gửi"],
+            1: ["warning", "Chờ duyệt"],
+            2: ["success", "Đã duyệt"],
+            3: ["danger", "Không duyệt"]
+        };
+        var item = statuses[dataItem.TrangThaiDuyetId] || ["light", "Chưa xác định"];
+        return "<button type='button' class='btn btn-sm badge badge-" + item[0] +
+            "' onclick='showLeaveNoteFromRow(this)' title='Xem ghi chú xét duyệt'>" + item[1] + "</button>";
+    }
+
+    function showLeaveNoteFromRow(button) {
+        var grid = $("#gridData").data("kendoGrid");
+        var item = grid && grid.dataItem($(button).closest("tr"));
+        if (item) showPopupXemGhiChuDuyet(item.GhiChuDuyet || "");
+    }
+</script>
+
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    <div class="d-inline-flex align-items-center">
+        @if (Model.IsXem)
+        {
+                <button type="button" class="btn btn-info btn-sm mr-1" onclick="xemThongTin('#=Id#')" title="Xem"><i class="fas fa-eye"></i></button>
+        }
+        @if (Model.IsCapNhat)
+        {
+                <text>
+                    # if(TrangThaiDuyetId === 0 || TrangThaiDuyetId === 3) { #
+                        <button type="button" class="btn btn-success btn-sm mr-1" onclick="suaThongTin('#=Id#')" title="Cập nhật"><i class="fas fa-pen"></i></button>
+                        <button type="button" class="btn btn-primary btn-sm mr-1" onclick="guiDuyet('#=Id#')" title="Gửi duyệt"><i class="fas fa-paper-plane"></i></button>
+                    # } #
+                </text>
+        }
+        @if (Model.IsXoa)
+        {
+                <text>
+                    # if(TrangThaiDuyetId === 0 || TrangThaiDuyetId === 3) { #
+                        <button type="button" class="btn btn-light btn-sm mr-1" onclick="xoaThongTin_btn('#=Id#')" title="Xóa"><i class="fas fa-trash-alt"></i></button>
+                    # } #
+                </text>
+        }
+    </div>
+</script>
+
+<script>
+    var isKeepSelected = false;
+    $(document).ready(function () {
+        $("#gridData tbody").on('click', '.k-checkbox', function () {
+            if ($(this).is(":checked")) {
+                isKeepSelected = true;
+            }
+            else {
+                $("#chkAll").prop("checked", false);
+                var itemSelectedIds = getListIdSelected();
+                if (itemSelectedIds.length == 0) {
+                    isKeepSelected = false;
+                }
+                else {
+                    isKeepSelected = true;
+                }
+            }
+        });
+
+        $("#chkAll").on('click', function () {
+            var grid = $("#gridData").data("kendoGrid");
+            if (!grid) return;
+            if ($("#chkAll").is(":checked")) {
+                grid.select(grid.tbody.children("tr[data-uid]"));
+            }
+            else {
+                grid._selectedIds = {};
+                grid.clearSelection();
+            }
+            onGridChange();
+        });
+    });
+
+    function gridData_onDataBound() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if ($("#chkAll").is(":checked")) {
+            grid.select(grid.tbody.children("tr[data-uid]"));
+        } else if (!isKeepSelected) {
+            grid.clearSelection();
+        }
+        toggleLeaveFocusMode(false);
+        onGridChange();
+        syncLeavePanelHeight();
+    }
+
+    function xemThongTin(id) {
+        var url = '@Url.Action("ShowViewPopup", "nghiphep")' + "?id=" + id;
+
+        showModal(url, "full");
+    }
+
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "nghiphep")';
+
+        showModal(url, "full");
+    }
+
+    function suaThongTin(id) {
+        var url = '@Url.Action("ShowUpdatePopup", "nghiphep")' + "?id=" + id;
+
+        showModal(url, "full");
+    }
+
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "nghiphep")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+    function xoaThongTin_btn(id) {
+        var itemSelectedIds = [id];
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "nghiphep")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            isKeepSelected = false;
+            $("#chkAll").prop("checked", false);
+            grid.clearSelection();
+            onGridChange();
+            if (grid.dataSource.page() === 1) grid.dataSource.read();
+            else grid.dataSource.page(1);
+        }
+        loadLeaveDashboard();
+    }
+
+    function refreshLeavePage() {
+        refreshGrid();
+    }
+
+    function TrangThaiDuyetFilter_onChange() {
+        var trangThai = getKendoValue("#FilterTrangThaiDuyetId", "kendoDropDownList");
+        $("#btnXetDuyet").toggleClass("d-none", String(trangThai) !== "@((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.ChoDuyet)");
+        setActiveLeaveStatus(trangThai === "" || trangThai === null ? null : parseInt(trangThai));
+        refreshGrid();
+    }
+
+    function guiDuyet(id) {
+        var guiDuyetThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("GuiDuyet", "nghiphep")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    Id: id
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Gửi duyệt đơn thành công");
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo("Bạn có muốn gửi duyệt thông tin này không?", titleConfirm, guiDuyetThongTin);
+    }
+
+    function showPopupGhiChuDuyet() {
+        if (String($("#FilterTrangThaiDuyetId").data("kendoDropDownList").value()) !== "@((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.ChoDuyet)") {
+            showErrorNotify("Vui lòng lọc các đơn chờ duyệt trước khi xét duyệt.");
+            return;
+        }
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        showLoading(true);
+        var window = $("#PopupGhiChuDuyet").data("kendoWindow");
+        window.setOptions({
+            width: "50%",
+            height: "50%"
+        });
+        window.center();
+        window.open();
+        showLoading(false);
+    }
+
+    function showPopupXemGhiChuDuyet(ghiChu)
+    {
+        showLoading(true);
+        $("#txtChiTietGhiChuDuyet").val(ghiChu);
+        var window = $("#PopupXemGhiChuDuyet").data("kendoWindow");
+        window.setOptions({
+            width: "50%",
+            height: "50%"
+        });
+        window.center();
+        window.open();
+        showLoading(false);
+    }
+
+    function closePopupGhiChuDuyet()
+    {
+        var window = $("#PopupGhiChuDuyet").data("kendoWindow");
+        window.close();
+        $("#txtGhiChuDuyet").val("");
+    }
+
+    function closePopupXemGhiChuDuyet() {
+        var window = $("#PopupXemGhiChuDuyet").data("kendoWindow");
+        window.close();
+        $("#txtChiTietGhiChuDuyet").val("");
+    }
+
+    function duyetThongTin(trangThaiId)
+    {
+        if (String($("#FilterTrangThaiDuyetId").data("kendoDropDownList").value()) !== "@((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.ChoDuyet)") {
+            showErrorNotify("Vui lòng lọc các đơn chờ duyệt trước khi xét duyệt.");
+            return;
+        }
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0 && !$("#chkAll").is(":checked")) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        var DuyetThongTin = function () {
+            if (!$("#chkAll").is(":checked"))
+            {
+                showLoading(true);
+                $.ajax({
+                    url: '@Url.Action("UpdateTrangThaiDuyetForList", "NghiPhep")',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: {
+                        Ids: itemSelectedIds,
+                        TrangThaiDuyetId: trangThaiId,
+                        GhiChuDuyet: $("#txtGhiChuDuyet").val()
+                    },
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Xét duyệt thành công");
+                            if (trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet)) celebrateLeaveSuccess();
+                            closePopupGhiChuDuyet();
+                            refreshGrid();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoading(false);
+                    }
+                });
+            }
+            else
+            {
+                showLoading(true);
+                var filter = gridDataFilter();
+                $.ajax({
+                    url: '@Url.Action("UpdateTrangThaiDuyetForAll", "NghiPhep")',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: {
+                        TrangThaiDuyetUpdateId: trangThaiId,
+                        GhiChuDuyet: $("#txtGhiChuDuyet").val(),
+
+                        LoaiPhepId: filter.LoaiPhepId,
+                        TrangThaiDuyetId: filter.TrangThaiDuyetId,
+                        TuNgay: filter.TuNgay,
+                        DenNgay: filter.DenNgay,
+                        textSearch: filter.TextSearch
+                    },
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Xét duyệt thành công");
+                            if (trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet)) celebrateLeaveSuccess();
+                            closePopupGhiChuDuyet();
+                            refreshGrid();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoading(false);
+                    }
+                });
+            }
+        }
+        return xoFunc.confirmDialogYesNo((trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet) ? "Duyệt thông tin đã chọn" : "Không duyệt thông tin đã chọn?"), titleConfirm, DuyetThongTin);
+    }
+
+    function duyetThongTinNew(id, trangThaiId) {
+        var DuyetThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("UpdateTrangThaiDuyetForList", "NghiPhep")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    Ids: [id],
+                    TrangThaiDuyetId: trangThaiId,
+                },
+                success: function (data) {
+                    closePopUp();
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Xét duyệt thành công");
+                        if (trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet)) celebrateLeaveSuccess();
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    closePopUp();
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo((trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet) ? "Duyệt thông tin đã chọn" : "Không duyệt thông tin đã chọn?"), titleConfirm, DuyetThongTin);
+    }
+</script>
+
+<section class="content">
+    <div class="d-flex align-items-center justify-content-between flex-wrap mb-2">
+        <h1 class="header-title mb-2"><i class="fas fa-calendar-check mr-2"></i> Nghỉ phép</h1>
+        <span class="text-muted small mb-2"><i class="far fa-calendar-alt mr-1"></i><span id="leavePeriodText">@DauNam.ToString("dd/MM/yyyy") - @HomNay.ToString("dd/MM/yyyy")</span></span>
+    </div>
+
+    @if (Model.IsXem)
+    {
+        <div id="leaveDashboard" class="row mb-2">
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-primary text-left w-100 h-100 mb-0 active" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="all" aria-pressed="true" onclick="applyLeaveStatus(null)">
+                    <span class="bg-primary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-layer-group fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-primary text-truncate mb-0" style="font-size:13px;line-height:1.3">Tổng đơn</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Trong kỳ đang xem</small>
+                    </span>
+                    <strong id="leaveTotalCount" class="font-weight-bold text-primary flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-secondary text-left w-100 h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="0" aria-pressed="false" onclick="applyLeaveStatus(0)">
+                    <span class="bg-secondary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-file-alt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-secondary text-truncate mb-0" style="font-size:13px;line-height:1.3">Chưa gửi</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Đơn đang soạn</small>
+                    </span>
+                    <strong id="leaveDraftCount" class="font-weight-bold text-secondary flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-warning text-left w-100 h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="1" aria-pressed="false" onclick="applyLeaveStatus(1)">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-clock fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-warning text-truncate mb-0" style="font-size:13px;line-height:1.3">Chờ duyệt</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Cần xử lý</small>
+                    </span>
+                    <strong id="leavePendingCount" class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-success text-left w-100 h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="2" aria-pressed="false" onclick="applyLeaveStatus(2)">
+                    <span class="bg-success text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-check-circle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-success text-truncate mb-0" style="font-size:13px;line-height:1.3">Đã duyệt</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Đã hoàn tất</small>
+                    </span>
+                    <strong id="leaveApprovedCount" class="font-weight-bold text-success flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-danger text-left w-100 h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="3" aria-pressed="false" onclick="applyLeaveStatus(3)">
+                    <span class="bg-danger text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-times-circle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-danger text-truncate mb-0" style="font-size:13px;line-height:1.3">Không duyệt</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Đã từ chối</small>
+                    </span>
+                    <strong id="leaveRejectedCount" class="font-weight-bold text-danger flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 mb-2">
+                <button type="button" class="alert alert-info text-left w-100 h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-status="today" aria-pressed="false" onclick="applyTodayLeave()">
+                    <span class="bg-info text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-user-clock fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-info text-truncate mb-0" style="font-size:13px;line-height:1.3">Nghỉ hôm nay</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Đơn đã duyệt</small>
+                    </span>
+                    <strong id="leaveTodayCount" class="font-weight-bold text-info flex-shrink-0" style="font-size:18px;line-height:1">—</strong>
+                </button>
+            </div>
+        </div>
+        <div id="divFilter" class="d-none" aria-hidden="true"></div>   @* 03/12: khung «Lọc danh sách» chuyển thành hàng lọc nhanh trong thẻ danh sách (như QuanLyTamUng); giữ id cho mã cũ *@
+
+        <div id="leaveGridCard" class="card mb-3 overflow-hidden" data-panel>
+            <div class="card-header bg-transparent py-2">
+                <div class="d-flex align-items-center justify-content-between flex-wrap">
+                    <div class="mb-2"><h2 class="h6 text-primary font-weight-bold mb-1"><i class="fas fa-list mr-2"></i> Danh sách đơn nghỉ phép</h2><small class="text-muted">Đã chọn <span id="leaveSelectedCount">0</span> đơn</small></div>
+                    <div class="d-flex flex-wrap align-items-center">
+                    @if (Model.IsThem)
+                        {
+                            <button type="button" id="btnLeaveCreate" class="btn btn-primary btn-sm mr-2 mb-2" onclick="themThongTin()"><i class="fas fa-plus mr-1"></i> Tạo đơn</button>
+                        }
+                        @if (Model.IsXoa)
+                        {
+                            <button type="button" id="btnXoaThongTin" class="btn btn-danger btn-sm mr-2 mb-2 d-none" onclick="xoaThongTin()"><i class="fas fa-trash-alt mr-1"></i> Xóa</button>
+                        }
+                        <button type="button" class="btn btn-outline-success btn-sm mr-2 mb-2" onclick="exportWord()"><i class="fas fa-file-word mr-1"></i> Xuất đơn</button>
+                        @if (Model.IsDuyet)
+                        {
+                            <button type="button" id="btnXetDuyet" class="btn btn-warning btn-sm mr-2 mb-2 d-none" onclick="showPopupGhiChuDuyet()"><i class="fas fa-check-double mr-1"></i> Xét duyệt</button>
+                        }
+                    <button type="button" id="btnLeaveFocus" class="btn btn-light btn-sm mr-2 mb-2" aria-pressed="false" onclick="toggleLeaveFocusMode()" title="Tập trung vào đơn đã chọn"><i class="fas fa-bullseye"></i></button>
+                    <button type="button" class="btn btn-light btn-sm mb-2" onclick="refreshLeavePage()" title="Làm mới"><i class="fas fa-sync-alt"></i></button>
+                </div>
+            </div>
+            @* 03/12/2026: LỌC NHANH luôn hiện (như QuanLyTamUng): loại phép · trạng thái · từ–đến · thời gian 1 chạm · đặt lại · phép tồn *@
+            <div class="d-flex flex-wrap align-items-center px-3 pb-2" style="gap:8px 10px" id="leaveQuick" role="group" aria-label="Lọc nhanh">
+                <div style="flex:0 1 200px;min-width:160px" title="Loại nghỉ phép">@(Html.Kendo().DropDownList().Name("FilterLoaiPhepId")
+                                                            .DataTextField("Text")
+                                                            .DataValueField("Value")
+                                                            .Height(314)
+                                                            .OptionLabel("Tất cả loại phép")
+                                                            .Filter(FilterType.Contains)
+                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "LoaiPhep"); })))
+                                                            .Events(e => e.Change("leaveFilterChanged"))
+                                                            .HtmlAttributes(new { @class = "w-100" }))</div>
+                <div style="flex:0 1 180px;min-width:150px" title="Trạng thái đơn">@(Html.Kendo().DropDownList().Name("FilterTrangThaiDuyetId")
+                                                            .DataTextField("Text")
+                                                            .DataValueField("Value")
+                                                            .Height(314)
+                                                            .OptionLabel("Tất cả trạng thái")
+                                                            .Filter(FilterType.Contains)
+                                                            .BindTo(SYS_CONFIG.NGHIPHEP_TRANGTHAIDUYET)
+                                                            .Events(e => e.Change("TrangThaiDuyetFilter_onChange"))
+                                                            .HtmlAttributes(new { @class = "w-100" }))</div>
+                <div style="width:140px" title="Từ ngày">@(Html.Kendo().DatePicker().Name("FilterTuNgay").Format("dd/MM/yyyy").Value(DauNam).Events(e => e.Change("leaveFilterChanged")).HtmlAttributes(new { @class = "w-100", @placeholder = "Từ ngày" }))</div>
+                <span class="text-muted" aria-hidden="true">→</span>
+                <div style="width:140px" title="Đến ngày">@(Html.Kendo().DatePicker().Name("FilterDenNgay").Format("dd/MM/yyyy").Value(HomNay).Events(e => e.Change("leaveFilterChanged")).HtmlAttributes(new { @class = "w-100", @placeholder = "Đến ngày" }))</div>
+                <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Thời gian" id="leaveKy">
+                    <button type="button" class="btn btn-light border" data-leave-ky="month" onclick="leaveKy('month')">Tháng này</button>
+                    <button type="button" class="btn btn-light border" data-leave-ky="lastmonth" onclick="leaveKy('lastmonth')">Tháng trước</button>
+                    <button type="button" class="btn btn-light border" data-leave-ky="quarter" onclick="leaveKy('quarter')">Quý này</button>
+                    <button type="button" class="btn btn-light border" data-leave-ky="year" onclick="leaveKy('year')">Năm nay</button>
+                </div>
+                <div class="input-group input-group-sm" style="width:auto"><input id="TextSearch" type="text" class="form-control" autocomplete="off" placeholder="Nhân viên, lý do..." onkeydown="if(event.key === 'Enter'){event.preventDefault();refreshGrid();}" /><div class="input-group-append"><button type="button" class="btn btn-primary" onclick="refreshGrid()" title="Tìm kiếm"><i class="fas fa-search"></i></button></div></div>
+                <div class="d-flex align-items-center ml-auto" style="gap:8px">
+                    <button type="button" class="btn btn-light btn-sm border" onclick="resetFilter()" title="Đặt lại bộ lọc"><i class="fas fa-undo mr-1"></i> Đặt lại</button>
+                    <a href="/ThongTinNhanSu/PhepTonLuyKe" class="btn btn-light btn-sm border" title="Số dư phép tồn luỹ kế theo năm"><i class="fas fa-umbrella-beach mr-1"></i> Phép tồn luỹ kế</a>
+                </div>
+            </div>
+            <ul id="leaveStatusTabs" class="nav nav-tabs flex-nowrap overflow-auto" aria-label="Trạng thái đơn nghỉ phép">
+                <li class="nav-item"><button type="button" class="nav-link active" data-status="all" aria-pressed="true" onclick="applyLeaveStatus(null)">Tất cả <span id="tabAllCount" class="badge badge-secondary ml-1">—</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-status="0" aria-pressed="false" onclick="applyLeaveStatus(0)">Chưa gửi <span id="tabDraftCount" class="badge badge-secondary ml-1">—</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-status="1" aria-pressed="false" onclick="applyLeaveStatus(1)">Chờ duyệt <span id="tabPendingCount" class="badge badge-warning ml-1">—</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-status="2" aria-pressed="false" onclick="applyLeaveStatus(2)">Đã duyệt <span id="tabApprovedCount" class="badge badge-success ml-1">—</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-status="3" aria-pressed="false" onclick="applyLeaveStatus(3)">Không duyệt <span id="tabRejectedCount" class="badge badge-danger ml-1">—</span></button></li>
+            </ul>
+            <div id="leaveProgress" class="d-none text-primary small py-1" role="status"><i class="fas fa-spinner fa-spin mr-1"></i> Đang tải dữ liệu...</div>
+        </div>
+        <div class="card-body p-0 overflow-hidden">
+            @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.NGHIPHEP.Dtos.MODELNghiPhepGetListPaging>()
+                        .Name("gridData")
+                        .AutoBind(false)
+                        .Columns(columns =>
+                        {
+                            columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Thao tác").HtmlAttributes(new { @class = "text-center" }).Hidden(SoLuongNut <= 0).Width(SoLuongNut * 42 + 22);
+                            columns.Select().ClientHeaderTemplate("<input id='chkAll' class='k-checkbox' type='checkbox' title='Chọn tất cả kết quả lọc để xét duyệt' aria-label='Chọn tất cả kết quả lọc để xét duyệt'/>").HtmlAttributes(new { @class = "text-center" }).Width(46);
+                            columns.Bound(p => p.NguoiLamDon).Title("Nhân viên").ClientTemplate("<span class='font-weight-bold' title='#: NguoiLamDon #'>#: NguoiLamDon #</span>").Width(194);
+                            columns.Bound(p => p.LoaiPhep).Title("Loại nghỉ").ClientTemplate("<span class='text-body' title='#: LoaiPhep #'>#: LoaiPhep #</span>").Width(150);
+                            columns.Bound(p => p.ThoiGian).Title("Thời gian nghỉ").ClientTemplate("<span class='text-nowrap'>#: ThoiGian #</span>").HtmlAttributes(new { @class = "text-center" }).Width(186);
+                            columns.Bound(p => p.LyDo).Title("Lý do").ClientTemplate("<span class='text-body' title='#: LyDo #'>#: LyDo #</span>").Width(270);
+                            columns.Bound(c => c.TrangThaiDuyetId).Title("Trạng thái").HtmlAttributes(new { @class = "text-center" }).ClientTemplate("#= renderLeaveStatus(data) #").Width(150);
+                        })
+                        .Sortable()
+
+                        .Resizable(x => x.Columns(true))
+
+                        .EnableCustomBinding(true)
+                        .PersistSelection()
+                        .Scrollable()
+                        .DataSource(dataSource => dataSource.Ajax()
+                        .Model(model => model.Id(p => p.Id))
+                        .Read(read => read.Action("GetList", "NghiPhep").Data("gridDataFilter"))
+                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                        .Events(e => e.Error("onGridError").RequestStart("onGridRequestStart").RequestEnd("onGridRequestEnd")))
+                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").DataBound("gridData_onDataBound").Change("onGridChange"))
+                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                        .NoRecords(n => n.Template("Không có đơn nghỉ phép phù hợp")))
+        </div>
+    </div>
+        }
+</section>
+
+
+
+
+@(
+    Html.Kendo().Window()
+    .Name("PopupGhiChuDuyet")
+    .AutoFocus(true)
+    .Modal(true)
+    .Title("Xét duyệt đơn nghỉ phép")
+    .Visible(false)
+    .Actions(actions => actions.Close())
+    .Content(
+        @<text>
+    <div class="w-100 h-100 overflow-hidden">
+        <div class="d-flex flex-column h-100">
+            <div class="flex-grow-1 overflow-auto">
+                @(Html.Kendo().TextArea().Name("txtGhiChuDuyet").HtmlAttributes(new { @class = "w-100 h-100" }))
+            </div>
+            <div class="d-flex flex-wrap justify-content-end mt-2">
+                @if (Model.IsDuyet)
+                {
+                    <button type="button" class="btn btn-success mr-1" onclick="duyetThongTin(@((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.DaDuyet))"><i class="fas fa-check-square"></i> Duyệt</button>
+                    <button type="button" class="btn btn-danger mr-auto" onclick="duyetThongTin(@((int)MODELS.COMMON.TrangThaiDuyetNghiPhep.KhongDuyet))"><i class="fas fa-ban"></i> Không duyệt</button>
+                }
+                <button type="button" class="btn btn-light mr-auto" onclick="closePopupGhiChuDuyet();"><i class="fas fa-times-square" aria-hidden="true"></i>&nbsp; Hủy</button>
+            </div>
+        </div>
+
+    </div>
+</text>)
+)
+
+@(
+    Html.Kendo().Window()
+    .Name("PopupXemGhiChuDuyet")
+    .AutoFocus(true)
+    .Modal(true)
+    .Title("Ghi chú xét duyệt")
+    .Visible(false)
+    .Actions(actions => actions.Close())
+    .Content(
+        @<text>
+    <div class="w-100 h-100 overflow-hidden">
+        <div class="d-flex flex-column h-100">
+            <div class="flex-grow-1 overflow-auto">
+                @(Html.Kendo().TextArea().Name("txtChiTietGhiChuDuyet")
+                                .HtmlAttributes(new { @class = "w-100 h-100" })
+                                .Readonly())
+            </div>
+            <div class="d-flex flex-wrap justify-content-end mt-2">
+                <button type="button" class="btn btn-light mr-auto" onclick="closePopupXemGhiChuDuyet();"><i class="fas fa-times-square" aria-hidden="true"></i>&nbsp; Hủy</button>
+            </div>
+        </div>
+    </div>
+</text>)
+)
+
+<style>
+    /* 03/12/2026: tiêu đề thẻ gọn + đậm như các Dashboard khác (15px đậm, màu tiêu đề theo theme, icon nhỏ không nền) */
+    html body #leaveGridCard h2.h6 { font-size: 15px !important; font-weight: 700 !important; line-height: 1.3 !important; letter-spacing: 0 !important; color: var(--text-title-color, #1f2937) !important; }
+    html body #leaveGridCard h2.h6 > i { font-size: 14px !important; color: var(--primary-color) !important; background: none !important; }
+    html body #leaveGridCard h2.h6 + small { font-size: 13px; }
+    /* Thẻ số liệu phía trên đã lọc theo trạng thái nên bỏ hàng tab lặp lại */
+    html body #leaveStatusTabs#leaveStatusTabs#leaveStatusTabs { display: none !important; }
+    #leaveDashboard + #accordion > .card, #leaveGridCard { border-radius: 14px; }
+    /* 06/12 («xấu», điện thoại): hàng lọc lưới 2 cột đều — loại | trạng thái, từ ngày | đến ngày (bỏ mũi tên lẻ), 4 nút kỳ một hàng, tìm đủ hàng, Đặt lại | Phép tồn; thanh nút chia đều 3 cột, nút biểu tượng 45px; mọi ô cao 45px */
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px !important; padding: 0 0 4px !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > * { width: auto !important; min-width: 0 !important; max-width: none !important; flex: none !important; margin: 0 !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > span[aria-hidden] { display: none !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > :is(#leaveKy, .input-group, .ml-auto) { grid-column: 1 / -1; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick .k-widget, html body #idpagebodywrapper #leaveGridCard #leaveQuick .k-dropdown-wrap, html body #idpagebodywrapper #leaveGridCard #leaveQuick .k-picker-wrap { height: 45px !important; min-height: 45px !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick .k-dropdown-wrap .k-input, html body #idpagebodywrapper #leaveGridCard #leaveQuick .k-picker-wrap .k-input { height: 43px !important; line-height: 43px !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+        html body #idpagebodywrapper #leaveGridCard > .card-header > .d-flex > .mb-2 { width: 100%; }
+        html body #idpagebodywrapper #leaveGridCard #leaveKy { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        html body #idpagebodywrapper #leaveGridCard #leaveKy > .btn { width: 100% !important; min-width: 0 !important; height: 42px; margin: 0 !important; padding: 0 4px !important; border-radius: var(--sb-bo-o, 8px) !important; font-size: 13px !important; white-space: nowrap; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > .input-group :is(.form-control, .btn) { height: 45px !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > .ml-auto { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px !important; }
+        html body #idpagebodywrapper #leaveGridCard #leaveQuick > .ml-auto > .btn { width: 100% !important; min-width: 0 !important; height: 44px; margin: 0 !important; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+        html body #idpagebodywrapper #leaveGridCard > .card-header > .d-flex > .d-flex.flex-wrap.align-items-center { display: grid !important; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; }
+        html body #idpagebodywrapper #leaveGridCard > .card-header > .d-flex > .d-flex.flex-wrap.align-items-center > .btn { grid-column: span 2; width: 100% !important; min-width: 0 !important; height: 44px; margin: 0 !important; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+        html body #idpagebodywrapper #leaveGridCard > .card-header > .d-flex > .d-flex.flex-wrap.align-items-center > .btn.d-none { display: none !important; }
+        html body #idpagebodywrapper #leaveGridCard > .card-header > .d-flex > .d-flex.flex-wrap.align-items-center > :is(#btnLeaveFocus, .btn[onclick^="refreshLeavePage"]) { grid-column: span 1; }
+    }
+</style>
+<script>
+    $(function () { sbTheLuoi("#gridData", function (x, $row) {
+        var E = kendo.htmlEncode, t = Number(x.TrangThaiDuyetId), st = { 0: ["", "Chưa gửi"], 1: ["warn", "Chờ duyệt"], 2: ["ok", "Đã duyệt"], 3: ["bad", "Không duyệt"] }[t] || ["", ""];
+        return "<div class='sbt-top'><span class='sbt-ava' aria-hidden='true'>" + E(sbChuCai(x.NguoiLamDon)) + "</span><div><b>" + E(x.NguoiLamDon || "") + "</b><small>" + E(x.LoaiPhep || "") + "</small></div><span class='sbt-st' data-t='" + st[0] + "'>" + st[1] + "</span></div>" +
+            "<div class='sbt-dl'><div><i class='far fa-calendar-alt' aria-hidden='true'></i><span>" + E(x.ThoiGian || "") + "</span></div>" + (x.LyDo ? "<div><i class='far fa-comment-dots' aria-hidden='true'></i><span>" + E(x.LyDo) + "</span></div>" : "") + "</div>" +
+            "<div class='sbt-act'>" + sbNutDong($row) + "</div>";
+    }); });
+</script>

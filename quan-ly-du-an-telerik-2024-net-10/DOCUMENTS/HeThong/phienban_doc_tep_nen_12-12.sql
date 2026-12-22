@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: đọc tệp nén an toàn trong trình xem tệp chung (chỉ FE). Ghi chú DOCUMENTS/ClaudeMemory/doc-tep-nen-antoan-1212.md
+-- Chủ dự án «Ghi DEV + PROD» 12/12.
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Tệp & hồ sơ',
+  @NoiDung=N'**Đọc tệp nén (.zip, .rar, .7z, .tar, .gz)**: bấm tệp nén ở bất cứ đâu có tệp đính kèm (📎 công việc, hồ sơ, phiếu tạm ứng, Hồ sơ chung › Tất cả tệp…) để xem cây thư mục, tìm tệp không cần gõ dấu, xem ngay ảnh / PDF / Word / Excel / PowerPoint bên trong, tải riêng từng tệp hoặc cả gói, mở tiếp tệp nén lồng bên trong (tối đa 3 cấp). An toàn: giải nén ngay trên máy người xem, không ghi ra máy chủ; tự chặn tệp nén «bom» (giải ra quá lớn hoặc tỉ lệ nén bất thường), đường dẫn lạ («../») được đưa về trong gói và đánh dấu ⚠; tệp nén có mật khẩu thì nhập mật khẩu ngay trên máy (không gửi đi). Trên điện thoại ô tìm gọn, chạm tệp để xem toàn khung — [/HoSoDuAn/HoSoChung](/HoSoDuAn/HoSoChung)',
+  @Nguoi='claude:doc-tep-nen';

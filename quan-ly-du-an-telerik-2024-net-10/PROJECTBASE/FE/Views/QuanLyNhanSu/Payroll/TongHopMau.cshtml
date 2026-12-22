@@ -1,0 +1,188 @@
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Tổng hợp lương theo mẫu";
+    var now = DateTime.Today;
+    var defMonth = now.Day < 15 ? now.AddMonths(-1) : now;
+}
+@* TỔNG HỢP THEO MẪU LƯƠNG CÔNG TY (01/12/2026)
+   Tab 1 — Bảng lương gộp: đúng các cột sheet "MERGE LUONG T01" (LCB, LCB/ngày, /giờ, công, LCB thực lãnh = lương theo công − BH như NS 3341,
+   phụ cấp, thưởng, làm thêm, tạm ứng chi theo dự án, tổng cộng, BHXH 8% / BHYT 1,5% / BHTN 1%, TNCN, tổng giảm trừ, thực lãnh, số TK, người nhận).
+   Tab 2 — Chi phí nhân sự theo phòng (sheet "tong NS theo phong"): chi lương & PC & TUDA, chi CTV, tổng chi, % chi phí, % thưởng (gợi ý theo
+   điểm tích luỹ, nhập tay được như mẫu), % chênh lệch. Dữ liệu: /Luong/TncnApi/bl-tonghop | bl-chiphi (chỉ đọc). *@
+<link rel="stylesheet" href="~/css/payroll-ui.css" />
+<style>
+    .thm-tabs { display: flex; flex-wrap: wrap; gap: 8px 13px; margin: 0 0 var(--sb-cach-duoi, 26px); }
+    .thm-tabs button { height: 41px; padding: 0 14px; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); font-family: var(--bs-font-second, inherit); font-size: var(--sb-ctl-fs, 13px); display: inline-flex; align-items: center; gap: 6px; }
+    .thm-tabs button[aria-selected="true"] { border-color: var(--primary-color); background: var(--primary-color-soft-2, #eaf0ff); color: var(--primary-color-ink, #334c98); font-weight: 600; }
+    .thm-pane[hidden] { display: none !important; }
+    .thm-thanh { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; margin: 0 0 var(--sb-cach-duoi, 26px); }
+    .thm-thanh .sp { flex: 1 1 auto; }
+    .thm-cuon { max-height: calc(100vh - 330px); min-height: 240px; overflow: auto; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); }
+    .thm-bang { border-collapse: collapse; font-size: var(--sb-bang-chu, 13px); min-width: 100%; }
+    .thm-bang th { position: sticky; top: 0; z-index: 1; background: var(--bg-color-grid, #f3f6fe); padding: 8px; border: 1px solid var(--border-color, #e3e6ee); text-align: center; white-space: normal; min-width: 92px; line-height: 1.3; }
+    .thm-bang td { padding: 6px 8px; border: 1px solid var(--border-color-grid, #edeff5); white-space: nowrap; }
+    .thm-bang .so { text-align: right; font-variant-numeric: tabular-nums; }
+    .thm-bang tr.nhom td { background: var(--primary-color-soft, #f7f9ff); font-weight: 700; }
+    .thm-bang tfoot td { font-weight: 700; background: var(--bg-color-grid, #f3f6fe); }
+    .thm-bang td.cot-ten { position: sticky; left: 0; background: var(--color-white, #fff); z-index: 0; }
+    .thm-bang input.thm-pt { width: 80px; text-align: right; }
+    .thm-am { color: var(--color-danger-text, #b42318); } .thm-duong { color: var(--color-success-text, #1e7b45); }
+</style>
+
+<div class="pl-ui" id="thmRoot">
+    @{ ViewData["PayrollTab"] = "tonghopmau"; }
+    @Html.Partial("~/Views/QuanLyNhanSu/Payroll/_PayrollTabs.cshtml")
+
+    <div class="pl-topbar">
+        <div class="pl-topbar__title">
+            <span class="pl-topbar__ic"><i class="fas fa-table-columns"></i></span>
+            <div>
+                <div class="pl-topbar__t">Tổng hợp lương theo mẫu công ty</div>
+                <div class="pl-topbar__s">Kỳ lương tháng <span id="thmKy">@defMonth.ToString("MM/yyyy")</span> · bảng lương gộp (MERGE LUONG) · chi phí nhân sự theo phòng</div>
+            </div>
+        </div>
+        <div class="pl-topbar__actions">
+            @(Html.Kendo().DatePicker().Name("thmThangNam").Start(CalendarView.Year).Depth(CalendarView.Year).Format("MM/yyyy")
+                .Value(new DateTime(defMonth.Year, defMonth.Month, 1)).Events(e => e.Change("thmDoiKy")).HtmlAttributes(new { style = "width:150px;" }))
+        </div>
+    </div>
+
+    <div class="thm-tabs" role="tablist">
+        <button type="button" role="tab" data-thm-tab="gop" aria-selected="true"><i class="fas fa-table"></i> Bảng lương gộp</button>
+        <button type="button" role="tab" data-thm-tab="cp" aria-selected="false"><i class="fas fa-chart-pie"></i> Chi phí nhân sự theo phòng</button>
+    </div>
+
+    <section class="thm-pane" data-thm-pane="gop">
+        <div class="thm-thanh">
+            <label class="mb-0" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="thmAn0" checked> Ẩn người không có lương kỳ này</label>
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="thmTai"><i class="fas fa-sync-alt"></i> Tải lại</button>
+            <button type="button" class="pl-btn" id="thmXuat"><i class="fas fa-file-excel"></i> Excel</button>
+        </div>
+        <div class="thm-cuon"><table class="thm-bang" id="thmGop"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+        <p class="small text-muted mt-3 mb-0">LCB thực lãnh = lương theo ngày công − BH người lao động (như sheet NS 3341). Làm thêm lấy từ tab Thêm giờ (gồm phần tăng thêm); hệ thống chưa tách riêng ngày lễ. «Tạm ứng chi theo dự án» là khoản phụ cấp khác chi theo dự án (thường chuyển khoản riêng — xem Chi lương › Xuất danh sách chuyển khoản).</p>
+    </section>
+
+    <section class="thm-pane" data-thm-pane="cp" hidden>
+        <div class="thm-thanh">
+            <select id="thmCpKy" class="form-control" style="max-width:240px" aria-label="Phạm vi"><option value="thang">Tháng đang chọn</option><option value="quy">Quý chứa tháng đang chọn</option><option value="nam">Cả năm đến tháng đang chọn</option></select>
+            <label class="mb-0" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="thmCpNguoi"> Hiện từng người</label>
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="thmCpGoiY" title="Điền % thưởng theo tỷ lệ điểm tích luỹ của phòng"><i class="fas fa-magic"></i> % thưởng theo điểm tích luỹ</button>
+            <button type="button" class="pl-btn" id="thmCpTai"><i class="fas fa-sync-alt"></i> Tải lại</button>
+            <button type="button" class="pl-btn" id="thmCpXuat"><i class="fas fa-file-excel"></i> Excel</button>
+        </div>
+        <div class="thm-cuon"><table class="thm-bang" id="thmCp"><thead><tr><th>STT</th><th>Phòng ban / Họ và tên</th><th>Chi lương &amp; PC &amp; TUDA</th><th>Chi CTV</th><th>Tổng chi</th><th>% Chi phí</th><th>% Chi thưởng</th><th>% Chênh lệch</th><th>Điểm tích luỹ</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+        <p class="small text-muted mt-3 mb-0">% chi phí = tổng chi của phòng / tổng chi toàn công ty. % chi thưởng nhập như mẫu (hoặc bấm gợi ý theo điểm tích luỹ khi đã chấm điểm tháng); % chênh lệch = % thưởng − % chi phí. Người chưa gán phòng ban nằm ở nhóm «(Chưa gán phòng)».</p>
+    </section>
+</div>
+
+<script>
+(function () {
+    "use strict";
+    var E = function (s) { return $("<div>").text(s == null ? "" : String(s)).html(); };
+    var so = function (v) { return kendo.toString(Math.round(Number(v) || 0), "n0"); };
+    var pt = function (v) { return (Math.round((Number(v) || 0) * 1000) / 10).toLocaleString("vi-VN") + "%"; };
+    function ky() { var dp = $("#thmThangNam").data("kendoDatePicker"), d = dp && dp.value() ? dp.value() : new Date(); return { Nam: d.getFullYear(), Thang: d.getMonth() + 1, nhan: kendo.toString(d, "MM/yyyy") }; }
+    function goi(t, p) {
+        return $.ajax({ url: "/Luong/TncnApi/" + t, type: "POST", contentType: "application/json", dataType: "json", data: JSON.stringify(p || {}) })
+            .then(function (r) { if (!r || !r.IsSuccess) return $.Deferred().reject((r && r.Message) || "Không thực hiện được.").promise(); return r.Data; }, function () { return "Lỗi kết nối máy chủ."; });
+    }
+    $("#thmRoot").on("click", "[data-thm-tab]", function () {
+        var t = this.getAttribute("data-thm-tab");
+        $("#thmRoot [data-thm-tab]").attr("aria-selected", "false").filter(this).attr("aria-selected", "true");
+        $("#thmRoot [data-thm-pane]").prop("hidden", true).filter("[data-thm-pane='" + t + "']").prop("hidden", false);
+        if (t === "cp" && !cpDs) taiCp();
+    });
+    window.thmDoiKy = function () { $("#thmKy").text(ky().nhan); cpDs = null; taiGop(); if (!$("[data-thm-pane='cp']").prop("hidden")) taiCp(); };
+
+    // ---------- Tab 1: bảng lương gộp (cột như sheet MERGE LUONG T01) ----------
+    var COT = [
+        ["LuongCoBan", "Lương cơ bản"], ["LcbNgay", "LCB/Ngày"], ["LcbGio", "LCB/Giờ"], ["SoCong", "Số ngày công", 1], ["LcbThucLanh", "Lương cơ bản thực lãnh"],
+        ["PcAnTrua", "Phụ cấp ăn trưa"], ["PcDienThoai", "Phụ cấp điện thoại"], ["PcCtp", "Phụ cấp CTP"], ["PcVpp", "Phụ cấp VPP"], ["PcXangXe", "Phụ cấp xăng xe"], ["ChuyenCan", "Chuyên cần"],
+        ["ThuongHieuSuat", "Thưởng hiệu suất"], ["ThuongKhac", "Thưởng khác / tháng 13"],
+        ["GioOtThuong", "Số giờ làm thêm ngày thường", 1], ["TienOtThuong", "Tiền làm thêm ngày thường"], ["GioOtCuoiTuan", "Số giờ làm thêm cuối tuần", 1], ["TienOtCuoiTuan", "Tiền làm thêm cuối tuần"],
+        ["TamUngDuAn", "Tạm ứng chi theo dự án"], ["TongCong", "Tổng các khoản cộng lương"],
+        ["Bhxh", "BHXH (trích 8%)"], ["Bhyt", "BHYT (trích 1,5%)"], ["Bhtn", "BHTN (trích 1%)"], ["ThueTncn", "Thuế TNCN"], ["TamUng", "Tạm ứng"], ["KhauTruKhac", "Khấu trừ khác"], ["TongGiamTru", "Tổng các khoản giảm trừ lương"],
+        ["ThucLanh", "TỔNG THU NHẬP THỰC LÃNH"]
+    ];
+    var gopDs = null;
+    function taiGop() {
+        var k = ky();
+        $("#thmGop thead").html("<tr><th>STT</th><th>Họ và tên</th><th>Mã số</th><th>Phòng ban</th><th>Chức vụ</th>" + COT.map(function (c) { return "<th>" + E(c[1]) + "</th>"; }).join("") + "<th>Số tài khoản</th><th>Người nhận</th><th>Ngân hàng</th></tr>");
+        $("#thmGop tbody").html("<tr><td colspan='40' class='text-muted p-4'><i class='fas fa-spinner fa-spin mr-1'></i>Đang tải…</td></tr>"); $("#thmGop tfoot").empty();
+        goi("bl-tonghop", { Nam: k.Nam, Thang: k.Thang }).then(function (d) { gopDs = d.Dong || []; veGop(); }, function (m) { $("#thmGop tbody").html("<tr><td colspan='40' class='text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    function veGop() {
+        var ds = (gopDs || []).filter(function (x) { return !$("#thmAn0").is(":checked") || x.ThucLanh > 0 || x.TongCong > 0; }), tong = {};
+        COT.forEach(function (c) { tong[c[0]] = 0; });
+        var nhom = null, stt = 0, html = "";
+        ds.forEach(function (x) {
+            var pb = x.PhongBan || "(Chưa gán phòng)";
+            if (pb !== nhom) { nhom = pb; html += "<tr class='nhom'><td></td><td colspan='" + (COT.length + 7) + "'>" + E(pb) + "</td></tr>"; }
+            COT.forEach(function (c) { tong[c[0]] += Number(x[c[0]]) || 0; });
+            html += "<tr><td class='so'>" + (++stt) + "</td><td class='cot-ten'>" + E(x.HoTen) + "</td><td>" + E(x.MaNhanSu || "") + "</td><td>" + E(x.PhongBan || "") + "</td><td>" + E(x.ChucVu || "") + "</td>" +
+                COT.map(function (c) { var v = Number(x[c[0]]) || 0; return "<td class='so'>" + (c[2] ? (v ? v.toLocaleString("vi-VN") : "") : (v ? so(v) : "")) + "</td>"; }).join("") +
+                "<td>" + E(x.SoTaiKhoan || "") + "</td><td>" + E(x.NguoiNhan || "") + "</td><td>" + E(x.NganHang || "") + "</td></tr>";
+        });
+        $("#thmGop tbody").html(html || "<tr><td colspan='40' class='text-muted p-4'>Kỳ " + ky().nhan + " chưa có bảng lương.</td></tr>");
+        $("#thmGop tfoot").html(ds.length ? "<tr><td></td><td class='cot-ten'>TỔNG CỘNG (" + ds.length + " người)</td><td></td><td></td><td></td>" + COT.map(function (c) { return "<td class='so'>" + (c[2] ? "" : so(tong[c[0]])) + "</td>"; }).join("") + "<td></td><td></td><td></td></tr>" : "");
+    }
+    $("#thmTai").on("click", taiGop); $("#thmAn0").on("change", veGop);
+
+    // ---------- Tab 2: chi phí nhân sự theo phòng (sheet tong NS theo phong) ----------
+    var cpDs = null, ptThuong = {};
+    function phamVi() { var k = ky(), v = $("#thmCpKy").val(); if (v === "quy") { var q = Math.ceil(k.Thang / 3); return { Nam: k.Nam, TuThang: q * 3 - 2, DenThang: Math.min(q * 3, 12) }; } if (v === "nam") return { Nam: k.Nam, TuThang: 1, DenThang: k.Thang }; return { Nam: k.Nam, TuThang: k.Thang, DenThang: k.Thang }; }
+    function taiCp() {
+        $("#thmCp tbody").html("<tr><td colspan='9' class='text-muted p-4'><i class='fas fa-spinner fa-spin mr-1'></i>Đang tải…</td></tr>");
+        goi("bl-chiphi", phamVi()).then(function (d) { cpDs = d.Dong || []; veCp(); }, function (m) { $("#thmCp tbody").html("<tr><td colspan='9' class='text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    function nhomCp() {
+        var g = {}, thu = [];
+        (cpDs || []).forEach(function (x) { if (!g[x.PhongBan]) { g[x.PhongBan] = { ten: x.PhongBan, luong: 0, ctv: 0, diem: 0, nguoi: [] }; thu.push(x.PhongBan); } var n = g[x.PhongBan]; n.luong += x.ChiLuong; n.ctv += x.ChiCtv; n.diem += x.DiemTichLuy; n.nguoi.push(x); });
+        return thu.map(function (k) { return g[k]; });
+    }
+    function veCp() {
+        var ds = nhomCp(), tong = ds.reduce(function (t, n) { return t + n.luong + n.ctv; }, 0), tl = 0, tc = 0, tpt = 0, nguoi = $("#thmCpNguoi").is(":checked");
+        var html = ds.map(function (n, i) {
+            var t = n.luong + n.ctv, cp = tong ? t / tong : 0, th = (ptThuong[n.ten] || 0) / 100; tl += n.luong; tc += n.ctv; tpt += th;
+            return "<tr class='nhom'><td class='so'>" + (i + 1) + "</td><td class='cot-ten'>" + E(n.ten) + " <small class='text-muted'>(" + n.nguoi.length + " người)</small></td><td class='so'>" + so(n.luong) + "</td><td class='so'>" + so(n.ctv) + "</td><td class='so'>" + so(t) + "</td><td class='so'>" + pt(cp) + "</td>" +
+                "<td class='so'><input type='number' class='form-control thm-pt' min='0' max='100' step='0.1' data-pb='" + E(n.ten) + "' value='" + (ptThuong[n.ten] != null ? ptThuong[n.ten] : "") + "'></td><td class='so " + (th - cp < 0 ? "thm-am" : "thm-duong") + "'>" + (ptThuong[n.ten] != null ? pt(th - cp) : "") + "</td><td class='so'>" + (n.diem ? so(n.diem) : "") + "</td></tr>" +
+                (nguoi ? n.nguoi.map(function (x) { return "<tr><td></td><td class='cot-ten'>&nbsp;&nbsp;" + E(x.HoTen) + (x.ChucVu ? " <small class='text-muted'>· " + E(x.ChucVu) + "</small>" : "") + "</td><td class='so'>" + so(x.ChiLuong) + "</td><td class='so'>" + so(x.ChiCtv) + "</td><td class='so'>" + so(x.TongChi) + "</td><td class='so'>" + pt(tong ? x.TongChi / tong : 0) + "</td><td></td><td></td><td class='so'>" + (x.DiemTichLuy ? so(x.DiemTichLuy) : "") + "</td></tr>"; }).join("") : "");
+        }).join("");
+        $("#thmCp tbody").html(html || "<tr><td colspan='9' class='text-muted p-4'>Chưa có chi lương / CTV trong kỳ.</td></tr>");
+        $("#thmCp tfoot").html(ds.length ? "<tr><td></td><td>TỔNG CỘNG</td><td class='so'>" + so(tl) + "</td><td class='so'>" + so(tc) + "</td><td class='so'>" + so(tong) + "</td><td class='so'>100%</td><td class='so'>" + pt(tpt) + "</td><td class='so'>" + pt(tpt - 1) + "</td><td></td></tr>" : "");
+    }
+    $("#thmCp").on("change", "input.thm-pt", function () { var v = this.value === "" ? null : Number(this.value); if (v == null) delete ptThuong[this.getAttribute("data-pb")]; else ptThuong[this.getAttribute("data-pb")] = v; veCp(); });
+    $("#thmCpGoiY").on("click", function () {
+        var ds = nhomCp(), tongDiem = ds.reduce(function (t, n) { return t + n.diem; }, 0);
+        if (!tongDiem) { (window.toastr ? toastr.warning : alert)("Kỳ này chưa có điểm tích luỹ (chấm điểm tháng) — nhập % thưởng tay như mẫu."); return; }
+        ds.forEach(function (n) { ptThuong[n.ten] = Math.round(n.diem / tongDiem * 1000) / 10; }); veCp();
+    });
+    $("#thmCpTai").on("click", taiCp); $("#thmCpKy").on("change", taiCp); $("#thmCpNguoi").on("change", veCp);
+
+    // ---------- Excel (Kendo ooxml) ----------
+    function xuat(ten, $bang) {
+        var rows = [];
+        $bang.find("tr").each(function () {
+            var c = []; $(this).children("th,td").each(function () {
+                var $td = $(this), inp = $td.find("input"), t = inp.length ? inp.val() : $td.text().trim(), so_ = $td.hasClass("so");
+                var n = so_ ? Number(String(t).replace(/%$/, "").replace(/\./g, "").replace(",", ".")) : NaN;
+                var cell = !isNaN(n) && t !== "" ? { value: /%$/.test(t) ? n / 100 : n, format: /%$/.test(t) ? "0.0%" : "#,##0" } : { value: t };
+                if (this.tagName === "TH") { cell.bold = true; cell.wrap = true; cell.textAlign = "center"; }
+                if ($(this).parent().hasClass("nhom")) cell.bold = true;
+                var cs = +this.getAttribute("colspan") || 1; if (cs > 1) cell.colSpan = cs;
+                c.push(cell);
+            });
+            if (c.length) rows.push({ cells: c });
+        });
+        var wb = new kendo.ooxml.Workbook({ sheets: [{ name: ten.slice(0, 30), columns: (rows[0] ? rows[0].cells : []).map(function () { return { autoWidth: true }; }), freezeRow: 1, rows: rows }] });
+        kendo.saveAs({ dataURI: wb.toDataURL(), fileName: ten + ".xlsx" });
+    }
+    $("#thmXuat").on("click", function () { xuat("BangLuongGop_" + ky().nhan.replace("/", "-"), $("#thmGop")); });
+    $("#thmCpXuat").on("click", function () { xuat("ChiPhiNhanSuTheoPhong_" + ky().nhan.replace("/", "-"), $("#thmCp")); });
+
+    taiGop();
+})();
+</script>

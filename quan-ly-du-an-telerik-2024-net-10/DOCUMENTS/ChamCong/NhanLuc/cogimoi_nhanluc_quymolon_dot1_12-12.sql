@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: Nhân lực dự án quy mô lớn (Đợt 1). Ghi chú DOCUMENTS/ClaudeMemory/nhanluc-quymolon-dot1-1212.md
+-- Chạy DEV ✓ 12/12. PROD ✓ 12/12 (chủ dự án «Chạy PROD»).
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Chấm công – Sản lượng dự án',
+  @NoiDung=N'**Nhân lực dự án cho dự án hàng nghìn người**: màn Nhân lực dự án chỉ nạp người của dự án đang chọn, chia trang (50 / 100 / 200), tìm không dấu theo tên, mã, CCCD, SĐT. Có **Tổ** trong dự án (đếm người + số người có vấn đề, tổ trưởng), số đếm bấm là lọc: thiếu CCCD / SĐT, chưa giao việc, chưa có nơi làm việc, mới 7 ngày. Chọn cả trang hoặc **cả kết quả lọc** rồi làm một lần: chuyển tổ, giao / bỏ giao việc, nơi làm việc, hệ số OT · CN, bỏ khỏi dự án (người đã có chấm công được giữ). «Thêm từ công ty», **«Dán danh sách»** từ Excel (xem trước trùng / lỗi rồi thêm một lần, tự tạo tổ). Mọi thao tác có **Lịch sử** và **Hoàn tác / Phục hồi** — [/NhanSuDuAn](/NhanSuDuAn)',
+  @Nguoi='claude:nhanluc-quymolon';

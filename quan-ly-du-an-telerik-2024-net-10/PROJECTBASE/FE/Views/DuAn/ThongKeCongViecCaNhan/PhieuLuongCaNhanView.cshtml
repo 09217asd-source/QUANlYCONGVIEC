@@ -1,0 +1,140 @@
+@{
+    var today = DateTime.Today;
+    var defaultYear = today.Year;
+    var defaultMonth = today.Month;
+
+    if (today.Day < 15)
+    {
+        defaultMonth = today.Month - 1;
+        if (defaultMonth <= 0)
+        {
+            defaultMonth = 12;
+            defaultYear = today.Year - 1;
+        }
+    }
+}
+
+<div class="phieu-luong-cn-toolbar d-flex flex-wrap align-items-end justify-content-between mb-3 no-print" style="gap: 10px;">
+    <div class="d-flex align-items-end flex-wrap" style="gap: 10px;">
+        <div>
+            <label class="small font-weight-bold mb-1 d-block">Tháng / Năm</label>
+            @(Html.Kendo()
+                .DatePicker()
+                .Name("fThangNamCaNhan")
+                .Start(CalendarView.Year)
+                .Depth(CalendarView.Year)
+                .Format("MM/yyyy")
+                .Value(new DateTime(defaultYear, defaultMonth, 1))
+                .Events(e => e.Change("onThangNamCaNhanChange"))
+                .HtmlAttributes(new { style = "width: 160px;" }))
+        </div>
+        <button type="button" class="btn btn-primary text-nowrap" onclick="loadPhieuLuongCaNhan(true)">
+            <i class="fas fa-sync-alt mr-1" aria-hidden="true"></i> Xem phiếu
+        </button>
+    </div>
+
+    <div class="d-flex align-items-center" style="gap: 6px;">
+        <button type="button" class="btn btn-info text-nowrap" onclick="exportPhieuLuongCaNhan()">
+            <i class="fas fa-file-excel mr-1" aria-hidden="true"></i> Xuất Excel
+        </button>
+    </div>
+</div>
+
+@Html.Partial("~/Views/QuanLyNhanSu/PhieuInLuong/_PhieuInLuongSheet.cshtml")
+
+<script>
+    var _phieuLuongCaNhanLoaded = false;
+
+    function getThangNamCaNhanInfo() {
+        var datePicker = $("#fThangNamCaNhan").data("kendoDatePicker");
+        var dateVal = datePicker && datePicker.value() ? datePicker.value() : new Date(@defaultYear, @(defaultMonth - 1), 1);
+        return {
+            thang: dateVal.getMonth() + 1,
+            nam: dateVal.getFullYear(),
+            thangNamStr: kendo.toString(dateVal, "yyyy-MM-01")
+        };
+    }
+
+    function onThangNamCaNhanChange() {
+        loadPhieuLuongCaNhan(true);
+    }
+
+    function loadPhieuLuongCaNhan(notifyOnEmpty) {
+        _phieuLuongCaNhanLoaded = true;
+        var info = getThangNamCaNhanInfo();
+
+        $.ajax({
+            url: "/ThongKeBaoCaoCongViecCaNhan/GetPhieuLuongCaNhan",
+            type: "POST",
+            data: { thangNam: info.thangNamStr },
+            success: function (res) {
+                if (res && res.IsSuccess && res.Data) {
+                    renderPhieuLuong(res.Data, info.thang, info.nam);
+                } else {
+                    renderPhieuLuong(null, info.thang, info.nam);
+                    if (notifyOnEmpty && res && res.Message && typeof showErrorNotify === "function") {
+                        showErrorNotify(res.Message);
+                    }
+                }
+            },
+            error: function () {
+                renderPhieuLuong(null, info.thang, info.nam);
+                if (notifyOnEmpty && typeof showErrorNotify === "function") {
+                    showErrorNotify("Không tải được dữ liệu phiếu lương.");
+                }
+            }
+        });
+    }
+
+    function exportPhieuLuongCaNhan() {
+        var info = getThangNamCaNhanInfo();
+        var formData = new URLSearchParams();
+        formData.append("thangNam", info.thangNamStr);
+
+        fetch("/ThongKeBaoCaoCongViecCaNhan/ExportPhieuLuongCaNhan", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+            },
+            body: formData.toString()
+        })
+        .then(function (res) {
+            if (!res.ok) {
+                return res.text().then(function (errText) {
+                    throw new Error(errText || "Không thể xuất file phiếu lương.");
+                });
+            }
+            var disposition = res.headers.get("Content-Disposition") || "";
+            var fileNameMatch = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+            var fileName = fileNameMatch && fileNameMatch[1]
+                ? decodeURIComponent(fileNameMatch[1].replace(/"/g, ""))
+                : ("PhieuInLuong_" + (info.thang < 10 ? "0" + info.thang : info.thang) + info.nam + ".xlsx");
+
+            return res.blob().then(function (blob) {
+                return { blob: blob, fileName: fileName };
+            });
+        })
+        .then(function (result) {
+            var url = window.URL.createObjectURL(result.blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = result.fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        })
+        .catch(function (err) {
+            var msg = err && err.message ? err.message : "Xuất Excel thất bại.";
+            if (typeof showErrorNotify === "function") {
+                showErrorNotify(msg);
+            } else {
+                alert(msg);
+            }
+        });
+    }
+
+    $(function () {
+        renderPhieuLuong(null, "@defaultMonth", "@defaultYear");
+    });
+</script>

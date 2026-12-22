@@ -1,0 +1,110 @@
+@model MODELS.QUANLYNHANSU.VITRIVIECLAM.Requests.PostPhanCongViTriViecLamRequest
+@{
+    var tenViTri = ViewBag.TenViTri as string ?? "";
+    var tenPhongBan = ViewBag.TenPhongBan as string ?? "";
+}
+
+<style>
+    #vtPhanCongPopup .vt-target { background: #eaf2fd; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: .875rem; }
+    #vtPhanCongPopup .vt-target i { color: var(--primary-color, #2f74d0); }
+    #vtPhanCongPopup .vt-warn { font-size: .8rem; color: var(--color-warning-text, #d9822b); margin-top: 8px; }
+</style>
+
+<div class="modal-content" id="vtPhanCongPopup">
+    <div class="modal-header">
+        <h4 class="modal-title">Phân công nhân sự</h4>
+        <button type="button" class="close" onclick="vtPhanCongClose();" aria-label="Close" data-bs-dismiss="modal">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+    <div class="modal-body shadow">
+        <div class="vt-target">
+            <i class="fas fa-id-badge mr-2" aria-hidden="true"></i>Phân công vào vị trí <b>@tenViTri</b> – <b>@tenPhongBan</b>
+        </div>
+        <label class="font-weight-bold mb-1">Chọn nhân sự <span class="text-danger">*</span></label>
+        <select id="vtPhanCongNhanSu" multiple="multiple" style="width:100%"></select>
+        <div class="vt-warn" id="vtPhanCongWarn" style="display:none"></div>
+    </div>
+    <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-light mr-auto" onclick="vtPhanCongClose();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+        <button type="button" id="btnLuuPhanCong" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var phongBanId = '@Model.PhongBanId';
+        var chucVuId = '@Model.ChucVuId';
+        var allNhanSu = [];
+
+        function esc(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        var ms = $('#vtPhanCongNhanSu').kendoMultiSelect({
+            dataTextField: 'HoTen',
+            dataValueField: 'Id',
+            placeholder: 'Đang tải danh sách nhân sự...',
+            filter: 'contains',
+            autoClose: false,
+            itemTemplate: function (d) {
+                return '<div class="d-flex align-items-center" style="gap:8px">' +
+                    '<b>' + esc(d.HoTen) + '</b><small class="text-muted">' + esc(d.MaNhanSu || '') + ' · ' +
+                    esc((d.TenChucVu || 'Chưa gán vị trí') + (d.TenPhongBan ? ' – ' + d.TenPhongBan : '')) + '</small></div>';
+            },
+            change: function () {
+                var ids = this.value();
+                var moved = allNhanSu.filter(function (x) { return ids.indexOf(x.Id) >= 0 && x.ChucVuId; });
+                if (moved.length) {
+                    $('#vtPhanCongWarn').html('<i class="fas fa-exclamation-triangle mr-1"></i>' + moved.length +
+                        ' nhân sự đang giữ vị trí khác sẽ được chuyển sang vị trí này.').show();
+                } else {
+                    $('#vtPhanCongWarn').hide();
+                }
+            }
+        }).data('kendoMultiSelect');
+
+        // Nhân sự đang làm, trừ người đã ở đúng vị trí này
+        $.ajax({ url: '@Url.Action("GetNhanSu", "ViTriViecLam")', type: 'POST', dataType: 'json', data: {} }).done(function (r) {
+            allNhanSu = (r.Data || []).filter(function (x) { return x.IsActived; });
+            ms.setDataSource(allNhanSu.filter(function (x) {
+                return !(x.PhongBanId === phongBanId && x.ChucVuId === chucVuId);
+            }));
+            ms.input.attr('placeholder', 'Tìm và chọn nhân sự đang làm...');
+            ms.options.placeholder = 'Tìm và chọn nhân sự đang làm...';
+        });
+
+        $('#btnLuuPhanCong').on('click', function () {
+            var ids = ms.value();
+            if (!ids.length) { showErrorNotify('Vui lòng chọn ít nhất một nhân sự'); return; }
+            var $btn = $(this).prop('disabled', true);
+            showLoadingElement(true, 'vtPhanCongPopup');
+            $.ajax({
+                url: '@Url.Action("PhanCong", "ViTriViecLam")',
+                type: 'POST',
+                dataType: 'json',
+                traditional: true,
+                data: { PhongBanId: phongBanId, ChucVuId: chucVuId, NhanSuIds: ids }
+            }).done(function (r) {
+                if (r.IsSuccess) {
+                    showSuccessNotify('Đã phân công ' + ids.length + ' nhân sự');
+                    if (typeof window.vtvlAfterPhanCong === 'function') window.vtvlAfterPhanCong();
+                    hideModal();
+                } else {
+                    showErrorNotify(r.Message);
+                }
+            }).fail(function () {
+                showErrorNotify('Lỗi phân công nhân sự');
+            }).always(function () {
+                $btn.prop('disabled', false);
+                showLoadingElement(false, 'vtPhanCongPopup');
+            });
+        });
+    })();
+
+    function vtPhanCongClose() {
+        hideModal();
+    }
+</script>

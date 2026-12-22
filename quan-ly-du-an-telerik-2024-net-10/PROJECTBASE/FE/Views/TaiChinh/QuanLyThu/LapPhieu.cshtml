@@ -1,0 +1,184 @@
+@model MODELS.TAICHINH.QUANLYTHU.Requests.PostQuanLyThuRequest
+@*
+    13/12/2026 — «Lập phiếu thu» trong trang (Thu – Chi › Thu, Đợt B — DeXuat_ThuChi_PhanThu_5Hinh_13-12.md).
+    Form = nguyên PopupDetailNew (cùng model / Lưu / Gửi duyệt / định khoản / đính kèm); trang này chỉ thêm:
+      · thanh đầu 62px «← Quay lại» (✕ / Esc cũng quay lại danh sách phiếu thu);
+      · khung phải «Kế hoạch thu của dự án» (đợt thu, hạn, đã thu) + «Kiểm tra trước khi ghi nhận» (chỉ cảnh báo, không chặn);
+      · ?dot= điền sẵn dự án + số tiền + hoá đơn theo đợt thu; ?duAn= điền sẵn dự án.
+*@
+@{
+    ViewData["Title"] = Model.IsEdit ? "Sửa phiếu thu" : "Lập phiếu thu";
+    var veLai = Url.Action("Index", "QuanLyThu") + "#danh-sach";
+}
+<link rel="stylesheet" href="~/css/sb-tc-thu.css" asp-append-version="true" />
+<style>
+    .lpt-trang { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+    .lpt-trang > .lpt-form .modal-content { border: 1px solid var(--border-color, #e5e7eb); border-radius: var(--sb-bo-khung, 10px); box-shadow: none; }
+    .lpt-trang > .lpt-form .modal-header .close { display: none; }
+    .lpt-phai { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 12px; }
+    .lpt-kt { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .lpt-kt li { display: grid; grid-template-columns: var(--sb-icon, 25px) 1fr; gap: 8px; align-items: start; font-size: 13px; color: var(--text-main, #1f2937); }
+    .lpt-kt li i { font-size: 15px; line-height: 20px; text-align: center; }
+    .lpt-kt li.ok i { color: var(--color-success-text, #15803d); }
+    .lpt-kt li.canh i { color: var(--color-warning-text, #b45309); }
+    .lpt-kt li.xau i { color: var(--color-danger-text, #b91c1c); }
+    .lpt-dot { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; }
+    .lpt-dot button { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; min-height: var(--sb-nut, 41px); padding: 6px 10px; border: 1px solid var(--border-color, #e5e7eb); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); color: var(--text-main, #1f2937); cursor: pointer; }
+    .lpt-dot button:hover, .lpt-dot button.on { border-color: var(--primary-color, #2563eb); }
+    .lpt-dot button small { color: var(--text-muted, #6b7280); grid-column: 1 / -1; }
+    .lpt-dot button[disabled] { cursor: default; opacity: .75; }
+    @@media (max-width: 1199.98px) { .lpt-trang { grid-template-columns: 1fr; } .lpt-phai { position: static; } }
+</style>
+
+<div class="tct">
+    <div class="tct-dau">
+        <div class="tct-ten">
+            <span class="tct-ico"><i class="fas fa-receipt" aria-hidden="true"></i></span>
+            <div><b>@(Model.IsEdit ? "Sửa phiếu thu" : "Lập phiếu thu")</b><small>Ghi nhận khoản thu của dự án / hợp đồng — kiểm tra trước khi ghi nhận ở khung bên phải</small></div>
+        </div>
+        <div class="tct-nuts">
+            <a class="tct-nut" href="@veLai" data-lpt-ve><i class="fas fa-arrow-left" aria-hidden="true"></i>Quay lại</a>
+            <a class="tct-nut" href="@veLai" data-lpt-ve aria-label="Đóng" title="Đóng (Esc)"><i class="fas fa-times" aria-hidden="true"></i></a>
+        </div>
+    </div>
+    @if (ViewBag.LoiNap != null)
+    {
+        <div class="tct-cho is-loi"><i class="fas fa-exclamation-circle" aria-hidden="true"></i>@ViewBag.LoiNap</div>
+    }
+    <div class="lpt-trang">
+        <div class="lpt-form">
+            <script>
+                // form gốc gọi refreshGrid() / hideModal() khi lưu xong hoặc đóng — trong trang thì quay về danh sách phiếu thu
+                window.refreshGrid = window.refreshGrid || function () { };
+            </script>
+            @await Html.PartialAsync("~/Views/TaiChinh/QuanLyThu/PopupDetailNew.cshtml", Model)
+        </div>
+        <aside class="lpt-phai">
+            <div class="tct-khoi">
+                <h3><i class="fas fa-clipboard-check" aria-hidden="true"></i>Kiểm tra trước khi ghi nhận</h3>
+                <ul class="lpt-kt" id="lptKiem"></ul>
+                <p class="goi mb-0">Chỉ cảnh báo, không chặn lưu.</p>
+            </div>
+            <div class="tct-khoi">
+                <h3><i class="fas fa-calendar-alt" aria-hidden="true"></i>Kế hoạch thu của dự án</h3>
+                <div class="lpt-dot" id="lptDot"><span class="text-muted">Chọn dự án để xem các đợt thu.</span></div>
+                <p class="goi mb-0">Bấm một đợt để điền sẵn số tiền. Gắn phiếu vào đợt ở Kế hoạch thu dự án.</p>
+            </div>
+        </aside>
+    </div>
+</div>
+
+<script>
+    (function ($) {
+        var VE = "@Html.Raw(veLai)", DOT0 = "@(ViewBag.DotId ?? "")", DA0 = "@(ViewBag.DuAnId ?? "")", COKH = @(ViewBag.CoXemKeHoach == true ? "true" : "false");
+        var DS = {}, dotChon = null;
+        // form gốc: đóng / lưu xong → quay lại danh sách
+        window.hideModal = function () { location.href = VE; };
+        window.closePopUp = function () { location.href = VE; };
+        $(document).on("keydown.lpt", function (e) {
+            if (e.key !== "Escape" || e.isDefaultPrevented()) return;
+            if ($(".k-window:visible, .modal.show, .k-animation-container:visible, .sb-xemtep:visible").length) return;
+            location.href = VE;
+        });
+        function so(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+        function tien(v) { return kendo.toString(so(v), "n0") + " đ"; }
+        function E(s) { return $("<i>").text(s == null ? "" : s).html(); }
+        function ngay(s) { var d = s ? kendo.parseDate(String(s).slice(0, 10), "yyyy-MM-dd") : null; return d ? kendo.toString(d, "dd/MM/yyyy") : "–"; }
+        function dd() { return $("#DuAnId").data("kendoDropDownList"); }
+        function napNam(nam) {
+            if (DS[nam]) return $.Deferred().resolve(DS[nam]).promise();
+            return $.ajax({ url: "/QuanLyThu/TongQuanThuApi/tong", type: "POST", contentType: "application/json", dataType: "json", global: false, data: JSON.stringify({ Nam: nam }) })
+                .then(function (r) { DS[nam] = r && r.IsSuccess && r.Data ? r.Data : { DuAn: [], Dot: [] }; return DS[nam]; }, function () { DS[nam] = { DuAn: [], Dot: [] }; return DS[nam]; });
+        }
+        function dotCuaDuAn(id) {
+            var y = new Date().getFullYear(), nams = [y - 1, y, y + 1];
+            return $.when.apply($, nams.map(napNam)).then(function () {
+                var m = {}, ds = [];
+                nams.forEach(function (n) { (DS[n].Dot || []).forEach(function (o) { if (String(o.DuAnId).toLowerCase() === String(id).toLowerCase() && !m[o.Id]) { m[o.Id] = 1; ds.push(o); } }); });
+                return ds.sort(function (a, b) { return String(a.Han || "").localeCompare(String(b.Han || "")); });
+            });
+        }
+        function timDot(id) {
+            var y = new Date().getFullYear(), nams = [y - 1, y, y + 1];
+            return $.when.apply($, nams.map(napNam)).then(function () {
+                for (var i = 0; i < nams.length; i++) { var o = (DS[nams[i]].Dot || []).filter(function (x) { return String(x.Id).toLowerCase() === String(id).toLowerCase(); })[0]; if (o) return o; }
+                return null;
+            });
+        }
+        var TT = { DATHU: "Đã thu", MOTPHAN: "Thu một phần", DENHAN: "Đến hạn", QUAHAN: "Quá hạn", CHUA: "Chưa đến hạn" };
+        function veDot() {
+            var d = dd(), id = d && d.value();
+            if (!COKH) { $("#lptDot").html('<span class="text-muted">Bạn chưa có quyền xem kế hoạch thu.</span>'); return; }
+            if (!id) { $("#lptDot").html('<span class="text-muted">Chọn dự án để xem các đợt thu.</span>'); kiem(); return; }
+            $("#lptDot").html('<span class="text-muted"><i class="fas fa-spinner fa-spin"></i> Đang tải…</span>');
+            dotCuaDuAn(id).then(function (ds) {
+                if (String(dd().value()) !== String(id)) return;
+                $("#lptDot").html(ds.length ? ds.map(function (o) {
+                    var xong = o.TT === "DATHU" || o.CoPhieu;
+                    return '<button type="button" data-dot="' + o.Id + '"' + (xong ? " disabled" : "") + (dotChon && dotChon.Id === o.Id ? ' class="on"' : "") + '><b>' + E(o.TenDot || ("Đợt " + o.SoDot)) + '</b><span class="tct-tt ' + o.TT + '">' + TT[o.TT] + "</span><small>Hạn " + ngay(o.Han) + " · " + tien(o.SoTien) + (so(o.DaThu) ? " · đã thu " + tien(o.DaThu) : "") + (o.CoPhieu ? " · đã có phiếu" : "") + "</small></button>";
+                }).join("") : '<span class="text-muted">Dự án chưa có đợt thu — lập ở Kế hoạch thu.</span>');
+                kiem();
+            });
+        }
+        function dienDot(o) {
+            dotChon = o;
+            if (!o) return;
+            var ck = $("#chkIsChuyenKhoan"), tm = $("#chkIsTienMat"), conLai = Math.max(0, so(o.SoTien) - so(o.DaThu));
+            if (!tm.is(":checked") && !ck.is(":checked")) { ck.prop("checked", true); if (window.onPaymentCheckboxChange) onPaymentCheckboxChange("ChuyenKhoan"); }
+            var n = $(ck.is(":checked") ? "#SoTienChuyenKhoan" : "#SoTienMat").data("kendoNumericTextBox");
+            if (n) { n.value(conLai); n.trigger("change"); }
+            if (window.calculatePaymentTotals) calculatePaymentTotals();
+            var hs = $("#HoaDonSo").data("kendoTextBox"), hn = $("#HoaDonNgay").data("kendoDatePicker");
+            if (hs && !hs.value() && o.SoHoaDon) hs.value(o.SoHoaDon);
+            if (hn && !hn.value() && o.NgayXuatHoaDon) hn.value(kendo.parseDate(String(o.NgayXuatHoaDon).slice(0, 10), "yyyy-MM-dd"));
+            var ly = $("#LyDo").data("kendoTextBox");
+            if (ly && !ly.value()) ly.value("Thu " + (o.TenDot || ("đợt " + o.SoDot)));
+            $("#lptDot button").removeClass("on").filter('[data-dot="' + o.Id + '"]').addClass("on");
+            kiem();
+        }
+        function chonDuAn(id, xong) {
+            var d = dd(); if (!d || !id) return;
+            var dat = function () {
+                d.value(id);
+                if (String(d.value() || "").toLowerCase() !== String(id).toLowerCase()) {
+                    var x = null; Object.keys(DS).forEach(function (n) { (DS[n].DuAn || []).forEach(function (a) { if (String(a.Id).toLowerCase() === String(id).toLowerCase()) x = a; }); });
+                    if (x) { d.dataSource.add({ Value: x.Id, Text: (x.Ma ? x.Ma + " - " : "") + x.Ten }); d.value(x.Id); }
+                }
+                d.trigger("change"); if (xong) xong();
+            };
+            if (d.dataSource.data().length) dat(); else d.dataSource.read().then(dat);
+        }
+        function kiem() {
+            var d = dd(), kq = [], tong = so($("#TongThu").val());
+            var ngayCT = $("#NgayChungTu").data("kendoDatePicker"), ng = ngayCT ? ngayCT.value() : null;
+            var hs = $("#HoaDonSo").data("kendoTextBox");
+            var nTep = $("[name='TepDinhKemIDs']").val() || "";
+            function m(lop, ic, chu) { kq.push('<li class="' + lop + '"><i class="fas ' + ic + '" aria-hidden="true"></i><span>' + chu + "</span></li>"); }
+            if (d && d.value()) m("ok", "fa-check-circle", "Đã chọn dự án / gói thầu."); else m("xau", "fa-times-circle", "Chưa chọn dự án / gói thầu.");
+            if (tong > 0) m("ok", "fa-check-circle", "Số tiền thu: " + tien(tong) + "."); else m("xau", "fa-times-circle", "Chưa nhập số tiền thu.");
+            if (ng && ng > new Date()) m("xau", "fa-calendar-times", "Ngày thu ở tương lai."); else if (ng) m("ok", "fa-check-circle", "Ngày thu " + kendo.toString(ng, "dd/MM/yyyy") + ".");
+            if (dotChon) {
+                var con = Math.max(0, so(dotChon.SoTien) - so(dotChon.DaThu));
+                if (tong && Math.abs(tong - con) > 1) m("canh", "fa-exclamation-triangle", "Số tiền khác phần còn phải thu của đợt (" + tien(con) + ").");
+                else if (tong) m("ok", "fa-check-circle", "Số tiền khớp đợt thu.");
+                if (!dotChon.NgayNghiemThu) m("canh", "fa-exclamation-triangle", "Đợt chưa có ngày nghiệm thu / biên bản nghiệm thu.");
+            } else if (d && d.value()) m("canh", "fa-info-circle", "Chưa chọn đợt thu (bấm một đợt ở khung dưới).");
+            if (hs && hs.value()) m("ok", "fa-check-circle", "Có số hoá đơn GTGT."); else m("canh", "fa-exclamation-triangle", "Chưa có số hoá đơn GTGT.");
+            if (!nTep && !$("#frmQuanLyThu .k-file, #frmQuanLyThu [data-tep-id]").length) m("canh", "fa-paperclip", "Chưa đính kèm chứng từ.");
+            $("#lptKiem").html(kq.join(""));
+        }
+        $(function () {
+            var d = dd();
+            if (d) d.bind("change", function () { if (dotChon && String(dotChon.DuAnId).toLowerCase() !== String(d.value()).toLowerCase()) dotChon = null; veDot(); });
+            $("#lptDot").on("click", "button[data-dot]", function () {
+                var id = this.getAttribute("data-dot");
+                timDot(id).then(dienDot);
+            });
+            $(document).on("change.lpt", "#frmQuanLyThu input, #frmQuanLyThu select", function () { setTimeout(kiem, 0); });
+            if (DOT0) timDot(DOT0).then(function (o) { if (!o) { kiem(); return; } chonDuAn(o.DuAnId, function () { setTimeout(function () { dienDot(o); }, 400); }); });
+            else if (DA0) chonDuAn(DA0);
+            else if (d && d.value()) veDot();
+            kiem();
+        });
+    })(jQuery);
+</script>

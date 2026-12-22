@@ -1,0 +1,188 @@
+@model MODELS.DUAN.HOSODUAN.Requests.PostHoSoDuAnRequest
+
+<script>
+    function onLoaiHoSoChange() {
+        $('#gridTepDinhKem').data('kendoGrid').dataSource.read();
+    }
+</script>
+<div class="modal-content" id="modalLoading">
+    @using(Html.BeginForm(null, null, FormMethod.Post, new { id = "frmHoSoDuAn", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+        
+            
+        <div class="modal-header">
+            @if(!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm hồ sơ dự án</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa hồ sơ dự án</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body shadow">
+            @Html.HiddenFor(model => model.IsEdit)
+            @Html.HiddenFor(model => model.Id)
+            <div class="row form-group">
+                <div class="col-md-6">
+                    <label>
+                        Dự án <span class="text-danger">*</span>
+                    </label>
+                    @(Html.Kendo().DropDownListFor(m => m.DuAnId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        //.Filter(FilterType.Contains)
+                        .OptionLabel("-- Chọn dự án --")
+                        .Filter(FilterType.Contains)
+                        .DataSource(source => source
+                            .Custom()
+                            .Transport(transport => transport
+                                .Read(read =>
+                                {
+                                    read.Action("GetAllComboBox", "QuanLyDuAn");
+                                })
+                            )
+                        )
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.LoaiHoSoId, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6">
+                    <label>
+                        Loại hồ sơ <span class="text-danger">*</span>
+                    </label>
+                    @(Html.Kendo().DropDownListFor(m => m.LoaiHoSoId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        //.Filter(FilterType.Contains)
+                        .OptionLabel("-- Chọn loại hồ sơ --")
+                        .Filter(FilterType.Contains)
+                        .DataSource(source => source
+                            .Custom()
+                            .Transport(transport => transport
+                                .Read(read => { read.Action("GetList_Combobox", "LoaiHoSo"); })
+                            )
+                        )
+                        .Events(e => e.Change("onLoaiHoSoChange"))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                    )
+                    @Html.ValidationMessageFor(model => model.LoaiHoSoId, "", new { @class = "text-danger" })
+                </div>
+            </div>
+            <div class="row form-group">
+                <div class="col-md-12">
+                    <label>Danh sách biểu mẫu</label>
+                    @Html.Partial("~/Views/DuAn/HoSoDuAn/TepDinhKem/GridTepDinhKem.cshtml", new MODELS.BASE.MODELPartialView
+                    {
+                        ReferenceId = Model.Id,
+                        IsView = false,
+                    })
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                @if(!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fad fa-save"></i> Lưu và thêm </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+<script>
+    $(document).ready(function () {
+        $('#frmHoSoDuAn').on('shown.bs.modal', function () { $(document).off('focusin.modal'); });
+
+        $("#frmHoSoDuAn").find("span.field-validation-valid").hide();
+        //validate
+        var validator = $("#frmHoSoDuAn").kendoValidator().data("kendoValidator");
+        //Thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) { //Nhập hợp lệ
+                LuuThongTin(true);
+            }
+        });
+
+        //Lưu
+        $("#frmHoSoDuAn").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) { //Nhập hợp lệ
+                LuuThongTin(false);
+            }
+        });
+
+
+        function LuuThongTin(isThemTiep = false) {
+            showLoadingElement(true, 'modalLoading');
+            $.ajax({
+                url: '/HoSoDuAn/Post',
+                type: "POST",
+                data: $("#frmHoSoDuAn").serialize(),
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        if (data.Data) {
+                            showSuccessNotify(updateSuccess);
+                            closePopUp();
+                        }
+                        else {
+                            showSuccessNotify(addSuccess);
+                            if (isThemTiep) {
+                                var url = '@Url.Action("ShowInsertPopup", "HoSoDuAn")';
+                                reloadModal(url);
+                            } else {
+                                closePopUp();
+                            }
+                        }
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                }
+            });
+            showLoadingElement(false, 'modalLoading');
+        }
+    });
+
+    function closePopUp() {
+        @*var XoaThongTinBieuMau = function () {
+            showLoading(true);
+            var dataGridBieuMau = $('#gridBieuMau').data().kendoGrid.dataSource.view();
+            var ids = dataGridBieuMau.map(x => x.TepDinhKem.Id);
+            $.ajax({
+            url: '@Url.Action("DeleteBieuMau", "HoSoDuAn")',
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                listSelectedId: ids
+            },
+            success: function (data) {
+                if (data.IsSuccess) {
+                }
+                else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (request, status, err) {
+                showErrorNotify(errorMessage);
+            }
+            });
+            showLoading(false);
+        }
+        if ("@Model.IsEdit" == "False") {
+            XoaThongTinBieuMau();
+        }*@
+        refreshGrid();
+        hideModal();
+    }
+</script>
+
+
+
+

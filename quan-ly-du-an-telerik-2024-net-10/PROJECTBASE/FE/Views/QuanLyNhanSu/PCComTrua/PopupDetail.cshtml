@@ -1,0 +1,292 @@
+﻿@model MODELS.QUANLYNHANSU.PCCOMTRUA.Requests.PostPhuCapComTruaRequest
+
+<style>
+    #gridDataChiTiet .k-grid-content {
+        height: 220px!important
+    }
+</style>
+
+<script>
+    function gridChiTiet_GetListData() {
+        var listData = [];
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.closeCell();
+
+            var data = grid.dataSource.data();
+            for (var i = 0; i < data.length; i++) {
+                var item = data[i];
+                listData.push({
+                    Id: item.Id && item.Id !== '@Guid.Empty' ? item.Id : '@Guid.Empty',
+                    PhuCapId: '@Model.Id',
+                    Nam: parseInt(item.Nam) || 0,
+                    PhuCap: parseInt(item.PhuCap) || 0,
+                    IsDeleted: false
+                });
+            }
+
+            var destroyed = grid.dataSource._destroyed || [];
+            for (var j = 0; j < destroyed.length; j++) {
+                var dItem = destroyed[j];
+                if (dItem.Id && dItem.Id !== '@Guid.Empty') {
+                    listData.push({
+                        Id: dItem.Id,
+                        PhuCapId: '@Model.Id',
+                        Nam: parseInt(dItem.Nam) || 0,
+                        PhuCap: parseInt(dItem.PhuCap) || 0,
+                        IsDeleted: true
+                    });
+                }
+            }
+        }
+        return listData;
+    }
+
+    function gridChiTiet_AddData() {
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            var items = grid.dataSource.data();
+            var nextNam = 0;
+            if (items.length > 0) {
+                var last = items[items.length - 1];
+                nextNam = (parseInt(last.Nam) || 0) + 1;
+            }
+            grid.dataSource.add({
+                Id: '@Guid.Empty',
+                PhuCapId: '@Model.Id',
+                Nam: nextNam,
+                PhuCap: 0
+            });
+        }
+    }
+
+    function gridChiTiet_Delete(button) {
+        var row = $(button).closest("tr");
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+        }
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmPCComTrua", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm cấu hình phụ cấp cơm trưa</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa cấu hình phụ cấp cơm trưa</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body shadow">
+            <input type="hidden" id="IsEdit" name="IsEdit" value="@(Model.IsEdit ? "true" : "false")" />
+            <input type="hidden" id="Id" name="Id" value="@Model.Id" />
+
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label font-weight-bold">Ngày áp dụng <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DatePickerFor(model => model.NgayApDung)
+                        .Format("dd/MM/yyyy")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "dd/MM/yyyy" }))
+                    @Html.ValidationMessageFor(model => model.NgayApDung, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label class="form-label font-weight-bold">Trạng thái <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DropDownListFor(model => model.IsActived)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .BindTo(SYS_CONFIG.TRANG_THAI)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.IsActived, "", new { @class = "text-danger" })
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-12 mb-3">
+                    <label class="form-label font-weight-bold">Mô tả</label>
+                    @(Html.Kendo().TextAreaFor(model => model.MoTa)
+                        .Rows(2)
+                        .Placeholder("Nhập mô tả / căn cứ điều chỉnh phụ cấp cơm trưa...")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.MoTa, "", new { @class = "text-danger" })
+                </div>
+            </div>
+
+            <!-- KENDO GRID EDITABLE CHO CHI TIẾT PHỤ CẤP -->
+            <div class="row">
+                <div class="col-md-12">
+                    @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PCCOMTRUA.Requests.PostPhuCapComTruaChiTietRequest>()
+                        .Name("gridDataChiTiet")
+                        .HtmlAttributes(new { @class = "table table-hover" })
+                        .Columns(columns =>
+                        {
+                            columns.Command(command =>
+                            {
+                                command.Custom("Delete").Template("<button type='button' class='btn btn-outline-danger btn-sm' onclick='gridChiTiet_Delete(this)' title='Xóa dòng'><i class='fa fa-trash'></i></button>");
+                            }).Title("").HtmlAttributes(new { style = "text-align:center" }).Width(60);
+                            columns.Bound(c => c.Nam).Title("Thâm niên từ (Năm) (*)").Width(200).HtmlAttributes(new { @class = "text-center" });
+                            columns.Bound(c => c.PhuCap).Title("Mức phụ cấp (VNĐ) (*)").Format("{0:n0}").HtmlAttributes(new { style = "text-align:right!important" });
+                        })
+                        .Editable(editable => editable.Mode(GridEditMode.InCell).DisplayDeleteConfirmation(false))
+                        .ToolBar(toolbar => { toolbar.ClientTemplateId("gridChiTiet_ToolBar"); })
+                        .Scrollable(s => s.Height("auto"))
+                        .BindTo(Model.ChiTiets ?? new List<MODELS.QUANLYNHANSU.PCCOMTRUA.Requests.PostPhuCapComTruaChiTietRequest>())
+                        .DataSource(dataSource => dataSource
+                            .Ajax()
+                            .Batch(true)
+                            .ServerOperation(false)
+                            .Model(m =>
+                            {
+                                m.Id(p => p.Id);
+                                m.Field(p => p.Id).DefaultValue(Guid.Empty);
+                                m.Field(p => p.PhuCapId).DefaultValue(Model.Id);
+                                m.Field(p => p.Nam).DefaultValue(0);
+                                m.Field(p => p.PhuCap).DefaultValue(0);
+                            })
+                        )
+                        .Navigatable(true)
+                        .NoRecords(n => n.Template("Chưa có mức phụ cấp nào"))
+                    )
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i> Đóng</button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                @if (!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fad fa-save"></i> Lưu và thêm </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<script id="gridChiTiet_ToolBar" type="text/x-kendo-template">
+    <div class="d-flex justify-content-between align-items-center w-100">
+        <span style="font-size:15px;font-weight:700;line-height:1.3;color:var(--text-title-color,\#1f2937)"><i class="fas fa-list-ol mr-2" style="font-size:14px;color:var(--primary-color)"></i>Bảng mức phụ cấp theo năm thâm niên</span>
+        <button type="button" class="btn btn-sm btn-primary" onclick="gridChiTiet_AddData()">
+            <i class="fas fa-plus"></i> Thêm mức
+        </button>
+    </div>
+</script>
+
+<script>
+    $(document).ready(function () {
+        $("#frmPCComTrua").find("span.field-validation-valid").hide();
+        var validator = $("#frmPCComTrua").kendoValidator().data("kendoValidator");
+
+        function thuThapDuLieuForm() {
+            var chiTiets = gridChiTiet_GetListData();
+            var seen = {};
+            for (var j = 0; j < chiTiets.length; j++) {
+                if (!chiTiets[j].IsDeleted) {
+                    var namVal = Number(chiTiets[j].Nam);
+                    if (isNaN(namVal) || namVal < 0 || namVal > 50) {
+                        showErrorNotify("Mốc thâm niên (năm) phải từ 0 đến 50.");
+                        return null;
+                    }
+                    var mucCom = Number(chiTiets[j].PhuCap);
+                    if (isNaN(mucCom) || mucCom <= 0 || mucCom > 1000000) {
+                        showErrorNotify("Mức cơm trưa phải từ 1 đến 1.000.000 đồng/ngày. Giá trị '" + chiTiets[j].PhuCap + "' không hợp lệ.");
+                        return null;
+                    }
+                    var nam = chiTiets[j].Nam;
+                    if (seen[nam]) {
+                        showErrorNotify("Thâm niên " + nam + " năm bị trùng lặp trong danh sách chi tiết");
+                        return null;
+                    }
+                    seen[nam] = true;
+                }
+            }
+
+            var formData = $("#frmPCComTrua").serializeArray();
+            for (var i = 0; i < chiTiets.length; i++) {
+                formData.push({ name: `ChiTiets[${i}].Id`, value: chiTiets[i].Id });
+                formData.push({ name: `ChiTiets[${i}].PhuCapId`, value: chiTiets[i].PhuCapId });
+                formData.push({ name: `ChiTiets[${i}].Nam`, value: chiTiets[i].Nam });
+                formData.push({ name: `ChiTiets[${i}].PhuCap`, value: chiTiets[i].PhuCap });
+                formData.push({ name: `ChiTiets[${i}].IsDeleted`, value: chiTiets[i].IsDeleted });
+            }
+            return formData;
+        }
+
+        // Thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCComTrua")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "PCComTrua")';
+                            reloadModal(url);
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Lưu
+        $("#frmPCComTrua").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCComTrua")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data) {
+                                showSuccessNotify(updateSuccess);
+                            } else {
+                                showSuccessNotify(addSuccess);
+                            }
+                            closePopUp();
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+    });
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>

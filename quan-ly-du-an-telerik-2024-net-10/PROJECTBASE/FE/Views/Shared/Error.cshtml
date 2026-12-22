@@ -1,0 +1,104 @@
+﻿@model string
+@*
+  Trang thông báo lỗi dùng chung (30/11/2026 — thiết kế lại, chống "trang lồng trang").
+  - Lệnh AJAX (nạp vào vùng con / popup): chỉ trả MẨU nhỏ, KHÔNG kèm khung giao diện.
+  - Hết phiên đăng nhập: trả 401 + X-SB-HetPhien → site.js hiện 1 hộp "Đăng nhập lại" cho cả cửa sổ;
+    mở trực tiếp thì đưa cửa sổ ngoài cùng về trang đăng nhập (ReturnUrl = trang đang mở).
+  - Lỗi khác, mở trực tiếp: khung thông báo gọn trong layout; trong iframe/cửa sổ phân hệ thì bỏ khung.
+*@
+@{
+    var tin = string.IsNullOrWhiteSpace(Model) ? "Có lỗi xảy ra, vui lòng thử lại." : Model.Trim();
+    var hetPhien = tin.Contains("đăng nhập", StringComparison.OrdinalIgnoreCase);
+    var ajax = Context.Request.Headers["X-Requested-With"] == "XMLHttpRequest" || Context.Request.Headers["Sec-Fetch-Dest"] == "empty";
+    if (hetPhien && !Context.Response.HasStarted)
+    {
+        Context.Response.StatusCode = 401;
+        Context.Response.Headers["X-SB-HetPhien"] = "1";
+    }
+    if (ajax || hetPhien) { Layout = null; }
+}
+@if (hetPhien && !ajax)
+{
+@Html.Raw("<!DOCTYPE html>")
+<html lang="vi">
+<head>
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Phiên đăng nhập đã hết hạn</title>
+    <style>
+        html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg-body, #f4f6fb);color:var(--text-main, #1f2937)}
+        .k{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+        .t{background:var(--bg-card, #fff);border-radius:18px;box-shadow:0 12px 40px rgba(15,23,42,.10);padding:32px 30px;max-width:420px;width:100%;text-align:center}
+        .i{width:56px;height:56px;border-radius:16px;background:#eef2ff;color:var(--primary-color, #4f46e5);display:inline-flex;align-items:center;justify-content:center;font-size:26px;margin-bottom:14px}
+        h1{font-size:19px;margin:0 0 8px}p{margin:0 0 20px;color:var(--text-muted, #6b7280);font-size:14px;line-height:1.5}
+        a.b{display:inline-block;background:var(--primary-color, #4f46e5);color:#fff;text-decoration:none;padding:10px 22px;border-radius:10px;font-weight:600;font-size:14px}
+        small{display:block;margin-top:12px;color:#9ca3af;font-size:12px}
+    </style>
+</head>
+<body>
+    <div class="k"><div class="t">
+        <div class="i">🔒</div>
+        <h1>Phiên đăng nhập đã hết hạn</h1>
+        <p>Vì an toàn, hệ thống đã đăng xuất sau thời gian không hoạt động. Đăng nhập lại để tiếp tục — trang đang mở sẽ được mở lại.</p>
+        <a class="b" id="dn" href="/Account/Index">Đăng nhập lại</a>
+        <small id="dem"></small>
+    </div></div>
+    <script src="~/js/sb-khoaphien.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            var w = window; try { if (window.top && window.top.location.host === location.host) w = window.top; } catch (e) { }
+            var tro = w.location.pathname + w.location.search;
+            if (!/^\/(?![\/\\])/.test(tro) || /^\/Account\//i.test(w.location.pathname)) tro = "/";
+            var url = "/Account/Index?ReturnUrl=" + encodeURIComponent(tro);
+            document.getElementById("dn").href = url;
+            document.getElementById("dn").onclick = function (e) { e.preventDefault(); w.location.href = url; };
+            // 03/12/2026: không tự chuyển trang — hiện MÀN HÌNH KHOÁ để người dùng chọn tiếp tục (đăng nhập lại rồi mở lại đúng trang này) hay đăng xuất
+            if (w !== window) { try { if (w.sbHetPhien) { w.sbHetPhien(); return; } } catch (e) { } w.location.href = url; return; }   // trong iframe: khoá cửa sổ ngoài
+            if (window.sbKhoaPhien) window.sbKhoaPhien({ taiLai: true });
+        })();
+    </script>
+</body>
+</html>
+}
+else if (ajax)
+{
+    <div class="sb-loi-manh" role="alert" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin:8px 0;border:1px solid #fde2e1;background:#fff7f7;border-radius:10px;color:var(--color-danger-text, #7f1d1d);font-size:13px">
+        <i class="fas fa-exclamation-circle" style="margin-top:2px"></i>
+        <div><b style="display:block;margin-bottom:2px">@(hetPhien ? "Phiên đăng nhập đã hết hạn" : "Không thực hiện được")</b>@tin</div>
+    </div>
+    @if (hetPhien)
+    {
+        <script>try { (window.top.sbHetPhien || window.sbHetPhien || function () { window.top.location.href = "/Account/Index"; })(); } catch (e) { location.href = "/Account/Index"; }</script>
+    }
+}
+else
+{
+    <script>
+        // Trang nhúng trong cửa sổ phân hệ (iframe / ?sbembed=1): chỉ hiện dòng thông báo gọn, bỏ nút điều hướng.
+        (function () {
+            var nhung = false;
+            try { nhung = window.parent !== window || /[?&]sbembed=1/.test(location.search); } catch (e) { nhung = true; }
+            if (nhung) document.documentElement.classList.add("sb-loi-nhung");
+        })();
+    </script>
+    <style>
+        .sb-loi{max-width:520px;margin:48px auto;background:var(--bg-color-white,#fff);border:1px solid var(--bs-border-color,#e5e7eb);border-radius:16px;padding:28px 26px;text-align:center;box-shadow:0 8px 28px rgba(15,23,42,.06)}
+        .sb-loi .i{width:52px;height:52px;border-radius:14px;background:#fef2f2;color:var(--color-danger-text, #dc2626);display:inline-flex;align-items:center;justify-content:center;font-size:22px;margin-bottom:12px}
+        .sb-loi h1{font-size:18px;font-weight:600;margin:0 0 8px;color:var(--text-color,#111827)}
+        .sb-loi p{margin:0 0 18px;color:var(--text-muted, #6b7280);font-size:14px;word-wrap:break-word}
+        .sb-loi .n{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+        html.sb-loi-nhung .sb-loi{margin:12px;box-shadow:none;padding:16px}
+        html.sb-loi-nhung .sb-loi .n, html.sb-loi-nhung .sb-loi .i{display:none}
+    </style>
+    <section class="content">
+        <div class="sb-loi" role="alert">
+            <div class="i"><i class="fas fa-exclamation-triangle"></i></div>
+            <h1>Không thực hiện được</h1>
+            <p>@tin</p>
+            <div class="n">
+                <button type="button" class="btn btn-primary btn-sm" onclick="location.reload()"><i class="fas fa-redo"></i> Thử lại</button>
+                <button type="button" class="btn btn-light btn-sm" onclick="history.length > 1 ? history.back() : (location.href = '/')"><i class="fas fa-arrow-left"></i> Quay lại</button>
+                <a href="~/Home/" class="btn btn-light btn-sm"><i class="fas fa-home"></i> Trang chủ</a>
+            </div>
+        </div>
+    </section>
+}

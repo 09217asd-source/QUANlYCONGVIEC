@@ -1,0 +1,646 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+
+@{
+    ViewData["Title"] = "Tháng chấm công";
+    int currentYear = DateTime.Now.Year;
+    int currentMonth = DateTime.Now.Month;
+
+    if (ViewBag.nam != null)
+    {
+        int.TryParse(Convert.ToString(ViewBag.nam), out currentYear);
+    }
+
+    if (ViewBag.thang != null)
+    {
+        int.TryParse(Convert.ToString(ViewBag.thang), out currentMonth);
+    }
+}
+
+<script>
+
+    function getFilterNgayNghi() {
+        return {
+            Nam: $("#fNgayNghiNam").val() || null,
+            Thang: $("#fNgayNghiThang").val() || null,
+            LoaiNgay: $("#fLoaiNgay").val() || null,
+            Keyword: $("#fNgayNghiKeyword").val()
+        };
+    }
+    function reloadGridThangCong() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.page(1);
+        }
+    }
+
+    function reloadGridNgayNghi() {
+        var grid = $("#gridNgayNghi").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.page(1);
+        }
+    }
+
+    function reloadAllGrid() {
+        reloadGridThangCong();
+        reloadGridNgayNghi();
+    }
+
+    function onKeywordKeyup(e) {
+        if (e.keyCode === 13) {
+            reloadGridThangCong();
+        }
+    }
+
+    function onNgayNghiKeywordKeyup(e) {
+        if (e.keyCode === 13) {
+            reloadGridNgayNghi();
+        }
+    }
+
+    function renderKhoaBadge(data) {
+        if (data.IsKhoa === true) {
+            return '<span class="badge badge-secondary"><i class="fas fa-lock mr-1"></i>Đã khóa</span>';
+        }
+
+        return '<span class="badge badge-info"><i class="fas fa-lock-open mr-1"></i>Đang mở</span>';
+    }
+
+    function renderLoaiNgayBadge(data) {
+        if (data.LoaiNgay === 1) {
+            return '<span class="badge badge-danger">Nghỉ lễ</span>';
+        }
+
+        if (data.LoaiNgay === 2) {
+            return '<span class="badge badge-warning">Nghỉ bù / hoán đổi</span>';
+        }
+
+        if (data.LoaiNgay === 3) {
+            return '<span class="badge badge-success">Làm bù</span>';
+        }
+
+        return '<span class="badge badge-secondary">Khác</span>';
+    }
+
+    function renderActionThangCong(data) {
+        var html = '';
+
+        html += '<div class="btn-group btn-group-sm">';
+
+        html += '<button type="button" class="btn btn-light" title="Chi tiết" onclick="openDetail('
+            + data.Nam + ','
+            + data.Thang + ',\''
+            + data.ChinhSachNgayCongId + '\')">';
+        html += '<i class="fas fa-eye"></i>';
+        html += '</button>';
+
+        if (data.IsKhoa === true) {
+            html += '<button type="button" class="btn btn-warning" title="Mở khóa" onclick="lockThangCong(\'' + data.Id + '\', false)">';
+            html += '<i class="fas fa-lock-open"></i>';
+            html += '</button>';
+        } else {
+            html += '<button type="button" class="btn btn-light" title="Khóa" onclick="lockThangCong(\'' + data.Id + '\', true)">';
+            html += '<i class="fas fa-lock"></i>';
+            html += '</button>';
+        }
+
+        html += '</div>';
+
+        return html;
+    }
+
+    function renderActionNgayNghi(data) {
+        var html = '';
+
+        html += '<div class="btn-group btn-group-sm">';
+
+        html += '<button type="button" class="btn btn-light" title="Sửa" onclick="openNgayNghiForm(\'' + data.Id + '\')">';
+        html += '<i class="fas fa-edit"></i>';
+        html += '</button>';
+
+        html += '<button type="button" class="btn btn-light mr-auto" title="Xóa" onclick="deleteNgayNghi(\'' + data.Id + '\')">';
+        html += '<i class="fas fa-trash"></i>';
+        html += '</button>';
+
+        html += '</div>';
+
+        return html;
+    }
+
+    function generateThangCong() {
+        var chinhSachId = $("#fChinhSachNgayCongId").val();
+
+        if (!chinhSachId) {
+            alert("Vui lòng chọn phương án ngày công.");
+            return;
+        }
+
+        if (!confirm("Sinh tháng công từ 2020 đến 2030 theo phương án đã chọn? Các tháng đã khóa sẽ không bị ghi đè.")) {
+            return;
+        }
+
+        $.ajax({
+            url: '@Url.Action("Generate", "ThangCong")',
+            type: "POST",
+            data: {
+                TuNam: 2020,
+                DenNam: 2030,
+                ChinhSachNgayCongId: chinhSachId
+            },
+            success: function (res) {
+                if (res.Error || res.error) {
+                    alert(res.Message || res.message || "Có lỗi xảy ra.");
+                    return;
+                }
+
+                alert(res.Message || res.message || "Sinh tháng công thành công.");
+                reloadGridThangCong();
+            },
+            error: function () {
+                alert("Không thể sinh tháng công.");
+            }
+        });
+    }
+
+    function lockThangCong(id, isKhoa) {
+        $.ajax({
+            url: '@Url.Action("Lock", "ThangCong")',
+            type: "POST",
+            data: {
+                Id: id,
+                IsKhoa: isKhoa
+            },
+            success: function (res) {
+                if (res.Error || res.error) {
+                    alert(res.Message || res.message || "Có lỗi xảy ra.");
+                    return;
+                }
+
+                reloadGridThangCong();
+            },
+            error: function () {
+                alert("Không thể cập nhật trạng thái khóa.");
+            }
+        });
+    }
+
+    function openDetail(nam, thang, chinhSachNgayCongId) {
+        var url = '@Url.Action("Detail", "ThangCong")'
+            + "?nam=" + nam
+            + "&thang=" + thang
+            + "&chinhSachNgayCongId=" + chinhSachNgayCongId;
+
+        showModal(url, "lx");
+    }
+
+    function openNgayNghiForm(id) {
+        var url = '@Url.Action("NgayNghiForm", "ThangCong")';
+
+        if (id) {
+            url += "?id=" + id;
+        }
+
+        showModal(url, "md");
+    }
+
+    function saveNgayNghi() {
+        var dp = $("#NgayNghi_Ngay").data("kendoDatePicker");
+        var ddl = $("#NgayNghi_LoaiNgay").data("kendoDropDownList");
+
+        var ngay = dp ? dp.value() : null;
+
+        if (!ngay) {
+            alert("Vui lòng chọn ngày.");
+            return;
+        }
+
+        if (!$("#NgayNghi_TenNgay").val()) {
+            alert("Vui lòng nhập tên ngày.");
+            return;
+        }
+
+        $.ajax({
+            url: '@Url.Action("SaveNgayNghiLe", "ThangCong")',
+            type: "POST",
+            data: {
+                Id: $("#NgayNghiId").val() || null,
+                Ngay: kendo.toString(ngay, "yyyy-MM-dd"),
+                TenNgay: $("#NgayNghi_TenNgay").val(),
+                LoaiNgay: ddl ? ddl.value() : 1,
+                GhiChu: $("#NgayNghi_GhiChu").val()
+            },
+            success: function (res) {
+                if (res.Error || res.error) {
+                    alert(res.Message || res.message || "Có lỗi xảy ra.");
+                    return;
+                }
+
+                if (typeof closeModal === "function") {
+                    closeModal();
+                }
+
+                reloadGridNgayNghi();
+                reloadGridThangCong();
+            },
+            error: function () {
+                alert("Không thể lưu ngày nghỉ.");
+            }
+        });
+    }
+
+    function deleteNgayNghi(id) {
+        if (!confirm("Xóa ngày này?")) {
+            return;
+        }
+
+        $.ajax({
+            url: '@Url.Action("DeleteNgayNghiLe", "ThangCong")',
+            type: "POST",
+            data: {
+                Id: id
+            },
+            success: function (res) {
+                if (res.Error || res.error) {
+                    alert(res.Message || res.message || "Có lỗi xảy ra.");
+                    return;
+                }
+
+                reloadGridNgayNghi();
+                reloadGridThangCong();
+            },
+            error: function () {
+                alert("Không thể xóa ngày nghỉ.");
+            }
+        });
+    }
+        function getFilterThangCong() {
+        return {
+            Nam: $("#fNam").val() || null,
+            Thang: $("#fThang").val() || null,
+            ChinhSachNgayCongId: $("#fChinhSachNgayCongId").val() || null,
+            Keyword: $("#fKeyword").val()
+        };
+    }
+        $(document).ready(function () {
+        var namDdl = $("#fNam").data("kendoDropDownList");
+        var thangDdl = $("#fThang").data("kendoDropDownList");
+        var chinhSachDdl = $("#fChinhSachNgayCongId").data("kendoDropDownList");
+
+        var ngayNghiNamDdl = $("#fNgayNghiNam").data("kendoDropDownList");
+        var ngayNghiThangDdl = $("#fNgayNghiThang").data("kendoDropDownList");
+        var loaiNgayDdl = $("#fLoaiNgay").data("kendoDropDownList");
+
+        if (namDdl) {
+            namDdl.value("@currentYear");
+            namDdl.bind("change", reloadGridThangCong);
+        }
+
+        if (thangDdl) {
+            thangDdl.value("@currentMonth");
+            thangDdl.bind("change", reloadGridThangCong);
+        }
+
+        if (chinhSachDdl) {
+            chinhSachDdl.bind("change", reloadGridThangCong);
+        }
+
+        if (ngayNghiNamDdl) {
+            ngayNghiNamDdl.value("@currentYear");
+            ngayNghiNamDdl.bind("change", reloadGridNgayNghi);
+        }
+
+        if (ngayNghiThangDdl) {
+            ngayNghiThangDdl.value("@currentMonth");
+            ngayNghiThangDdl.bind("change", reloadGridNgayNghi);
+        }
+
+        if (loaiNgayDdl) {
+            loaiNgayDdl.bind("change", reloadGridNgayNghi);
+        }
+    });
+
+
+
+</script>
+
+<section class="content">
+    <div class="card card-outline card-primary">
+        <div class="card-header p-2">
+            <div class="Breadcrumbs">
+                @{
+                    var breadcrumbs = ViewData["Breadcrumbs"] as List<MODELS.BREADCRUMB.Breadcrumb> ?? new List<MODELS.BREADCRUMB.Breadcrumb>();
+                }
+                @await Component.InvokeAsync("Breadcrumbs", breadcrumbs)
+            </div>
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="p-3">
+                    <h3 class="card-title mb-0">
+                        <i class="fas fa-calendar-alt mr-1"></i>
+                        Tháng chấm công
+                    </h3>
+                    <div class="text-muted small">
+                        Linh hoạt theo phương án nghỉ Thứ 7, Chủ nhật hoặc chỉ nghỉ Chủ nhật
+                    </div>
+                </div>
+
+                <div class="btn-group">
+                    <button type="button" class="btn btn-outline-primary" onclick="generateThangCong()">
+                        <i class="fas fa-sync-alt mr-1"></i> Sinh tháng công
+                    </button>
+
+                    <button type="button" class="btn btn-outline-success" onclick="openNgayNghiForm()">
+                        <i class="fas fa-plus mr-1"></i> Thêm ngày nghỉ
+                    </button>
+
+                    <button type="button" class="btn btn-outline-info" onclick="reloadAllGrid()">
+                        <i class="fas fa-redo mr-1"></i> Tải lại
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card-body p-2">
+            <div class="ul-scroll">
+            <ul class="nav nav-tabs mb-2" role="tablist">
+                <li class="nav-item">
+                    <a class="nav-link active" data-toggle="tab" href="#tabThangCong">
+                        <i class="fas fa-calendar-check mr-1"></i> Tháng công
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" data-toggle="tab" href="#tabNgayNghi">
+                        <i class="fas fa-calendar-times mr-1"></i> Ngày nghỉ / làm bù
+                    </a>
+                </li>
+            </ul></div>
+
+            <div class="tab-content">
+                <div id="tabThangCong" class="tab-pane fade show active">
+                    <div class="row mb-2">
+                        <div class="col-md-2">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fNam")
+                                                        .OptionLabel("-- Năm --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .BindTo(Enumerable.Range(2020, 11).Select(x => new SelectListItem
+                                                        {
+                                                            Text = x.ToString(),
+                                                            Value = x.ToString()
+                                                        }))
+                                                        .Value(currentYear.ToString())
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        // .Events(e => e.Change("reloadGridThangCong"))
+                                                        )
+                        </div>
+                        <div class="col-md-2">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fThang")
+                                                        .OptionLabel("-- Tháng --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .BindTo(Enumerable.Range(1, 12).Select(x => new SelectListItem
+                                                        {
+                                                            Text = "Tháng " + x,
+                                                            Value = x.ToString(),
+                                                            Selected = x == currentMonth
+                                                        }))
+                                                        .Value(currentMonth.ToString())
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        )
+                        </div>
+                        <div class="col-md-4">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fChinhSachNgayCongId")
+                                                        .OptionLabel("-- Phương án ngày công --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .DataSource(source =>
+                                                        {
+                                                            source.Read(read =>
+                                                            {
+                                                                read.Action("GetChinhSachNgayCongCombobox", "ThangCong");
+                                                            });
+                                                        })
+                                                        
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        // .Events(e => e.Change("reloadGridThangCong"))
+                                                        )
+                        </div>
+
+                        <div class="col-md-4">
+                            <input id="fKeyword"
+                                   class="form-control form-control-sm"
+                                   placeholder="Tìm kiếm..."
+                                   onkeyup="onKeywordKeyup(event)" />
+                        </div>
+                    </div>
+
+                    @(Html.Kendo().Grid<ThangCongModel>()
+                                        .Name("gridData")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Bound(x => x.Nam)
+                                            .Title("Năm")
+                                            .Width(80);
+
+                                            columns.Bound(x => x.Thang)
+                                            .Title("Tháng")
+                                            .Width(90)
+                                            .ClientTemplate("Tháng #=Thang#");
+
+                                            columns.Bound(x => x.TenChinhSach)
+                                            .Title("Phương án")
+                                            .Width(240);
+
+                                            columns.Bound(x => x.TuNgay)
+                                            .Title("Từ ngày")
+                                            .Format("{0:dd/MM/yyyy}")
+                                            .Width(110);
+
+                                            columns.Bound(x => x.DenNgay)
+                                            .Title("Đến ngày")
+                                            .Format("{0:dd/MM/yyyy}")
+                                            .Width(110);
+
+                                            columns.Bound(x => x.TongNgayTrongThang)
+                                            .Title("Tổng")
+                                            .Width(80);
+
+                                            columns.Bound(x => x.SoNgayThuBay)
+                                            .Title("T7")
+                                            .Width(70);
+
+                                            columns.Bound(x => x.SoNgayChuNhat)
+                                            .Title("CN")
+                                            .Width(70);
+
+                                            columns.Bound(x => x.SoCongTheoLich)
+                                            .Title("Công lịch")
+                                            .Width(100);
+
+                                            columns.Bound(x => x.SoNgayNghiLe)
+                                            .Title("Lễ")
+                                            .Width(80);
+
+                                            columns.Bound(x => x.SoNgayNghiBu)
+                                            .Title("Nghỉ bù")
+                                            .Width(90);
+
+                                            columns.Bound(x => x.SoNgayLamBu)
+                                            .Title("Làm bù")
+                                            .Width(90);
+
+                                            columns.Bound(x => x.SoNgayCongChuan)
+                                            .Title("Công chuẩn")
+                                            .Width(120)
+                                            .ClientTemplate("<span class='badge badge-success'>#=SoNgayCongChuan# công</span>");
+
+                                            columns.Bound(x => x.IsKhoa)
+                                            .Title("Trạng thái")
+                                            .Width(120)
+                                            .ClientTemplate("#= renderKhoaBadge(data) #");
+
+                                            columns.Bound("")
+                                            .Title("")
+                                            .Width(140)
+                                            .ClientTemplate("#= renderActionThangCong(data) #");
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .Scrollable()
+                                        .Pageable(pager => pager
+                                        .Refresh(true)
+                                        .Input(true)
+                                        .Numeric(false)
+                                        .PageSizes(SYS_CONFIG.PAGE_SIZES)
+                                        )
+                                        .NoRecords(n => n.Template(
+                                        "<div class='text-center text-muted p-4'>" +
+                                        "<i class='fa fa-inbox fa-2x mb-2'></i>" +
+                                        "<div>Chưa có dữ liệu tháng công</div>" +
+                                        "</div>"
+                                        ))
+                                        .DataSource(ds => ds.Ajax()
+                                        .PageSize(20)
+                                        .Read(read => read.Action("GetList", "ThangCong").Data("getFilterThangCong"))
+                                        )
+                                        )
+                </div>
+
+                <div id="tabNgayNghi" class="tab-pane fade">
+                    <div class="row mb-2">
+                        <div class="col-md-2">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fNgayNghiNam")
+                                                        .OptionLabel("-- Năm --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .BindTo(Enumerable.Range(2020, 11).Select(x => new SelectListItem
+                                                        {
+                                                            Text = x.ToString(),
+                                                            Value = x.ToString()
+                                                        }))
+                                                        .Value(currentYear.ToString())
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        .Events(e => e.Change("reloadGridNgayNghi"))
+                                                        )
+                        </div>
+                        <div class="col-md-2">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fNgayNghiThang")
+                                                        .OptionLabel("-- Tháng --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .BindTo(Enumerable.Range(1, 12).Select(x => new SelectListItem
+                                                        {
+                                                            Text = "Tháng " + x,
+                                                            Value = x.ToString(),
+                                                            Selected = x == currentMonth
+                                                        }))
+                                                        .Value(currentMonth.ToString())
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        )
+                        </div>
+                        <div class="col-md-3">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("fLoaiNgay")
+                                                        .OptionLabel("-- Loại ngày --")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .BindTo(new List<SelectListItem>
+                                                        {
+                                                        new SelectListItem { Text = "Nghỉ lễ", Value = "1" },
+                                                        new SelectListItem { Text = "Nghỉ bù / hoán đổi", Value = "2" },
+                                                        new SelectListItem { Text = "Làm bù", Value = "3" }
+                                                        })
+                                                        .HtmlAttributes(new { style = "width:100%;" })
+                                                        // .Events(e => e.Change("reloadGridNgayNghi"))
+                                                        )
+                        </div>
+
+                        <div class="col-md-4">
+                            <input id="fNgayNghiKeyword"
+                                   class="form-control form-control-sm"
+                                   placeholder="Tìm ngày nghỉ..."
+                                   onkeyup="onNgayNghiKeywordKeyup(event)" />
+                        </div>
+                    </div>
+
+                    @(Html.Kendo().Grid<NgayNghiLeModel>()
+                                        .Name("gridNgayNghi")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Bound(x => x.Ngay)
+                                            .Title("Ngày")
+                                            .Format("{0:dd/MM/yyyy}")
+                                            .Width(120);
+
+                                            columns.Bound(x => x.Nam)
+                                            .Title("Năm")
+                                            .Width(80);
+
+                                            columns.Bound(x => x.TenNgay)
+                                            .Title("Tên ngày")
+                                            .Width(260);
+
+                                            columns.Bound(x => x.LoaiNgay)
+                                            .Title("Loại")
+                                            .Width(160)
+                                            .ClientTemplate("#= renderLoaiNgayBadge(data) #");
+
+                                            columns.Bound(x => x.GhiChu)
+                                            .Title("Ghi chú")
+                                            .Width(320);
+
+                                            columns.Bound("")
+                                            .Title("")
+                                            .Width(100)
+                                            .ClientTemplate("#= renderActionNgayNghi(data) #");
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .Scrollable()
+                                        .Pageable(pager => pager
+                                        .Refresh(true)
+                                        .Input(true)
+                                        .Numeric(false)
+                                        .PageSizes(SYS_CONFIG.PAGE_SIZES)
+                                        )
+                                        .NoRecords(n => n.Template(
+                                        "<div class='text-center text-muted p-4'>" +
+                                        "<i class='fa fa-inbox fa-2x mb-2'></i>" +
+                                        "<div>Chưa có dữ liệu ngày nghỉ / làm bù</div>" +
+                                        "</div>"
+                                        ))
+                                        .DataSource(ds => ds.Ajax()
+                                        .PageSize(20)
+                                        .Read(read => read.Action("GetListNgayNghiLe", "ThangCong").Data("getFilterNgayNghi"))
+                                        )
+                                        )
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

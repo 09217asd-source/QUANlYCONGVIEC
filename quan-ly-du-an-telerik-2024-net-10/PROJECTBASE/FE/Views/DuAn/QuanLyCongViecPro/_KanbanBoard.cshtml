@@ -1,0 +1,93 @@
+@using System.Linq
+@using MODELS.DUAN.QUANLYCONGVIEC.Dtos
+@model KanbanBoardVm
+@{
+	bool showOpen = true, showDone = false;
+	if (ViewBag.ShowOpen != null) { bool.TryParse(ViewBag.ShowOpen.ToString(), out showOpen); }
+	if (ViewBag.ShowDone != null) { bool.TryParse(ViewBag.ShowDone.ToString(), out showDone); }
+	bool IsDoneCard(KanbanTaskCardVm c) => c != null && ((c.KanbanTrangThaiId ?? 0) == 6 || (c.TrangThaiId ?? 0) == 6);
+	string toi = (ViewBag.UserId?.ToString() ?? "").ToLower();
+	bool LaToi(Guid? id) => id.HasValue && id.Value.ToString().ToLower() == toi;
+	var columns = Model?.Columns?.OrderBy(x => x.ColumnOrder).ToList() ?? new List<KanbanColumnVm>();
+	string Ngay(DateTime? d) => d.HasValue ? d.Value.ToString("dd/MM/yyyy") : "";
+}
+<style>
+	/* 02/12/2026: nút nạp thêm thẻ cuối cột */
+	.qv-than .qv-xem-them { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 34px; margin: 4px 0 2px; border: 1px dashed color-mix(in srgb, var(--primary-color, #2e7d4f) 45%, #fff); border-radius: 8px; background: color-mix(in srgb, var(--primary-color, #2e7d4f) 5%, #fff); color: var(--primary-color, #2e7d4f); font-size: 13px; font-weight: 600; cursor: pointer; }
+	.qv-than .qv-xem-them b { font-weight: 500; opacity: .75; }
+	.qv-than .qv-xem-them:hover { background: color-mix(in srgb, var(--primary-color, #2e7d4f) 12%, #fff); }
+	.qv-than .qv-xem-them:disabled { opacity: .6; cursor: wait; }
+</style>
+<div class="qv-bang" data-qv-bang>
+	@foreach (var col in columns)
+	{
+		// Việc quá hạn và tới hạn sớm đứng trước
+		var cards = (col.Cards ?? new List<KanbanTaskCardVm>()).Where(card => { var done = IsDoneCard(card); return done ? showDone : showOpen; })
+			.OrderByDescending(x => x.NeedApprove).ThenByDescending(x => x.IsQuaHan == true).ThenBy(x => x.DuKienDenNgay ?? DateTime.MaxValue).ThenBy(x => x.RootId).ThenBy(x => x.GroupSort).ToList();
+		// 02/12/2026: máy chủ chỉ trả N thẻ đầu mỗi cột (TongCot = tổng thật) → hiện «Xem thêm»
+		int tongCot = Math.Max(cards.Count, (col.Cards ?? new List<KanbanTaskCardVm>()).Select(x => x.TongCot ?? 0).DefaultIfEmpty(0).Max());
+		int conLai = tongCot - (col.Cards?.Count ?? 0);
+		<section class="qcv-col qv-col" data-statusid="@col.TrangThaiId" data-ten="@col.Title">
+			<header class="qv-cot-dau"><button type="button" data-qv-gon aria-expanded="true" title="Thu hoặc mở cột"><span data-tt="@col.TrangThaiId"></span><b>@col.Title</b><em data-qv-dem title="@(conLai > 0 ? $"Đang hiện {cards.Count} / {tongCot} việc" : "")">@(conLai > 0 ? $"{cards.Count}/{tongCot}" : cards.Count.ToString())</em></button></header>
+			<div class="qcv-col-body qcv-sortable qv-than" data-statusid="@col.TrangThaiId">
+				@foreach (var card in cards)
+				{
+					var itemTypeUpper = (card.ItemType ?? string.Empty).Trim().ToUpper();
+					var progressValue = Math.Max(0, Math.Min(100, card.TienDo ?? 0));
+					var cardTitle = itemTypeUpper == "MAIN" ? (card.TenCongViec ?? "") : (card.TenCongViecCon ?? card.TenCongViec ?? "");
+					var managerName = card.AssignToName ?? card.AssignName ?? "";
+					var nguoi = itemTypeUpper is "TEST" or "LAST_TEST" ? card.NguoiKiemTra ?? card.NguoiThucHien : itemTypeUpper is "FIX" or "LAST_FIX" or "ERROR" ? card.NguoiXuLyLoi ?? card.NguoiThucHien : card.NguoiThucHien;
+					var toiLam = card.IsMyTask == true || LaToi(card.NguoiThucHienId) || LaToi(card.NguoiXuLyLoiId);
+					var toiKiem = card.IsMyTest == true || LaToi(card.NguoiKiemTraId);
+					var toiPhu = card.IsMyAssign == true || LaToi(card.AssignTo) || card.IsManagedTask == true;
+					var maViTri = itemTypeUpper == "MAIN" ? card.Id : (card.ChiTietId ?? card.CongViecId ?? card.RootId ?? card.Id); // sb-bando-canhan: xem vị trí của việc
+					<article class="qcv-card qv-the @(card.NeedApprove ? "need-approve" : "") @(card.IsQuaHan == true ? "is-overdue" : "") @(card.BlockedFlag == true ? "is-blocked" : "") @(card.CanDrag ? "" : "no-drag")" tabindex="0" data-id="@card.Id" data-root="@card.RootId" data-parent="@card.ParentCardId" data-itemtype="@card.ItemType" data-status="@(card.KanbanTrangThaiId ?? 0)" data-statusid="@(card.KanbanTrangThaiId ?? 0)" data-kanbantrangthaiid="@(card.KanbanTrangThaiId ?? 0)" data-trangthaiid="@(card.TrangThaiId ?? 0)" data-chitietid="@card.ChiTietId" data-loiid="@card.LoiId" data-duanid="@card.DuAnId" data-project="@card.TenDuAn" data-giaidoan="@card.GiaiDoanId" data-tengiaidoan="@card.GiaiDoan" data-created="@(card.NgayTao?.ToString("yyyy-MM-dd"))" data-startdate="@(card.DuKienTuNgay?.ToString("yyyy-MM-dd"))" data-duedate="@(card.DuKienDenNgay?.ToString("yyyy-MM-dd"))" data-manager="@managerName" data-nguoithuchienid="@card.NguoiThucHienId" data-nguoikiemtraid="@card.NguoiKiemTraId" data-nguoixulyloiid="@card.NguoiXuLyLoiId" data-assignto="@card.AssignTo" data-needapprove="@card.NeedApprove.ToString().ToLower()" data-candrag="@card.CanDrag.ToString().ToLower()" data-allowednextkanban="@card.AllowedNextKanban"
+							 data-toi="@(toiLam ? 1 : 0)" data-kiem="@(toiKiem ? 1 : 0)" data-phu="@(toiPhu ? 1 : 0)" data-ten="@cardTitle" data-loai="@(card.CardTypeText ?? card.ItemType)" data-tt="@(card.TrangThaiText ?? card.TrangThai ?? col.Title)" data-nguoi="@nguoi" data-td="@(itemTypeUpper == "MAIN" ? progressValue.ToString() : "")">
+						<header><button type="button" class="qv-keo" data-qcv-drag-handle title="Kéo sang cột khác" aria-label="Kéo sang cột khác"><i class="fas fa-grip-vertical" aria-hidden="true"></i></button><span class="qv-loai">@(card.CardTypeText ?? card.ItemType)</span>@if (card.NeedApprove) { <span class="ln-st" data-t="warn">Chờ duyệt</span> } @if (card.BlockedFlag == true) { <span class="ln-st" data-t="bad">Bị chặn</span> }</header>
+						<h3 class="qcv-card-title">@if (itemTypeUpper == "MAIN") { <span data-nd="dau" data-nd-id="@card.Id"></span> }@cardTitle</h3>
+						@if (!string.IsNullOrWhiteSpace(card.CongViecCha) && itemTypeUpper != "MAIN") { <p class="qv-cha"><i class="fas fa-level-up-alt fa-rotate-90" aria-hidden="true"></i>@card.CongViecCha</p> }
+						@if (!string.IsNullOrWhiteSpace(card.TenDuAn)) { <p class="qv-da">@card.TenDuAn</p> }
+						@if (itemTypeUpper == "MAIN" && progressValue > 0) { <div class="qv-td" title="Tiến độ @progressValue%"><u style="width:@progressValue%"></u></div> }
+						<footer>
+							@if (!string.IsNullOrWhiteSpace(nguoi)) { <span class="qv-ai" title="@nguoi" data-ten="@nguoi"></span> } else { <span class="qv-ai is-trong" title="Chưa giao người"><i class="fas fa-user-plus" aria-hidden="true"></i></span> }
+							@if (card.DuKienDenNgay.HasValue) { <span class="qv-han @(card.IsQuaHan == true ? "is-xau" : "")"><i class="far fa-calendar-alt" aria-hidden="true"></i>@card.DuKienDenNgay.Value.ToString("dd/MM")</span> }
+							@if (itemTypeUpper == "MAIN") { <span data-nd="cuoi" data-nd-id="@card.Id"></span> }
+							@if (card.SoChiTiet > 0) { <span title="Chi tiết"><i class="fas fa-list-ul" aria-hidden="true"></i>@card.SoChiTiet</span> }
+							@if (card.SoLoiChuaFix > 0) { <span class="is-xau" title="Lỗi chưa sửa"><i class="fas fa-bug" aria-hidden="true"></i>@card.SoLoiChuaFix</span> }
+							@if ((card.ReturnCount ?? 0) > 0) { <span title="Số lần trả lại"><i class="fas fa-undo" aria-hidden="true"></i>@card.ReturnCount</span> }
+							<button type="button" class="qv-vitri no-drag" data-id="@maViTri" data-ten="@cardTitle" title="Xem vị trí trên bản đồ" aria-label="Xem vị trí trên bản đồ" onclick="event.stopPropagation(); if (window.sbViTri) sbViTri.mo('VIEC', this.getAttribute('data-id'), this.getAttribute('data-ten'));"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
+						</footer>
+						<div class="qcv-card-extra" hidden>
+							<dl>
+								<dt>Dự án</dt><dd>@card.TenDuAn</dd>
+								@if (!string.IsNullOrWhiteSpace(card.GiaiDoan)) { <dt>Giai đoạn</dt><dd>@card.GiaiDoan</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.CongViecCha)) { <dt>Thuộc việc</dt><dd>@card.CongViecCha</dd> }
+								<dt>Thực hiện</dt><dd>@(card.NguoiThucHien ?? "Chưa giao")</dd>
+								@if (!string.IsNullOrWhiteSpace(managerName)) { <dt>Phụ trách</dt><dd>@managerName</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.NguoiKiemTra)) { <dt>Kiểm tra</dt><dd>@card.NguoiKiemTra</dd> }
+								@if (card.DuKienTuNgay.HasValue || card.DuKienDenNgay.HasValue) { <dt>Thời gian</dt><dd>@Ngay(card.DuKienTuNgay) - @Ngay(card.DuKienDenNgay)</dd> }
+								@if ((card.GioCongDuKien ?? 0) > 0 || (card.SoGioThucTe ?? 0) > 0) { <dt>Giờ công</dt><dd>@(card.SoGioThucTe ?? 0) / @(card.GioCongDuKien ?? 0)</dd> }
+								@if (itemTypeUpper == "MAIN") { <dt>Tiến độ</dt><dd>@progressValue%</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.RelationText)) { <dt>Liên quan</dt><dd class="card-copy no-drag">@card.RelationText</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.NoiDungTest)) { <dt>Nội dung kiểm tra</dt><dd class="card-copy no-drag noi-dung-test">@card.NoiDungTest</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.NoiDungLoi)) { <dt>Lỗi, xử lý</dt><dd class="card-copy no-drag noi-dung-fix">@card.NoiDungLoi</dd> }
+								@if (!string.IsNullOrWhiteSpace(card.NeedApproveText)) { <dt>Cần duyệt</dt><dd>@card.NeedApproveText</dd> }
+							</dl>
+							<div class="qcv-card-actions">@Html.Raw(card.ActionHtml ?? "")</div>
+						</div>
+					</article>
+				}
+				@if (conLai > 0)
+				{
+					<button type="button" class="qv-xem-them no-drag" data-qv-them title="Nạp thêm 50 việc mỗi cột"><i class="fas fa-chevron-down" aria-hidden="true"></i>Xem thêm <b>(còn @conLai)</b></button>
+				}
+			</div>
+		</section>
+	}
+	@if (!columns.Any()) { <p class="ln-trong">Chưa có công việc nào</p> }
+</div>
+@* Huy hiệu Checklist · Nhãn trên thẻ việc chính (01/12/2026) — chạy sau mỗi lần bảng được vẽ lại (wrap.html) *@
+<script>
+	if (window.SBNhanDien) SBNhanDien.quet(".qcv-col");   // 15/12/2026: ưu tiên + độ khó · điểm
+	(function () { if (window.SBHH) SBHH.kanban(); else $.ajax({ url: "/js/sb-qlcv-huyhieu.js", dataType: "script", cache: true }).done(function () { if (window.SBHH) SBHH.kanban(); }); })();
+</script>

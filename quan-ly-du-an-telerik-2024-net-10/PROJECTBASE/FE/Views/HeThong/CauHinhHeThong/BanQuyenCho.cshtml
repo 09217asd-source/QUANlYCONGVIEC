@@ -1,0 +1,73 @@
+@{
+    // 06/12/2026 — TRANG CHỜ BẢN QUYỀN (stateless, kiểm thẳng Google Apps Script): CauHinhHeThongController.BanQuyen.cs › BanQuyenCho.
+    // Không ô nhập; mỗi 10 giây gọi /License/Kiem (BE hỏi lại Google) — Google trả allowed = true là tải lại, vào trang đăng nhập.
+    Layout = null;
+    string bound = ViewBag.Bound as string ?? "";
+    string trangThai = ViewBag.TrangThai as string ?? "";
+    string lyDo = ViewBag.LyDo as string ?? "";
+    string tieuDe = trangThai switch { "PENDING" => "Hệ thống đang chờ kích hoạt bản quyền", "EXPIRED" => "Bản quyền đã hết hạn", "LOCKED" => "Bản quyền đã bị khoá",
+        "MAT_KET_NOI" => "Chưa kết nối được máy chủ bản quyền", "CHUA_CAU_HINH" => "Chưa cấu hình máy chủ bản quyền", _ => "Bản quyền phần mềm chưa được cho phép" };
+}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Chờ kích hoạt bản quyền — SmartBee</title>
+    <style>
+        :root { --mau: #3166b3; --chu: #35445c; --phu: #6b7686; --vien: #e3e8ef; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; min-height: 100%; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--chu); background: var(--bg-body, #f5f7fa); }
+        .khung { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .the { width: 100%; max-width: 520px; background: var(--bg-card, #fff); border: 1px solid var(--vien); border-radius: 12px; padding: 28px 24px; text-align: center; }
+        .bieu { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; border: 3px solid var(--vien); border-top-color: var(--mau); animation: quay 1.1s linear infinite; }
+        .the.xong .bieu { animation: none; border-color: var(--success-color, #198754); }
+        @@keyframes quay { to { transform: rotate(360deg); } }
+        h1 { font-size: 18px; margin: 0 0 10px; }
+        p { margin: 0 0 10px; color: var(--phu); font-size: 14px; line-height: 1.5; }
+        .bound { display: inline-block; margin: 4px 0 14px; padding: 8px 14px; border: 1px solid var(--vien); border-radius: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; color: var(--chu); word-break: break-all; }
+        .trang { font-size: 12.5px; color: var(--phu); min-height: 18px; }
+        @@media (prefers-reduced-motion: reduce) { .bieu { animation: none; } }
+    </style>
+</head>
+<body>
+    <div class="khung">
+        <main class="the" id="the" aria-live="polite">
+            <div class="bieu" aria-hidden="true"></div>
+            <h1 id="tieuDe">@tieuDe</h1>
+            <p>Hệ thống đang chờ kích hoạt bản quyền cho máy chủ:</p>
+            <div class="bound" id="bound">@bound</div>
+            <p id="lyDo" @(trangThai == "PENDING" ? "hidden" : "")>@lyDo</p>
+            <p>Trang tự kiểm tra lại mỗi 10 giây và tự mở trang đăng nhập ngay khi bản quyền được kích hoạt. Bạn không cần nhập gì.</p>
+            <div class="trang" id="trang"></div>
+        </main>
+    </div>
+    <script>
+        (function () {
+            var trang = document.getElementById("trang"), dem = 10, dang = false;
+            function kiem() {
+                if (dang) return; dang = true; trang.textContent = "Đang kiểm tra…";
+                fetch("/License/Kiem", { cache: "no-store", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d && d.ChoPhep) {
+                            document.getElementById("the").classList.add("xong");
+                            document.getElementById("tieuDe").textContent = "Đã kích hoạt bản quyền";
+                            trang.textContent = "Đang mở trang đăng nhập…";
+                            setTimeout(function () { location.replace("/"); }, 600);
+                            return;
+                        }
+                        if (d && d.Bound) document.getElementById("bound").textContent = d.Bound;
+                        var ld = document.getElementById("lyDo");
+                        if (d && d.LyDo) { ld.textContent = d.LyDo; ld.hidden = d.TrangThai === "PENDING"; }
+                        trang.textContent = d && d.LoiKetNoi ? "Chưa kết nối được máy chủ ứng dụng — sẽ thử lại." : "";
+                    })
+                    .catch(function () { trang.textContent = "Chưa kết nối được — sẽ thử lại."; })
+                    .then(function () { dang = false; dem = 10; });
+            }
+            setInterval(function () { if (dang) return; dem--; if (dem <= 0) kiem(); else trang.textContent = trang.textContent.indexOf("thử lại") >= 0 ? trang.textContent : "Kiểm tra lại sau " + dem + " giây"; }, 1000);
+        })();
+    </script>
+</body>
+</html>

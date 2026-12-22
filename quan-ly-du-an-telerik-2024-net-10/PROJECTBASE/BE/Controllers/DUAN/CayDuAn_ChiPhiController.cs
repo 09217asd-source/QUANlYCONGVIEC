@@ -1,0 +1,195 @@
+﻿using BE.Helper;
+using Microsoft.AspNetCore.Mvc;
+using MODELS;
+using MODELS.COMMON;
+using MODELS.DUAN.CAYDUAN.CHIPHI.Requests;
+using REPONSITORY.DUAN.CAYDUAN.CHIPHI;
+
+namespace BE.Controllers.DUAN
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class CayDuAn_ChiPhiController : BaseController<CayDuAn_ChiPhiController>
+    {
+        private readonly ICAYDUAN_CHIPHIService _service;
+
+        public CayDuAn_ChiPhiController(ICAYDUAN_CHIPHIService service)
+        {
+            _service = service;
+        }
+
+        [HttpPost, Route("get-list")]
+        [AttributePermission(Action = ActionType.NONE)]
+        public IActionResult GetList(POSTCayDuAn_ChiPhiGetListPagingRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetList(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi GetList"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-by-id")]
+        [AttributePermission(Action = ActionType.XEM)]
+        public IActionResult GetById(GetByIdRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetById(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi GetById"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-by-post")]
+        [AttributePermission(Action = ActionType.XEM)]
+        public IActionResult GetByPost(GetByIdRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetByPost(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi GetByPost"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("insert")]
+        [AttributePermission(Action = ActionType.THEMMOI)]   // 10/12/2026: trước là NONE — mọi tài khoản ghi được chi phí cây dự án; FE đã ẩn nút theo GetPhanQuyen("CayDuAn_ChiPhiController")
+        public IActionResult Insert(POSTCayDuAn_ChiPhiRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.Insert(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    //SysLog 
+                    LogInfo(HttpContext.User.Identity.Name + " / Insert", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog             
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi Insert"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("update")]
+        [AttributePermission(Action = ActionType.CAPNHAT)]   // 10/12/2026: trước là NONE — mọi tài khoản ghi được chi phí cây dự án; FE đã ẩn nút theo GetPhanQuyen("CayDuAn_ChiPhiController")
+        public IActionResult Update(POSTCayDuAn_ChiPhiRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.Update(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    //SysLog 
+                    LogInfo(HttpContext.User.Identity.Name + " / Update", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog             
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi Update"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("delete-list")]
+        [AttributePermission(Action = ActionType.XOA)]   // 10/12/2026: trước là NONE — mọi tài khoản ghi được chi phí cây dự án; FE đã ẩn nút theo GetPhanQuyen("CayDuAn_ChiPhiController")
+        public IActionResult DeleteList(DeleteListRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(MODELS.COMMON.CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.DeleteList(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                else
+                {
+                    //SysLog 
+                    LogInfo(HttpContext.User.Identity.Name + " / DeleteList", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                    return Ok(new ApiOkResponse(result.Data));
+                }
+            }
+            catch (Exception ex)
+            {
+                //SysLog             
+                LogError(string.Format("{0} / {1}", HttpContext.User.Identity.Name, "Lỗi DeleteList"), ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+    }
+}

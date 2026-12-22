@@ -1,0 +1,235 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+<partial name="~/Views/Luong/_ChamCongThuNhapTabsBoc.cshtml" />
+
+<script>
+    function getLuongKhoanData() {
+        var nam = $("#fNam").data("kendoNumericTextBox");
+        var thangNumber = $("#fThang").data("kendoNumericTextBox");
+        var thangDrop = $("#fThang").data("kendoDropDownList");
+        var phongBan = $("#fPhongBanId").data("kendoComboBox");
+
+        return {
+            Nam: nam ? nam.value() : $("#fNam").val(),
+            Thang: thangDrop ? thangDrop.value() : (thangNumber ? thangNumber.value() : $("#fThang").val()),
+            PhongBanId: phongBan && phongBan.value() ? phongBan.value() : null,
+            Keyword: ($("#fKeyword").val() || "").trim()
+        };
+    }
+
+    function reloadLuongKhoanGrid() {
+        var grid = $("#gridLuongKhoan").data("kendoGrid");
+
+        if (grid && grid.dataSource) {
+            grid.dataSource.page(1);
+        }
+    }
+
+    function reloadGridData() {
+        reloadLuongKhoanGrid();
+    }
+
+    function onLuongKhoanDataBound(e) {
+        $("#lblRowCount").text(e.sender.dataSource.total() || 0);
+        $("#luongKhoanLoading").addClass("d-none");
+
+        if (typeof adjustGridHeightBase === "function") {
+            adjustGridHeightBase("gridLuongKhoan");
+        }
+    }
+
+    function openDieuChinhKhoan(id) {
+        showModal(
+            "/LuongKhoan/Popup?id=" + encodeURIComponent(id),
+            "lg",
+            null,
+            "Cập nhật lương khoán"
+        );
+    }
+
+    $(document).ready(function () {
+        var grid = $("#gridLuongKhoan").data("kendoGrid");
+
+        if (grid && grid.dataSource) {
+            grid.dataSource.bind("requestStart", function () {
+                $("#luongKhoanLoading").removeClass("d-none");
+            });
+
+            grid.dataSource.bind("requestEnd", function () {
+                $("#luongKhoanLoading").addClass("d-none");
+            });
+
+            grid.dataSource.bind("error", function () {
+                $("#luongKhoanLoading").addClass("d-none");
+            });
+        }
+    });
+</script>
+
+<div id="luongKhoanLoading" class="overlay d-none">
+    <i class="fas fa-2x fa-sync-alt fa-spin"></i>
+</div>
+
+@* Thanh tab chức năng Lương: CTV dùng chung màn này (một view, một nguồn dữ liệu) *@
+<link rel="stylesheet" href="~/css/payroll-ui.css" />
+@{ ViewData["PayrollTab"] = "ctv"; }
+@Html.Partial("~/Views/QuanLyNhanSu/Payroll/_PayrollTabs.cshtml")
+
+<div class="pf-wrap p-2 border-bottom" style="background:var(--bg-body, #fafbfc)">
+    @{ ViewData["reloadFn"] = "reloadLuongKhoanGrid"; ViewData["showKeyword"] = true; }
+    @await Html.PartialAsync("~/Views/QuanLyNhanSu/Payroll/_PeriodFilter.cshtml")
+</div>
+@(Html.Kendo().Grid<LuongKhoanModel>()
+    .Name("gridLuongKhoan").HtmlAttributes(new Dictionary<string, object> { ["data-hn-thanh"] = "" })   /* 04/12: thanh lọc nhanh + gom nhóm (site.js) */
+    .Scrollable()
+    .Sortable()
+    .Resizable(x => x.Columns(true))
+    .Pageable(x => x
+        .Refresh(true)
+        .PageSizes(new[] { 20, 50, 100 })
+        .ButtonCount(5)
+        .Messages(m =>
+        {
+            m.Display("{0} - {1} / {2} dòng");
+            m.Empty("Không có dữ liệu");
+            m.ItemsPerPage("dòng / trang");
+            m.Refresh("Làm mới");
+        })
+    )
+    .NoRecords(n => n.Template(
+        "<div class='text-center text-muted p-4'>" +
+        "<i class='fa fa-inbox fa-2x mb-2'></i><br/>" +
+        "Không có dữ liệu lương khoán" +
+        "</div>"
+    ))
+    .Columns(columns =>
+    {
+        columns.Template(
+            "<button type='button' class='btn  btn-outline-secondary ' onclick=\"openDieuChinhKhoan('#= Id #')\">" +
+                "<i class='fa fa-edit'></i>" +
+            "</button>"
+        )
+        .Width(60)
+        .Title("")
+        .HtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.STT)
+            .Title("STT")
+            .Width(65)
+            .HtmlAttributes(new { @class = "text-center" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.HoTen)
+            .Title("Họ và tên")
+            .Width(170)
+            .HtmlAttributes(new { @class = "font-weight-bold" });
+
+        columns.Bound(x => x.ViecKhoan)
+            .Title("VTVL")
+            .Width(170)
+            .ClientTemplate(
+                "# if (ViecKhoan) { #" +
+                    "<a href='javascript:void(0)' onclick='suaThongTin(\"#= NhanSuId #\")'>#= ViecKhoan #</a>" +
+                "# } else { #" +
+                    "<span class='text-muted'>Chưa cập nhật</span>" +
+                "# } #"
+            )
+            .HtmlAttributes(new { @class = "text-left" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.MucTienCongKhoan)
+            .Title("Mức tiền<br/>công khoán")
+            .Encoded(false)
+            .Width(145)
+            .ClientTemplate(
+                "#= MucTienCongKhoan == null ? '' : kendo.toString(MucTienCongKhoan, 'n0') #"
+            )
+            .HtmlAttributes(new { @class = "text-right" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.SoNgayCong)
+            .Title("Số ngày<br/>công")
+            .Encoded(false)
+            .Width(110)
+            .ClientTemplate(
+                "#= SoNgayCong == null ? '' : kendo.toString(SoNgayCong, 'n2') #"
+            )
+            .HtmlAttributes(new { @class = "text-center" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.ThanhTien)
+            .Title("Thành tiền")
+            .Width(135)
+            .ClientTemplate(
+                "<span class='font-weight-bold'>#= kendo.toString(ThanhTien || 0, 'n0') #</span>"
+            )
+            .HtmlAttributes(new { @class = "text-right" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.NgayNghiTangThem)
+            .Title("Nghỉ / +<br/>tăng thêm")
+            .Encoded(false)
+            .Width(135)
+            .ClientTemplate(
+                "# if ((NgayNghiTangThem || 0) < 0) { #" +
+                    "<span class='text-danger font-weight-bold'>(#= kendo.toString(Math.abs(NgayNghiTangThem), 'n0') #)</span>" +
+                "# } else if ((NgayNghiTangThem || 0) > 0) { #" +
+                    "<span class='text-success font-weight-bold'>#= kendo.toString(NgayNghiTangThem, 'n0') #</span>" +
+                "# } else { #" +
+                    "<span class='text-muted'>0</span>" +
+                "# } #"
+            )
+            .HtmlAttributes(new { @class = "text-right" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.TongThucLanh)
+            .Title("Tổng thực lãnh")
+            .Width(160)
+            .ClientTemplate(
+                "<span class='text-primary font-weight-bold'>#= kendo.toString(TongThucLanh || 0, 'n0') #</span>"
+            )
+            .HtmlAttributes(new { @class = "text-right" })
+            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+        columns.Bound(x => x.GhiChu)
+            .Title("Ghi chú")
+            .Encoded(false)
+            .Width(280);
+    })
+    .DataSource(ds => ds
+        .Ajax()
+        .PageSize(20)
+        .ServerOperation(true)
+        .Read(read => read.Action("GetList", "LuongKhoan").Data("getLuongKhoanData"))
+    )
+    .Events(e => e.DataBound("onLuongKhoanDataBound"))
+)
+
+@* 04/12/2026: THẺ RIÊNG trên điện thoại (sbTheLuoi, site.js) — họ tên + việc khoán + loại + nút sửa; chấm công x/y; 4 ô số (mức khoán · ngày công · thành tiền · thực lãnh); ghi chú nhỏ.
+   Cột Ghi chú do máy chủ trả HTML (nguồn · huy hiệu loại · chế độ chấm công · x/y) → tách thành từng phần cho gọn. *@
+<script>
+    $(function () {
+        if (typeof sbTheLuoi !== "function") return;
+        var E = function (v) { return kendo.htmlEncode(v == null ? "" : String(v)); }, so = function (v, f) { return v == null || v === "" ? "—" : kendo.toString(+v, f || "n0"); };
+        sbTheLuoi("#gridLuongKhoan", function (x) {
+            var $g = $("<div>").html(x.GhiChu || ""), loai = $.trim($g.find(".badge").first().text()) || x.LoaiNhanVienText || "", cc = "", tile = "", tileLop = "", ghi = "";
+            $g.children("div").each(function () {
+                var $d = $(this), txt = $.trim($d.text());
+                if ($d.find(".badge").length) return;
+                if (/chấm công/i.test(txt)) { cc = txt; return; }
+                if (/^\d+([.,]\d+)?\s*\/\s*\d+([.,]\d+)?$/.test(txt)) { tile = txt; tileLop = $d.find(".text-danger").length ? "lkt-xau" : $d.find(".text-success").length ? "lkt-tot" : ""; return; }
+                if (txt) ghi += (ghi ? " · " : "") + txt;
+            });
+            var nghi = +x.NgayNghiTangThem || 0;
+            return "<div class='lkt'>" +
+                "<div class='lkt-dau'><div class='lkt-ten'><b>" + E(x.HoTen) + "</b><small>" + (x.ViecKhoan ? E(x.ViecKhoan) : "Chưa cập nhật việc khoán") + "</small></div>" +
+                (loai ? "<span class='sbt-st'>" + E(loai) + "</span>" : "") +
+                "<button type='button' class='lkt-sua' onclick=\"openDieuChinhKhoan('" + x.Id + "')\" title='Điều chỉnh lương khoán' aria-label='Điều chỉnh lương khoán " + E(x.HoTen) + "'><i class='fas fa-pen'></i></button></div>" +
+                (cc || tile ? "<div class='lkt-cc'>" + (cc ? "<span><i class='far fa-calendar-check'></i>" + E(cc) + "</span>" : "") + (tile ? "<b class='" + tileLop + "'>" + E(tile) + " ngày</b>" : "") + "</div>" : "") +
+                "<div class='lkt-so'><div><span>Mức khoán</span><b>" + so(x.MucTienCongKhoan) + "</b></div><div><span>Ngày công</span><b>" + so(x.SoNgayCong, "n2") + "</b></div>" +
+                "<div><span>Thành tiền</span><b>" + so(x.ThanhTien || 0) + "</b></div><div class='lkt-chinh'><span>Thực lãnh</span><b>" + so(x.TongThucLanh || 0) + "</b></div></div>" +
+                (nghi ? "<div class='lkt-nghi " + (nghi < 0 ? "lkt-xau" : "lkt-tot") + "'>" + (nghi < 0 ? "Nghỉ " + so(Math.abs(nghi)) : "Tăng thêm " + so(nghi)) + "</div>" : "") +
+                (ghi ? "<p class='lkt-ghi'>" + E(ghi) + "</p>" : "") + "</div>";
+        });
+    });
+</script>

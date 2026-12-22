@@ -1,0 +1,930 @@
+@using Microsoft.Extensions.Configuration
+@using Kendo.Mvc.UI
+@model MODELS.DUAN.QUANLYDUAN.Dtos.MODELQuanLyDuAn
+
+@{
+    ViewBag.FullWidth = true;
+
+    var configuration = FE.Helpers.Common.CauHinhGoc;
+
+    var HostBE = FE.Helpers.Common.TepTrinhDuyet(Context.Request) ?? "";
+    var defaultNoImageUrl = Url.Content("~/theme/dist/img/default-avatar.png");
+}
+
+<script>
+    (function () {
+        // =============================
+        // HELPERS
+        // =============================
+        function _normGuid(v) {
+            if (v === null || v === undefined) return "";
+            v = (v + "").trim();
+            return v.replace("{", "").replace("}", "").toLowerCase();
+        }
+
+        function _toIso(d) {
+            if (!d) return null;
+            var dt = (d instanceof Date) ? d : kendo.parseDate(d);
+            if (!dt) return null;
+            return kendo.toString(dt, "yyyy-MM-ddTHH:mm:ss");
+        }
+
+        // =============================
+        // MASTER FILTER
+        // =============================
+        window.gridDataFilter = function () {
+            return {
+                DuAnId: "@Model.Id",
+                GiaiDoanId: $("#FilterGiaiDoanId").val(),
+                TextSearch: $("#TextSearch").val()
+            };
+        };
+
+        // =============================
+        // PERSIST EXPANDED ROWS
+        // =============================
+          function _gridExpandKey() {
+      return "KeHoach:gridData:expanded:" + "@Model.Id";
+    }
+
+    function _getExpandedIds() {
+      try { return JSON.parse(localStorage.getItem(_gridExpandKey()) || "[]") || []; }
+      catch (e) { return []; }
+    }
+    function _setExpandedIds(arr) {
+      try { localStorage.setItem(_gridExpandKey(), JSON.stringify(arr || [])); } catch(e) {}
+    }
+
+    window.onGridDetailExpand = function (e) {
+      var grid = $("#gridData").data("kendoGrid");
+      if (!grid || !e || !e.masterRow) return;
+
+      var item = grid.dataItem(e.masterRow); // e.masterRow là DOM -> OK
+      if (!item || !item.Id) return;
+
+      var ids = _getExpandedIds();
+      var id = item.Id.toString();
+      if (ids.indexOf(id) < 0) ids.push(id);
+      _setExpandedIds(ids);
+    };
+
+    window.onGridDetailCollapse = function (e) {
+      var grid = $("#gridData").data("kendoGrid");
+      if (!grid || !e || !e.masterRow) return;
+
+      var item = grid.dataItem(e.masterRow);
+      if (!item || !item.Id) return;
+
+      var ids = _getExpandedIds().filter(x => x !== item.Id.toString());
+      _setExpandedIds(ids);
+    };
+
+    window.restoreExpandedRows = function () {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid || !grid.tbody || !grid.dataSource) return;
+
+        var ids = _getExpandedIds();
+        if (!ids || !ids.length) return;
+
+        var ds = grid.dataSource;
+
+        // ✅ chỉ duyệt master row có data-uid
+        var $rows = grid.tbody.find("tr.k-master-row[data-uid]");
+        if (!$rows.length) return;
+
+        $rows.each(function () {
+            var tr = this;
+            if (!tr || tr.nodeType !== 1) return;
+
+            var uid = tr.getAttribute("data-uid");
+            if (!uid) return;
+
+            // ✅ lấy item từ datasource (không gọi grid.dataItem nữa)
+            var item = ds.getByUid(uid);
+            if (!item || !item.Id) return;
+
+            var id = item.Id.toString();
+            if (ids.indexOf(id) >= 0) {
+                var $tr = $(tr);
+                if (!$tr.hasClass("k-state-expanded")) {
+                    grid.expandRow($tr);
+                }
+            }
+        });
+    };
+
+        // =============================
+        // GRID HEIGHT + RESTORE EXPANDED
+        // =============================
+           window.onGridDataBoundKeHoach = function () {
+        var gridElement = $("#gridData");
+        var grid = gridElement.data("kendoGrid");
+        if (!grid) return;
+
+        // Set the complete grid height; Kendo calculates its content viewport.
+        var top = gridElement[0].getBoundingClientRect().top;
+        var footerHeight = $(".main-footer:visible").outerHeight() || 0;
+        var availableHeight = Math.max(560, window.innerHeight - Math.max(0, top) - footerHeight - 24);
+        grid.wrapper.height(availableHeight);
+        grid.resize(true);
+
+        // ✅ defer 1 tick để DOM ổn định rồi mới expand
+        setTimeout(function () {
+            window.restoreExpandedRows();
+        }, 0);
+    };
+
+        // =============================
+        // EDITORS
+        // =============================
+        function nguoiThucHienEditor(container, options) {
+            var currentVal = _normGuid(options.model.get(options.field));
+            var currentText = (options.model.get("NguoiThucHien") || "").trim();
+
+            $('<input name="' + options.field + '" class="w-100" />')
+                .appendTo(container)
+                .kendoDropDownList({
+                    dataTextField: "Text",
+                    dataValueField: "Value",
+                    optionLabel: "-- Phân công --",
+                    filter: "contains",
+                    height: 413,
+                    autoBind: true,
+                    valuePrimitive: true,
+                    dataSource: {
+                        transport: {
+                            read: {
+                                url: "@Url.Action("GetLisUserThamGiaDuAn", "QuanLyDuAn")",
+                                dataType: "json",
+                                type: "GET",
+                                data: function () { return { id: "@Model.Id" }; }
+                            }
+                        },
+                        schema: {
+                            data: function (res) {
+                                (res || []).forEach(function (x) {
+                                    if (x && x.Value) x.Value = _normGuid(x.Value);
+                                });
+                                return res;
+                            }
+                        }
+                    },
+                    dataBound: function () {
+                        var ddl = this;
+                        if (!currentVal) { ddl.value(""); return; }
+
+                        ddl.value(currentVal);
+                        if (_normGuid(ddl.value()) !== currentVal) {
+                            ddl.dataSource.add({ Value: currentVal, Text: currentText || "(Đã gán)" });
+                            ddl.value(currentVal);
+                        }
+                    },
+                    change: function () {
+                        var item = this.dataItem();
+                        options.model.set("NguoiThucHien", item ? item.Text : "");
+                    }
+                });
+        }
+
+        function makeCongViecGiaiDoanEditor(masterId) {
+            return function (container, options) {
+                var currentVal = options.model.get("CongViecGiaiDoanId");
+
+                $('<input name="' + options.field + '" class="w-100" />')
+                    .appendTo(container)
+                    .kendoDropDownList({
+                        dataTextField: "Text",
+                        dataValueField: "Value",
+                        optionLabel: "-- Nhóm công việc --",
+                        filter: "contains",
+                        height: 413,
+                        autoBind: true,
+                        valuePrimitive: true,
+                        dataSource: {
+                            transport: {
+                                read: {
+                                    url: "@Url.Action("GetAllComboBoxByGiaiDoan", "CongViecTrongGiaiDoan")",
+                                    dataType: "json",
+                                    type: "GET",
+                                    data: function () { return { DuAnId: "@Model.Id", GiaiDoanId: masterId }; }
+                                }
+                            }
+                        },
+                        dataBound: function () {
+                            this.value(currentVal ? currentVal.toString() : "");
+                        },
+                        change: function () {
+                            var item = this.dataItem();
+                            options.model.set("CongViecGiaiDoan", item ? item.Text : "");
+                        }
+                    });
+            };
+        }
+
+        function dateEditor(container, options) {
+            $('<input name="' + options.field + '" class="w-100" />')
+                .appendTo(container)
+                .kendoDatePicker({
+                    format: "dd/MM/yyyy",
+                    parseFormats: ["dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy"]
+                });
+        }
+
+        // =============================
+        // SUBGRID ERROR (hiện message thật)
+        // =============================
+        window.onSubGridError = function (e) {
+            try {
+                var msg = "Có lỗi khi lưu dữ liệu";
+                if (e && e.errors) {
+                    for (var k in e.errors) {
+                        var v = e.errors[k];
+                        if (v && v.errors && v.errors.length) { msg = v.errors[0]; break; }
+                    }
+                }
+                if (typeof showErrorNotify === "function") showErrorNotify(msg);
+                console.warn("SubGrid Error:", msg, e.errors || e);
+            } catch (ex) {
+                console.warn("SubGrid Error:", ex);
+            }
+        };
+
+        // =============================
+        // SUBGRID ACTIONS (Add/Save by master)
+        // =============================
+        window.addRowDetail = function (masterId) {
+            var grid = $("#gridMainDetail_" + masterId).data("kendoGrid");
+            if (!grid) return;
+
+            var now = new Date();
+            var plus7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+            var ddlFilterCV = $("#FilterCongViecTrongGiaiDoanId").data("kendoDropDownList");
+            var preCVId = ddlFilterCV ? (ddlFilterCV.value() || null) : null;
+
+            // ✅ IMPORTANT: CREATE -> để Id rỗng để server tự sinh (tránh "Không tìm thấy dữ liệu")
+            var model = grid.dataSource.insert(0, {
+                Id:null,
+
+                DuAnId: "@Model.Id",
+                GiaiDoanId: masterId,
+
+                CongViecGiaiDoanId: preCVId,
+                CongViecGiaiDoan: "",
+
+                TenCongViec: "",
+                TrangThaiId: 1,
+                IsKeHoach: 1,
+                KeHoach: "",
+
+                NguoiThucHienId: null,
+                NguoiThucHien: "",
+
+                DuKienTuNgay: now,
+                DuKienDenNgay: plus7
+            });
+
+            model.set("GiaiDoanId", masterId);
+
+            setTimeout(function () {
+                var $tr = grid.tbody.find("tr[data-uid='" + model.uid + "']");
+                if ($tr.length) grid.editRow($tr);
+            }, 0);
+        };
+
+        window.saveDetailChanges = function (masterId) {
+            var grid = $("#gridMainDetail_" + masterId).data("kendoGrid");
+            if (!grid) return;
+
+            if (grid.editable && grid.editable.element) {
+                try { grid.saveRow(); } catch (e) { return; }
+            }
+            // batch:false => saveRow đã đủ, nhưng giữ cho chắc:
+            try { grid.saveChanges(); } catch (e2) { }
+        };
+
+        function _ensureExpanded(masterId) {
+            var grid = $("#gridData").data("kendoGrid");
+            if (!grid) return false;
+
+            var $tr = grid.tbody.find("tr.k-master-row").filter(function () {
+                var item = grid.dataItem(this);
+                return item && item.Id && item.Id.toString() === masterId.toString();
+            });
+
+            if (!$tr.length) return false;
+            if (!$tr.hasClass("k-state-expanded")) grid.expandRow($tr);
+            return true;
+        }
+
+        window.gridMasterAddDetail = function (masterId) {
+            if (!_ensureExpanded(masterId)) return;
+            setTimeout(function () { window.addRowDetail(masterId); }, 0);
+        };
+
+        window.gridMasterSaveDetail = function (masterId) {
+            if (!_ensureExpanded(masterId)) return;
+            setTimeout(function () { window.saveDetailChanges(masterId); }, 0);
+        };
+            function _activateSubGrid(gridId) {
+        var grid = $("#" + gridId).data("kendoGrid");
+        if (!grid) return;
+
+        // focus vào grid để click đầu tiên không bị "ăn mất"
+        grid.table.attr("tabindex", 0);
+        grid.table.focus();
+
+        // chọn 1 dòng bất kỳ (nếu có) để command click ăn ngay
+        var $first = grid.tbody.find("tr:first");
+        if ($first.length) grid.select($first);
+    }
+
+
+        // ✅ lưu trạng thái focus của từng subgrid theo masterId
+    window.__subgridFocus = window.__subgridFocus || {};
+    // { [masterId]: { id: "...", uid: "...", index: 0, action: "create|update|destroy" } }
+
+    function _focusRowByState(masterId) {
+        var grid = $("#gridMainDetail_" + masterId).data("kendoGrid");
+        if (!grid) return;
+
+        var st = window.__subgridFocus[masterId];
+        if (!st) return;
+
+        // tìm item theo Id trước (ổn định nhất), fallback uid, fallback index
+        var item = null;
+
+        if (st.id) {
+            item = grid.dataSource.data().find(x => (x.Id || "").toString() === st.id.toString());
+        }
+        if (!item && st.uid) {
+            item = grid.dataSource.getByUid(st.uid);
+        }
+        if (!item && typeof st.index === "number") {
+            var data = grid.dataSource.data();
+            if (data && data.length) {
+                var idx = Math.min(Math.max(st.index, 0), data.length - 1);
+                item = data[idx];
+            }
+        }
+
+        if (!item) return;
+
+        var $tr = grid.tbody.find("tr[data-uid='" + item.uid + "']");
+        if (!$tr.length) return;
+
+        grid.select($tr);
+
+        // focus để click/keyboard ăn ngay + không phải click 2 lần
+        grid.table.attr("tabindex", 0);
+        grid.table.focus();
+
+        // scroll tới đúng dòng
+        var scroller = grid.wrapper.find(".k-grid-content");
+        if (scroller.length) {
+            var top = $tr.position().top + scroller.scrollTop();
+            scroller.scrollTop(top - 30);
+        }
+
+        // clear state sau khi focus xong
+        delete window.__subgridFocus[masterId];
+    }
+        // =============================
+        // ✅ DETAIL INIT (PHẢI GLOBAL)
+        // + Khi thêm dòng mới: nút Update đổi thành "Thêm" => gọi CreateCongViecLapKeHoach
+        // =============================
+        window.detailInit = function (e) {
+            var masterId = (e.data && e.data.Id) ? e.data.Id.toString() : "";
+            if (!masterId) {
+                e.detailCell.append("<div>Thiếu Id master</div>");
+                return;
+            }
+
+            var subGridId = "gridMainDetail_" + masterId;
+            var congViecEditor = makeCongViecGiaiDoanEditor(masterId);
+
+            $("<div/>")
+                .attr("id", subGridId)
+                .appendTo(e.detailCell)
+                .kendoGrid({
+                    navigatable: false,
+                    scrollable: true,
+                    height: 420,
+                    noRecords: { template: "Chưa có công việc. Chọn Thêm dòng để lập kế hoạch." },
+                    editable: { mode: "inline", confirmation: false },
+
+
+
+                    columns: [
+                        { selectable: true, width: 44 },   // 04/12/2026 (hình DMCN #186): Leader chọn nhiều chức năng → phân công 1 lần
+                        { field: "TenCongViec", title: "Tên việc", width: 227 },
+                        { field: "NguoiThucHienId", title: "Người thực hiện", width: 180, template: "#: (NguoiThucHien||'') #", editor: nguoiThucHienEditor },
+                        { field: "CongViecGiaiDoanId", title: "Nhóm công việc", width: 220, template: "#: (CongViecGiaiDoan||'') #", editor: congViecEditor },
+                        { field: "DuKienTuNgay", title: "Ngày bắt đầu", width: 150, format: "{0:dd/MM/yyyy}", editor: dateEditor },
+                        { field: "DuKienDenNgay", title: "Ngày kết thúc", width: 150, format: "{0:dd/MM/yyyy}", editor: dateEditor },
+
+                        {
+                                  command: [
+      {
+        name: "edit",
+        template:
+          "<a title='Chỉnh sửa' aria-label='Chỉnh sửa' class='btn btn-sm btn-outline-primary mr-1 k-grid-edit' href='\\#'>" +
+            "<span class='k-icon k-i-edit'></span>" +
+          "</a>" +
+          "<a title='Lưu công việc' aria-label='Lưu công việc' class='btn btn-sm btn-primary mr-1 k-grid-update' href='\\#' style='display:none'>" +
+            "<span class='k-icon k-i-save'></span>" +
+          "</a>" +
+          "<a title='Hủy chỉnh sửa' aria-label='Hủy chỉnh sửa' class='btn btn-sm btn-outline-secondary mr-1 k-grid-cancel' href='\\#' style='display:none'>" +
+            "<span class='k-icon k-i-cancel'></span>" +
+          "</a>"
+      },
+      {
+        name: "destroy",
+        template:
+          // delete anh có thể tự handle confirm nên giữ return false + class riêng
+          "<a title='Xóa công việc' aria-label='Xóa công việc' class='btn btn-sm btn-outline-danger mr-1 k-grid-delete' data-delete-plan-row href='\\#' onclick='return false;'>" +
+            "<span class='k-icon k-i-delete'></span>" +
+          "</a>"
+      }
+    ],
+                            title: "Thao tác",
+                            attributes: { "class": "text-nowrap align-middle" },
+                            width: 200
+                        }
+                    ],
+                        save: function (ev) {
+        // ✅ lưu dòng vừa bấm update (create/update)
+        window.__subgridFocus[masterId] = {
+            action: (ev.model && ev.model.isNew && ev.model.isNew()) ? "create" : "update",
+            id: (ev.model && ev.model.Id) ? ev.model.Id.toString() : "",
+            uid: ev.model ? ev.model.uid : "",
+            index: ev.model ? (this.dataSource.indexOf(ev.model)) : 0
+        };
+    },
+                    edit: function (ev) {
+                        // ✅ dòng mới => nút update thành "Thêm" (vẫn gọi create)
+                        if (ev && ev.model && ev.model.isNew && ev.model.isNew()) {
+                            ev.container.find(".k-grid-update").html("<span class='k-icon k-i-save'></span> ");
+                        } else {
+                            ev.container.find(".k-grid-update").html("<span class='k-icon k-i-save'></span> ");
+                        }
+                    },
+                        dataBound: function () {
+      var grid = this;
+
+      // tránh bind trùng khi databound nhiều lần
+      grid.tbody.off("click", "a[data-delete-plan-row]");
+
+      // delegate click nút delete
+      grid.tbody.on("click", "a[data-delete-plan-row]", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        var $tr = $(this).closest("tr");
+        var item = grid.dataItem($tr);
+        if (!item) return;
+
+        // ✅ dùng confirm native (nhanh, gọn)
+        var ok = window.confirm("Xoá công việc này?");
+        if (!ok) return;
+          window.__subgridFocus[masterId] = {
+        action: "destroy",
+        id: item.Id ? item.Id.toString() : "",
+        uid: item.uid,
+        index: grid.dataSource.indexOf(item) // sau xoá sẽ focus vào index này (dòng kế)
+    };
+
+        // ✅ gọi destroy đúng chuẩn Kendo
+        grid.dataSource.remove(item);
+        grid.dataSource.sync();
+         _activateSubGrid(subGridId);
+      });
+    },
+                    dataSource: {
+                        batch: false,
+                        transport: {
+                            read: {
+                                url: "/KeHoach/GetListCongViecLapKeHoach",
+                                dataType: "json",
+                                data: function () { return { DuAnId: "@Model.Id", GiaiDoanId: masterId }; }
+                            },
+                            create: { url: "@Url.Action("CreateCongViecLapKeHoach", "KeHoach")", dataType: "json", type: "POST" },
+                            update: { url: "@Url.Action("UpdateCongViecLapKeHoach", "KeHoach")", dataType: "json", type: "POST" },
+                            destroy: { url: "@Url.Action("DeleteCongViecLapKeHoach", "KeHoach")", dataType: "json", type: "POST" },
+
+
+                                parameterMap: function (data, type) {
+        if (type === "read") return data;
+
+        var src = data.models ? data.models : [data];
+        var m = (src && src.length) ? src[0] : null;
+        if (!m) return {};
+
+        var o = (m && typeof m.toJSON === "function") ? m.toJSON() : m;
+
+        // ✅ chuẩn hoá id: null/""/"0000..." => rỗng
+        var rawId = o.Id;
+        var id = (rawId === null || rawId === undefined) ? "" : (rawId + "").trim();
+        if (id === "00000000-0000-0000-0000-000000000000") id = "";
+            if (type === "destroy") {
+        return {
+            Id: o.Id
+        };
+    }
+        var payload = {
+            TenCongViec: o.TenCongViec,
+            NguoiThucHienId: o.NguoiThucHienId,
+            NguoiThucHien: o.NguoiThucHien,
+            CongViecGiaiDoanId: o.CongViecGiaiDoanId,
+            CongViecGiaiDoan: o.CongViecGiaiDoan,
+            DuKienTuNgay: _toIso(o.DuKienTuNgay),
+            DuKienDenNgay: _toIso(o.DuKienDenNgay),
+            TrangThaiId: o.TrangThaiId,
+            IsKeHoach: o.IsKeHoach,
+            KeHoach: o.KeHoach,
+            DuAnId: "@Model.Id",
+            GiaiDoanId: masterId,
+            CongViecGiaiDoanId_Filter: $("#FilterCongViecTrongGiaiDoanId").val() || null,
+            TextSearch: $("#TextSearch").val() || ""
+        };
+
+        if (type === "create") {
+            if (id) payload.Id = id;  // ✅ chỉ gửi nếu có
+        } else {
+            payload.Id = id;          // ✅ update/destroy bắt buộc
+        }
+
+        return payload;
+    }
+                        },
+                           requestEnd: function (e) {
+        if (e.type !== "create" && e.type !== "update" && e.type !== "destroy") return;
+
+        // ✅ nếu CREATE trả về object mới có Id, cập nhật lại state để focus theo Id (ổn định nhất)
+        try {
+            var st = window.__subgridFocus && window.__subgridFocus[masterId];
+            if (st && (e.type === "create" || e.type === "update")) {
+
+                // Tùy backend bạn trả về:
+                // - { Data: { Id: "..." , ... } }
+                // - { Data: [ {Id:"..."} ] }
+                // - { Id: "..." }
+                var res = e.response || {};
+                var data = res.Data ?? res.data ?? res;
+
+                var newId = "";
+                if (data) {
+                    if (Array.isArray(data) && data.length) newId = data[0].Id || data[0].id || "";
+                    else newId = data.Id || data.id || "";
+                }
+
+                if (newId) st.id = newId.toString();
+            }
+        } catch (ex) { }
+
+        // ✅ không cần g.one("dataBound") nữa vì đã bind dataBound ở trên
+    },
+                        schema: {
+                            data: "Data",
+                            total: "Total",
+                            errors: "Errors",
+                            model: {
+                                id: "Id",
+                                fields: {
+                                    Id: { type: "string", nullable: true, editable: false },
+
+                                    TenCongViec: { type: "string" },
+
+                                    NguoiThucHienId: { type: "string" },
+                                    NguoiThucHien: { type: "string" },
+
+                                    CongViecGiaiDoanId: { type: "string" },
+                                    CongViecGiaiDoan: { type: "string" },
+
+                                    DuKienTuNgay: { type: "date" },
+                                    DuKienDenNgay: { type: "date" },
+
+                                    TrangThaiId: { type: "number" },
+                                    IsKeHoach: { type: "number" },
+                                    KeHoach: { type: "string" }
+                                }
+                            }
+                        },
+                        error: window.onSubGridError
+                    }
+                });
+
+            // ✅ BỔ SUNG: phân công nhanh — gán 1 người thực hiện cho CÁC DÒNG ĐÃ CHỌN (04/12/2026, hình DMCN #186), chưa chọn dòng nào thì cho TẤT CẢ công việc trong bước.
+            // Thêm sau khi lưới đã khởi tạo + bọc try/catch để tuyệt đối không ảnh hưởng luồng lập kế hoạch sẵn có.
+            try {
+                // 04/12/2026: thanh làm lại cho gọn (1 hàng, kiểu sbm-*): nhãn + chip số việc chọn · ô chọn người (phòng ban · đơn vị, chỉ thành viên dự án) · Áp dụng | Phiếu chuyển phân công · ghi chú
+                var $khBar = $(
+                    "<div class='khbulk sbm-pc' role='group' aria-label='Phân công nhanh'>" +
+                        "<span class='khbulk-lbl'><i class='fas fa-users-cog' aria-hidden='true'></i>Phân công<b class='khbulk-pham'>cả bước</b><button type='button' class='khbulk-bo' hidden title='Bỏ chọn — quay về áp dụng cho cả bước' aria-label='Bỏ chọn'>&times;</button></span>" +
+                        "<span class='khbulk-o'><select class='sbm-o khbulk-ddl' aria-label='Chọn người thực hiện'><option value=''>— Chọn người thực hiện —</option></select></span>" +
+                        "<button type='button' class='sbm-nut khbulk-ap' disabled title='Gán người đã chọn và lưu ngay'><i class='fas fa-user-check' aria-hidden='true'></i>Áp dụng</button>" +
+                        "<button type='button' class='sbm-nut khbulk-go' disabled title='Gỡ người thực hiện khỏi các việc đã chọn và lưu ngay'><i class='fas fa-user-times' aria-hidden='true'></i>Gỡ người</button>" +
+                        "<span class='khbulk-vach' aria-hidden='true'></span>" +
+                        "<button type='button' class='sbm-nut is-chinh khbulk-phieu' disabled title='Chọn chức năng rồi mở phiếu: người thực hiện, tester, start/stop, giờ công kế hoạch'><i class='fas fa-file-signature' aria-hidden='true'></i>Phiếu chuyển phân công</button>" +
+                        "<small class='khbulk-note'><i class='fas fa-info-circle' aria-hidden='true'></i>Tích chọn việc để phân công riêng; không chọn = <b>cả bước</b>. Áp dụng / Gỡ người <b>lưu ngay</b>.</small>" +
+                    "</div>"
+                ).prependTo(e.detailCell);
+                // người thực hiện = thành viên dự án; ô chọn kiểu mới có phòng ban · đơn vị (sbNguoiDep, sb-baocao-mau.js) — không có thì Kendo thường
+                $.ajax({ url: "@Url.Action("GetLisUserThamGiaDuAn", "QuanLyDuAn")", type: "GET", dataType: "json", data: { id: "@Model.Id" } }).done(function (res) {
+                    var tv = (res || []).filter(function (x) { return x && x.Value; }).map(function (x) { x.Value = _normGuid(x.Value); return x; });
+                    var sel = $khBar.find("select.khbulk-ddl")[0];
+                    var xong = window.sbNguoiDep ? window.sbNguoiDep(sel, { rong: "— Chọn người thực hiện —", chi: tv.map(function (x) { return x.Value; }) })
+                        : $(sel).kendoDropDownList({ dataSource: tv, dataTextField: "Text", dataValueField: "Value", optionLabel: "— Chọn người thực hiện —", filter: "contains", valuePrimitive: true });
+                    $.when(xong).always(function () {   // ô dựng xong (sbNguoiDep trả promise) → nút Áp dụng bật/tắt theo người đã chọn
+                        var k = $(sel).data("kendoDropDownList"); if (k) k.bind("change", function () { _capNhatThanh(); });
+                        _capNhatThanh();
+                    });
+                });
+                // ---- xử lý các nút của thanh (04/12/2026) ----
+                function _sg() { return $("#" + subGridId).data("kendoGrid"); }
+                function _chon(sg) { return sg ? sg.select().map(function () { return sg.dataItem(this); }).get().filter(Boolean) : []; }
+                function _capNhatThanh() {   // nhãn phạm vi + bật/tắt nút theo số dòng chọn và người đã chọn
+                    var sg = _sg(), n = _chon(sg).length;
+                    var ddl = $khBar.find("select.khbulk-ddl").data("kendoDropDownList"), coNguoi = !!(ddl ? ddl.value() : $khBar.find("select.khbulk-ddl").val());
+                    $khBar.find(".khbulk-pham").text(n ? n + " việc đã chọn" : "cả bước").toggleClass("on", !!n);
+                    $khBar.find(".khbulk-bo").prop("hidden", !n);
+                    $khBar.find(".khbulk-phieu").prop("disabled", !n);
+                    $khBar.find(".khbulk-go").prop("disabled", !n);
+                    $khBar.find(".khbulk-ap").prop("disabled", !coNguoi);
+                }
+                // ghi các dòng đã đổi theo luồng sẵn có của lưới (transport update/create), xong báo kết quả
+                // máy chủ bắt buộc Dự kiến từ/đến ngày khi cập nhật (UpdateCongViecLapKeHoach) → báo trước, không ghi dở
+                function _thieuNgay(rows) {
+                    var t = rows.filter(function (r) { return !r.DuKienTuNgay || !r.DuKienDenNgay || !String(r.TenCongViec || "").trim(); });
+                    if (t.length) showErrorNotify(t.length + " việc chưa có tên hoặc ngày dự kiến (" + t.slice(0, 3).map(function (r) { return r.TenCongViec || "chưa đặt tên"; }).join(", ") + (t.length > 3 ? "…" : "") + ") — nhập trước, hoặc dùng Phiếu chuyển phân công để đặt Start/Stop.");
+                    return t.length > 0;
+                }
+                function _luu(sg, $nut, thongBao) {
+                    $nut.prop("disabled", true).addClass("dang");
+                    var loi = false, h = function (ev) { if (ev.errors || (ev.xhr && ev.xhr.status >= 400)) loi = true; };
+                    sg.dataSource.bind("error", h);
+                    $.when(sg.dataSource.sync()).always(function () {
+                        sg.dataSource.unbind("error", h);
+                        $nut.removeClass("dang");
+                        if (loi || sg.dataSource.hasChanges()) showErrorNotify("Chưa lưu được hết — kiểm tra các dòng còn đánh dấu sửa rồi bấm Lưu công việc.");
+                        else showSuccessNotify(thongBao);
+                        _capNhatThanh();
+                    });
+                }
+                $khBar.on("change", "select.khbulk-ddl", _capNhatThanh);
+                // Áp dụng: gán người cho dòng đã chọn (không chọn = cả bước, hỏi lại) rồi LƯU NGAY
+                $khBar.find(".khbulk-ap").on("click", function () {
+                    var ddl = $khBar.find("select.khbulk-ddl").data("kendoDropDownList");
+                    var val = ddl ? _normGuid(ddl.value()) : _normGuid($khBar.find("select.khbulk-ddl").val());
+                    var it = ddl && ddl.dataItem(), txt = it ? (it.HoTen || it.Text || "") : "";   // ô sbNguoiDep: tên = HoTen
+                    if (!val) { showErrorNotify("Vui lòng chọn người thực hiện để phân công."); return; }
+                    var sg = _sg(); if (!sg) return;
+                    var chon = _chon(sg), rows = chon.length ? chon : sg.dataSource.data().slice();
+                    if (!rows.length) { showErrorNotify("Bước này chưa có công việc để phân công."); return; }
+                    rows = rows.filter(function (r) { return _normGuid(r.NguoiThucHienId) !== val; });
+                    if (!rows.length) { showSuccessNotify((txt || "Người này") + " đã là người thực hiện của " + (chon.length ? "các việc đã chọn" : "mọi việc trong bước") + "."); return; }
+                    if (_thieuNgay(rows)) return;
+                    if (!chon.length && !window.confirm("Chưa chọn việc nào — gán " + (txt || "người này") + " cho " + rows.length + " công việc của cả bước?")) return;
+                    rows.forEach(function (row) { row.set("NguoiThucHienId", val); row.set("NguoiThucHien", txt); });
+                    _luu(sg, $(this), "Đã phân công " + (txt || "người thực hiện") + " cho " + rows.length + " công việc.");
+                });
+                // Gỡ người: bỏ người thực hiện khỏi các việc đã chọn rồi LƯU NGAY
+                $khBar.find(".khbulk-go").on("click", function () {
+                    var sg = _sg(); if (!sg) return;
+                    var rows = _chon(sg).filter(function (r) { return !!r.NguoiThucHienId; });
+                    if (!rows.length) { showErrorNotify("Các việc đã chọn chưa có người thực hiện."); return; }
+                    if (_thieuNgay(rows)) return;
+                    if (!window.confirm("Gỡ người thực hiện khỏi " + rows.length + " công việc đã chọn?")) return;
+                    rows.forEach(function (row) { row.set("NguoiThucHienId", null); row.set("NguoiThucHien", ""); });
+                    _luu(sg, $(this), "Đã gỡ người thực hiện khỏi " + rows.length + " công việc.");
+                });
+                // ×: bỏ chọn → quay về «cả bước»
+                $khBar.find(".khbulk-bo").on("click", function () { var sg = _sg(); if (sg) sg.clearSelection(); _capNhatThanh(); });
+                // số dòng đang chọn → nhãn + nút; lưới nạp lại (sau lưu) cũng làm mới
+                var sgChon = _sg();
+                if (sgChon) { sgChon.bind("change", _capNhatThanh); sgChon.bind("dataBound", _capNhatThanh); }
+                _capNhatThanh();
+                // 04/12/2026 lượt 5 — POPUP RIÊNG «Phiếu chuyển phân công» (hình Drive phan cong CN / -1 / -2):
+                // số CN giao · tên dự án · người thực hiện · tester · start/stop · giờ công KH tự nhảy (tổng GioCongDuKien của DMCN).
+                // Người thực hiện + start/stop ghi vào công việc (lưu theo luồng sẵn có); tester ghi vào Kịch bản test (sp_DUAN_KichBanTest GANTESTER).
+                $khBar.on("click", ".khbulk-phieu", function () {
+                    var sg = $("#" + subGridId).data("kendoGrid"); if (!sg) return;
+                    var rows = sg.select().map(function () { return sg.dataItem(this); }).get().filter(Boolean);
+                    if (!rows.length) { showErrorNotify("Chọn ít nhất một chức năng."); return; }
+                    var E = kendo.htmlEncode, iso = function (d) { return d ? kendo.toString(d, "yyyy-MM-dd") : ""; };
+                    var tu = rows.map(function (r) { return r.DuKienTuNgay; }).filter(Boolean).sort(function (x, y) { return x - y; })[0] || new Date();
+                    var den = rows.map(function (r) { return r.DuKienDenNgay; }).filter(Boolean).sort(function (x, y) { return y - x; })[0] || tu;
+                    var ids = rows.map(function (r) { return r.Id; }).filter(Boolean);
+                    var ddl = $khBar.find("select.khbulk-ddl").data("kendoDropDownList");
+                    var dsNguoi = ddl && ddl.dataSource.data().length ? $.Deferred().resolve(ddl.dataSource.data().toJSON()).promise()
+                        : $.ajax({ url: "@Url.Action("GetLisUserThamGiaDuAn", "QuanLyDuAn")", type: "GET", data: { id: "@Model.Id" } });
+                    var $h = $("<div class='sbm-man' role='dialog' aria-modal='true' aria-label='Phiếu chuyển phân công'><div class='sbm-hop'><div class='sbm-hop-dau'><b>Phiếu chuyển phân công</b><small>Hôm nay " + kendo.toString(new Date(), "dd/MM/yyyy") + "</small><button type='button' class='sbm-dong' aria-label='Đóng'>&times;</button></div>" +
+                        "<div class='sbm-hop-than'>" +
+                        "<label class='sbm-nhan'>Số lượng CN giao<input class='sbm-o' readonly value='" + rows.length + " chức năng'></label>" +
+                        "<label class='sbm-nhan'>Tên dự án<input class='sbm-o' readonly value='" + E(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TenDuAn ?? ""))) + "'></label>" +
+                        "<label class='sbm-nhan'>Người thực hiện<select class='sbm-o pc-nguoi'><option value=''>— Giữ nguyên —</option></select></label>" +
+                        "<label class='sbm-nhan'>Tester<select class='sbm-o pc-tester'><option value=''>— Không gán —</option></select></label>" +
+                        "<label class='sbm-nhan'>Start<input type='date' class='sbm-o pc-tu' value='" + iso(tu) + "'></label>" +
+                        "<label class='sbm-nhan'>Stop<input type='date' class='sbm-o pc-den' value='" + iso(den) + "'></label>" +
+                        "<label class='sbm-nhan'>Giờ công kế hoạch <small>(tự nhảy theo DMCN)</small><input class='sbm-o pc-gio' readonly value='đang tính…'></label>" +
+                        "<div class='sbm-nhan rong'><small>Chức năng: " + rows.map(function (r) { return E(r.TenCongViec || "(chưa đặt tên)"); }).join(" · ") + (ids.length < rows.length ? " — " + (rows.length - ids.length) + " dòng mới chưa lưu sẽ không gán được tester." : "") + "</small></div>" +
+                        "</div><div class='sbm-hop-chan'><button type='button' class='sbm-nut sbm-huy'>Huỷ</button><button type='button' class='sbm-nut is-chinh pc-luu'><i class='fas fa-check'></i>Lưu phân công</button></div></div></div>").appendTo("body");
+                    function dong() { $h.remove(); $(document).off("keydown.pcphieu"); }
+                    $h.on("click", ".sbm-dong,.sbm-huy", dong);
+                    $h.on("mousedown", function (ev) { if (ev.target === $h[0]) dong(); });
+                    $(document).on("keydown.pcphieu", function (ev) { if (ev.key === "Escape") dong(); });
+                    $.when(dsNguoi).then(function (ds) {
+                        var o = (ds || []).map(function (x) { return "<option value='" + E(_normGuid(x.Value)) + "'>" + E(x.Text) + "</option>"; }).join("");
+                        $h.find("select.pc-nguoi,select.pc-tester").append(o);
+                        var cu = rows[0].NguoiThucHienId && rows.every(function (r) { return _normGuid(r.NguoiThucHienId) === _normGuid(rows[0].NguoiThucHienId); }) ? _normGuid(rows[0].NguoiThucHienId) : "";
+                        if (cu) $h.find("select.pc-nguoi").val(cu);
+                        // combobox không tràn màn hình: Kendo DropDownList có ô tìm (đọc qua select.pc-…)
+                        // ô chọn người có phòng ban · đơn vị, giới hạn trong thành viên dự án (sbNguoiDep, sb-baocao-mau.js)
+                        var tv = (ds || []).map(function (x) { return _normGuid(x.Value); });
+                        $h.find("select.pc-nguoi,select.pc-tester").each(function () {
+                            var rong = $(this).find("option[value='']").text();
+                            if (window.sbNguoiDep) window.sbNguoiDep(this, { rong: rong, chon: $(this).val(), chi: tv });
+                            else $(this).kendoDropDownList({ filter: "contains", ignoreCase: true, height: 360 });
+                        });
+                    });
+                    $.ajax({ url: "/KeHoach/KbtApi/kbt", type: "POST", contentType: "application/json; charset=utf-8", data: JSON.stringify({ ThaoTac: "CN", Json: JSON.stringify({ DuAnId: "@Model.Id" }) }) }).then(function (r) {
+                        var m = {}; (((r && r.Data && r.Data.B) || [])[0] || []).forEach(function (x) { m[_normGuid(x.Id)] = Number(x.GioCongDuKien) || 0; });
+                        var t = 0; ids.forEach(function (id) { t += m[_normGuid(id)] || 0; });
+                        $h.find(".pc-gio").val(kendo.toString(t, "n1") + " giờ");
+                    }, function () { $h.find(".pc-gio").val("—"); });
+                    $h.on("click", ".pc-luu", function () {
+                        var nguoi = $h.find("select.pc-nguoi").val(), tester = $h.find("select.pc-tester").val(), dTu = $h.find(".pc-tu").val(), dDen = $h.find(".pc-den").val();
+                        if (!nguoi && !tester) { showErrorNotify("Chọn người thực hiện hoặc tester."); return; }
+                        if (dTu && dDen && dDen < dTu) { showErrorNotify("Stop phải sau Start."); return; }
+                        var kNg = $h.find("select.pc-nguoi").data("kendoDropDownList"), itNg = kNg && kNg.dataItem();
+                        var tenNguoi = nguoi ? ((itNg && (itNg.HoTen || itNg.Text)) || $h.find("select.pc-nguoi option:selected").text()) : "";   // ô sbNguoiDep: chữ lựa chọn là chuỗi tìm → lấy HoTen
+                        rows.forEach(function (r) {
+                            if (nguoi) { r.set("NguoiThucHienId", nguoi); r.set("NguoiThucHien", tenNguoi); }
+                            if (dTu) r.set("DuKienTuNgay", kendo.parseDate(dTu, "yyyy-MM-dd"));
+                            if (dDen) r.set("DuKienDenNgay", kendo.parseDate(dDen, "yyyy-MM-dd"));
+                        });
+                        var $b = $(this).prop("disabled", true);
+                        $.when(sg.dataSource.sync()).always(function () {
+                            if (!tester || !ids.length) { showSuccessNotify("Đã chuyển phân công " + rows.length + " chức năng."); dong(); return; }
+                            $.ajax({ url: "/KeHoach/KbtApi/kbt-ghi", type: "POST", contentType: "application/json; charset=utf-8",
+                                data: JSON.stringify({ ThaoTac: "GANTESTER", Json: JSON.stringify({ DuAnId: "@Model.Id", CongViecIds: ids, TesterId: tester, TuNgay: dTu || null, DenNgay: dDen || null }) }) }).then(function (r) {
+                                if (!r || !r.IsSuccess) { $b.prop("disabled", false); showErrorNotify("Đã lưu phân công, nhưng chưa gán được tester: " + ((r && r.Message) || "lỗi máy chủ")); return; }
+                                var k = (((r.Data && r.Data.B) || [])[0] || [])[0] || {};
+                                showSuccessNotify("Đã chuyển phân công " + rows.length + " chức năng; tester: " + (k.SoCapNhat || 0) + " kịch bản cập nhật, " + (k.SoTao || 0) + " kịch bản mới.");
+                                dong();
+                            }, function () { $b.prop("disabled", false); showErrorNotify("Đã lưu phân công, nhưng không kết nối được để gán tester."); });
+                        });
+                    });
+                });
+            } catch (exBulk) { if (window.console) console.warn("khbulk:", exBulk); }
+        };
+
+        // =============================
+        // FILTER UI EVENTS
+        // =============================
+        window.onDuAnDataBound = function () { };
+
+        window.onChangeGiaiDoanId = function () {
+
+
+            const ddlCongViec = $("#FilterCongViecTrongGiaiDoanId").data("kendoDropDownList");
+            if (!ddlCongViec) return;
+
+            ddlCongViec.value("");
+            ddlCongViec.dataSource.data([]);
+            ddlCongViec.enable(true);
+            ddlCongViec.dataSource.read();
+            ddlCongViec.refresh();
+        };
+
+        window.congViecGiaiDoanData = function () {
+            return {
+                DuAnId: "@Model.Id",
+                GiaiDoanId: $("#FilterGiaiDoanId").val()
+            };
+        };
+
+        window.onCongViecGiaiDoanDataBound = function () {
+            setTimeout(function () {
+                var grid = $("#gridData").data("kendoGrid");
+                if (!grid) return;
+                grid.dataSource.page(1);
+            }, 0);
+        };
+
+        $(document).off("shown.bs.collapse.keHoachDetail hidden.bs.collapse.keHoachDetail", "#dvchonkehoach")
+            .on("shown.bs.collapse.keHoachDetail hidden.bs.collapse.keHoachDetail", "#dvchonkehoach", function () { window.onGridDataBoundKeHoach(); });
+
+        $(window).off("resize.keHoachDetail").on("resize.keHoachDetail", function () {
+            window.onGridDataBoundKeHoach();
+        });
+    })();
+</script>
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header bg-transparent d-flex align-items-center flex-wrap py-3">
+        <div class="mr-auto pr-3 mb-2 mb-md-0">
+            <h5 class="mb-1 font-weight-bold"><i class="fas fa-clipboard-list text-primary mr-2" aria-hidden="true"></i>Kế hoạch thực hiện</h5>
+            <p class="small text-muted mb-0">@Model.TenDuAn</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary mr-2" data-toggle="collapse" data-target="#dvchonkehoach" aria-expanded="false" aria-controls="dvchonkehoach"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Bộ lọc</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick='ThemCongViecKeHoach("@Model.Id")'><i class="fas fa-plus mr-1" aria-hidden="true"></i>Thêm công việc</button>
+    </div>
+    <div id="dvchonkehoach" class="collapse">
+        <div class="card-body border-top pb-2">
+            <div class="row">
+                <div class="col-12 col-md-6 form-group">
+                    <label for="FilterGiaiDoanId" class="small font-weight-bold">Bước thực hiện</label>
+                    @(Html.Kendo().DropDownList()
+                                        .Name("FilterGiaiDoanId")
+                                        .DataTextField("Text")
+                                        .DataValueField("Value")
+                                        .Height(314)
+                                        .OptionLabel("-- Chọn bước thực hiện --")
+                                        .Filter(FilterType.Contains)
+                                        .DataSource(source => source.Custom().Transport(transport =>
+                                        transport.Read(read => read.Action("GetAllGiaiDoanNew", "GiaiDoanDuAn"))
+                                        ))
+                                        .Events(e => e.Change("onChangeGiaiDoanId").DataBound("onDuAnDataBound"))
+                                        .HtmlAttributes(new { @class = "form-control w-100" })
+                                        )
+                </div>
+                <div class="col-12 col-md-6 form-group">
+                    <label for="FilterCongViecTrongGiaiDoanId" class="small font-weight-bold">Loại công việc</label>
+                    <div class="row no-gutters align-items-center">
+                        <div class="col pr-2">
+                            @(Html.Kendo().DropDownList()
+                                                        .Name("FilterCongViecTrongGiaiDoanId")
+                                                        .DataTextField("Text")
+                                                        .DataValueField("Value")
+                                                        .Height(314)
+                                                        .OptionLabel("-- Chọn loại công việc --")
+                                                        .Filter(FilterType.Contains)
+                                                        .DataSource(source => source.Custom().Transport(transport =>
+                                                        transport.Read(read => read.Action("GetAllComboBoxByGiaiDoan", "CongViecTrongGiaiDoan")
+                                                        .Data("congViecGiaiDoanData"))
+                                                        ))
+                                                        .Events(e => e.DataBound("onCongViecGiaiDoanDataBound"))
+                                                        .HtmlAttributes(new { @class = "form-control w-100" })
+                                                        )
+                        </div>
+                        <div class="col-auto"><button type="button" class="btn btn-outline-success" onclick="ThemNhomCongViec()" title="Thêm nhóm công việc" aria-label="Thêm nhóm công việc"><i class="fas fa-plus" aria-hidden="true"></i></button></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card-footer bg-transparent small text-muted"><i class="fas fa-info-circle mr-1" aria-hidden="true"></i>Mở từng bước để phân công, cập nhật thời gian và lưu công việc.</div>
+</div>
+
+<input type="hidden" id="duAnId" value="@Model.Id" />
+<!-- =============================
+     MASTER GRID
+     ============================= -->
+@(Html.Kendo().Grid<MODELS.DUAN.QUANLYCONGVIEC.Dtos.MODELQuanLyCongViecPhanViec>()
+    .Name("gridData")
+    .HtmlAttributes(new { @class = "w-100 border-0" })
+    .Height(600)
+    .Scrollable()
+    .Columns(columns =>
+    {
+        columns.Bound(c => c.Id).Hidden(true);
+
+        columns.Bound(c => c.GiaiDoan)
+            .Title(Model.TenDuAn)
+            .Width(314)
+            .HeaderHtmlAttributes(new { @class = "text-left" })
+            .HtmlAttributes(new { @class = "text-left text-break align-middle font-weight-bold" });
+
+        columns.Bound("")
+            .Title("Thao tác")
+            .Width(180)
+            .HeaderHtmlAttributes(new { @class = "text-center text-nowrap align-middle" })
+            .HtmlAttributes(new { @class = "text-center text-nowrap align-middle" })
+            .ClientTemplate(
+                "<div class='btn-group btn-group-sm d-inline-flex flex-nowrap' role='group' aria-label='Thao tác bước thực hiện'>" +
+
+                    "<a href='\\#' class='btn btn-outline-primary' title='Lưu công việc' aria-label='Lưu công việc' onclick=\"gridMasterSaveDetail('#= Id #'); return false;\"><i class='fas fa-save'></i></a>" +
+                    "<a href='\\#' class='btn btn-outline-primary' title='Thêm dòng' aria-label='Thêm dòng' onclick=\"gridMasterAddDetail('#= Id #'); return false;\"><i class='fas fa-plus'></i></a>" +
+                "</div>"
+            );
+    })
+    .Resizable(r => r.Columns(false))
+    .Pageable(p => p.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+    .EnableCustomBinding(true)
+    .DataSource(ds => ds
+        .Ajax()
+        .Model(m => m.Id(p => p.Id))
+        .Read(read => read.Action("GetListBuocThucHien", "KeHoach").Data("gridDataFilter"))
+        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+        .Events(e => e.Error("xoFunc.onErrorGrid"))
+    )
+    .Events(e => e
+        .DataBinding("xoFunc.onDataBindingGrid")
+        .DataBound("onGridDataBoundKeHoach")
+        .DetailExpand("onGridDetailExpand")
+        .DetailCollapse("onGridDetailCollapse")
+        .DetailInit("detailInit")
+    )
+    .NoRecords(n => n.Template("Chưa có bước thực hiện phù hợp với bộ lọc."))
+)

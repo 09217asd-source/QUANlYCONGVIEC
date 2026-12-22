@@ -1,0 +1,949 @@
+﻿@model MODELS.DANHMUC.QUANLYDENGHITHANHTOAN.Requests.PostQuanLyDeNghiThanhToanRequest
+@{
+    bool isKeToan = ViewBag.QuyenKeToan != null && (bool)ViewBag.QuyenKeToan;
+    bool IsHoanThanh = ViewBag.DaHoanThanh != null && (bool)ViewBag.DaHoanThanh;
+    Guid userId = ViewBag.UserId;
+    string userName = ViewBag.Username;
+    // 12/12/2026 P0-3: «Hiệu chỉnh hộ phiếu» = chức năng SYS_MENU taichinh_hieuchinhhocontroller (admin phân công ở /VaiTro), trước viết cứng hieuChinhHo
+    bool hieuChinhHo = ViewBag.HieuChinhHo == true;
+}
+<style>
+    .k-overlay {
+        z-index: 9999 !important;
+    }
+
+    .k-window {
+        z-index: 10000 !important;
+    }
+</style>
+<script>
+    // Quyền kế toán sẽ có quyền thay đổi trạng thái chi
+    var isKeToan = @((ViewBag.QuyenKeToan != null && (bool)ViewBag.QuyenKeToan || hieuChinhHo).ToString().ToLower());
+    // ================== KHỞI TẠO ==================
+     $(document).ready(function () {
+         const $form = $("#frmQuanLyDeNghiThanhToan");
+         const validator = $form.kendoValidator().data("kendoValidator");
+         const kiemtrakhoa = @((ViewBag.XacNhanNguoiTao != null && (bool)ViewBag.XacNhanNguoiTao).ToString().ToLower());
+         const isHoanThanh = '@IsHoanThanh' === '@bool.TrueString';
+
+         // Fix focus khi modal mở
+         $form.on('shown.bs.modal', function () {
+             $(document).off('focusin.modal');
+         });
+
+         // Ẩn validate mặc định
+         $form.find("span.field-validation-valid").hide();
+
+         // Tính tổng tiền khi load
+         calculateTongTienTamUng();
+
+         // ================== EVENT ==================
+        $("#btnLuuTiep").click(function (e) {
+            e.preventDefault();
+            if (validator.validate()) {
+                const nguoiYeuCauValue = $("#NguoiXacNhanId").data("kendoDropDownList");
+                if ('@userId.ToString().ToLower()' !== nguoiYeuCauValue.value().toLowerCase()) {
+                    hienPopup(true)
+                } else {
+                    LuuThongTin(true, "")
+                }
+            }
+        });
+
+         $("#btnTruongPhongLuu").click(function (e) {
+             e.preventDefault();
+             if (validator.validate()) {
+                 LuuThongTin(false, "", false)
+             }
+         });
+
+         $("#btnKeToanLuu").click(function (e) {
+             e.preventDefault();
+             if (validator.validate()) {
+                 LuuThongTin(false, "", false)
+             }
+         });
+
+        $form.submit(function (e) {
+            e.preventDefault();
+            if (validator.validate()) {
+                const nguoiYeuCauValue = $("#NguoiXacNhanId").data("kendoDropDownList");
+
+                if (
+                    ('@Model.IsEdit' === 'False' && '@userId.ToString().ToLower()' !== nguoiYeuCauValue.value().toLowerCase())
+                    || ('@Model.IsEdit' === 'True' && '@Model.NguoiXacNhanId.ToString().ToLower()' !== nguoiYeuCauValue.value().toLowerCase())
+                ) {
+                    hienPopup()
+                } else {
+                    LuuThongTin(false, "")
+                }
+            }
+        });
+
+         //// Khóa control theo người tạo
+         //const controls = ["LyDoFix", "GhiChuFix", "DuAnId"];
+         //controls.forEach(id => toggleKendoControl(id, kiemtrakhoa && !isHoanThanh));
+
+         //// Khóa upload file
+         //const dinhkem = document.querySelector("#uploadFileBase").closest(".k-widget").querySelector(".k-dropzone");
+         //if (!kiemtrakhoa || isHoanThanh) {
+         //    Object.assign(dinhkem.style, {
+         //        pointerEvents: "none",
+         //        backgroundColor: "#f5f5f5",
+         //        opacity: "0.6"
+         //    });
+         //}
+
+         //// Khóa grid con
+         //const formSub = document.getElementById('gridDataSubTask');
+         //const btnAdd = formSub.querySelector('#gridDataSubTask_btnAdd');
+         //if (!kiemtrakhoa || isHoanThanh) {
+         //    Object.assign(formSub.style, {
+         //        pointerEvents: "none",
+         //        backgroundColor: "#f5f5f5",
+         //        opacity: "0.6"
+         //    });
+         //    btnAdd.style.display = 'none';
+         //}
+
+         // Khóa trạng thái chi theo quyền kế toán
+         lockTrangThaiChiDropdown(isKeToan);
+
+         // Recalc tổng tiền khi grid thay đổi
+         const grid = $("#gridDataChiTiet").data("kendoGrid");
+         if (grid) {
+             grid.dataSource.bind("change", calculateTongTienTamUng);
+         }
+     });
+
+    // ================== HÀM XỬ LÝ ==================
+    function duyetThongTin(id) {
+        if (!id) return showErrorNotify(noDataMessage);
+        xoFunc.confirmDialogYesNo(
+            "Xác nhận duyệt phiếu tạm ứng",
+            "Xác Nhận",
+            async function () {
+                //var listSubTask = [];
+                //if (typeof gridDataSusTask_GetListData === "function") {
+                //    listSubTask = gridDataSusTask_GetListData();
+                //}
+
+                showLoadingElement(true, 'modalLoading');
+
+                await uploadFile();
+                const isEdit = $('#IsEdit').val();
+
+                if (isEdit === 'True') {
+                    $('#z').val(true);
+                }
+
+                //Kiểm tra nếu lưu và gửi thì thay đổi thông báo
+                var thongbao = '@Model.IsEdit' == '@bool.FalseString' ?"Thêm mới thông tin thành công":"Cập nhật thông tin thành công";
+                var message =  $("#ThongBaoGui").val() == "true" ? "Đã gửi thông tin" : thongbao;
+                getAttachments();
+                var param = $("#frmQuanLyDeNghiThanhToan").serializeArray();
+                //param.push({ name: "Json_ListSubTask",value: JSON.stringify(listSubTask) });
+
+                if (!isKeToan) {
+                    param.push({ name: "TrangThaiChiId", value: "@Model.TrangThaiChiId" });
+                }
+
+                param.find(x => x.name === "IsDuyet").value = "True"
+
+                showLoading(true);
+                $.ajax({
+                    url: '/QuanLyDeNghiThanhToan/XetDuyet',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: $.param(param),
+                    success: function (data) {
+                        showLoadingElement(false, 'modalLoading');
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Xét duyệt thành công");
+                            closePopUp()
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showLoadingElement(false, 'modalLoading');
+                        showErrorNotify(errorMessage);
+                    }
+                });
+            }
+        );
+    }
+
+    function duyetThongTinNew(id) {
+        var DuyetThongTin = async function () {
+            //var listSubTask = [];
+            //if (typeof gridDataSusTask_GetListData === "function") {
+            //    listSubTask = gridDataSusTask_GetListData();
+            //}
+
+            showLoadingElement(true, 'modalLoading');
+
+            await uploadFile();
+            const isEdit = $('#IsEdit').val();
+
+            if (isEdit === 'True') {
+                $('#z').val(true);
+            }
+
+            //Kiểm tra nếu lưu và gửi thì thay đổi thông báo
+            var thongbao = '@Model.IsEdit' == '@bool.FalseString' ?"Thêm mới thông tin thành công":"Cập nhật thông tin thành công";
+            var message =  $("#ThongBaoGui").val() == "true" ? "Đã gửi thông tin" : thongbao;
+            getAttachments();
+            var param = $("#frmQuanLyDeNghiThanhToan").serializeArray();
+            //param.push({ name: "Json_ListSubTask",value: JSON.stringify(listSubTask) });
+
+            if (!isKeToan) {
+                param.push({ name: "TrangThaiChiId", value: "@Model.TrangThaiChiId" });
+            }
+
+            param.find(x => x.name === "IsDuyet").value = "True"
+
+            @if (Model.IsQuyTrinhTuDong)
+            {
+                <text>
+                    param.push({ name: "NguoiXacNhanId", value: '@Model.NguoiXacNhanId' });
+                </text>
+            }
+
+            $.ajax({
+                url: '@Url.Action("XetDuyet", "QuanLyDeNghiThanhToan")',
+                type: 'POST',
+                dataType: 'json',
+                data: $.param(param),
+                success: function (data) {
+                    showLoadingElement(false, 'modalLoading');
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Xét duyệt thành công");
+                        closePopUp()
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showLoadingElement(false, 'modalLoading');
+                    showErrorNotify(errorMessage);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo("Bạn có chắc chắn muốn duyệt phiếu này không?", titleConfirm, DuyetThongTin);
+    }
+
+    async function LuuThongTin(isThemTiep = false, LyDo = "", IsGui = true) {
+        //var listSubTask = [];
+        //if (typeof gridDataSusTask_GetListData === "function") {
+        //    listSubTask = gridDataSusTask_GetListData();
+        //}
+
+        showLoadingElement(true, 'modalLoading');
+
+        await uploadFile();
+        const isEdit = $('#IsEdit').val();
+
+        if (isEdit === 'True') {
+            $('#z').val(true);
+        }
+
+        //Kiểm tra nếu lưu và gửi thì thay đổi thông báo
+        var thongbao = '@Model.IsEdit' == '@bool.FalseString' ?"Thêm mới thông tin thành công":"Cập nhật thông tin thành công";
+        var message =  $("#ThongBaoGui").val() == "true" ? "Đã gửi thông tin" : thongbao;
+        getAttachments();
+
+        var param = $("#frmQuanLyDeNghiThanhToan").serializeArray();
+        //param.push({ name: "Json_ListSubTask",value: JSON.stringify(listSubTask) });
+        param.push({ name: "LyDoTraVe", value: LyDo });
+        param.push({ name: "IsGui", value: IsGui });
+
+        if (!isKeToan) {
+            param.push({ name: "TrangThaiChiId", value: "@Model.TrangThaiChiId" });
+        }
+
+        @if (Model.IsQuyTrinhTuDong) {
+            <text>
+                param.push({ name: "NguoiXacNhanId", value: "@Model.NguoiXacNhanId" });
+            </text>
+        }
+
+        $.ajax({
+            url: '/QuanLyDeNghiThanhToan/Post',
+            type: "POST",
+            data: param,
+            success: function (data) {
+                if (data.IsSuccess) {
+                    if (data.Data) {
+                        showSuccessNotify(message);
+                        if (isThemTiep == true) {
+                            @if (ViewBag.ManHinh == "quanlyduan")
+                            {
+                                <text>
+                                    var url = '@Url.Action("ShowInsertPopup", "QuanLyDeNghiThanhToan")' + "?DuAnId=" + duAnId + "&ManHinh=quanlyduan";
+                                </text>
+                            }
+                            else
+                            {
+                                <text>
+                                    var url = '@Url.Action("ShowInsertPopup", "QuanLyDeNghiThanhToan")';
+                                </text>
+                            }
+                            reloadModal(url);
+                        } else {
+                            closePopUp();
+                        }
+                    }
+                    else {
+                        closePopUp();
+                        showSuccessNotify(addSuccess);
+                    }
+                }
+                else {
+                    showErrorNotify(data.Message);
+                }
+            }
+        });
+        showLoadingElement(false, 'modalLoading');
+    }
+
+    function hienPopup(isThemTiep = false) {
+        var nguoiXacNhanText = $("#NguoiXacNhanId").data("kendoDropDownList").text();
+        var isTraVe = $("#IsTraVe").val() === "True";
+
+        Swal.fire({
+            title: (isTraVe ? "Xác nhận trả về phiếu cho " : "Xác nhận gửi phiếu đến ") + nguoiXacNhanText,
+            html: isTraVe
+                ? `<div class="form-group" style="text-align:left;">
+                       <textarea
+                           id="LyDoTraVeBox"
+                           class="form-control"
+                           rows="4"
+                           placeholder="Nhập lý do trả về..."
+                           style="width:100%; resize: vertical; padding:8px; border-radius:6px; border:1px solid var(--border-color-second, #ccc);">
+                       </textarea>
+                   </div>`
+                : "",
+            showCancelButton: true,
+            confirmButtonText: "Gửi",
+            cancelButtonText: "Hủy",
+            focusConfirm: false,
+            didOpen: () => {
+                const popup = Swal.getPopup();
+                popup.style.zIndex = "200000001";
+                const container = popup.parentElement;
+
+                if (container) container.style.zIndex = "200000000";
+                if (isTraVe) {
+                    $("#LyDoTraVeBox").val("")
+                    popup.querySelector("#LyDoTraVeBox").focus();
+                }
+            },
+            preConfirm: () => {
+                if (isTraVe) {
+                    const lyDo = Swal.getPopup().querySelector("#LyDoTraVeBox").value;
+                    if (!lyDo || lyDo.trim() === "") {
+                        Swal.showValidationMessage(`Lý do trả về không được để trống`);
+                        return false;
+                    }
+                    return lyDo;
+                }
+                return null;
+            }
+        }).then((result) => {
+            if (result.isConfirmed) {
+                LuuThongTin(isThemTiep, result.value);
+            }
+        });
+    }
+
+    function hienPopupTraVe() {
+        Swal.fire({
+            title: "Bạn có chắc chắn muốn trả phiếu này về cho người yêu cầu không?",
+            html: `<div class="form-group" style="text-align:left;">
+               <textarea
+                   id="LyDoTraVeBox"
+                   class="form-control"
+                   rows="4"
+                   placeholder="Nhập lý do trả về..."
+                   style="width:100%; resize: vertical; padding:8px; border-radius:6px; border:1px solid var(--border-color-second, #ccc);">
+               </textarea>
+           </div>`,
+            showCancelButton: true,
+            confirmButtonText: "Trả về",
+            cancelButtonText: "Hủy",
+            focusConfirm: false,
+            didOpen: () => {
+                const popup = Swal.getPopup();
+                popup.style.zIndex = "200000001";
+                const container = popup.parentElement;
+
+                if (container) container.style.zIndex = "200000000";
+                $("#LyDoTraVeBox").val("")
+                popup.querySelector("#LyDoTraVeBox").focus();
+            },
+            preConfirm: () => {
+                const lyDo = Swal.getPopup().querySelector("#LyDoTraVeBox").value;
+                if (!lyDo || lyDo.trim() === "") {
+                    Swal.showValidationMessage(`Lý do trả về không được để trống`);
+                    return false;
+                }
+                return lyDo;
+            }
+        }).then(async (result) => {
+            if (result.isConfirmed) {
+                //var listSubTask = [];
+                //if (typeof gridDataSusTask_GetListData === "function") {
+                //    listSubTask = gridDataSusTask_GetListData();
+                //}
+
+                showLoadingElement(true, 'modalLoading');
+
+                await uploadFile();
+                const isEdit = $('#IsEdit').val();
+
+                if (isEdit === 'True') {
+                    $('#z').val(true);
+                }
+
+                //Kiểm tra nếu lưu và gửi thì thay đổi thông báo
+                var thongbao = '@Model.IsEdit' == '@bool.FalseString' ?"Thêm mới thông tin thành công":"Cập nhật thông tin thành công";
+                var message =  $("#ThongBaoGui").val() == "true" ? "Đã gửi thông tin" : thongbao;
+                getAttachments();
+
+                var param = $("#frmQuanLyDeNghiThanhToan").serializeArray();
+                //param.push({ name: "Json_ListSubTask",value: JSON.stringify(listSubTask) });
+                param.push({ name: "LyDoTraVe", value: result.value });
+
+                if (!isKeToan) {
+                    param.push({ name: "TrangThaiChiId", value: "@Model.TrangThaiChiId" });
+                }
+
+                @if (Model.IsQuyTrinhTuDong) {
+                    <text>
+                        param.push({ name: "NguoiXacNhanId", value: "@Model.NguoiXacNhanId" });
+                    </text>
+                }
+
+                showLoading(true);
+                $.ajax({
+                    url: '@Url.Action("XetDuyet", "QuanLyDeNghiThanhToan")',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: param,
+                    success: function (data) {
+                        showLoading(false);
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Gửi về thành công");
+                            closePopUp()
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showLoading(false);
+                        showErrorNotify(errorMessage);
+                    }
+                });
+            }
+        });
+    }
+
+    // Kiểm tra người được Assign hiện tại có phải là
+    function CheckIsTraVe() {
+        if ('@Model.IsEdit' === "False") return;
+        if ('@Model.IsNguoiDuyet' === "False") return;
+        const AssignId = $("#NguoiXacNhanId").data("kendoDropDownList").value();
+        if (!Id) return showErrorNotify(noDataMessage);
+        if (AssignId === "" || AssignId.toLowerCase() === '@Model.NguoiXacNhanId') {
+            $("#IsTraVe").val("False")
+            return;
+        }
+
+        $.ajax({
+            url: '/QuanLyDeNghiThanhToan/CheckIsTraVe',
+            type: 'GET',
+            dataType: 'json',
+            data: {
+                DeNghiId: '@Model.Id',
+                AssignId: AssignId
+            },
+            success: res => {
+                $("#IsTraVe").val(res)
+            }
+        });
+    }
+
+     function calculateTongTienTamUng() {
+         const grid = $("#gridDataChiTiet").data("kendoGrid");
+         const TongTienTamUng = grid?.dataSource.view().reduce((sum, x) => sum + (x.ThanhTien || 0), 0) || 0;
+
+         $('#TongTienTamUng').data('kendoNumericTextBox')?.value(TongTienTamUng);
+         $('#SoTienTamUng_Chu').val(NumberToText(TongTienTamUng));
+     }
+
+     // ================== TIỆN ÍCH ==================
+     function lockTrangThaiChiDropdown(isKeToan) {
+         const dropdown = $("#TrangThaiChiId").data("kendoDropDownList");
+         if (dropdown) dropdown.enable(isKeToan);
+     }
+
+     function toggleKendoControl(controlId, isEnabled) {
+         const $control = $("#" + controlId);
+         if (!$control.length) return;
+
+         const controlTypes = [
+             "kendoDropDownList", "kendoMultiSelect", "kendoNumericTextBox",
+             "kendoDatePicker", "kendoComboBox", "kendoTextBox", "kendoTextArea"
+         ];
+
+         let tryCount = 0, maxTry = 20, interval = 100;
+
+         (function check() {
+             for (let type of controlTypes) {
+                 const widget = $control.data(type);
+                 if (widget) {
+                     if (typeof widget.readonly === "function") widget.readonly(!isEnabled);
+                     else if (typeof widget.enable === "function") widget.enable(isEnabled);
+                     else $control.prop("readonly", !isEnabled);
+                     return;
+                 }
+             }
+             if (tryCount++ < maxTry) setTimeout(check, interval);
+         })();
+     }
+
+    function closePopUp() {
+        switch ('@ViewBag.ManHinh') {
+            case 'XuLyCongViec':
+            case 'quanlyduan':
+                refreshGridDeNghiThanhToan()
+                break;
+            default:
+                refreshGrid();
+                break;
+        }
+        hideModal();
+    }
+
+    function NumberToText(inputNumber, suffix = false)
+    {
+        var unitNumbers = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín" ];
+        var placeValues = ["", "nghìn", "triệu", "tỷ"];
+        var isNegative = false;
+
+        // -12345678.3445435 => "-12345678"
+        var sNumber = inputNumber.toString();
+        var number = parseFloat(sNumber);
+        if (number < 0) {
+            number = -number;
+            sNumber = number.toString();
+            isNegative = true;
+        }
+
+
+        var ones, tens, hundreds;
+        var positionDigit = sNumber.length;   // last -> first
+        var result = " ";
+
+
+        if (positionDigit == 0)
+            result = unitNumbers[0] + result;
+        else {
+            // 0:       ###
+            // 1: nghìn ###,###
+            // 2: triệu ###,###,###
+            // 3: tỷ    ###,###,###,###
+            var placeValue = 0;
+
+            while (positionDigit > 0) {
+                // Check last 3 digits remain ### (hundreds tens ones)
+                tens = hundreds = -1;
+                ones = parseInt(sNumber.substr(positionDigit - 1, 1));
+                positionDigit--;
+                if (positionDigit > 0) {
+                    tens = parseInt(sNumber.substr(positionDigit - 1, 1));
+                    positionDigit--;
+                    if (positionDigit > 0) {
+                        hundreds = parseInt(sNumber.substr(positionDigit - 1, 1));
+                        positionDigit--;
+                    }
+                }
+
+                if ((ones > 0) || (tens > 0) || (hundreds > 0) || (placeValue == 3))
+                    result = placeValues[placeValue] + result;
+
+                placeValue++;
+                if (placeValue > 3) placeValue = 1;
+
+                if ((ones == 1) && (tens > 1))
+                    result = "mốt " + result;
+                else {
+                    if ((ones == 5) && (tens > 0))
+                        result = "lăm " + result;
+                    else if (ones > 0)
+                        result = unitNumbers[ones] + " " + result;
+                }
+                if (tens < 0)
+                    break;
+                else {
+                    if ((tens == 0) && (ones > 0)) result = "lẻ " + result;
+                    if (tens == 1) result = "mười " + result;
+                    if (tens > 1) result = unitNumbers[tens] + " mươi " + result;
+                }
+                if (hundreds < 0) break;
+                else {
+                    if ((hundreds > 0) || (tens > 0) || (ones > 0))
+                        result = unitNumbers[hundreds] + " trăm " + result;
+                }
+                result = " " + result;
+            }
+        }
+        result = result.trim();
+        if (isNegative) result = "Âm " + result;
+        return capitalizeFirst(result + (suffix ? " đồng chẵn" : ""));
+    }
+
+    function capitalizeFirst(str) {
+        return str.charAt(0).toUpperCase() + str.slice(1);
+    }
+
+    function lockTrangThaiChiDropdown(isKeToan) {
+        var dropdown = $("#TrangThaiChiId").data("kendoDropDownList");
+        if (dropdown) {
+            dropdown.enable(isKeToan);
+        } else {
+
+        }
+    }
+
+    function toggleKendoControl(controlId, isCreator) {
+        var $control = $("#" + controlId);
+        if (!$control.length) return;
+        var isReadOnly = !isCreator;
+
+        var controlTypes = [
+            "kendoDropDownList",
+            "kendoMultiSelect",
+            "kendoNumericTextBox",
+            "kendoDatePicker",
+            "kendoComboBox",
+            "kendoTextBox"
+        ];
+
+        for (var i = 0; i < controlTypes.length; i++) {
+            var widget = $control.data(controlTypes[i]);
+            if (widget) {
+                if (typeof widget.readonly === "function") {
+                    widget.readonly(isReadOnly);
+                } else {
+                    widget.enable(!isReadOnly);
+                }
+                return;
+            }
+        }
+    }
+</script>
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyDeNghiThanhToan", @class = "forms-sample" }))
+    {
+        @Html.HiddenFor(model => model.IsEdit)
+        @Html.HiddenFor(model => model.Id)
+        @Html.HiddenFor(model => model.IsDuyet)
+        @Html.HiddenFor(model => model.NguoiDeNghi)
+        @Html.HiddenFor(model => model.FolderUpload)
+        @Html.HiddenFor(model => model.TepDinhKemIDs)
+        @Html.HiddenFor(model => model.IsTepDinhKem)
+        @Html.HiddenFor(model => model.ThongBaoGui)
+        @Html.HiddenFor(model => model.KeToanId)
+        @Html.HiddenFor(model => model.TruongPhongId)
+        @Html.HiddenFor(model => model.TongGiamDocId)
+        @Html.HiddenFor(model => model.IsTraVe)
+        @Html.HiddenFor(model => model.IsQuyTrinhTuDong)
+        @if (!hieuChinhHo)
+        {
+            @Html.HiddenFor(model => model.Level);
+        }
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header" style="justify-content: space-between; align-items: center;">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm đề nghị thanh toán</h4>
+            }
+            else
+            {
+                if (IsHoanThanh)
+                {
+                    <h4 class="modal-title" style="color:var(--color-primary);">Đề nghị thanh toán (đã duyệt)</h4>
+                }
+                else
+                {
+                    <h4 class="modal-title" style="color:var(--color-danger);">Đề nghị thanh toán (chưa duyệt)</h4>
+                }
+
+            }
+
+            <div style="display: flex">
+                <button type="button" class="close" style="margin: -1rem -1rem -1rem 1rem;" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+
+        </div>
+        <div class="modal-body shadow">
+            @* 14/12/2026 (Đ2 luồng duyệt 4 bước): thanh bước Lập · Trưởng phòng · Kế toán · CEO + lịch sử duyệt + Từ chối / Duyệt thay — ~/js/sb-tc-duyet.js *@
+            @if (Model.Id != Guid.Empty)
+            {
+                <div data-tc-phieu="DN" data-id="@Model.Id"></div>
+                <script src="~/js/sb-tc-duyet.js" asp-append-version="true"></script>
+            }
+            <div class="row form-group">
+                <div class="col-md-6">
+                    <label>
+                        Dự án <span class="text-danger">*</span>
+                    </label>
+                    @(Html.Kendo().DropDownListFor(m => m.DuAnId)
+                         .DataTextField("Text")
+                         .DataValueField("Value")
+                         .Filter(FilterType.Contains)
+                         .DataSource(source => source
+                         .Custom()
+                         .Transport(transport => transport
+                         .Read(read =>
+                         {
+                             read.Action("GetAllComboBox", "QuanLyDuAn");
+                         })))
+                         .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                    )
+                    @Html.ValidationMessageFor(model => model.DuAnId, "", new { @class = "text-danger" })
+                </div>
+
+                <div class="col-md-6">
+                    <label>Người yêu cầu</label>
+                    @(Html.Kendo().DropDownList()
+                     .Name("ddlNguoiYeuCauId")
+                     .DataTextField("Text")
+                     .DataValueField("Value")
+                     .DataSource(source => source
+                     .Custom()
+                     .Transport(transport => transport
+                     .Read(read =>
+                     {
+                         read.Action("GetList_Combobox", "TaiKhoan");
+                     })
+                     ))
+                     .Enable(false)
+                     .Value(Model.IsEdit ? Model.NguoiYeuCauId.ToString() : Model.NguoiXacNhanId.ToString())
+                     .HtmlAttributes(new { @class = "form-control kendo-compact", @style= "width:100%" }))
+                </div>
+            </div>
+
+            <div class="row form-group" style="@(string.IsNullOrWhiteSpace(Model.LyDoTraVeText) || string.IsNullOrEmpty(Model.LyDoTraVeText) ? "display:none;" : "display:block;")">
+                <div class="col-md-12">
+                    <label>Lý do trả về<span class="text-danger">*</span></label>
+                    @(Html.Kendo().TextAreaFor(m => m.LyDoTraVeText).Rows(6)
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;height:90px;pointer-events:none;" }))
+                </div>
+            </div>
+
+            <div class="row form-group">
+                <div class="col-md-12">
+                    <label>Lý do <span class="text-danger">*</span></label>
+                    @(Html.Kendo().TextAreaFor(m => m.LyDo).Rows(6)
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;height:90px;", id = "LyDoFix" }))
+                </div>
+            </div>
+
+            @if (Model.IsTaiKhoanKeToan)
+            {
+                <div class="row form-group">
+                    <div class="col-12">
+                        <label>Trạng thái duyệt</label>
+                    </div>
+                    <div class="col-4 text-center">
+                        @(Html.Kendo().CheckBoxFor(x => x.IsTruongPhongDuyet).Checked(Model.TruongPhongId.HasValue && Model.TruongPhongId.Value != Guid.Empty).Label("Trưởng phòng")
+                        .HtmlAttributes(new { @class = "form-check-input" }))
+                    </div>
+
+                    <div class="col-4 text-center">
+                        @(Html.Kendo().CheckBoxFor(x => x.IsCEODuyet).Checked(Model.TongGiamDocId.HasValue && Model.TongGiamDocId.Value != Guid.Empty).Label("CEO")
+                        .HtmlAttributes(new { @class = "form-check-input" }))
+                    </div>
+
+                    <div class="col-4 text-center">
+                        @(Html.Kendo().CheckBoxFor(x => x.IsKeToanDuyet).Checked(Model.KeToanId.HasValue && Model.KeToanId.Value != Guid.Empty).Label("Kế toán")
+                        .HtmlAttributes(new { @class = "form-check-input" }))
+                    </div>
+                </div>
+            }
+
+            <div class="row form-group">
+                <div class="col-md-6">
+                    <label>
+                        Trạng thái chi
+                    </label>
+                    @(Html.Kendo().DropDownListFor(m => m.TrangThaiChiId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .BindTo(SYS_CONFIG.TRANG_THAI_CHI)
+                        .HtmlAttributes(new { @class = "", @style = "width:100%;  max-width:none;", @disabled = isKeToan ? null : "disabled" }))
+                    @Html.ValidationMessageFor(model => model.TrangThaiChiId, "", new { @class = "text-danger" })
+                </div>
+
+                <div class="col-md-6">
+                    <label>Người xử lý <span class="text-danger">*</span></label>
+                    @(Html.Kendo().DropDownListFor(m => m.NguoiXacNhanId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .Filter(FilterType.Contains)
+                        .DataSource(source => source
+                        .Custom()
+                        .Transport(transport => transport
+                        .Read(read =>
+                        {
+                            read.Action("GetList_Combobox", "TaiKhoan");
+                        })
+                        ))
+                        .Enable(!Model.IsQuyTrinhTuDong || hieuChinhHo || Model.IsTaiKhoanKeToan)
+                        .Events(e => e.Change("CheckIsTraVe"))
+                        .HtmlAttributes(new { @class = "form-control kendo-compact", @style = "width:100%; max-width:none;", })
+                    )
+                    @Html.ValidationMessageFor(model => model.NguoiXacNhanId, "", new { @class = "text-danger" })
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <label>Số tiền thanh toán <span class="text-danger">*</span></label>
+                    @(Html.Kendo().NumericTextBoxFor(m => m.SoTienThanhToan)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;", id = "TongTienTamUng", @readonly = "readonly" })
+                        .Format("n0")
+                        .Spinners(false)
+                        .Events(e => e.Change("calculateTongTienTamUng"))
+                    )
+                </div>
+                <div class="col-md-6">
+                    <label>Số tiền thanh toán chữ</label>
+                    @(Html.Kendo().TextBoxFor(m => m.SoTienThanhToan_Chu)
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%", id = "SoTienTamUng_Chu", @readonly = "readonly" })
+                    )
+                </div>
+            </div>
+            <div class="row form-group">
+                <div class="col-md-12">
+                    <label>Ghi chú <span class="text-danger">*</span></label>
+                    @(Html.Kendo().TextAreaFor(m => m.GhiChu).Rows(3)
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;",id="GhiChuFix" }))
+                </div>
+            </div>
+
+            <div class="formTepDinhKem">
+                <div class="col-md-12">
+<div class="sb-ocr-wrap d-flex align-items-center flex-wrap mb-2" style="gap:8px"><button type="button" class="sb-ocr-nut btn btn-sm btn-light border" data-ocr='{"upload":"#uploadFileBase","map":{"soTien":"SoTienThanhToan","trichYeu":"LyDo"}}' title="Quét ảnh/scan chứng từ để tự điền ô và tự đính kèm bản scan"><i class="fas fa-camera mr-1"></i>Quét OCR tự điền</button><input type="file" accept="image/*" capture="environment" class="sb-ocr-file" hidden /><span class="sb-ocr-tt small text-muted ml-1"></span></div>
+<script src="~/js/sb-ocr.js" asp-append-version="true"></script>
+                    <label>Tệp đính kèm</label>
+                    @* 11/12/2026: xem mọi tệp của phiếu (đầu phiếu + chi tiết) trong một popup, chuyển trước/sau — site.js sbXemTepPhieu *@
+                    @{ var sbTepId = Model != null && Model.Id != Guid.Empty ? Model.Id : (Guid.TryParse(Context.Request.Query["id"], out var sbTepG) ? sbTepG : Guid.Empty); }
+                    @if (sbTepId != Guid.Empty) { <button type="button" class="btn btn-sm btn-light border ml-2 sb-tepphieu-nut" data-sb-tepphieu="QuanLyDeNghiThanhToan" data-id="@sbTepId" title="Xem tất cả tệp đính kèm của phiếu (đầu phiếu và các dòng chi tiết)"><i class="fas fa-paperclip mr-1" aria-hidden="true"></i>Xem tất cả tệp</button> }
+                    @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                    new MODELS.BASE.MODELUploadFileBase
+                    {
+                        FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit,
+                        FileValidate = MODELS.COMMON.CommonConst._fileValid,
+                        FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                        MultiFile = true,
+                        ListTepDinhKem = Model.ListTepDinhKem
+                    })
+                </div>
+            </div>
+            <div class="row formChiTiet">
+                <label>Chi tiết tạm ứng <span class="text-danger">*</span></label>
+            </div>
+
+            @(Html.Partial("ListChiTietTamUng.cshtml", new MODELS.BASE.MODELPartialView { ReferenceId = Model.Id, IsView = !(!Model.IsEdit || (Model.IsEdit && (Model.NguoiXacNhanId == userId || hieuChinhHo))) }))
+        </div>
+        <div class="modal-footer justify-content-between shadow">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();">
+                <i class="fas fa-arrow-alt-circle-left"></i>
+            </button>
+            <div style="display: flex; gap: 10px; align-items: center;">
+                @if (Model.IsQuyTrinhTuDong)
+                {
+                    if (Model.Level != 0)
+                    {
+                        if (Model.IsEdit && Model.ChuaDuyet == true && Model.NguoiXacNhanId == userId && !Model.IsDuyet)
+                        {
+                            <button type="button" onclick="duyetThongTinNew('@Model.Id')" class="btn btn-success">
+                                <i class="fas fa-check-square"></i> Duyệt
+                            </button>
+                            <button type="button" onclick="hienPopupTraVe()" class="btn btn-light mr-auto">
+                                <i class="fas fa-undo-alt"></i> Trả về
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        if (userId == Model.NguoiYeuCauId && userId == Model.NguoiXacNhanId)
+                        {
+                            if (!Model.IsEdit)
+                            {
+                                <button type="button" class="btn btn-primary" onclick='LuuThongTin(false, "", false)'><i class="fas fa-paste"></i> Lưu nháp</button>
+                            }
+                            <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Gửi</button>
+                        }
+
+                        if (!Model.IsEdit)
+                        {
+                            <button type="button" class="btn btn-success" id="btnLuuTiep">
+                                <i class="fad fa-save"></i> Gửi và thêm mới
+                            </button>
+                        }
+                    }
+
+                    @if (Model.IsEdit && Model.IsTaiKhoanKeToan)
+                    {
+                        <button id="btnKeToanLuu" type="button" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                        <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Gửi</button>
+                    }
+                }
+                else
+                {
+                    @if (Model.IsEdit && Model.ChuaDuyet == true && Model.NguoiXacNhanId == userId)
+                    {
+                        <button id="btnDuyeta" type="button" onclick="duyetThongTin('@Model.Id')" class="btn btn-success">
+                            <i class="fas fa-check-square"></i> Duyệt
+                        </button>
+                    }
+
+                    if (!Model.IsEdit || Model.NguoiXacNhanId == userId)
+                    {
+                        <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Xử lý</button>
+                    }
+
+                    if (!Model.IsEdit)
+                    {
+                        <button type="button" class="btn btn-success" id="btnLuuTiep">
+                            <i class="fad fa-save"></i> Lưu và thêm mới
+                        </button>
+                    }
+                }
+
+                @if (Model.IsEdit && hieuChinhHo)
+                {
+                    <div style="display: flex; align-items: center; gap: 13px; background-color: #fffbeb; padding: 6px 8px 6px 13px; border-radius: 8px; border: 1px solid #fde68a;">
+                        <label style="font-size: 14px; font-weight: 600; color: #92400e; margin: unset">Level <span class="text-danger">*</span></label>
+                        @(Html.Kendo().NumericTextBoxFor(m => m.Level)
+                            .Min(0).Step(1)
+                            .HtmlAttributes(new { @class = "form-control", @style = "width:100px;" })
+                            .Format("n0")
+                        )
+                        <button id="btnTruongPhongLuu" type="button" class="btn btn-success"><i class="fas fa-check-square"></i> Lưu</button>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>

@@ -1,0 +1,1048 @@
+﻿@using MODELS.COMMON
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    // 12/12/2026 — PHÂN CẤP CHI PHÍ THEO DỰ ÁN (sb-cp-phancap.js): không có «Chi phí dự án · Xem mọi dự án» → nút theo dự án mình chủ trì / quản lý chấm công
+    var pcJson = (ViewBag.PhanCapCp as string) ?? "{\"MoiDuAn\":true}";
+    var pcO = Newtonsoft.Json.Linq.JObject.Parse(pcJson);
+    bool pcMoi = pcO.Value<bool?>("MoiDuAn") ?? true;
+    var pcDs = (pcO["DuAn"] as Newtonsoft.Json.Linq.JArray) ?? new Newtonsoft.Json.Linq.JArray();
+    bool pcPham = pcMoi || pcDs.Count > 0;   // mọi quyền do admin phân công: thao tác = quyền màn, chỉ thu hẹp phạm vi dự án
+    bool nutXem = Model.IsXem && pcPham, nutSua = Model.IsCapNhat && pcPham, nutXoa = Model.IsXoa && pcPham;
+    string vt(bool b) => b ? "true" : "false";
+    var SoLuongNut = 0;
+    SoLuongNut += nutXem ? 1 : 0;
+    SoLuongNut += nutSua ? 1 : 0;
+    SoLuongNut += nutXoa ? 1 : 0;
+}
+<script>window.SB_CP_PC = @Html.Raw(pcJson);</script>
+<script src="~/js/sb-cp-phancap.js" asp-append-version="true"></script>
+@* =====================================================================
+   GHI NHẬN CHI PHÍ THỰC TẾ DỰ ÁN
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-kpi, data-panel, data-card-icon, data-fixed-col, data-tree-lines, data-text, data-attention).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - Tab mức ghi nhận: ul.nav.nav-tabs theo mẫu (data-tab-auto, data-nav-scroll-target), mỗi tab có số đếm.
+   - Thống kê, cây, biểu đồ: đọc toàn bộ kết quả tìm kiếm (200 dòng / lần, tối đa 5.000) rồi tính tại trình duyệt.
+     Lưới: tab "Tất cả" và không lọc cây / thẻ → đọc máy chủ; còn lại → dùng dữ liệu đã đọc.
+   - Mức ghi nhận = Tổng ghi nhận / Kế hoạch triển khai (07/12: không gồm thưởng, cùng số /KeHoachChiPhi): < 80% trong kế hoạch · 80–100% sắp vượt · > 100% vượt.
+   - Cây: Tháng lập kế hoạch → Dự án.
+   ===================================================================== *@
+
+@if (Model.IsXem)
+{
+    <section class="content">
+        <div class="container-fluid pt-3 pb-4">
+
+            @* ===== Tiêu đề + công cụ ===== *@
+            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                <div class="d-flex align-items-center mr-3 mb-2">
+                    <span class="mr-3" data-card-icon aria-hidden="true"><i class="fas fa-receipt"></i></span>
+                    <div class="overflow-hidden">
+                        @* 07/12/2026: nút «Chấm công dự án» kiểu Excel đặt trong hàng nút đầu trang (không nút nổi) — nhúng sổ ngay trong trang *@
+@* 06/12/2026: đổi tiêu đề (trùng «Chi phí dự án» của màn gộp /ChiPhiDuAn/IndexNew mà số khác — màn này chỉ đếm khoản ghi nhận) *@
+<h1 class="h5 font-weight-bold text-primary mb-0">Ghi nhận chi phí</h1>
+<small class="d-block text-muted" style="font-size:12px;line-height:1.4">Chỉ các khoản ghi nhận theo kế hoạch — tổng chi phí đầy đủ ở màn <a href="/ChiPhiDuAn/IndexNew">Chi phí dự án</a></small>
+                        
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-end mb-2">
+                    @* Điều hướng nhanh sang Tổng quan chi phí / Kế hoạch chi phí (cùng kiểu nhóm nút của Quản lý công việc) *@
+                    <div class="btn-group my-1 mr-3" role="group" aria-label="Điều hướng chi phí dự án">
+                        <a class="btn btn-outline-primary d-flex align-items-center text-left" href="@Url.Action("IndexNew", "ChiPhiDuAn")" title="Mở tổng quan chi phí dự án">
+                            <i class="fas fa-chart-pie fa-fw mr-2" aria-hidden="true"></i>
+                            <span class="d-flex flex-column"><strong>Tổng quan chi phí</strong><small class="d-none d-xl-inline">Đối soát kế hoạch – thực tế</small></span>
+                        </a>
+                        <a class="btn btn-outline-primary d-flex align-items-center text-left" href="@Url.Action("Index", "KeHoachChiPhi")" title="Mở danh sách kế hoạch chi phí dự án">
+                            <i class="fas fa-file-invoice-dollar fa-fw mr-2" aria-hidden="true"></i>
+                            <span class="d-flex flex-column"><strong>Kế hoạch chi phí</strong><small class="d-none d-xl-inline">Lập và theo dõi ngân sách</small></span>
+                        </a>
+                        @* 05/12/2026: quy trình chi phí — đối chiếu ghi nhận với lương phân hệ Lương, bảng lương dự án, đã chi / dự kiến chi, kế hoạch *@
+                        <button type="button" class="btn btn-outline-primary d-flex align-items-center text-left" onclick="SBKhcp.mo()" title="Theo dõi kế hoạch – thực tế mọi dự án (đã chi, dự kiến chi, lương, thời vụ), ước lợi nhuận, cảnh báo">
+                            <i class="fas fa-satellite-dish fa-fw mr-2" aria-hidden="true"></i>
+                            <span class="d-flex flex-column"><strong>Theo dõi thời gian thực</strong><small class="d-none d-xl-inline">Kế hoạch ↔ thực tế · lời lỗ</small></span>
+                        </button>
+                    </div>
+                    @if (nutXoa)
+                    {
+                        <button type="button" id="btnXoaThongTin" class="btn btn-sm btn-outline-danger mr-2 my-1 d-none" onclick="xoaThongTin()"><i class="fas fa-trash-alt mr-2" aria-hidden="true"></i>Xóa ghi nhận</button>
+                    }
+                @* 07/12/2026 (chủ dự án «bỏ nút chung, gắn vào mỗi dự án»): sổ «Chấm công dự án» mở từ nút 📗 trên từng dòng dự án, nhúng ngay dưới dòng; thẻ ẩn để sb-bm12.js không tự chèn nút chung *@
+                <span class="b12-mo" hidden></span>
+                <button type="button" class="btn btn-sm btn-light border my-1" onclick="refreshGrid()" title="Làm mới" aria-label="Làm mới"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+            </div>
+        </div>
+
+        @* ===== Thẻ thống kê ===== *@
+        <section class="row align-items-stretch mx-n1" aria-label="Thống kê ghi nhận chi phí">
+            <div class="d-none" data-cp-trung>@* 06/12: trùng tab lọc bên dưới *@
+                <button type="button" class="alert alert-primary h-100 mb-0" data-kpi="sm" data-cpkpi data-gn-kpi="all" aria-pressed="false" title="Bỏ lọc theo thẻ">
+                    <span class="bg-primary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-project-diagram fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-primary text-truncate" style="font-size:13px;line-height:1.3">Kế hoạch ghi nhận</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="all">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-primary flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="all">—</strong>
+                </button>
+            </div>
+            <div class="col-4 px-1 mb-2">
+                <div class="alert alert-info h-100 mb-0" data-kpi="sm" data-cpkpi>
+                    <span class="bg-info text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-file-invoice-dollar fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-info text-truncate" style="font-size:13px;line-height:1.3">Kế hoạch</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="plan">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-info flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="plan">—</strong>
+                </div>
+            </div>
+            <div class="col-4 px-1 mb-2">
+                <div class="alert alert-secondary h-100 mb-0" data-kpi="sm" data-cpkpi>
+                    <span class="bg-secondary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-receipt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-secondary text-truncate" style="font-size:13px;line-height:1.3">Đã ghi nhận</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="actual">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-secondary flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="actual">—</strong>
+                </div>
+            </div>
+            <div class="d-none" data-cp-trung>@* 06/12: trùng tab lọc bên dưới *@
+                <button type="button" class="alert alert-danger h-100 mb-0" data-kpi="sm" data-cpkpi data-gn-kpi="over" aria-pressed="false">
+                    <span class="bg-danger text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-exclamation-triangle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-danger text-truncate" style="font-size:13px;line-height:1.3">Vượt kế hoạch</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="over">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-danger flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="over">—</strong>
+                </button>
+            </div>
+            <div class="d-none" data-cp-trung>@* 06/12: trùng tab lọc bên dưới *@
+                <button type="button" class="alert alert-warning h-100 mb-0" data-kpi="sm" data-cpkpi data-gn-kpi="near" aria-pressed="false">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-tachometer-alt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-warning text-truncate" style="font-size:13px;line-height:1.3">Sắp vượt (≥ 80%)</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="near">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="near">—</strong>
+                </button>
+            </div>
+            <div class="col-4 px-1 mb-2">
+                <div class="alert alert-success h-100 mb-0" data-kpi="sm" data-cpkpi>
+                    <span class="bg-success text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-tasks fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-success text-truncate" style="font-size:13px;line-height:1.3">Nhóm việc</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:12px;line-height:1.3" data-gn-note="bonus">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-success flex-shrink-0" style="font-size:18px;line-height:1" data-gn-stat="bonus">—</strong>
+                </div>
+            </div>
+        </section>
+        <div id="gnStatsMsg" class="small text-muted mb-2 d-none" role="status"></div>
+
+        @* ===== Vùng làm việc: cây | danh sách | biểu đồ ===== *@
+        <div class="row flex-lg-nowrap mb-3">
+
+            @* ----- Cột trái: cây Tháng lập kế hoạch → Dự án ----- *@
+            <aside id="gnTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0" data-fixed-col="tree" aria-label="Cây tháng lập kế hoạch và dự án">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="gnTreeFull">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Tháng lập kế hoạch, dự án</h2>
+                                <small class="text-muted text-truncate d-block" id="gnTreeNote">Bấm một nút để lọc danh sách</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2 d-none" id="gnTreeClear" onclick="selectGnTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times text-danger" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleGnTree()" title="Thu gọn cây" aria-label="Thu gọn cây" aria-controls="gnTreeCol" aria-expanded="true"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="gnTreeSearch" class="form-control border-left-0" placeholder="Tìm tháng, mã, tên dự án..." autocomplete="off" aria-label="Tìm trong cây" />
+                        </div>
+                        <small class="d-block text-muted mt-2"><span class="badge badge-pill badge-light border text-primary mr-1">%</span>mức ghi nhận<span class="badge badge-pill badge-danger mx-1">n</span>dự án vượt</small>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2">
+                        <div id="gnTreeMsg" class="small text-muted p-2" role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+                        <div id="gnTreeView" data-tree-lines></div>
+                    </div>
+                </div>
+                <div class="card h-100 mb-0 d-none" data-panel id="gnTreeRail">
+                    <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                        <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="toggleGnTree()" title="Mở cây" aria-label="Mở cây" aria-controls="gnTreeCol" aria-expanded="false"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="toggleGnTree()" title="Tháng lập KH / dự án" aria-label="Tháng lập kế hoạch, dự án"><span data-card-icon="sm"><i class="fas fa-sitemap" aria-hidden="true"></i></span></button>
+                        <span class="badge badge-pill badge-primary d-none" id="gnTreeRailBadge" title="Đang lọc theo cây"><i class="fas fa-filter" aria-hidden="true"></i></span>
+                    </div>
+                </div>
+            </aside>
+
+            @* ----- Cột giữa: danh sách ----- *@
+            <div class="col-12 col-lg overflow-hidden">
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="gnListCard">
+                    <div class="card-header bg-transparent pt-2 pb-0">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between">
+                            <div class="d-flex align-items-center my-1 mr-3" style="gap:10px;min-width:0">
+                                @* 03/12: như QuanLyTamUng — nút ẩn/hiện cột cây ở ĐẦU TRÁI; tiêu đề gọn *@
+                                <button type="button" class="btn btn-sm btn-light border" id="gnNutCay" onclick="toggleGnTree()" aria-controls="gnTreeCol" aria-pressed="false" title="Ẩn / hiện cột cây" style="white-space:nowrap"><i class="fas fa-sitemap mr-1" aria-hidden="true"></i>Cây</button>
+                                <h2 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0" style="white-space:nowrap" title="Bấm vào dòng để xem chi tiết"><i class="fas fa-list-alt mr-2" aria-hidden="true"></i>Danh sách <span class="sb-h2-dai">&nbsp;ghi nhận</span><i class="fas fa-circle-notch fa-spin text-primary ml-2 d-none" id="gnLoading" aria-hidden="true"></i><small class="sr-only" id="gnListHint">Bấm vào dòng để xem chi tiết</small></h2>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center my-1">
+                                <div class="mr-2 my-1">
+                                    @(Html.Kendo().DropDownList().Name("DuAnIdFilter")
+                                                                        .DataTextField("Text").DataValueField("Value")
+                                                                        .Filter(FilterType.Contains).OptionLabel("Tất cả dự án").Height(320)
+                                                                        .DataSource(source => source.Custom().Transport(t => t.Read(r => r.Action("GetAllComboBox", "QuanLyDuAn"))))
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control form-control-sm", aria_label = "Lọc theo dự án" }))
+                                                                                                                                                                    </div>
+                                                                                                                                                                    <div class="input-group input-group-sm w-auto my-1">
+                                                                                                                                                                        <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                                                                                                                                                        <input id="TextSearch" type="search" class="form-control border-left-0" placeholder="Mã, tên dự án..." autocomplete="off" aria-label="Tìm ghi nhận" />
+                                                                                                                                                                        <div class="input-group-append"><button type="button" class="btn btn-primary" onclick="refreshGrid()" title="Tìm kiếm" aria-label="Tìm kiếm"><i class="fas fa-search" aria-hidden="true"></i></button></div>
+                                                                                                                                                                    </div>
+                                <button type="button" class="btn btn-sm btn-light border ml-2 my-1" id="gnNutBieuDo" onclick="toggleGnSide()" aria-controls="gnSideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i>Biểu đồ</button>
+                                                                                                                                                                </div>
+                                                                                                                                                            </div>
+
+                        @* Dòng chip: phạm vi lọc từ cây / thẻ / biểu đồ *@
+                        <div class="d-none align-items-center flex-wrap border-top pt-2 mt-2" id="gnChips" aria-live="polite">
+                            <small class="text-muted mr-2 mb-1"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Đang lọc:</small>
+                            <span id="gnChipList"></span>
+                            <button type="button" class="btn btn-sm btn-link text-danger px-1 mb-1" onclick="clearGnScope()"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ tất cả</button>
+                        </div>
+
+                        @* Tab mức ghi nhận (có số đếm) *@
+                        <ul class="nav nav-tabs nav-justified bg-white d-block position-relative text-nowrap border-0" id="gnTabs" role="tablist" data-tab-auto data-nav-scroll-target>
+                            <li class="nav-item d-inline-block"><a class="nav-link active" href="#" data-gn-tab="all" role="tab" aria-selected="true"><i class="fas fa-layer-group fa-fw" aria-hidden="true"></i><span>Tất cả</span><span data-tab-number data-gn-tab-count="all">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-gn-tab="ok" role="tab" aria-selected="false"><i class="fas fa-check-circle text-success fa-fw" aria-hidden="true"></i><span>Trong kế hoạch</span><span data-tab-number data-gn-tab-count="ok">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-gn-tab="near" role="tab" aria-selected="false"><i class="fas fa-tachometer-alt text-warning fa-fw" aria-hidden="true"></i><span>Sắp vượt</span><span data-tab-number data-gn-tab-count="near">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-gn-tab="over" role="tab" aria-selected="false"><i class="fas fa-exclamation-triangle text-danger fa-fw" id="gnOverIcon" aria-hidden="true"></i><span>Vượt kế hoạch</span><span data-tab-number data-gn-tab-count="over">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-gn-tab="none" role="tab" aria-selected="false"><i class="far fa-circle text-muted fa-fw" aria-hidden="true"></i><span>Chưa phát sinh</span><span data-tab-number data-gn-tab-count="none">0</span></a></li>
+                        </ul>
+                    </div>
+
+                    @(Html.Kendo().Grid<MODELS.DUAN.GHINHANCHIPHITHUCTEDUAN.Dtos.MODELGhiNhanChiPhiThucTeDuAn>()
+                                        .Name("gridData")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select().Width(46)
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Thao tác")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            @* 08/12: ghim mép phải + đủ rộng chứa cả 2 nút động (Nhật ký, Nhập nhanh sản lượng) → nút nằm gọn trong cột, không tràn đè cột bên trái *@
+                                            .HtmlAttributes(new { @class = "text-right text-nowrap" })
+                                            .Hidden(SoLuongNut == 0).Width(Math.Max(112, (SoLuongNut + 2) * 40 + 20));
+                                            columns.Bound("").Title("STT").Width(55).Filterable(false).Sortable(false)
+                                            .ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                                            .HtmlAttributes(new { @class = "text-center text-muted" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound(c => c.TenDuAn).Title("Dự án").Width(300).ClientTemplate("#= renderGnDuAn(data) #")
+                                            .ClientFooterTemplate("<div data-gn-total='label'></div>");
+                                            columns.Bound(c => c.NgayKeHoach).Title("Ngày lập").Width(115).ClientTemplate("#= renderGnNgay(data) #")
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound(c => c.TongChiPhiKeHoach).Title("Kế hoạch triển khai").Width(150).ClientTemplate("#= renderGnTien(TongChiPhiKeHoach, 'text-info') #")
+                                            .ClientFooterTemplate("<div class='text-right' data-gn-total='plan'></div>")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.TongGhiNhan).Title("Đã ghi nhận").Width(140).ClientTemplate("#= renderGnTien(TongGhiNhan, 'text-body') #")
+                                            .ClientFooterTemplate("<div class='text-right' data-gn-total='actual'></div>")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            @* 07/12/2026: nguồn chi thực tế — sản lượng chấm công / lương nội suy / chi khác (sb-nhomchi.js, sp_DUAN_KHCP_NhomChi) *@
+                                            columns.Bound("").Title("Nguồn chi").Width(230).Sortable(false).HtmlAttributes(new { @class = "nc-td" }).ClientTemplate("#= window.SBNhomChi && data.DuAnId ? SBNhomChi.o(data.DuAnId) : '' #")
+                                            .ClientFooterTemplate("<div data-gn-total='nguon'></div>");
+                                            columns.Bound("").Title("Còn lại").Width(135).Sortable(false).ClientTemplate("#= renderGnConLai(data) #")
+                                            .ClientFooterTemplate("<div class='text-right' data-gn-total='remain'></div>")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound("").Title("Mức ghi nhận").Width(180).Sortable(false).ClientTemplate("#= renderGnMucDung(data) #")
+                                            .ClientFooterTemplate("<div data-gn-total='usage'></div>");
+                                            columns.Bound(c => c.SoNhomViec).Title("Nhóm việc").Width(105).ClientTemplate("#= renderGnNhom(data) #")
+                                            .ClientFooterTemplate("<div class='text-center' data-gn-total='bonus'></div>")
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .EnableCustomBinding(true)
+                                        .PersistSelection()
+                                        .Scrollable()
+                                        .DataSource(dataSource => dataSource.Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "GhiNhanChiPhiThucTeDuAn").Data("gridDataFilter"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e.Error("gnGridError").RequestStart("gnRequestStart").RequestEnd("gnRequestEnd")))
+                                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange").DataBound("gnDataBound"))
+                                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .NoRecords(n => n.Template("<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có ghi nhận phù hợp</div>")))
+                </div>
+            </div>
+
+                @* ----- Cột phải: biểu đồ ----- *@
+                <aside id="gnSideCol" class="col-12 col-lg-auto mt-3 mt-lg-0" data-fixed-col="side" aria-label="Biểu đồ ghi nhận chi phí">
+                    <div class="card h-100 mb-0 d-flex flex-column" data-panel id="gnSideCard">
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ ghi nhận</h2>
+                                <small class="text-muted text-truncate d-block" id="gnSideScope">Theo dữ liệu đang hiển thị</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleGnSide()" title="Thu gọn thành cột icon" aria-label="Thu gọn biểu đồ" aria-controls="gnSideCol" aria-expanded="true"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-3 py-3" data-text="sm">
+                            @* 03/12/2026: biểu đồ CHIA TAB (như QuanLyTamUng) — nhớ tab đã chọn *@
+                            <div class="btn-group btn-group-sm d-flex mb-3" role="tablist" aria-label="Chọn biểu đồ" id="gnCTabs">
+                                <button type="button" class="btn btn-light border active flex-fill" role="tab" aria-selected="true" data-gn-ctab-nut="1" title="Ghi nhận so với kế hoạch" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-tachometer-alt mr-1" aria-hidden="true"></i>Tổng quan</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-gn-ctab-nut="2" title="Kế hoạch, thực tế theo dự án" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-chart-bar mr-1" aria-hidden="true"></i>Dự án</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-gn-ctab-nut="3" title="Theo tháng lập kế hoạch" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-calendar-alt mr-1" aria-hidden="true"></i>Tháng</button>
+                            </div>
+                            <div data-gn-ctab="1" role="tabpanel">
+                            @* 1. Tổng quan ghi nhận so với kế hoạch *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-tachometer-alt text-primary mr-2" aria-hidden="true"></i>Đã ghi nhận so với kế hoạch</h3>
+                            <div class="d-flex align-items-center mb-3">
+                                <div class="flex-shrink-0 mr-3" id="gnGauge" role="img" aria-label="Tỷ lệ chi phí thực tế trên kế hoạch"></div>
+                                <ul class="list-unstyled small mb-0 flex-grow-1 overflow-hidden" id="gnGaugeLegend"></ul>
+                            </div>
+                            </div>
+                            <div data-gn-ctab="2" role="tabpanel" class="d-none">
+                            @* 2. Kế hoạch vs thực tế theo dự án *@
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <h3 class="h6 font-weight-bold text-body mb-0"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Kế hoạch, ghi nhận</h3>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Sắp xếp theo">
+                                    <button type="button" class="btn btn-light border active" data-gn-rank="plan" aria-pressed="true">Lớn nhất</button>
+                                    <button type="button" class="btn btn-light border" data-gn-rank="over" aria-pressed="false">Vượt nhiều</button>
+                                </div>
+                            </div>
+                            <ol class="list-unstyled mb-2" id="gnRank"></ol>
+                            <div class="d-flex flex-wrap small text-muted mb-3">
+                                <span class="mr-3"><i class="fas fa-square text-info mr-1" aria-hidden="true"></i>Kế hoạch</span>
+                                <span class="mr-3"><i class="fas fa-square text-success mr-1" aria-hidden="true"></i>Ghi nhận</span>
+                                <span><i class="fas fa-square text-danger mr-1" aria-hidden="true"></i>Vượt</span>
+                            </div>
+                            </div>
+                            <div data-gn-ctab="3" role="tabpanel" class="d-none">
+                            @* 3. Theo tháng lập kế hoạch *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Theo tháng lập kế hoạch <small class="text-muted font-weight-normal">(6 tháng gần nhất)</small></h3>
+                            <ol class="list-unstyled mb-0" id="gnOwners"></ol>
+                            <small class="d-block text-muted mt-2"><i class="fas fa-mouse-pointer mr-1" aria-hidden="true"></i>Bấm một dòng để lọc danh sách.</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card h-100 mb-0 d-none" data-panel id="gnSideRail">
+                        <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="toggleGnSide()" title="Mở biểu đồ" aria-label="Mở biểu đồ" aria-controls="gnSideCol" aria-expanded="false"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="toggleGnSide()" title="Biểu đồ ghi nhận" aria-label="Biểu đồ ghi nhận"><span data-card-icon="sm"><i class="fas fa-chart-pie" aria-hidden="true"></i></span></button>
+                            <span class="badge badge-pill badge-danger" id="gnSideRailBadge" title="Dự án vượt kế hoạch">0</span>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </section>
+}
+
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    @if (nutXem)
+    {
+    <text># if (SBCpPhanCap.co("Xem", @vt(Model.IsXem), data.DuAnId)) { #</text>
+                <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); xemThongTin('#=Id#')" title="Xem chi tiết" aria-label="Xem chi tiết"><i class="fas fa-eye"></i></button>
+    <text># } #</text>
+    }
+    @* 07/12/2026: sổ «Chấm công dự án» của dự án dòng này — mở nhúng ngay dưới dòng, bấm lại thu gọn (quyền theo sổ) *@
+    # if (data.DuAnId) { #<button type="button" class="btn btn-sm btn-outline-primary mx-1 b12-dongmo" onclick="event.stopPropagation(); if (window.SBBm12) SBBm12.duoiDong('#=DuAnId#', this);" title="Nhật ký chi tiết — sổ «Chấm công dự án» (BM12): chấm công, sản lượng từng người từng ngày cả tháng, mở ngay dưới dự án này" aria-label="Nhật ký chi tiết"><i class="fas fa-file-excel" style="color:var(--color-success-text, \#1d6f42)"></i></button># } #
+    @* 07/12/2026: nút thứ hai cạnh sổ — «Nhập nhanh sản lượng» xổ ngay dưới dòng (ẩn khi không có quyền nhập sản lượng dự án đó) *@
+    # if (data.DuAnId && window.SBNhomChi && SBNhomChi.nutSl) { # #= SBNhomChi.nutSl(DuAnId, false) # # } #
+    @if (nutSua)
+    {
+    <text># if (SBCpPhanCap.co("CapNhat", @vt(Model.IsCapNhat), data.DuAnId)) { #</text>
+                <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); suaThongTinNew('#=Id#')" title="Cập nhật ghi nhận" aria-label="Cập nhật ghi nhận"><i class="fas fa-pen"></i></button>
+    <text># } #</text>
+    }
+    @if (nutXoa)
+    {
+    <text># if (SBCpPhanCap.co("Xoa", true, data.DuAnId)) { #</text>
+                <button type="button" class="btn btn-sm btn-outline-danger mx-1" onclick="event.stopPropagation(); xoaThongTinNew('#=Id#')" title="Xóa ghi nhận" aria-label="Xóa ghi nhận"><i class="fas fa-trash-alt"></i></button>
+    <text># } #</text>
+    }
+</script>
+
+<script>
+    /* =========================================================
+       DỮ LIỆU + TRẠNG THÁI
+       ========================================================= */
+    var GN_LIMIT = 5000;
+    var GN_NEAR = 0.8;   // ngưỡng "sắp vượt"
+    var GN_NONE_OWNER = "Chưa có ngày lập";
+    var gnRows = [];
+    var gnRowsKey = "";
+    var gnLoadToken = 0;
+    var gnServerDs = null;
+    var gnTab = "all";            // all | ok | near | over | none
+    var gnTreeFilter = null;      // { path: [owner(, project)], label }
+    var gnKpiFilter = null;       // over | near
+    var gnTreeOpen = {};
+    var gnTreeCollapsed = true;
+    // nút đang bật nổi theo màu theme (inline — view không dùng lớp riêng); đổi cột → layout-2.js fit tính lại
+    function gnNutBat(el, bat) {
+        if (!el) return; var st = el.style; el.setAttribute("aria-pressed", bat ? "true" : "false");
+        if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); st.setProperty("z-index", "2"); }
+        else ["background", "color", "border-color", "font-weight", "z-index"].forEach(function (k) { st.removeProperty(k); });
+        if (el.id && /Nut(Cay|BieuDo)$/.test(el.id)) setTimeout(function () { $(window).trigger("resize"); }, 80);
+    }
+    // tab biểu đồ
+    function gnSetCTab(k) {
+        if (!$('[data-gn-ctab="' + k + '"]').length) k = "1";
+        $("[data-gn-ctab]").each(function () { $(this).toggleClass("d-none", this.getAttribute("data-gn-ctab") !== k); });
+        $("[data-gn-ctab-nut]").each(function () { var on = this.getAttribute("data-gn-ctab-nut") === k; $(this).toggleClass("active", on).attr("aria-selected", on ? "true" : "false"); gnNutBat(this, on); });
+        try { localStorage.setItem("smartbee.gn.ctab", k); } catch (e) { }
+    }
+    $(function () {
+        $("#gnCTabs").on("click", "[data-gn-ctab-nut]", function () { gnSetCTab(this.getAttribute("data-gn-ctab-nut")); });
+        try { gnSetCTab(localStorage.getItem("smartbee.gn.ctab") || "1"); } catch (e) { }
+        [700, 1600].forEach(function (t) { setTimeout(function () { $(window).trigger("resize"); }, t); });
+    });
+    var gnSideHidden = true;
+    var gnRankBy = "plan";
+
+    function gnEnc(v) { return kendo.htmlEncode(v == null ? "" : String(v)); }
+    function gnNorm(v) { return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim(); }
+    function gnNum(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+    function gnMoney(n) {
+        n = Number(n) || 0;
+        var a = Math.abs(n);
+        if (a >= 1e9) return kendo.toString(n / 1e9, "n2") + " tỷ";
+        if (a >= 1e6) return kendo.toString(n / 1e6, "n1") + " tr";
+        return kendo.toString(n, "n0") + " đ";
+    }
+
+    // Phân loại 1 ghi nhận theo mức ghi nhận / kế hoạch
+    function gnInfo(row) {
+        if (row.__k) return row.__k;
+        // plan = tổng kế hoạch · actual = tổng ghi nhận · bonus = số nhóm việc
+        var plan = gnNum(row.TongChiPhiKeHoach), actual = gnNum(row.TongGhiNhan), bonus = gnNum(row.SoNhomViec);
+        var day = row.NgayKeHoach instanceof Date ? row.NgayKeHoach : kendo.parseDate(row.NgayKeHoach);
+        var ratio = plan > 0 ? actual / plan : (actual > 0 ? Infinity : 0);
+        var status = actual <= 0 ? "none" : ratio > 1 ? "over" : ratio >= GN_NEAR ? "near" : "ok";
+        row.__k = {
+            plan: plan, actual: actual, bonus: bonus, ratio: ratio, status: status,
+            remain: plan - actual,
+            // "owner" = nhóm cấp 1 của cây: tháng lập kế hoạch (sắp theo ownerKey)
+            owner: day ? "Tháng " + kendo.toString(day, "MM/yyyy") : GN_NONE_OWNER,
+            ownerKey: day ? kendo.toString(day, "yyyyMM") : "",
+            code: String(row.MaDuAn || "").trim(),
+            project: String(row.TenDuAn || "").trim() || "Dự án chưa đặt tên",
+            date: day
+        };
+        return row.__k;
+    }
+    var GN_STATUS = {
+        ok: { label: "Trong kế hoạch", tone: "success", icon: "fas fa-check-circle" },
+        near: { label: "Sắp vượt", tone: "warning", icon: "fas fa-tachometer-alt" },
+        over: { label: "Vượt kế hoạch", tone: "danger", icon: "fas fa-exclamation-triangle" },
+        none: { label: "Chưa phát sinh", tone: "secondary", icon: "far fa-circle" }
+    };
+
+    function gnMatchTree(r) {
+        if (!gnTreeFilter) return true;
+        var p = gnInfo(r), path = [p.owner, p.project + "|" + r.Id];
+        return gnTreeFilter.path.every(function (x, i) { return path[i] === x; });
+    }
+    function gnMatchTab(r) { return gnTab === "all" || gnInfo(r).status === gnTab; }
+    function gnMatchKpi(r) { return !gnKpiFilter || gnInfo(r).status === gnKpiFilter; }
+    function gnScopeRows() { return gnRows.filter(gnMatchTree); }
+    function gnVisibleRows() { return gnRows.filter(function (r) { return gnMatchTab(r) && gnMatchTree(r) && gnMatchKpi(r); }); }
+    function gnHasLocalFilter() { return gnTab !== "all" || !!gnTreeFilter || !!gnKpiFilter; }
+
+    function gridDataFilter() {
+        var ddl = $("#DuAnIdFilter").data("kendoDropDownList");
+        return { DuAnId: ddl ? ddl.value() : "", TextSearch: ($("#TextSearch").val() || "").trim() };
+    }
+
+    /* =========================================================
+       ĐỌC TOÀN BỘ KẾT QUẢ TÌM KIẾM
+       ========================================================= */
+    function gnLoadRows(force) {
+        var filter = gridDataFilter(), key = JSON.stringify(filter);
+        if (!force && key === gnRowsKey) return;
+        gnRowsKey = key;
+        var token = ++gnLoadToken, pageSize = 200, rows = [], expected = null;
+        $("#gnTreeMsg").removeClass("d-none text-danger").addClass("text-muted").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...');
+        function fail() {
+            if (token !== gnLoadToken) return;
+            gnRowsKey = "";
+            $("#gnTreeMsg").removeClass("d-none text-muted").addClass("text-danger").html('<i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Không thống kê được dữ liệu.');
+        }
+        function read(page) {
+            $.ajax({
+                url: '@Url.Action("GetList", "GhiNhanChiPhiThucTeDuAn")', type: "POST", dataType: "json",
+                data: $.extend({}, filter, { page: page, pageSize: pageSize, skip: (page - 1) * pageSize, take: pageSize })
+            }).done(function (res) {
+                if (token !== gnLoadToken) return;
+                var batch = res && (res.Data || res.data);
+                var total = Number(res && (res.Total != null ? res.Total : res.total));
+                if (!Array.isArray(batch) || (res.Errors || res.errors)) { fail(); return; }
+                if (!isFinite(total)) total = batch.length < pageSize ? rows.length + batch.length : Infinity;
+                if (expected !== null && isFinite(expected) && expected !== total) { fail(); return; }
+                expected = total;
+                rows = rows.concat(batch);
+                if (rows.length >= Math.min(total, GN_LIMIT) || batch.length < pageSize) {
+                    gnRows = rows.slice(0, GN_LIMIT);
+                    var t = isFinite(total) ? total : rows.length;
+                    $("#gnStatsMsg").toggleClass("d-none", gnRows.length >= t)
+                        .text("Thống kê theo " + kendo.toString(gnRows.length, "n0") + " / " + kendo.toString(t, "n0") + " ghi nhận (giới hạn 5.000).");
+                    gnRenderAll(gnHasLocalFilter());
+                    if (window.SBNhomChi) SBNhomChi.taiDs(gnRows.map(function (r) { return r.DuAnId; }).filter(Boolean));
+                } else read(page + 1);
+            }).fail(fail);
+        }
+        read(1);
+    }
+
+    function gnRenderAll(withGrid) {
+        renderGnTotals();
+        renderGnStats();
+        renderGnTabs();
+        renderGnTree();
+        renderGnChips();
+        renderGnCharts();
+        if (withGrid) applyGnGrid();
+    }
+
+    /* =========================================================
+       LƯỚI
+       ========================================================= */
+    function applyGnGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if (!gnServerDs) gnServerDs = grid.dataSource;
+        var pageSize = grid.dataSource.pageSize() || gnServerDs.pageSize();
+        grid.clearSelection();
+        if (!gnHasLocalFilter()) {
+            if (grid.dataSource !== gnServerDs) grid.setDataSource(gnServerDs);
+            gnServerDs.page(1);
+            $("#gnListHint").text("Bấm vào dòng để xem chi tiết");
+            return;
+        }
+        grid.setDataSource(new kendo.data.DataSource({ data: gnVisibleRows(), pageSize: pageSize, schema: { model: { id: "Id" } } }));
+        $("#gnListHint").text("Đang lọc theo tab / cây / thẻ");
+    }
+
+    function gnRequestStart(e) { if (e.type === "read") $("#gnLoading").removeClass("d-none"); }
+    function gnRequestEnd() { $("#gnLoading").addClass("d-none"); }
+    function gnGridError(e) { $("#gnLoading").addClass("d-none"); xoFunc.onErrorGrid(e); }
+    // Dòng tổng ở chân lưới: tính trên TOÀN BỘ kế hoạch đang lọc (mọi trang), không chỉ trang đang xem
+    function renderGnTotals() {
+        var $f = $("#gridData [data-gn-total]");
+        if (!$f.length) return;
+        var rows = gnRowsKey ? gnVisibleRows() : null;
+        if (!rows) { $f.html("<span class='text-muted'>…</span>"); return; }
+        var t = { plan: 0, actual: 0, bonus: 0, over: 0 };
+        rows.forEach(function (r) { var p = gnInfo(r); t.plan += p.plan; t.actual += p.actual; t.bonus += p.bonus; if (p.status === "over") t.over++; });
+        var remain = t.plan - t.actual, pct = t.plan > 0 ? Math.round(t.actual * 100 / t.plan) : null;
+        var tone = pct == null ? "secondary" : pct > 100 ? "danger" : pct >= GN_NEAR * 100 ? "warning" : "success";
+        var money = function (v, cls) { return "<span class='font-weight-bold text-nowrap " + cls + "'>" + kendo.toString(v, "n0") + " <small class='text-muted'>đ</small></span>"; };
+        $("#gridData [data-gn-total='label']").html("<span class='font-weight-bold text-body'><i class='fas fa-calculator text-primary mr-2' aria-hidden='true'></i>Tổng " + kendo.toString(rows.length, "n0") + " ghi nhận</span>" +
+            (t.over ? "<span class='badge badge-pill badge-danger ml-2'>" + t.over + " vượt</span>" : ""));
+        $("#gridData [data-gn-total='plan']").html(money(t.plan, "text-info"));
+        // 07/12: tổng theo nguồn chi (sản lượng chấm công / lương nội suy / chi khác)
+        if (window.SBNhomChi) {
+            var ids = rows.map(function (r) { return r.DuAnId; }).filter(Boolean), nc = ids.length ? SBNhomChi.tong(ids) : null;
+            var gonNc = function (v) { return "<b>" + kendo.toString(v, "n0") + " <small class='text-muted'>đ</small></b>"; };
+            $("#gridData [data-gn-total='nguon']").html(!nc ? "" : !nc.du ? "<span class='text-muted'>…</span>" :
+                "<div class='nc-o'><div class='nc-dong'><i class='nc-c nc-sl'></i><span>Sản lượng</span>" + gonNc(nc.sl + nc.tam) + "</div>" +
+                (nc.co ? "<div class='nc-dong'><i class='nc-c nc-lg'></i><span>Lương nội suy</span>" + gonNc(nc.lg) + "</div>" : "") +
+                "<div class='nc-dong'><i class='nc-c nc-kh'></i><span>Chi khác</span>" + gonNc(nc.kh) + "</div></div>");
+        }
+        $("#gridData [data-gn-total='actual']").html(money(t.actual, "text-body"));
+        $("#gridData [data-gn-total='remain']").html(money(Math.abs(remain), remain < 0 ? "text-danger" : "text-success").replace("<span class='font-weight-bold", remain < 0 ? "<span title='Vượt kế hoạch' class='font-weight-bold" : "<span title='Còn lại' class='font-weight-bold"));
+        $("#gridData [data-gn-total='usage']").html(pct == null ? "<span class='text-muted'>—</span>" :
+            "<span class='d-flex justify-content-between small mb-1'><span class='text-" + tone + " font-weight-bold'>Đã ghi nhận</span><strong class='text-body'>" + pct + "%</strong></span>" +
+            "<span class='progress progress-xs d-flex'><span class='progress-bar bg-" + tone + "' data-pct='" + Math.min(100, pct) + "'></span></span>");
+        $("#gridData [data-gn-total='bonus']").html("<span class='font-weight-bold text-primary'>" + kendo.toString(t.bonus, "n0") + "</span> <small class='text-muted'>nhóm</small>");
+        $("#gridData [data-gn-total] [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+    }
+
+    function gnDataBound() {
+        // Thanh mức ghi nhận trong ô: bề rộng lấy từ data-pct
+        $("#gridData [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+        renderGnTotals();
+        onGridChange();
+        resizeGnGrid();
+    }
+
+    function getListIdSelected() {
+        var g = $("#gridData").data("kendoGrid");
+        return g ? g.selectedKeyNames() : [];
+    }
+    function onGridChange() { $("#btnXoaThongTin").toggleClass("d-none", getListIdSelected().length === 0); }
+
+    // 07/12 (ít thao tác): nhớ dự án đang lọc theo tài khoản; ?duAnId= trên đường dẫn được ưu tiên
+    var GN_DUAN_KHOA = "smartbee.gn.duan:" + (document.documentElement.getAttribute("data-sb-user") || "");
+    $(function () {
+        var ddl = $("#DuAnIdFilter").data("kendoDropDownList"); if (!ddl) return;
+        var m = /[?&]duAnId=([0-9a-f-]{36})/i.exec(location.search), nho = null;
+        try { nho = m ? m[1] : localStorage.getItem(GN_DUAN_KHOA); } catch (e) { }
+        ddl.bind("change", function () { try { if (ddl.value()) localStorage.setItem(GN_DUAN_KHOA, ddl.value()); else localStorage.removeItem(GN_DUAN_KHOA); } catch (e) { } });
+        if (!nho) return;
+        var ap = function () {
+            var co = ddl.dataSource.data().filter(function (x) { return String(x.Value || "").toUpperCase() === String(nho).toUpperCase(); })[0];
+            if (!co) { try { localStorage.removeItem(GN_DUAN_KHOA); } catch (e) { } return; }
+            ddl.value(co.Value); refreshGrid();
+        };
+        if (ddl.dataSource.data().length) ap(); else ddl.one("dataBound", ap);
+    });
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        $("#btnXoaThongTin").addClass("d-none");
+        if (!gnHasLocalFilter()) {
+            if (gnServerDs && grid.dataSource !== gnServerDs) grid.setDataSource(gnServerDs);
+            if (grid.dataSource.page() === 1) grid.dataSource.read(); else grid.dataSource.page(1);
+        }
+        gnLoadRows(true);
+    }
+
+    function resizeGnGrid() {
+        var $grid = $("#gridData"), grid = $grid.data("kendoGrid");
+        if (!grid || !$grid.is(":visible")) return;
+        var $card = $("#gnListCard");
+        var chrome = Math.max(0, $grid.offset().top - $card.offset().top);
+        // 03/12/2026: layout-2.js (fit) là nơi DUY NHẤT đặt chiều cao lưới khi đang bật — trước đây ép tối thiểu 420px, giành nhau với fit → trang tràn
+        if (!document.documentElement.hasAttribute("data-fit-content")) {
+            var height = Math.max(420, Math.round(window.innerHeight - $card.offset().top - chrome - 31));
+            if (Math.abs($grid.height() - height) > 1) $grid.height(height);
+        }
+        grid.resize(true);
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#gnTreeFull, #gnTreeRail, #gnSideCard, #gnSideRail").css("max-height", lg ? $card.outerHeight() + "px" : "");
+    }
+
+    /* ---------- Ô lưới ---------- */
+    function renderGnDuAn(d) {
+        var p = gnInfo(d);
+        return "<span class='d-block font-weight-bold text-body text-truncate' title='" + gnEnc(p.project) + "'>" + gnEnc(p.project) + "</span>" +
+            (p.code ? "<span class='badge badge-light border text-primary font-weight-normal mt-1'><i class='fas fa-hashtag text-muted mr-1' aria-hidden='true'></i>" + gnEnc(p.code) + "</span>"
+                : "<small class='text-muted font-italic'>Chưa có mã</small>");
+    }
+    function renderGnNgay(d) {
+        var day = gnInfo(d).date;
+        return day ? "<span class='font-weight-bold text-body'>" + kendo.toString(day, "dd/MM/yyyy") + "</span>" : "<span class='text-muted'>—</span>";
+    }
+    function renderGnNhom(d) {
+        var n = gnNum(d.SoNhomViec);
+        return n ? "<span class='badge badge-pill badge-light border text-primary px-2 py-1'><i class='fas fa-tasks mr-1' aria-hidden='true'></i>" + kendo.toString(n, "n0") + "</span>" : "<span class='text-muted'>—</span>";
+    }
+    function renderGnTien(v, tone) {
+        var n = gnNum(v);
+        if (!n) return "<span class='text-muted'>—</span>";
+        return "<span class='font-weight-bold text-nowrap " + tone + "'>" + kendo.toString(n, "n0") + " <small class='text-muted'>đ</small></span>";
+    }
+    function renderGnConLai(d) {
+        var p = gnInfo(d);
+        if (!p.plan && !p.actual) return "<span class='text-muted'>—</span>";
+        var over = p.remain < 0;
+        return "<span class='font-weight-bold text-nowrap " + (over ? "text-danger" : "text-success") + "' title='" + (over ? "Vượt kế hoạch" : "Còn lại so với kế hoạch") + "'>" +
+            (over ? "<i class='fas fa-arrow-up mr-1' aria-hidden='true'></i>" : "") + kendo.toString(Math.abs(p.remain), "n0") + " <small class='text-muted'>đ</small></span>";
+    }
+    function renderGnMucDung(d) {
+        var p = gnInfo(d), st = GN_STATUS[p.status];
+        var pct = isFinite(p.ratio) ? Math.round(p.ratio * 100) : null;
+        var bar = pct == null ? 100 : Math.min(100, pct);
+        return "<span class='d-flex align-items-center justify-content-between small mb-1'>" +
+            "<span class='text-" + st.tone + " font-weight-bold'><i class='" + st.icon + " mr-1' aria-hidden='true'></i>" + st.label + "</span>" +
+            "<strong class='text-body'>" + (pct == null ? "—" : pct + "%") + "</strong></span>" +
+            "<span class='progress progress-xs d-flex'><span class='progress-bar bg-" + st.tone + "' role='progressbar' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + bar + "' data-pct='" + bar + "'></span></span>";
+    }
+
+    /* =========================================================
+       THẺ THỐNG KÊ + TAB
+       ========================================================= */
+    function renderGnStats() {
+        var rows = gnScopeRows();
+        var s = { plan: 0, actual: 0, bonus: 0, over: 0, overAmt: 0, near: 0, nearAmt: 0, owners: {} };
+        rows.forEach(function (r) {
+            var p = gnInfo(r);
+            s.plan += p.plan; s.actual += p.actual; s.bonus += p.bonus;
+            if (p.status === "over") { s.over++; s.overAmt += -p.remain; }
+            if (p.status === "near") { s.near++; s.nearAmt += p.remain; }
+            s.owners[gnNorm(p.owner)] = true;
+        });
+        var n = function (v) { return kendo.toString(v, "n0"); };
+        var set = function (k, v, note) { $('[data-gn-stat="' + k + '"]').text(v); $('[data-gn-note="' + k + '"]').text(note); };
+        var used = s.plan ? Math.round(s.actual * 100 / s.plan) : 0;
+        set("all", n(rows.length), Object.keys(s.owners).length + " tháng lập kế hoạch");
+        set("plan", gnMoney(s.plan), "TB " + gnMoney(rows.length ? s.plan / rows.length : 0) + " / kế hoạch");
+        set("actual", gnMoney(s.actual), "Đã ghi nhận " + used + "% kế hoạch");
+        set("over", n(s.over), s.over ? "Vượt " + gnMoney(s.overAmt) : "Không có dự án vượt");
+        set("near", n(s.near), s.near ? "Còn " + gnMoney(s.nearAmt) + " trước khi vượt" : "Không có dự án sắp vượt");
+        set("bonus", n(s.bonus), rows.length ? "TB " + kendo.toString(s.bonus / rows.length, "n1") + " nhóm / kế hoạch" : "—");
+        $("[data-gn-kpi]").each(function () { $(this).attr("aria-pressed", $(this).attr("data-gn-kpi") === gnKpiFilter); });
+        $("#gnSideRailBadge").text(n(s.over));
+    }
+
+    function renderGnTabs() {
+        var rows = gnRows.filter(function (r) { return gnMatchTree(r) && gnMatchKpi(r); });
+        var c = { all: rows.length, ok: 0, near: 0, over: 0, none: 0 };
+        rows.forEach(function (r) { c[gnInfo(r).status]++; });
+        Object.keys(c).forEach(function (k) { $('[data-gn-tab-count="' + k + '"]').text(kendo.toString(c[k], "n0")); });
+        // Số trên tab: tô màu khi có việc (hn-shared.css – span[data-tab-number][data-tone])
+        $('[data-gn-tab-count="near"]').attr("data-tone", c.near > 0 ? "warning" : null);
+        // Còn dự án vượt kế hoạch: icon + số nhấp nháy phát sáng (hn-shared.css – [data-attention])
+        $('[data-gn-tab-count="over"]').attr("data-tone", c.over > 0 ? "danger" : null).attr("data-attention", c.over > 0 ? "" : null);
+        $("#gnOverIcon").attr("data-attention", c.over > 0 ? "" : null);
+        if (window.HnNavScroll) HnNavScroll.refresh();
+    }
+
+    function setGnTab(value) {
+        gnTab = value;
+        $("#gnTabs .nav-link").each(function () {
+            var on = $(this).attr("data-gn-tab") === value;
+            $(this).toggleClass("active", on).attr("aria-selected", on);
+        });
+        applyGnGrid();
+        renderGnTree();
+        renderGnCharts();
+        renderGnTotals();
+    }
+
+    function selectGnKpi(key) {
+        gnKpiFilter = key === "all" || key === gnKpiFilter ? null : key;
+        gnRenderAll(true);
+    }
+
+    /* ---------- Dòng chip ---------- */
+    function gnChip(icon, tone, text, onclick) {
+        return '<span class="badge badge-pill badge-light border font-weight-normal text-wrap text-left py-1 pl-2 pr-1 mr-2 mb-1">' +
+            '<i class="' + icon + ' ' + tone + ' mr-1" aria-hidden="true"></i><span class="text-body">' + gnEnc(text) + '</span>' +
+            '<button type="button" class="btn btn-link btn-sm text-muted p-0 ml-2" onclick="' + onclick + '" title="Bỏ điều kiện này" aria-label="Bỏ điều kiện ' + gnEnc(text) + '"><i class="fas fa-times-circle" aria-hidden="true"></i></button></span>';
+    }
+    function renderGnChips() {
+        var html = "";
+        if (gnTreeFilter) html += gnChip("fas fa-sitemap", "text-primary", gnTreeFilter.label, "selectGnTreeNode(null)");
+        if (gnKpiFilter) html += gnChip("fas fa-chart-bar", "text-danger", GN_STATUS[gnKpiFilter].label, "selectGnKpi('all')");
+        $("#gnChipList").html(html);
+        $("#gnChips").toggleClass("d-none", !html).toggleClass("d-flex", !!html);
+        setTimeout(resizeGnGrid, 0);
+    }
+    function clearGnScope() { gnTreeFilter = null; gnKpiFilter = null; gnRenderAll(true); }
+
+    /* =========================================================
+       CÂY: Tháng lập kế hoạch → Dự án
+       Số: % mức ghi nhận · badge đỏ: số dự án vượt · dòng phụ: ghi nhận / kế hoạch
+       ========================================================= */
+    function gnTreeItems() {
+        var q = gnNorm($("#gnTreeSearch").val());
+        var owners = {};
+        var all = { plan: 0, actual: 0, over: 0, count: 0 };
+        gnRows.filter(function (r) { return gnMatchTab(r) && gnMatchKpi(r); }).forEach(function (r) {
+            var p = gnInfo(r);
+            var o = owners[p.owner] || (owners[p.owner] = { name: p.owner, key: p.ownerKey, plan: 0, actual: 0, over: 0, count: 0, projects: [] });
+            o.plan += p.plan; o.actual += p.actual; o.count++; if (p.status === "over") o.over++;
+            all.plan += p.plan; all.actual += p.actual; all.count++; if (p.status === "over") all.over++;
+            o.projects.push({ row: r, p: p });
+        });
+        function item(id, text, kind, plan, actual, over, count, path, kids) {
+            return { id: id, text: text, kind: kind, plan: plan, actual: actual, over: over, count: count, path: path, expanded: !!q || kind === "all" || !!gnTreeOpen[id], items: kids };
+        }
+        var list = Object.keys(owners).map(function (k) { return owners[k]; })
+            .sort(function (a, b) { return (a.name === GN_NONE_OWNER ? 0 : 1) - (b.name === GN_NONE_OWNER ? 0 : 1) || String(b.key).localeCompare(String(a.key)); })
+            .map(function (o) {
+                var kids = o.projects.sort(function (a, b) { return b.p.plan - a.p.plan; })
+                    .filter(function (x) { return !q || gnNorm(x.p.project + " " + x.p.code).indexOf(q) >= 0 || gnNorm(o.name).indexOf(q) >= 0; })
+                    .map(function (x) {
+                        var key = x.p.project + "|" + x.row.Id;
+                        return item(o.name + "||" + key, x.p.project, "project:" + x.p.status, x.p.plan, x.p.actual, x.p.status === "over" ? 1 : 0, 1, [o.name, key], []);
+                    });
+                if (q && !kids.length && gnNorm(o.name).indexOf(q) < 0) return null;
+                return item(o.name, o.name, o.name === GN_NONE_OWNER ? "none" : "owner", o.plan, o.actual, o.over, o.count, [o.name], kids);
+            }).filter(Boolean);
+        return [item("all", "Tất cả", "all", all.plan, all.actual, all.over, all.count, [], list)];
+    }
+
+    function renderGnTree() {
+        var $tv = $("#gnTreeView"), tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({ data: gnTreeItems(), schema: { model: { id: "id", children: "items" } } });
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                template: function (e) {
+                    var it = e.item, kind = it.kind.split(":")[0], st = GN_STATUS[it.kind.split(":")[1]];
+                    var icon = kind === "all" ? "fas fa-layer-group text-primary" : kind === "none" ? "fas fa-exclamation-circle text-danger"
+                        : kind === "owner" ? "far fa-calendar-alt text-warning" : (st.icon + " text-" + st.tone);
+                    var pct = it.plan > 0 ? Math.round(it.actual * 100 / it.plan) : null;
+                    var tone = pct == null ? "badge-light border text-muted" : pct > 100 ? "badge-danger" : pct >= GN_NEAR * 100 ? "badge-warning" : "badge-light border text-primary";
+                    return '<span class="d-flex align-items-start w-100" data-tree-node="' + (kind === "project" ? "phongban" : "donvi") + '" title="' + gnEnc(it.text) + ' – ghi nhận ' + kendo.toString(it.actual, "n0") + ' / kế hoạch ' + kendo.toString(it.plan, "n0") + ' đ">' +
+                        '<i class="' + icon + ' fa-fw flex-shrink-0 mt-1 mr-2" aria-hidden="true"></i>' +
+                        '<span class="mr-2" data-tree-name><span class="text-body' + (kind === "project" ? "" : " font-weight-bold") + (kind === "none" ? " font-italic" : "") + '">' + gnEnc(it.text) + '</span>' +
+                        '<small class="d-block text-muted">' + gnMoney(it.actual) + ' / ' + gnMoney(it.plan) + (kind !== "project" ? ' · ' + it.count + ' kế hoạch' : '') + '</small></span>' +
+                        '<span class="d-inline-flex align-items-center" data-tree-count>' +
+                        (kind !== "project" && it.over ? '<span class="badge badge-pill badge-danger mr-1" title="' + it.over + ' dự án vượt kế hoạch">' + it.over + '</span>' : '') +
+                        '<span class="badge badge-pill ' + tone + '" title="Mức ghi nhận so với kế hoạch">' + (pct == null ? "—" : pct + "%") + '</span></span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var node = it.kind === "all" ? null : { path: it.path.slice(), label: it.path.length > 1 ? it.path[0] + " › " + it.text : it.text };
+                    setTimeout(function () { selectGnTreeNode(node); }, 0);
+                },
+                expand: function (e) { var it = this.dataItem(e.node); if (it) gnTreeOpen[it.id] = true; },
+                collapse: function (e) { var it = this.dataItem(e.node); if (it) gnTreeOpen[it.id] = false; }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+        var selId = gnTreeFilter ? (gnTreeFilter.path.length > 1 ? gnTreeFilter.path[0] + "||" + gnTreeFilter.path[1] : gnTreeFilter.path[0]) : "all";
+        var node = ds.get(selId);
+        if (node) tv.select(tv.findByUid(node.uid)); else tv.select($());
+        var first = ds.data()[0], empty = !first || !first.items.length;
+        $("#gnTreeMsg").toggleClass("d-none", !empty).removeClass("text-danger").addClass("text-muted").text(empty ? "Không có dữ liệu phù hợp" : "");
+        $("#gnTreeNote").text(gnTreeFilter ? "Lọc: " + gnTreeFilter.label : "Bấm một nút để lọc danh sách");
+        $("#gnTreeClear, #gnTreeRailBadge").toggleClass("d-none", !gnTreeFilter);
+    }
+
+    function selectGnTreeNode(node) {
+        gnTreeFilter = node;
+        if (node && node.path.length > 1) gnTreeOpen[node.path[0]] = true;
+        gnRenderAll(true);
+    }
+
+    function applyGnTreeState() {
+        $("#gnTreeFull").toggleClass("d-none", gnTreeCollapsed);
+        $("#gnTreeRail").toggleClass("d-none", !gnTreeCollapsed);
+        $("#gnTreeCol").attr("data-fixed-col", gnTreeCollapsed ? "rail" : "tree");
+        $("#gnTreeCol").toggleClass("d-none", gnTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» đầu trái)
+        gnNutBat(document.getElementById("gnNutCay"), !gnTreeCollapsed);
+        setTimeout(resizeGnGrid, 60);
+    }
+    function toggleGnTree() {
+        gnTreeCollapsed = !gnTreeCollapsed;
+        try { localStorage.setItem("smartbee.gn.tree.collapsed", gnTreeCollapsed ? "1" : "0"); } catch (e) { }
+        applyGnTreeState();
+    }
+
+    /* =========================================================
+       BIỂU ĐỒ – màu theo :root (đọc màu đã tính của lớp text-*)
+       ========================================================= */
+    function gnColor(cls) {
+        var probe = document.createElement("span");
+        probe.className = cls + " d-none";
+        document.body.appendChild(probe);
+        var c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+    }
+
+    function renderGnCharts() {
+        if (gnSideHidden) return;
+        var rows = gnVisibleRows();
+        var scope = [gnTreeFilter && gnTreeFilter.label, gnKpiFilter && GN_STATUS[gnKpiFilter].label].filter(Boolean).join(" · ");
+        $("#gnSideScope").text((scope ? scope + " · " : "") + kendo.toString(rows.length, "n0") + " ghi nhận");
+
+        // 1. Vòng đo: thực tế / kế hoạch + phân bố tình trạng
+        var plan = 0, actual = 0, cnt = { ok: 0, near: 0, over: 0, none: 0 };
+        rows.forEach(function (r) { var p = gnInfo(r); plan += p.plan; actual += p.actual; cnt[p.status]++; });
+        var pct = plan > 0 ? actual / plan : 0;
+        var r0 = 44, c = 2 * Math.PI * r0, len = c * Math.min(1, pct);
+        var tone = pct > 1 ? "danger" : pct >= GN_NEAR ? "warning" : "success";
+        $("#gnGauge").html('<svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true">' +
+            '<circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + gnColor("text-light") + '" stroke-width="14"></circle>' +
+            '<circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + gnColor("text-" + tone) + '" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + len + ' ' + (c - len) + '" transform="rotate(-90 56 56)"></circle>' +
+            '<text x="56" y="56" text-anchor="middle" font-weight="700" font-size="18" fill="' + gnColor("text-" + tone) + '">' + Math.round(pct * 100) + '%</text>' +
+            '<text x="56" y="72" text-anchor="middle" font-size="10" fill="' + gnColor("text-muted") + '">đã ghi nhận</text></svg>');
+        $("#gnGaugeLegend").html(
+            '<li class="d-flex justify-content-between mb-1"><span class="text-muted mr-2">Kế hoạch</span><strong class="text-info text-nowrap">' + gnMoney(plan) + '</strong></li>' +
+            '<li class="d-flex justify-content-between mb-2"><span class="text-muted mr-2">Ghi nhận</span><strong class="text-body text-nowrap">' + gnMoney(actual) + '</strong></li>' +
+            ["ok", "near", "over", "none"].map(function (k) {
+                var st = GN_STATUS[k];
+                return '<li class="mb-1"><a href="#" class="d-flex justify-content-between text-decoration-none" data-gn-status-link="' + k + '" title="Xem tab ' + st.label + '">' +
+                    '<span class="text-body text-truncate mr-2"><i class="fas fa-circle text-' + st.tone + ' mr-2" aria-hidden="true"></i>' + st.label + '</span><strong class="text-body">' + cnt[k] + '</strong></a></li>';
+            }).join(""));
+
+        // 2. Kế hoạch / thực tế theo dự án (top 8)
+        var top = rows.map(function (r) { return { r: r, p: gnInfo(r) }; })
+            .filter(function (x) { return x.p.plan > 0 || x.p.actual > 0; })
+            .sort(gnRankBy === "over"
+                ? function (a, b) { return (a.p.remain) - (b.p.remain); }
+                : function (a, b) { return Math.max(b.p.plan, b.p.actual) - Math.max(a.p.plan, a.p.actual); })
+            .slice(0, 8);
+        if (gnRankBy === "over") top = top.filter(function (x) { return x.p.remain < 0; });
+        var max = top.reduce(function (m, x) { return Math.max(m, x.p.plan, x.p.actual); }, 1);
+        $("#gnRank").html(top.length ? top.map(function (x, i) {
+            var wp = Math.max(2, Math.round(x.p.plan * 100 / max)), wa = Math.max(2, Math.round(Math.min(x.p.actual, x.p.plan || x.p.actual) * 100 / max));
+            var wo = x.p.actual > x.p.plan ? Math.max(2, Math.round((x.p.actual - x.p.plan) * 100 / max)) : 0;
+            return '<li class="mb-2"><a href="#" class="d-block text-decoration-none" data-gn-rank-item="' + i + '" title="' + gnEnc(x.p.project) + '">' +
+                '<span class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-body text-truncate mr-2">' + gnEnc(x.p.project) + '</span>' +
+                '<small class="text-nowrap ' + (x.p.remain < 0 ? "text-danger font-weight-bold" : "text-muted") + '">' + (isFinite(x.p.ratio) ? Math.round(x.p.ratio * 100) + "%" : "—") + '</small></span>' +
+                '<span class="progress progress-xs d-flex mb-1"><span class="progress-bar bg-info" data-pct="' + wp + '"></span></span>' +
+                '<span class="progress progress-xs d-flex"><span class="progress-bar bg-success" data-pct="' + wa + '"></span>' + (wo ? '<span class="progress-bar bg-danger" data-pct="' + wo + '"></span>' : '') + '</span></a></li>';
+        }).join("") : '<li class="small text-muted font-italic">' + (gnRankBy === "over" ? "Không có dự án vượt kế hoạch" : "Chưa có dữ liệu") + '</li>');
+        $("#gnRank").data("items", top);
+
+        // 3. Theo tháng lập kế hoạch (6 tháng gần nhất)
+        var owners = new Map();
+        rows.forEach(function (r) {
+            var p = gnInfo(r);
+            if (!owners.has(p.owner)) owners.set(p.owner, { name: p.owner, key: p.ownerKey, plan: 0, actual: 0, n: 0 });
+            var o = owners.get(p.owner); o.plan += p.plan; o.actual += p.actual; o.n++;
+        });
+        var ol = Array.from(owners.values()).filter(function (o) { return o.name !== GN_NONE_OWNER; })
+            .sort(function (a, b) { return String(b.key).localeCompare(String(a.key)); }).slice(0, 6);
+        var maxO = Math.max.apply(null, [1].concat(ol.map(function (o) { return Math.max(o.plan, o.actual); })));
+        $("#gnOwners").html(ol.length ? ol.map(function (o, i) {
+            var w = Math.max(2, Math.round(o.plan * 100 / maxO)), used = o.plan ? Math.round(o.actual * 100 / o.plan) : 0;
+            return '<li class="mb-2"><a href="#" class="d-block text-decoration-none" data-gn-owner="' + i + '" title="' + gnEnc(o.name) + '">' +
+                '<span class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-truncate mr-2"><i class="far fa-calendar-alt text-warning mr-2" aria-hidden="true"></i><span class="text-body">' + gnEnc(o.name) + '</span></span>' +
+                '<small class="text-nowrap text-muted"><strong class="text-success">' + gnMoney(o.actual) + '</strong> / ' + gnMoney(o.plan) + ' · ' + used + '%</small></span>' +
+                '<span class="progress progress-xs d-flex mb-1"><span class="progress-bar bg-info" data-pct="' + w + '"></span></span>' +
+                '<span class="progress progress-xs d-flex"><span class="progress-bar bg-' + (o.actual > o.plan ? "danger" : "success") + '" data-pct="' + Math.max(2, Math.round(o.actual * 100 / maxO)) + '"></span></span></a></li>';
+        }).join("") : '<li class="small text-muted font-italic">Chưa có dữ liệu</li>');
+        $("#gnOwners").data("items", ol);
+        $("#gnRank [data-pct], #gnOwners [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+    }
+
+    function applyGnSideState() {
+        $("#gnSideCard").toggleClass("d-none", gnSideHidden);
+        $("#gnSideRail").toggleClass("d-none", !gnSideHidden);
+        $("#gnSideCol").attr("data-fixed-col", gnSideHidden ? "rail" : "side");
+        $("#gnSideCol").toggleClass("d-none", gnSideHidden);   // 03/12: ẩn HẲN cột (nút «Biểu đồ» cuối phải)
+        gnNutBat(document.getElementById("gnNutBieuDo"), !gnSideHidden);
+        setTimeout(resizeGnGrid, 60);
+    }
+    function toggleGnSide() {
+        gnSideHidden = !gnSideHidden;
+        try { localStorage.setItem("smartbee.gn.side.hidden", gnSideHidden ? "1" : "0"); } catch (e) { }
+        applyGnSideState();
+        if (!gnSideHidden) renderGnCharts();
+    }
+
+    /* =========================================================
+       KHỞI TẠO
+       ========================================================= */
+    $(function () {
+        try {
+            gnTreeCollapsed = true;   // 04/12/2026: LUÔN đóng khi mở trang (không nhớ trạng thái mở)   // 03/12: mặc định thu gọn (như QuanLyTamUng)
+            gnSideHidden = localStorage.getItem("smartbee.gn.side.hidden") !== "0";
+        } catch (e) { }
+        applyGnTreeState();
+        applyGnSideState();
+
+        $("#TextSearch").on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); refreshGrid(); } });
+        $("#gnTreeSearch").on("input", function () { clearTimeout(window.gnTreeSearchTimer); window.gnTreeSearchTimer = setTimeout(renderGnTree, 200); });
+        $("#gnTabs").on("click", "[data-gn-tab]", function (e) { e.preventDefault(); setGnTab($(this).attr("data-gn-tab")); });
+        $("[data-gn-kpi]").on("click", function () { selectGnKpi($(this).attr("data-gn-kpi")); });
+        $("#gnGaugeLegend").on("click", "[data-gn-status-link]", function (e) { e.preventDefault(); setGnTab($(this).attr("data-gn-status-link")); });
+        $("#gnRank").on("click", "[data-gn-rank-item]", function (e) {
+            e.preventDefault();
+            var x = ($("#gnRank").data("items") || [])[+$(this).attr("data-gn-rank-item")];
+            if (x) selectGnTreeNode({ path: [x.p.owner, x.p.project + "|" + x.r.Id], label: x.p.owner + " › " + x.p.project });
+        });
+        $("#gnOwners").on("click", "[data-gn-owner]", function (e) {
+            e.preventDefault();
+            var o = ($("#gnOwners").data("items") || [])[+$(this).attr("data-gn-owner")];
+            if (o) selectGnTreeNode({ path: [o.name], label: o.name });
+        });
+        $("[data-gn-rank]").on("click", function () {
+            gnRankBy = $(this).attr("data-gn-rank");
+            $("[data-gn-rank]").each(function () { var on = $(this).attr("data-gn-rank") === gnRankBy; $(this).toggleClass("active", on).attr("aria-pressed", on); });
+            renderGnCharts();
+        });
+        $("#gridData").on("click", "tbody tr", function (e) {
+            if ($(e.target).closest("input, button, a, .k-checkbox").length) return;
+            var grid = $("#gridData").data("kendoGrid"), d = grid && grid.dataItem(this);
+            if (d && d.Id) xemThongTin(d.Id);
+        });
+        $(window).off("resize.gn").on("resize.gn", function () { clearTimeout(window.gnResizeTimer); window.gnResizeTimer = setTimeout(resizeGnGrid, 120); });
+
+        gnLoadRows(true);
+    });
+
+    /* =========================================================
+       THAO TÁC
+       ========================================================= */
+    function suaThongTinNew(id) { if (!id) return; showModal('@Url.Action("ShowUpdatePopup", "GhiNhanChiPhiThucTeDuAn")' + "?id=" + id, "ls"); }
+    function xemThongTin(id) { if (!id) return; showModal('@Url.Action("ShowViewPopup", "GhiNhanChiPhiThucTeDuAn")' + "?id=" + id, "ls"); }
+
+    function gnDelete(ids, confirmText) {
+        return xoFunc.confirmDialogYesNo(confirmText, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "GhiNhanChiPhiThucTeDuAn")', type: "POST", dataType: "json", data: { listSelectedId: ids },
+                success: function (data) {
+                    if (data.IsSuccess) { showSuccessNotify(deleteSuccess); refreshGrid(); }
+                    else showErrorNotify(data.Message);
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        });
+    }
+    function xoaThongTin() {
+        var ids = getListIdSelected();
+        if (!ids.length) { showErrorNotify(noDataMessage); return; }
+        return gnDelete(ids, "Sẽ xóa toàn bộ ghi nhận trong kế hoạch được chọn. Bạn có chắc chắn muốn xóa?");
+    }
+    function xoaThongTinNew(id) {
+        if (!id) return;
+        return gnDelete([id], "Sẽ xóa toàn bộ ghi nhận của kế hoạch này. Bạn có chắc chắn muốn xóa?");
+    }
+</script>
+
+@* 04/12/2026: ô «Nhóm theo» của lưới ghi nhận chi phí (dùng chung sb-pj-nhomluoi.js) *@
+<script src="~/js/sb-pj-nhomluoi.js" asp-append-version="true"></script>
+
+@* 05/12/2026: quy trình chi phí — theo dõi thời gian thực *@
+<script src="~/js/sb-khcp.js" asp-append-version="true"></script>
+<script src="~/js/sb-nhomchi.js" asp-append-version="true"></script>
+<script>$(document).on("sbnhomchi:da-tai", function () { if (typeof renderGnTotals === "function") renderGnTotals(); });</script>
+@* 06/12/2026 — chủ dự án: «tiêu đề ngắn gọn», «bỏ nút liên kết không cần thiết», «lấp đầy, tránh khoảng trắng»:
+   nhóm nút liên kết cũ → MỘT thanh chuyển màn chung (Tổng quan · Kế hoạch · Ghi nhận); thẻ số: tên trên, số dưới, không cắt chữ *@
+<script src="~/js/sb-cp-ban.js" asp-append-version="true"></script>
+<script>try { localStorage.setItem("smartbee.gn.side.hidden", "1"); } catch (e) { }  /* 06/12: bỏ nút Biểu đồ → luôn ẩn khung biểu đồ phụ */ SBCpBan.nav("ghinhan");</script>
+<style>
+    /* «còn nhiều khoảng trống trên đầu» (06/12): đệm trên 10px, thẻ số MỘT dòng (biểu tượng · tên + dòng phụ · số bên phải), khối cách nhau 10px */
+    html body section.content { padding-top: 10px !important; } /* 12/12: bỏ :has(> .container-fluid [data-cpkpi]) — khối thẻ số luôn có ở màn này */
+    html body section.content > .container-fluid { padding-top: 0 !important; }
+    html body section.content > .container-fluid > .d-flex:first-child { margin-bottom: 8px !important; }
+    html body section.content > .container-fluid > .d-flex:first-child > div { margin-bottom: 0 !important; }
+    html body section.content > .container-fluid > section.row.align-items-stretch[aria-label] { margin-bottom: 10px !important; }
+    html body section.content > .container-fluid > section.row.align-items-stretch[aria-label] > [class*="col-"] { margin-bottom: 0 !important; }
+    html body [data-kpi][data-kpi][data-cpkpi] { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center !important; gap: 0 10px !important; padding: 8px 12px !important; min-height: 0 !important; height: auto !important; text-align: left; border-radius: var(--sb-bo-khung, 10px) !important; }
+    html body [data-kpi][data-kpi][data-cpkpi] > span:first-child { background: none !important; color: inherit !important; padding: 0 !important; font-size: 16px !important; }
+    html body [data-kpi][data-kpi][data-cpkpi] > span:nth-child(2) { min-width: 0; }
+    html body [data-kpi][data-kpi][data-cpkpi] > span:nth-child(2) .text-truncate { white-space: nowrap !important; }
+    html body [data-kpi][data-kpi][data-cpkpi] > strong { font-size: 19px !important; white-space: nowrap; }
+    @@media (max-width: 767.98px) {
+        html body section.content > .container-fluid > section.row.align-items-stretch[aria-label] { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px !important; }
+        html body section.content > .container-fluid > section.row.align-items-stretch[aria-label] > [class*="col-"]:not(.d-none) { max-width: none !important; width: auto !important; padding: 0 !important; }
+        html body section.content > .container-fluid > .d-flex:first-child { flex-wrap: nowrap !important; }
+        html body section.content > .container-fluid > .d-flex:first-child > .d-flex { margin: 0 !important; }
+        html body section.content > .container-fluid > .d-flex:first-child > .d-flex:last-child { flex-wrap: nowrap !important; width: auto; gap: 8px; }
+        html body section.content > .container-fluid > .d-flex:first-child > .d-flex:last-child > .cpb-nav { flex: 1 1 0; width: auto !important; min-width: 0; margin: 0 !important; }
+        html body section.content > .container-fluid > .d-flex:first-child > .d-flex:last-child > .btn { margin: 0 !important; flex: 0 0 auto; }
+    }
+    /* «các nút không cân đối, khoảng trống nhiều» (06/12): thanh công cụ danh sách trên điện thoại = 2 hàng cân đối
+       hàng 1: [Cây] Danh sách … [Biểu đồ] · hàng 2: [Nhóm theo] [Dự án] chia đều */
+    @@media (max-width: 767.98px) {
+        html body #gnListCard > .card-header > .d-flex:first-child { display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: center; padding-bottom: 8px; }
+        html body #gnListCard > .card-header > .d-flex:first-child > div { display: contents !important; }
+        html body #gnListCard > .card-header > .d-flex:first-child > div > * { margin: 0 !important; min-width: 0; }
+        html body #gnListCard > .card-header > .d-flex:first-child #gnNutCay { grid-column: 1; grid-row: 1; }
+        html body #gnListCard > .card-header > .d-flex:first-child h2 { display: none !important; }
+        html body #gnListCard > .card-header > .d-flex:first-child #gnNutBieuDo { grid-column: 4; grid-row: 1; }
+        html body #gnListCard > .card-header > .d-flex:first-child .pj-nhomchon { grid-column: 1; grid-row: 2; display: block !important; }
+        html body #gnListCard > .card-header > .d-flex:first-child .pj-nhomchon > span { display: none !important; }
+        html body #gnListCard > .card-header > .d-flex:first-child .pj-nhomchon select { width: 100% !important; height: 41px; }
+        html body #gnListCard > .card-header > .d-flex:first-child > div > .mr-2 { grid-column: 1; grid-row: 1; }
+        html body #gnListCard > .card-header > .d-flex:first-child > div > .mr-2 .k-dropdown, html body #gnListCard > .card-header > .d-flex:first-child > div > .mr-2 .k-dropdownlist { width: 100% !important; }
+        html body #gnListCard > .card-header > .d-flex:first-child > div > .mr-2 .k-dropdown-wrap { height: 41px; }
+    }
+    @@media (max-width: 767.98px) { html body [data-kpi][data-kpi][data-cpkpi] { grid-template-columns: minmax(0, 1fr); padding: 8px 10px !important; } html body [data-kpi][data-kpi][data-cpkpi] > span:first-child, html body [data-kpi][data-kpi][data-cpkpi] small { display: none !important; } html body [data-kpi][data-kpi][data-cpkpi] > strong { font-size: 16px !important; } }
+    /* 06/12: bộ lọc nhanh toàn cục tự sinh chip «Nhóm việc ● 3 2…» từ cột ĐẾM số nhóm việc — vô nghĩa, ẩn */
+    .hn-chipbar > .hn-chip[data-field="SoNhomViec"], .hn-chipbar > .hn-chip-nhan:has(+ .hn-chip[data-field="SoNhomViec"]) { display: none !important; }
+    .hn-chipbar:not(:has(> .hn-chip:not([data-field="SoNhomViec"]))) { display: none !important; }
+    /* 07/12: thẻ «Tổng cộng» trên điện thoại — ô Nguồn chi 3 dòng, không để chiều cao ô chân cố định cắt mất */
+    @@media (max-width: 767.98px) { html body #gridData .k-footer-template > td { height: auto !important; } }
+</style>
+
+@* 06/12: số đếm trên tab ĐANG CHỌN — theme.css tô chữ trắng (thiết kế cho tab nền màu), nhưng tab giờ kiểu gạch chân nền trắng → số vô hình. Tô màu chính trên nền nhạt. *@
+<style>
+    html body #idpagebodywrapper ul.nav.nav-tabs > li.nav-item > .nav-link.active > span[data-tab-number],
+    html body #idpagebodywrapper .nav .nav-link.active > .badge.badge-pill { color: var(--primary-color) !important; background: var(--primary-color-soft, #eef2fb) !important; border-color: color-mix(in srgb, var(--primary-color) 35%, transparent) !important; }
+</style>

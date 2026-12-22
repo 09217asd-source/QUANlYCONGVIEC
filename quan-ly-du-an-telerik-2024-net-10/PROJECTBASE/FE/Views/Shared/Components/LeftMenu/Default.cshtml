@@ -1,0 +1,593 @@
+﻿@using System
+@using System.Linq
+@model MODELS.HETHONG.VAITRO.Dtos.LeftMenuViewModel
+@{
+	var adminHeaderId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+	// 07/12/2026: cột Icon có thể là HTML (<i class="fas fa-x nav-icon">) hoặc chỉ tên lớp («fa-chart-pie», nhóm con tạo bởi menu_gomnhom_khoahoc_07-12.sql)
+	// → tên lớp thì bọc thành thẻ <i>, tránh in chữ «fa-…» ra menu.
+	string BieuTuong(string ic)
+	{
+		ic = (ic ?? "").Trim();
+		if (ic.Length == 0 || ic.StartsWith("<")) return ic;
+		var lop = System.Text.RegularExpressions.Regex.Replace(ic, "[^a-zA-Z0-9 _-]", "");
+		if (!System.Text.RegularExpressions.Regex.IsMatch(lop, @"(^|\s)fa[srlbd]?(\s|$)")) lop = "fas " + lop;
+		return "<i class=\"" + lop + " nav-icon\" aria-hidden=\"true\"></i>";
+	}
+	// 07/12/2026 (chủ dự án «menu trái bỏ đánh số thứ tự cho gọn»): bỏ tiền tố «01. », «02) », «3 - »… khi hiển thị;
+	// số trong tên nhóm (PHANQUYEN_NHOMQUYEN) vẫn giữ để /Menu, /VaiTro sắp xếp — thứ tự menu theo cột Sort, không theo chữ.
+	string BoSo(string? ten) => System.Text.RegularExpressions.Regex.Replace((ten ?? "").Trim(), @"^\d{1,3}\s*[\.\)\-–:]?\s+(?=\S)", "");
+	var menuItems = Model.MenuItems;
+	var menuHeaders = Model.MenuHeaders;
+	var rootHeaders = menuHeaders.Where(header => header.ParentId == null).ToList();
+	// 12/12/2026 — chủ dự án duyệt «menu ngoài SYS_MENU vào SYS_MENU» (DOCUMENTS/HeThong/RaSoat_MenuNgoaiSYSMENU_12-12.md A3/A4): «Menu» và «Nhóm quyền» là
+	// chức năng SYS_MENU (menucontroller / nhomquyencontroller, nhóm «02. Tài khoản – Phân quyền») — ai có quyền Xem thì hiện trong nhóm đó như mọi màn
+	// (hieutc cấp sẵn bằng quyền riêng). Nhóm «Administrator» viết cứng chỉ còn cho tài khoản admin (toàn quyền, vai trò không có dòng PHANQUYEN) khi menu chưa có 2 mục này.
+	bool coMucMenuQt = menuItems.Any(m => string.Equals(m.ControllerName, "menucontroller", StringComparison.OrdinalIgnoreCase) || string.Equals(m.ControllerName, "nhomquyencontroller", StringComparison.OrdinalIgnoreCase));
+	if (Model.IsAdministrator && !coMucMenuQt && string.Equals((User?.Identity?.Name ?? "").Trim(), "admin", StringComparison.OrdinalIgnoreCase))
+	{
+		rootHeaders.Add(new MODELS.HETHONG.VAITRO.Dtos.MODELNhomQuyen
+		{
+			Id = adminHeaderId,
+			ParentId = null,
+			TenGoi = "Administrator",
+			Icon = "<i class=\"fas fa-user-crown nav-icon\"></i>",
+			Sort = int.MaxValue
+		});
+	}
+	// Trang gom danh mục nằm trong menu cha "Danh mục"; chưa có menu cha này thì đứng riêng
+	// 11/12/2026: nhóm con «03. Danh mục dùng chung» (Quản trị hệ thống) cũng là nhóm danh mục — bỏ số thứ tự «NN.» (BoSo) trước khi so; ưu tiên «dùng chung»
+	bool LaDanhMuc(MODELS.HETHONG.VAITRO.Dtos.MODELNhomQuyen x) => BoSo(x.TenGoi).StartsWith("Danh mục", StringComparison.OrdinalIgnoreCase);
+	bool CoHien(MODELS.HETHONG.VAITRO.Dtos.MODELNhomQuyen x) => menuItems.Any(m => m.NhomQuyenId == x.Id) || menuHeaders.Any(h => h.ParentId == x.Id && menuItems.Any(m => m.NhomQuyenId == h.Id));
+	// 07/12/2026: nhóm «Danh mục» + «Tất cả danh mục» chỉ hiện khi người dùng có quyền Xem ít nhất một danh mục
+	// (trước đây lấy nhóm Danh mục đầu tiên dù trống → ai cũng thấy nhóm này kể cả khi danh mục đã chỉ còn admin)
+	// 09/12/2026 chủ dự án: màn «Danh mục» mặc định CHỈ admin — non-admin không thấy lối vào (màn cũng chặn server-side ở Home/DanhMuc)
+	bool laAdminDm = FE.Helpers.Common.LaToanQuyen(User?.Identity?.Name);   // 12/12/2026: + «Toàn quyền như admin»
+	var danhMucHeaderId = laAdminDm ? menuHeaders.Where(x => LaDanhMuc(x) && CoHien(x)).OrderBy(x => BoSo(x.TenGoi).IndexOf("dùng chung", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1).ThenBy(x => x.ParentId == null ? 0 : 1).ThenBy(x => (x.TenGoi ?? "").Trim().Length).FirstOrDefault()?.Id : (Guid?)null;
+	var coNhomDanhMuc = laAdminDm && menuHeaders.Any(LaDanhMuc);   // CSDL chưa có nhóm «Danh mục» → giữ lối «Tất cả danh mục» đứng riêng như cũ
+}
+<aside class="main-sidebar sidebar-dark-primary elevation-4 theme-edited-leftmenu">
+	<a href="@Url.Action("Index", "Home")" class="brand-link">
+		<span class="sb-mark" role="img" aria-hidden="true"></span>
+		<span class="brand-text font-weight-light" style="font-size:15px">Đồ án tốt nghiệp</span>
+	</a>
+	@* 06/12/2026 GĐ1b — ĐẦU MENU CHUẨN (chỉ khi khung mới bật, html.sbk-on): MỘT hàng cao bằng header = ô chọn ĐƠN VỊ (logo chữ viết tắt theo màu theme + tên + ⇅;
+	   danh sách nạp trong sb-khung.js, đổi đơn vị dùng .sb-donvi-item sẵn có) + nút thu gọn (biểu tượng khung bên). Logo phần mềm ở góc phải chân trang (_Layout). *@
+	<div class="sbh-dau sbh-moi">
+		<button type="button" class="sbh-dv" id="sbhDonVi" aria-haspopup="menu" aria-expanded="false" title="Đơn vị làm việc">
+			<span class="sbh-dv__logo" id="sbhDvLogo" aria-hidden="true">SB</span>
+			<span class="sbh-dv__chu"><b id="sbhDvTen">Đơn vị làm việc</b><small id="sbhDvPhu">Không gian làm việc</small></span>
+			<svg class="sbh-dv__mui" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6.5 8l3.5-3.5L13.5 8M6.5 12l3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+		</button>
+		<button type="button" class="sbh-gap" data-widget="pushmenu" aria-label="Thu gọn menu" title="Thu gọn menu (Ctrl+B)">
+			<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.5"/><path d="M5 7h0.01M5 10h0.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+		</button>
+	</div>
+	<button type="button" class="sb-menu-search-toggle" id="sbMenuSearchToggle" aria-controls="sbMenuSearch" aria-expanded="false" aria-label="Mở ô tìm menu" title="Tìm menu">
+		<i class="fas fa-search" aria-hidden="true"></i>
+	</button>
+	<div class="sidebar">
+		<div class="form-inline mt-3 sb-menu-search" id="sbMenuSearch" hidden>
+			<div class="input-group" data-widget="sidebar-search">
+				<input class="form-control form-control-sidebar" type="search" placeholder="Tìm menu" aria-label="Tìm menu" />
+				<div class="input-group-append">
+					<button class="btn btn-sidebar" type="button" aria-label="Tìm menu">
+						<i class="fas fa-search fa-fw" aria-hidden="true"></i>
+					</button>
+				</div>
+			</div>
+		</div>
+		<nav class="mt-2" aria-label="Menu chính">
+			<ul class="nav nav-pills nav-sidebar flex-column" id="smartbee-left-tree" data-gop="@(ViewBag.DaGop as string ?? "[]")" data-widget="treeview" role="menu" data-accordion="true">
+				<li class="nav-item headerOpen" id="headerOpen_home">
+					<a class="nav-link" href="@Url.Action("Index", "Home")" id="header_home">
+						<i class="fas fa-home nav-icon" aria-hidden="true"></i>
+						<p>Dashboard</p>
+					</a>
+				</li>
+				@* 08/12/2026 (A2) — người CHỦ TRÌ dự án (không có XEM hệ thống) vẫn có lối vào màn Quản lý dự án; BE tự thu hẹp về dự án mình chủ trì *@
+				@if (ViewBag.ChuTriDuAn is bool coChuTri && coChuTri)
+				{
+				<li class="nav-item">
+					<a class="nav-link" href="@Url.Action("Index", "QuanLyDuAn")" id="spIndex_QuanLyDuAn_chutri">
+						<i class="fas fa-project-diagram nav-icon" aria-hidden="true"></i>
+						<p>Quản lý dự án</p>
+					</a>
+				</li>
+				}
+				@* 11/12/2026 khuya — chủ dự án «bỏ chức năng Báo cáo & Thống kê (BaoCaoThongKe) khỏi menu, nếu có thì đưa vào Thống kê - Báo cáo»:
+				   bỏ lối vào viết cứng ở gốc menu (09/12). Màn /QuanLyDuAn/BaoCaoThongKe vẫn có → hiện qua dòng SYS_MENU quanlyduan_baocaothongkecontroller
+				   trong nhóm «Thống kê - Báo cáo» (DOCUMENTS/HeThong/baocaothongke_duan_vao_tkbc_11-12.sql), theo quyền sẵn có của dòng đó. *@
+				@if (laAdminDm && danhMucHeaderId == null && !coNhomDanhMuc)
+				{
+				<li class="nav-item">
+					<a class="nav-link" href="/DanhMucDungChung" id="spDanhMuc_Home">
+						<i class="fas fa-th-list nav-icon" aria-hidden="true"></i>
+						<p>Tất cả danh mục</p>
+					</a>
+				</li>
+				}
+				@foreach (var header in rootHeaders)
+				{
+					if (header.Id == adminHeaderId)
+					{
+						<li class="nav-item has-treeview headerOpen mb-5" id="headerOpen_@(header.Id)">
+							<a class="nav-link" href="#" id="header_@(header.Id)">
+								@Html.Raw(BieuTuong(header.Icon))
+								<p>@header.TenGoi <i class="fas fa-angle-left right" aria-hidden="true"></i></p>
+							</a>
+							<ul class="nav nav-treeview">
+								<li class="nav-item">
+									<a href="@Url.Action("Index", "menu")" id="spindex_menu" class="nav-link">
+										<p>Menu</p>
+									</a>
+								</li>
+								<li class="nav-item">
+									<a href="@Url.Action("Index", "nhomquyen")" id="spindex_nhomquyen" class="nav-link">
+										<p>Nhóm quyền</p>
+									</a>
+								</li>
+							</ul>
+						</li>
+						continue;
+					}
+					var subHeaders = menuHeaders.Where(item => item.ParentId == header.Id).ToList();
+					var directMenus = menuItems.Where(item => item.NhomQuyenId == header.Id).ToList();
+					var hasChildMenus = subHeaders.Any(sub => menuItems.Any(item => item.NhomQuyenId == sub.Id));
+					if (directMenus.Count == 0 && !hasChildMenus && header.Id != danhMucHeaderId && !subHeaders.Any(sub => sub.Id == danhMucHeaderId))
+					{
+						continue;
+					}
+					<li class="nav-item has-treeview headerOpen" id="headerOpen_@(header.Id)">
+						<a class="nav-link" href="#" id="header_@(header.Id)">
+							@Html.Raw(BieuTuong(header.Icon))
+							<p>@BoSo(header.TenGoi) <i class="fas fa-angle-left right" aria-hidden="true"></i></p>
+						</a>
+						<ul class="nav nav-treeview">
+							@if (header.Id == danhMucHeaderId)
+							{
+								<li class="nav-item">
+									<a href="/DanhMucDungChung" id="spDanhMuc_Home" class="nav-link">
+										<p>Tất cả danh mục</p>
+									</a>
+								</li>
+							}
+							@foreach (var menu in directMenus)
+							{
+								<li class="nav-item">
+									<a href="@Url.Action(menu.Action, FE.Controllers.TenControllerMoi.Doi(menu.Controller))" id="sp@(menu.Action)_@(menu.Controller)" class="nav-link">
+										<p>@BoSo(menu.TenGoi)</p>
+									</a>
+								</li>
+							}
+							@foreach (var sub in subHeaders)
+							{
+								var subMenus = menuItems.Where(item => item.NhomQuyenId == sub.Id).ToList();
+								if (subMenus.Count == 0 && sub.Id != danhMucHeaderId)
+								{
+									continue;
+								}
+								<li class="nav-item has-treeview subOpen" id="subOpen_@(sub.Id)">
+									<a class="nav-link" href="#" id="sub_@(sub.Id)">
+										@Html.Raw(BieuTuong(sub.Icon))
+										<p>@BoSo(sub.TenGoi) <i class="fas fa-angle-left right" aria-hidden="true"></i></p>
+									</a>
+									<ul class="nav nav-treeview">
+										@if (sub.Id == danhMucHeaderId)
+										{
+											<li class="nav-item">
+												<a href="/DanhMucDungChung" id="spDanhMuc_Home" class="nav-link">
+													<p>Tất cả danh mục</p>
+												</a>
+											</li>
+										}
+										@foreach (var menu in subMenus)
+										{
+											<li class="nav-item">
+												<a href="@Url.Action(menu.Action, FE.Controllers.TenControllerMoi.Doi(menu.Controller))" id="sp@(menu.Action)_@(menu.Controller)" class="nav-link">
+													<p>@BoSo(menu.TenGoi)</p>
+												</a>
+											</li>
+										}
+									</ul>
+								</li>
+							}
+						</ul>
+					</li>
+				}
+			</ul>
+		</nav>
+	</div>
+	<button type="button" class="sb-menu-fold" id="sbMenuFold" data-widget="pushmenu" aria-label="Thu gọn menu" title="Thu gọn menu">
+		<i class="fas fa-angle-double-left" aria-hidden="true"></i><span>Thu gọn menu</span>
+	</button>
+	<div class="sb-menu-lk" role="group" aria-label="Kết nối cá nhân">
+		<button type="button" data-sb-drive title="Google Drive" aria-label="Google Drive"><i class="fab fa-google-drive" aria-hidden="true"></i></button>
+		<button type="button" data-sb-nhantin data-ten="@User.Identity?.Name" data-them="@(ViewBag.ThemCongViec == true ? "1" : "")" title="Zalo, Telegram, WhatsApp" aria-label="Zalo, Telegram, WhatsApp"><i class="fas fa-comment-dots" aria-hidden="true"></i></button>
+	</div>
+</aside>
+<style>
+	/* Scoped tree connectors: each nested list adds one indentation level. */
+	#smartbee-left-tree {
+		/* Màu lấy từ root.css: menu trái nền navy (--bs-bg-menu-left), chữ sáng (--text-color-bg-menu). */
+		--sb-tree-line: color-mix(in srgb, var(--text-color-bg-menu) 18%, transparent);
+		--sb-tree-hover: color-mix(in srgb, var(--text-color-bg-menu) 8%, transparent);
+		--sb-tree-accent: var(--primary-color-light);
+		--sb-tree-active-bg: var(--primary-color-soft-2);
+		--sb-tree-active-text: var(--text-color-select-bg-menu);
+	}
+
+		#smartbee-left-tree .nav-treeview {
+			margin: 0 0 4px 22px !important;
+			padding: 0 0 0 18px !important;
+			width: auto !important;
+			background: transparent !important;
+		}
+
+			#smartbee-left-tree .nav-treeview > .nav-item {
+				position: relative;
+				margin: 0 !important;
+				padding: 0 0 3px !important;
+				width: auto !important;
+			}
+				/* Vertical trunk; the last branch stops at its own row. */
+				#smartbee-left-tree .nav-treeview > .nav-item::before {
+					content: "";
+					position: absolute;
+					left: -18px;
+					top: 0;
+					bottom: 0;
+					width: 1px;
+					background: var(--sb-tree-line);
+					pointer-events: none;
+				}
+
+				#smartbee-left-tree .nav-treeview > .nav-item:last-child::before {
+					height: 20px;
+					bottom: auto;
+				}
+
+				#smartbee-left-tree .nav-treeview > .nav-item::after {
+					content: "";
+					position: absolute;
+					left: -18px;
+					top: 20px;
+					width: 12px;
+					height: 0;
+					border-top: 1px solid var(--sb-tree-line);
+					border-radius: 0;
+					pointer-events: none;
+				}
+
+				#smartbee-left-tree .nav-treeview > .nav-item > .nav-link {
+					position: relative;
+					display: flex;
+					align-items: center;
+					gap: 8px;
+					min-height: 40px;
+					width: 100% !important;
+					margin: 0 !important;
+					padding: 9px 28px 9px 12px !important;
+					border-radius: 8px;
+					font-size: 13px;
+					line-height: 22px;
+					box-sizing: border-box;
+				}
+
+			#smartbee-left-tree .nav-treeview .nav-link > p {
+				margin: 0;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				line-height: 22px;
+			}
+
+			#smartbee-left-tree .nav-treeview .nav-link > .nav-icon,
+			#smartbee-left-tree .nav-treeview .nav-link > i:not(.right) {
+				flex: 0 0 18px;
+				width: 18px;
+				margin: 0;
+				font-size: 13px;
+				text-align: center;
+			}
+
+			#smartbee-left-tree .nav-treeview .nav-link .right {
+				top: 14px;
+				right: 10px;
+			}
+
+			#smartbee-left-tree .nav-treeview .nav-link:hover {
+				background: var(--sb-tree-hover) !important;
+			}
+
+			#smartbee-left-tree .nav-treeview .nav-link.active {
+				color: var(--sb-tree-active-text) !important;
+				background: var(--sb-tree-active-bg) !important;
+				font-weight: 600;
+				box-shadow: none !important;
+			}
+
+				#smartbee-left-tree .nav-treeview .nav-link.active::before {
+					content: "";
+					position: absolute;
+					left: -10px;
+					top: 17px;
+					width: 6px;
+					height: 6px;
+					border-radius: 50%;
+					background: var(--sb-tree-accent);
+					box-shadow: 0 0 0 3px color-mix(in srgb, var(--sb-tree-accent) 28%, transparent);
+					pointer-events: none;
+				}
+
+				#smartbee-left-tree .nav-treeview .nav-link.active > p,
+				#smartbee-left-tree .nav-treeview .nav-link.active > i {
+					color: inherit !important;
+				}
+	/* Preserve AdminLTE's icon-only sidebar; show branches again on expansion. */
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) #smartbee-left-tree .nav-treeview {
+		display: none !important;
+	}
+	/* ---------- Ô tìm menu: ẩn mặc định, bấm kính lúp ở góc thanh thương hiệu để mở ---------- */
+	.main-sidebar .sb-menu-search-toggle {
+		position: absolute;
+		z-index: 5;
+		top: 28px;
+		right: 18px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		border: 1px solid color-mix(in srgb, var(--text-color-bg-menu) 16%, transparent);
+		border-radius: var(--radius-control, 10px);
+		background: color-mix(in srgb, var(--text-color-bg-menu) 6%, transparent);
+		color: color-mix(in srgb, var(--text-color-bg-menu) 80%, transparent);
+		font-size: 14px;
+		cursor: pointer;
+		transform: translateY(-50%);
+		transition: background .15s ease, color .15s ease, border-color .15s ease;
+	}
+
+		.main-sidebar .sb-menu-search-toggle:hover,
+		.main-sidebar .sb-menu-search-toggle[aria-expanded="true"] {
+			border-color: color-mix(in srgb, var(--primary-color-light) 60%, transparent);
+			background: color-mix(in srgb, var(--primary-color-light) 22%, transparent);
+			color: var(--text-color-bg-menu);
+		}
+
+		.main-sidebar .sb-menu-search-toggle:focus-visible {
+			outline: 2px solid var(--primary-color-light);
+			outline-offset: 2px;
+		}
+
+	/* Theme có thể đặt display cho .form-inline – giữ ô tìm ẩn khi có thuộc tính hidden */
+	.main-sidebar .sb-menu-search[hidden] {
+		display: none !important;
+	}
+
+	.main-sidebar .sb-menu-search:not([hidden]) {
+		animation: sbMenuSearchIn .18s ease;
+	}
+
+	@@keyframes sbMenuSearchIn {
+		from {
+			opacity: 0;
+			transform: translateY(-6px);
+		}
+
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	/* Sidebar thu gọn (chỉ icon): ẩn nút và ô tìm, hiện lại khi rê chuột mở rộng */
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sb-menu-search-toggle,
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sb-menu-search {
+		display: none !important;
+	}
+	/* ---------- Biểu tượng công ty: hai tông theo theme (--logo-menu-* trong theme-*.css), không nền ---------- */
+	.main-sidebar .sb-mark {
+		display: inline-block;
+		flex: 0 0 40px;
+		width: 40px;
+		height: 26px;
+		background: linear-gradient(97.6deg, var(--logo-menu-1, var(--primary-color)) 45.4%, var(--logo-menu-2, var(--primary-color-light)) 45.4%);
+		-webkit-mask: url("@Url.Content("~/img/mu-tot-nghiep.svg")") center / contain no-repeat;
+		mask: url("@Url.Content("~/img/mu-tot-nghiep.svg")") center / contain no-repeat;
+	}
+
+	/* ---------- Nút thu gọn ở đáy menu ---------- */
+	.main-sidebar .sidebar {
+		padding-bottom: 62px !important;
+	}
+
+	.main-sidebar .sb-menu-fold {
+		position: absolute;
+		z-index: 6;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		height: 48px;
+		margin: 0;
+		padding: 0 18px;
+		padding-bottom: env(safe-area-inset-bottom, 0);
+		border: 0 !important;
+		border-top: 1px solid color-mix(in srgb, var(--text-color-bg-menu) 14%, transparent) !important;
+		border-radius: 0;
+		background: var(--bs-bg-menu-left) !important;
+		color: color-mix(in srgb, var(--text-color-bg-menu) 82%, transparent);
+		box-shadow: none !important;
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		cursor: pointer;
+	}
+
+		.main-sidebar .sb-menu-fold > i {
+			flex: 0 0 22px;
+			text-align: center;
+			transition: transform .25s ease;
+		}
+
+		.main-sidebar .sb-menu-fold:hover {
+			background: color-mix(in srgb, var(--text-color-bg-menu) 8%, var(--bs-bg-menu-left)) !important;
+			color: var(--text-color-bg-menu);
+		}
+
+		.main-sidebar .sb-menu-fold:focus-visible {
+			outline: 2px solid var(--primary-color-light);
+			outline-offset: -3px;
+		}
+
+	/* Google Drive, Zalo, Telegram, WhatsApp: cùng hàng với nút thu gọn, nằm bên phải */
+	.main-sidebar .sb-menu-fold {
+		padding-right: 104px;
+	}
+
+	.main-sidebar .sb-menu-lk {
+		position: absolute;
+		z-index: 7;
+		right: 8px;
+		bottom: 0;
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 48px;
+		padding-bottom: env(safe-area-inset-bottom, 0);
+	}
+
+		.main-sidebar .sb-menu-lk > button {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			width: 44px;
+			height: 44px;
+			margin: 0;
+			padding: 0;
+			border: 0 !important;
+			border-radius: 10px;
+			background: none !important;
+			color: color-mix(in srgb, var(--text-color-bg-menu) 88%, transparent);
+			box-shadow: none !important;
+			font-size: 16px;
+			cursor: pointer;
+		}
+
+			.main-sidebar .sb-menu-lk > button:hover {
+				background: color-mix(in srgb, var(--text-color-bg-menu) 10%, transparent) !important;
+				color: var(--text-color-bg-menu);
+			}
+
+			.main-sidebar .sb-menu-lk > button:focus-visible {
+				outline: 2px solid var(--primary-color-light);
+				outline-offset: -3px;
+			}
+
+	/* Menu thu gọn không đủ chỗ một hàng: xếp dọc ngay trên nút mở rộng */
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sb-menu-lk {
+		right: 0;
+		left: 0;
+		bottom: 48px;
+		flex-direction: column;
+		height: auto;
+		padding: 4px 0;
+		background: var(--bs-bg-menu-left);
+	}
+
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sidebar {
+		padding-bottom: 150px !important;
+	}
+
+	.sidebar-collapse .main-sidebar .sb-menu-fold > i {
+		transform: rotate(180deg);
+	}
+
+	.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sb-menu-fold {
+		justify-content: center;
+		padding: 0;
+	}
+
+		.sidebar-collapse .main-sidebar:not(:hover):not(.sidebar-focused) .sb-menu-fold > span {
+			display: none;
+		}
+
+	@@media (max-width: 991.98px) {
+		.sidebar-open .main-sidebar .sb-menu-fold > i {
+			transform: none;
+		}
+	}
+
+	@@media (prefers-reduced-motion: reduce) {
+		.main-sidebar .sb-menu-fold > i {
+			transition: none;
+		}
+	}
+</style>
+
+<script>
+	(function () {
+		// Trạng thái thu gọn do _Layout ghi nhớ (sidebarCollapseState); ở đây chỉ đổi nhãn nút
+		var btn = document.getElementById("sbMenuFold"), wide = window.matchMedia("(min-width: 992px)");
+		if (!btn) return;
+		function sync() {
+			var phone = !wide.matches, folded = !phone && document.body.classList.contains("sidebar-collapse");
+			var text = phone ? "Đóng menu" : folded ? "Mở rộng menu" : "Thu gọn menu";
+			btn.querySelector("span").textContent = text;
+			btn.title = text;
+			btn.setAttribute("aria-label", text);
+			btn.setAttribute("aria-expanded", String(!folded));
+		}
+		sync();
+		window.addEventListener("resize", sync);
+		window.addEventListener("load", function () {
+			if (!window.jQuery) return;
+			jQuery(document).on("collapsed.lte.pushmenu shown.lte.pushmenu", sync);
+		});
+	})();
+</script>
+<script>
+	(function () {
+		var toggle = document.getElementById("sbMenuSearchToggle");
+		var panel = document.getElementById("sbMenuSearch");
+		if (!toggle || !panel) return;
+		var aside = toggle.closest(".main-sidebar");
+		var brand = aside ? aside.querySelector(".brand-link") : null;
+		var input = panel.querySelector("input");
+
+		// Canh nút vào giữa thanh thương hiệu (chiều cao thanh này thay đổi theo theme).
+		function place() {
+			if (!brand || !aside) return;
+			toggle.style.top = (brand.offsetTop + brand.offsetHeight / 2) + "px";
+			toggle.style.right = Math.max(8, aside.clientWidth - (brand.offsetLeft + brand.offsetWidth) + 14) + "px";
+		}
+
+		function setOpen(open) {
+			panel.hidden = !open;
+			toggle.setAttribute("aria-expanded", open ? "true" : "false");
+			toggle.setAttribute("aria-label", open ? "Đóng ô tìm menu" : "Mở ô tìm menu");
+			toggle.title = open ? "Đóng tìm menu" : "Tìm menu";
+			if (open) {
+				if (input) setTimeout(function () { input.focus(); }, 0);
+			} else if (input && input.value) {
+				// Xóa từ khóa để AdminLTE trả menu về trạng thái ban đầu.
+				input.value = "";
+				if (window.jQuery) jQuery(input).trigger("keyup");
+			}
+		}
+
+		toggle.addEventListener("click", function () { setOpen(panel.hidden); });
+		panel.addEventListener("keydown", function (e) {
+			if (e.key === "Escape") { setOpen(false); toggle.focus(); }
+		});
+
+		place();
+		window.addEventListener("resize", place);
+		window.addEventListener("load", place);
+		if (window.jQuery) jQuery(document).on("collapsed.lte.pushmenu shown.lte.pushmenu", function () { setTimeout(place, 320); });
+	})();
+</script>

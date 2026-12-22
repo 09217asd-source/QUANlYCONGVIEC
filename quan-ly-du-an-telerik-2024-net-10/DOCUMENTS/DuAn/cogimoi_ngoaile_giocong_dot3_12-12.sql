@@ -1,0 +1,4 @@
+/* 12/12/2026 — «Có gì mới» Đợt 3 gợi ý xem lại giờ công. Đã chạy: DEV ✓ 12/12 · PROD ✓ 12/12 (nháp v2026.12.12-b1) */
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay = 'v2026.12.06-b25', @Muc = N'Chấm công',
+    @NoiDung = N'**Công của tôi › Gợi ý xem lại giờ công**: hệ thống tự nhận ra chỗ nên xem lại (dòng giờ trùng, dòng gộp nhiều giờ, ghi cho ngày sau, ngày có khai giờ nhưng chưa thấy chấm công, giờ khai cao hơn giờ có mặt trong tháng) — chỉ là gợi ý, không bắt buộc, không ảnh hưởng điểm hay lương; bấm «Không cần» hoặc ghi giải thích, sửa giờ thì gợi ý tự hết. Người quản lý trực tiếp chỉ thấy mục lệch lớn và lặp lại của nhân viên, chấp nhận hàng loạt hoặc ghi số giờ nên tính; hoàn tác được; thứ Hai có một chuông tóm tắt — [/Home/Index?tab=congtoi#sbNgoaiLeGio](/Home/Index?tab=congtoi#sbNgoaiLeGio)',
+    @Nguoi = 'claude:ngoaile-dot3';

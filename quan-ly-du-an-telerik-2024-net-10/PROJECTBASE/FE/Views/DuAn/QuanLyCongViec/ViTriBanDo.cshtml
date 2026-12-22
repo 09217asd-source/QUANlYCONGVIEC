@@ -1,0 +1,195 @@
+@*
+  Phase 22 (30/11/2026) — Danh mục › Vị trí bản đồ: toạ độ mặc định của Công ty/đơn vị, Khách hàng (DM_CHUDAUTU dùng chung),
+  Dự án và Nhà của tôi (bảng HT_VITRI_MACDINH; không đổi bảng gốc). Khi lưu công việc, chân popup tự gợi ý
+  Khách hàng → Dự án của dự án đang chọn → Công ty → Nhà (không phải đo GPS).
+  Đặt toạ độ: Lấy vị trí hiện tại · Dán link Google Maps · Tìm theo địa chỉ · Bấm trên bản đồ.
+*@
+@{
+    ViewData["Title"] = "Vị trí bản đồ";
+    ViewData["Breadcrumbs"] = new List<MODELS.BREADCRUMB.Breadcrumb>
+    {
+        new MODELS.BREADCRUMB.Breadcrumb { Name = "Trang chủ", Url = "/" },
+        new MODELS.BREADCRUMB.Breadcrumb { Name = "Danh mục", Url = "/DanhMucDungChung" },
+        new MODELS.BREADCRUMB.Breadcrumb { Name = "Vị trí bản đồ", Url = "#", IsActive = true }
+    };
+    bool coQuyenSua = ViewBag.CoQuyenSua == true;
+}
+<style>
+    .vtbd { padding: 18px; font-family: inherit; font-size: 13px; line-height: 1.45; }
+    .vtbd-dau { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .vtbd-dau h4 { margin: 0; font-size: 18px; font-weight: 600; }
+    .vtbd-dau p { margin: 0; color: var(--text-muted, #64748b); font-size: 13px; flex-basis: 100%; }
+    .vtbd-loc { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .vtbd-loc button { border: 1px solid rgba(100,116,139,.35); background: transparent; border-radius: 16px; padding: 4px 12px; font-size: 13px; font-weight: 500; font-family: inherit; color: inherit; }
+    .vtbd-loc button[aria-pressed=true] { background: var(--primary, #2563eb); border-color: var(--primary, #2563eb); color: #fff; }
+    .vtbd-loc input { max-width: 260px; margin-left: auto; }
+    .vtbd-hai { display: grid; grid-template-columns: minmax(340px, 44%) 1fr; gap: 12px; min-height: 560px; }
+    .vtbd-ds { border: 1px solid rgba(100,116,139,.25); border-radius: 10px; overflow: auto; max-height: calc(100vh - 250px); background: var(--bg-color-white, #fff); }
+    .vtbd-ds table { margin: 0; font-size: 13px; } .vtbd-ds thead th { font-size: 13px; font-weight: 600; color: var(--text-muted, #64748b); } .vtbd-ds b { font-weight: 500; }
+    .vtbd-ds tr { cursor: pointer; }
+    .vtbd-ds tr.is-chon { background: rgba(37,99,235,.1); }
+    .vtbd-ds .vt-loai { font-size: 10.5px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: #eef2ff; color: var(--primary-color, #3730a3); white-space: nowrap; }
+    .vtbd-ds .vt-co { color: var(--color-success-text, #16a34a); } .vtbd-ds .vt-chua { color: #b45309; }
+    .vtbd-ds .vt-phu { font-size: 13px; color: var(--text-muted, #64748b); }
+    .vtbd-ban { position: relative; border: 1px solid rgba(100,116,139,.25); border-radius: 10px; overflow: hidden; min-height: 560px; }
+    .vtbd-ban .vt-map { position: absolute; inset: 0; }
+    .vtbd-sua { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5; background: var(--bg-color-white, #fff); border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.18); padding: 12px; }
+    .vtbd-sua .vt-dong { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    .vtbd-sua input.vt-so { width: 140px; }
+    .vtbd-sua { font-size: 13px; } .vtbd-sua .btn-sm { font-size: 13px; } .vtbd-sua .vt-meo { font-size: 13px; color: var(--text-muted, #64748b); }
+    .vtbd .bd-ghim2 { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+    .vtbd.is-chonban .vt-map { cursor: crosshair; }
+    @@media (max-width: 991.98px) { .vtbd-hai { grid-template-columns: 1fr; } .vtbd-ds { max-height: 360px; } .vtbd-ban { min-height: 460px; } }
+</style>
+<section class="vtbd">
+    <div class="vtbd-dau">
+        <h4><i class="fas fa-map-marked-alt mr-2"></i>Vị trí bản đồ</h4>
+        <span class="badge badge-light" id="vtDem"></span>
+        <p>Toạ độ mặc định của công ty, khách hàng, dự án và nhà của bạn. Khi lưu công việc, hệ thống tự gợi ý vị trí theo khách hàng/dự án đang chọn — không phải chờ định vị GPS.@(coQuyenSua ? "" : " Bạn chỉ sửa được vị trí nhà của mình.")</p>
+    </div>
+    <div class="vtbd-loc" role="group" aria-label="Lọc">
+        <button type="button" data-loai="" aria-pressed="true">Tất cả</button>
+        <button type="button" data-loai="CONGTY" aria-pressed="false">Công ty / đơn vị</button>
+        <button type="button" data-loai="KHACHHANG" aria-pressed="false">Khách hàng</button>
+        <button type="button" data-loai="DUAN" aria-pressed="false">Dự án</button>
+        <button type="button" data-loai="NHA" aria-pressed="false">Nhà của tôi</button>
+        <label class="mb-0 ml-2"><input type="checkbox" id="vtChiChua" /> Chưa có toạ độ</label>
+        <input type="search" class="form-control form-control-sm" id="vtTim" placeholder="Tìm tên, mã, địa chỉ" aria-label="Tìm" />
+    </div>
+    <div class="vtbd-hai">
+        <div class="vtbd-ds"><table class="table table-sm table-hover"><thead><tr><th>Địa điểm</th><th style="width:90px">Toạ độ</th></tr></thead><tbody id="vtDs"><tr><td colspan="2" class="text-muted">Đang tải…</td></tr></tbody></table></div>
+        <div class="vtbd-ban"><div class="vt-map" id="vtMap"></div><div class="vtbd-sua d-none" id="vtSua"></div></div>
+    </div>
+</section>
+<script>
+(function ($) {
+    var CO_QUYEN = @Html.Raw(coQuyenSua ? "true" : "false"), QUANTRI = false;
+    var TEN = { CONGTY: "Công ty", KHACHHANG: "Khách hàng", DUAN: "Dự án", NHA: "Nhà" }, MAU = { CONGTY: "#2563eb", KHACHHANG: "#16a34a", DUAN: "#ea580c", NHA: "#7c3aed" };
+    var ds = [], loai = "", tim = "", chiChua = false, chon = null, map = null, chonBan = false;
+    var E = function (v) { return kendo.htmlEncode(v == null ? "" : String(v)); };
+    function chuan(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d"); }
+    // 01/12/2026: vị trí Công ty / đơn vị dùng chung — AI CŨNG cập nhật được (xoá vẫn chỉ CEO/quản trị); người sửa cuối hiện dưới tên
+    function coSua(x) { return x && (x.Loai === "NHA" || x.Loai === "CONGTY" || CO_QUYEN); }
+    function khoa(x) { return x.Loai + "|" + x.RefId; }
+    function loc() {
+        var t = chuan(tim);
+        return ds.filter(function (x) { return (!loai || x.Loai === loai) && (!chiChua || x.LAT == null) && (!t || chuan([x.Ten, x.Ma, x.DiaChiGoc, x.DiaChi].join(" ")).indexOf(t) >= 0); });
+    }
+    function veDs() {
+        var l = loc(), co = ds.filter(function (x) { return x.LAT != null; }).length;
+        $("#vtDem").text(co + "/" + ds.length + " có toạ độ");
+        $("#vtDs").html(l.length ? l.slice(0, 500).map(function (x) {
+            return "<tr data-k='" + E(khoa(x)) + "'" + (chon && khoa(chon) === khoa(x) ? " class='is-chon'" : "") + "><td><span class='vt-loai' style='background:" + MAU[x.Loai] + "1a;color:" + MAU[x.Loai] + "'>" + TEN[x.Loai] + "</span> <b>" + E(x.Ten) + "</b>" + (x.Ma ? " <span class='vt-phu'>" + E(x.Ma) + "</span>" : "") +
+                ((x.DiaChi || x.DiaChiGoc) ? "<div class='vt-phu'>" + E(x.DiaChi || x.DiaChiGoc) + "</div>" : "") + "</td><td>" + (x.LAT != null ? "<span class='vt-co'><i class='fas fa-check-circle'></i> có</span>" : "<span class='vt-chua'><i class='far fa-circle'></i> chưa</span>") + "</td></tr>";
+        }).join("") + (l.length > 500 ? "<tr><td colspan='2' class='text-muted'>… còn " + (l.length - 500) + " dòng, hãy tìm để thu hẹp.</td></tr>" : "") : "<tr><td colspan='2' class='text-muted'>Không có địa điểm.</td></tr>");
+    }
+    function veBan() {
+        var diem = loc().filter(function (x) { return x.LAT != null; });
+        // Khung nhìn: đang chọn điểm có toạ độ → phóng 16 vào điểm đó; không thì canh vừa mọi điểm (như bản đồ công việc)
+        var kh = khungNhin(diem), tam = chon && chon.LAT != null ? [Number(chon.LAT), Number(chon.LON)] : kh.tam;
+        // 17/12: dựng bằng thành phần chung SBBanDo (site.js); điểm đang chọn có vòng bán kính chấm công
+        var lop = [SBBanDo.vong(null), SBBanDo.lopGhim(diem.map(function (x) { return { vt: [Number(x.LAT), Number(x.LON)], k: khoa(x), t: x.Ten, l: x.Loai }; }), { titleField: "t" })];
+        map = SBBanDo.tao($("#vtMap"), {
+            tam: tam, z: chon && chon.LAT != null ? 16 : kh.z, minZoom: 3, maxZoom: 19, zoom: true, lop: lop,
+            markerActivate: function (e) { var d = e.marker.dataItem; SBBanDo.ghim(e.marker, "bd-ghim2").css("background", MAU[d.l]).attr("title", d.t); },
+            markerClick: function (e) { chonMuc(e.marker.dataItem.k, false); },
+            click: function (e) { if (!chonBan || !chon) return; datToaDo(e.location.lat, e.location.lng, "Đã đặt theo điểm bấm trên bản đồ"); chonBan = false; $(".vtbd").removeClass("is-chonban"); }
+        });
+        veVong();
+    }
+    // Vòng bán kính chấm công của mục đang chọn (theo ô vĩ độ / kinh độ / bán kính đang nhập)
+    function veVong() {
+        if (!map) return; var t = chon && SBBanDo.docSo($("#vtLat").val(), $("#vtLon").val());
+        if (t) SBBanDo.datVong(map, 1, t.lat, t.lon, Number($("#vtBk").val()) || 200); else SBBanDo.datVong(map, 1, null);
+    }
+    function khungNhin(diem) {
+        return SBBanDo.khung(diem.map(function (x) { return { Lat: Number(x.LAT), Lon: Number(x.LON) }; }), $("#vtMap"), { z: 16, zMin: 3, zMax: 15, H: 500, rong: { tam: [10.95, 106.82], z: 9 } });
+    }
+    function datToaDo(lat, lon, tb) {
+        $("#vtLat").val(Number(lat).toFixed(7)); $("#vtLon").val(Number(lon).toFixed(7));
+        if (map) { map.center([lat, lon]); if (map.zoom() < 15) map.zoom(16); }
+        veVong();
+        if (tb) showSuccessNotify(tb + " — bấm Lưu để ghi.");
+    }
+    function chonMuc(k, dichBan) {
+        chon = ds.filter(function (x) { return khoa(x) === k; })[0] || null; veDs();
+        var $s = $("#vtSua"); if (!chon) { veVong(); return $s.addClass("d-none"); }
+        var sua = coSua(chon);
+        $s.removeClass("d-none").html("<div class='d-flex align-items-center'><b>" + E(chon.Ten) + "</b><span class='vt-loai ml-2' style='background:" + MAU[chon.Loai] + "1a;color:" + MAU[chon.Loai] + "'>" + TEN[chon.Loai] + "</span><button type='button' class='close ml-auto' data-dong aria-label='Đóng'>&times;</button></div>" +
+            (chon.DiaChiGoc ? "<div class='vt-meo'>Địa chỉ trong hồ sơ: " + E(chon.DiaChiGoc) + "</div>" : "") +
+            (chon.NguoiSua ? "<div class='vt-meo'>Cập nhật lần cuối: " + E(chon.NguoiSua) + (chon.NgaySua ? " · " + E(kendo.toString(kendo.parseDate(chon.NgaySua), "HH:mm dd/MM/yyyy")) : "") + "</div>" : "") +
+            // 17/12/2026 P1 «một lối đặt vị trí dự án»: dự án mở cửa sổ chung (điểm chính + điểm thi công phụ); máy chủ kiểm quyền một quy tắc
+            (chon.Loai === "DUAN" && window.SBBanDo && SBBanDo.moViTriDuAn ? "<div class='vt-dong'><button type='button' class='btn btn-light btn-sm' data-vtda><i class='fas fa-map-marked-alt mr-1'></i>Điểm thi công & bán kính…</button><span class='vt-meo'>Đặt được nếu bạn có quyền Sửa «Theo dõi dự án», là người chủ trì hoặc người quản lý chấm công của dự án.</span></div>" : "") +
+            (chon.Loai === "CONGTY" ? "<div class='vt-meo'>Vị trí dùng chung: mọi người dùng khi chọn 🏢 Công ty và làm vị trí mặc định cho công việc chưa lưu vị trí.</div>" : "") +
+            "<div class='vt-dong'><input class='form-control form-control-sm vt-so' id='vtLat' placeholder='Vĩ độ (lat)' value='" + (chon.LAT != null ? chon.LAT : "") + "'" + (sua ? "" : " disabled") + "/>" +
+            "<input class='form-control form-control-sm vt-so' id='vtLon' placeholder='Kinh độ (lon)' value='" + (chon.LON != null ? chon.LON : "") + "'" + (sua ? "" : " disabled") + "/>" +
+            "<input class='form-control form-control-sm' style='width:90px' id='vtBk' type='number' min='20' max='5000' step='10' title='Bán kính (m)' value='" + (chon.BanKinhM || 200) + "'" + (sua ? "" : " disabled") + "/><span class='vt-meo'>m</span></div>" +
+            // 06/12: đã có toạ độ → mở / sao chép link Google Maps (mọi người xem được)
+            (chon.LAT != null ? "<div class='vt-dong'><a class='btn btn-light btn-sm' target='_blank' rel='noopener' href='" + gmLink(chon.LAT, chon.LON) + "'><i class='fas fa-external-link-alt mr-1'></i>Mở Google Maps</a>" +
+                "<button type='button' class='btn btn-light btn-sm' data-chepgm><i class='far fa-copy mr-1'></i>Sao chép link</button></div>" : "") +
+            (sua ? "<div class='vt-dong'><button type='button' class='btn btn-light btn-sm' data-gps><i class='fas fa-location-arrow mr-1'></i>Vị trí hiện tại</button>" +
+                "<button type='button' class='btn btn-light btn-sm' data-link><i class='fab fa-google mr-1'></i>Dán link Google Maps</button>" +
+                "<button type='button' class='btn btn-light btn-sm' data-tim><i class='fas fa-search-location mr-1'></i>Tìm theo địa chỉ</button>" +
+                "<button type='button' class='btn btn-light btn-sm' data-ban><i class='fas fa-crosshairs mr-1'></i>Bấm trên bản đồ</button>" +
+                "<span class='ml-auto'></span>" + (chon.LAT != null && (chon.Loai !== "CONGTY" || QUANTRI) ? "<button type='button' class='btn btn-light btn-sm text-danger' data-xoa><i class='fas fa-trash-alt'></i></button>" : "") +
+                "<button type='button' class='btn btn-primary btn-sm' data-luu><i class='fas fa-save mr-1'></i>Lưu</button></div>"
+                : "<div class='vt-meo mt-2'>" + (chon.Loai === "CONGTY" ? "Chỉ CEO/quản trị sửa vị trí công ty." : "Bạn không có quyền sửa vị trí này.") + "</div>"));
+        if (dichBan !== false) { if (chon.LAT != null && map) { map.center([Number(chon.LAT), Number(chon.LON)]); map.zoom(16); } }
+        veVong();
+    }
+    function gmLink(lat, lon) { return SBBanDo.linkGoogle(lat, lon); }
+    function luu(xoa) {
+        if (!chon) return;
+        var lat = String($("#vtLat").val()).replace(",", "."), lon = String($("#vtLon").val()).replace(",", ".");
+        if (!xoa && (!(Math.abs(Number(lat)) <= 90) || !(Math.abs(Number(lon)) <= 180) || lat === "" || lon === "")) return showErrorNotify("Nhập vĩ độ, kinh độ hợp lệ.");
+        $.ajax({ url: "/QuanLyCongViec/ViTriLuuMuc", type: "POST", dataType: "json", data: { loai: chon.Loai, refId: chon.RefId, lat: lat, lon: lon, banKinhM: $("#vtBk").val() || 200, xoa: !!xoa } }).done(function (r) {
+            if (!r || !r.IsSuccess) return showErrorNotify((r && r.Message) || "Không lưu được.");
+            showSuccessNotify(xoa ? "Đã xoá toạ độ." : "Đã lưu vị trí.");
+            try { if (window.top.__sbQV) window.top.__sbQV.luc = 0; } catch (e) { }   // gợi ý vị trí ở popup công việc tải lại
+            var k = khoa(chon); tai().then(function () { chonMuc(k); veBan(); });
+        });
+    }
+    function tai() {
+        return $.ajax({ url: "/QuanLyCongViec/ViTriDanhSach", dataType: "json", cache: false }).done(function (r) {
+            if (!r || !r.IsSuccess) return $("#vtDs").html("<tr><td colspan='2' class='text-danger'>" + E((r && r.Message) || "Không tải được.") + "</td></tr>");
+            ds = r.Data.DiaDiem || []; QUANTRI = !!r.Data.LaQuanTri; veDs();
+        });
+    }
+    $(".vtbd-loc").on("click", "[data-loai]", function () { loai = this.getAttribute("data-loai"); $(".vtbd-loc [data-loai]").attr("aria-pressed", function () { return this.getAttribute("data-loai") === loai; }); veDs(); veBan(); });
+    $("#vtChiChua").on("change", function () { chiChua = this.checked; veDs(); });
+    var hen; $("#vtTim").on("input", function () { tim = this.value; clearTimeout(hen); hen = setTimeout(function () { veDs(); veBan(); }, 250); });
+    $("#vtDs").on("click", "tr[data-k]", function () { chonMuc(this.getAttribute("data-k")); });
+    $("#vtSua").on("click", "[data-dong]", function () { chon = null; $("#vtSua").addClass("d-none"); veDs(); veVong(); })
+        .on("change", "#vtLat, #vtLon, #vtBk", veVong)
+        .on("click", "[data-luu]", function () { luu(false); })
+        .on("click", "[data-chepgm]", function () {
+            var lat = $("#vtLat").val() || chon.LAT, lon = $("#vtLon").val() || chon.LON, u = gmLink(String(lat).replace(",", "."), String(lon).replace(",", "."));
+            function tay() { window.prompt("Sao chép link Google Maps", u); }
+            navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(u).then(function () { showSuccessNotify("Đã sao chép link Google Maps"); }, tay) : tay();
+        })
+        .on("click", "[data-vtda]", function () { if (!chon) return; SBBanDo.moViTriDuAn(chon.RefId, { ten: chon.Ten, dong: function (luu) { if (!luu) return; var k = khoa(chon); tai().then(function () { chonMuc(k); veBan(); }); } }); })
+        .on("click", "[data-xoa]", function () { xoFunc.confirmDialogYesNo("Xoá toạ độ của «" + E(chon.Ten) + "»?", "Xoá vị trí", function () { luu(true); }); })
+        .on("click", "[data-ban]", function () { chonBan = true; $(".vtbd").addClass("is-chonban"); showSuccessNotify("Bấm vào điểm trên bản đồ để đặt vị trí."); })
+        .on("click", "[data-gps]", function () {
+            showSuccessNotify("Đang lấy vị trí hiện tại…");
+            SBBanDo.gps().done(function (p) { datToaDo(p.lat, p.lon, "Đã lấy vị trí hiện tại (sai số ~" + Math.round(p.acc) + " m)"); }).fail(function (m) { showErrorNotify(m); });
+        })
+        .on("click", "[data-link]", function () {
+            // hộp dán link dùng chung — nhận cả link rút gọn maps.app.goo.gl khi bấm "Chia sẻ"
+            SBBanDo.hoiLink("Vị trí «" + chon.Ten + "» theo link Google Maps").done(function (v) { datToaDo(v.lat, v.lon, "Đã đọc toạ độ từ link Google Maps"); }).fail(function (m) { if (m) showErrorNotify(m); });
+        })
+        .on("click", "[data-tim]", function () {
+            var q = prompt("Địa chỉ cần tìm:", chon.DiaChi || chon.DiaChiGoc || chon.Ten); if (!q) return;
+            SBBanDo.timDiaChi(q).done(function (t) { datToaDo(t.lat, t.lon, "Đã tìm thấy: " + E(t.ten).slice(0, 80)); }).fail(function (m) { showErrorNotify(m); });
+        });
+    $(function () {
+        // 01/12/2026: mở thẳng một nhóm: /QuanLyCongViec/ViTriBanDo?loai=CONGTY (từ popup công việc / bản đồ công việc)
+        var l = (new URLSearchParams(location.search).get("loai") || "").toUpperCase();
+        var idMo = (new URLSearchParams(location.search).get("id") || "").toLowerCase();   // 01/12/2026: mở thẳng 1 mục (vd. từ Danh mục Đơn vị)
+        tai().then(function () {
+            if (TEN[l]) $(".vtbd-loc [data-loai='" + l + "']").trigger("click"); else veBan();
+            if (TEN[l] && idMo) { var x = ds.filter(function (y) { return y.Loai === l && String(y.RefId).toLowerCase() === idMo; })[0]; if (x) chonMuc(khoa(x)); }
+        });
+    });
+})(jQuery);
+</script>

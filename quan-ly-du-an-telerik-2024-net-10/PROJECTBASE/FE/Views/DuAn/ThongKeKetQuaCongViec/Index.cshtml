@@ -1,0 +1,252 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+    11/12/2026 khuya — «Kết quả công việc» THIẾT KẾ LẠI (chủ dự án: «thiết kế lại, chỉ lấy nhân viên công ty đang trả lương và có tài khoản, còn làm»).
+    - Người: SP sp_DUAN_THONGKEKETQUACONGVIEC_ThongKeKetQuaCongViec bản 11/12 (có tài khoản + đang trả lương + còn làm, bỏ Không lương / Ban Giám Đốc,
+      theo danh sách loại trừ của ceo) — cùng chuẩn «Thống kê công việc».
+    - Giờ: giờ công khai từng ngày của việc cấp lá (12/12: thay «theo ngày bắt đầu việc») + giờ duyệt chia (cùng nguồn KPI / Dashboard công việc).
+    - Giao diện: dải số tóm tắt, thanh ngang xếp giảm dần + vạch giờ chuẩn, bảng đánh giá % chuẩn, «Chưa ghi giờ» thu gọn (không tô đỏ cả danh sách).
+    - Giờ chuẩn = số ngày Thứ 2–Thứ 6 × 8h (tháng đang chạy tính đến hôm nay); ngày lễ chưa trừ.
+    Bản cũ (biểu đồ cột dọc 67 người, sao đánh giá): xem lịch sử git.
+*@
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+<partial name="~/Views/DuAn/ThongKeKetQuaCongViec/_KqcvChung.cshtml" />
+
+<style>
+    .kqcv { display: flex; flex-direction: column; gap: 10px; padding-top: 0 !important; margin-top: 0 !important; }
+    .kqcv-loc > div { min-width: 0; max-width: 100%; }
+    .kqcv-loc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .kqcv-nam { position: relative; } .kqcv-nam > i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--primary-color, #2d78ba); pointer-events: none; }
+    .kqcv-loc label { display: block; font-size: 12px; color: var(--color-label, #64748b); margin: 0 0 4px; }
+    .kqcv-loc .form-control { height: 41px; width: 104px; padding-left: 30px; text-align: center; font-weight: 600; }
+    .kqcv-loc > div:nth-child(2) { flex: 0 1 auto; min-width: 0; }   /* tháng: một hàng, thiếu chỗ thì vuốt ngang cạnh ô Năm */
+    .kqcv-thang { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
+    .kqcv-thang .btn, .kqcv-xem .btn { min-height: 41px; min-width: 41px; padding: 0 12px; color: var(--primary-color, #2d78ba); background: var(--bg-white, #fff); border: 1px solid var(--border-color-second, #dbe2ea); border-radius: var(--sb-bo-o, 8px); font-weight: 600; }
+    html body #idpagebodywrapper .kqcv .kqcv-thang.sb-hang-nut, .kqcv .kqcv-thang.sb-hang-nut { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; } /* hook sbHangNut (điện thoại) không chia nhiều hàng — dải tháng vuốt ngang */
+    html body #idpagebodywrapper .kqcv .kqcv-thang.sb-hang-nut > .btn, .kqcv .kqcv-thang.sb-hang-nut > .btn { flex: 0 0 auto !important; width: auto !important; min-width: 41px !important; }
+    .kqcv-thang .btn.active { background: var(--primary-color, #2d78ba) !important; color: #fff !important; border-color: var(--primary-color, #2d78ba) !important; }
+    .kqcv-xem { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+    .kqcv-so { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 10px 14px; border: 1px solid var(--border-color-second, #e2e8f0); border-radius: var(--sb-bo-khung, 10px); background: var(--bg-white, #fff); color: var(--color-label, #475569); }
+    .kqcv-so b { color: var(--primary-color, #2d78ba); font-size: 16px; }
+    .kqcv > :not(.kqcv-than) { flex-shrink: 0; }
+    .kqcv-than { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 12px; flex: 1 1 auto; min-height: 443px; }
+    .kqcv-than > .kqcv-khung { min-height: 413px; } /* 11/12: bảng/khung dữ liệu ≥413px, cả bố cục lấp đầy (data-fit-fill) */
+    .kqcv-khung { border: 1px solid var(--border-color-second, #e2e8f0); border-radius: var(--sb-bo-khung, 10px); background: var(--bg-white, #fff); padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; }
+    .kqcv-khung h6 { margin: 0 0 8px; font-weight: 700; color: var(--color-label, #334155); display: flex; align-items: center; gap: 8px; }
+    .kqcv-cuon { overflow: auto; flex: 1 1 auto; min-height: 0; position: relative; }
+    .kqcv-bieudo { position: relative; width: 100%; min-height: 360px; }
+    .kqcv-bang { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .kqcv-bang th, .kqcv-bang td { padding: 7px 8px; border-bottom: 1px solid var(--border-color-second, #eef2f6); text-align: left; }
+    .kqcv-bang th { position: sticky; top: 0; background: var(--bg-body, #f8fafc); z-index: 1; font-weight: 700; white-space: nowrap; }
+    .kqcv-bang td.so, .kqcv-bang th.so { text-align: right; white-space: nowrap; }
+    .kqcv-bang tbody tr { cursor: pointer; }
+    .kqcv-bang tbody tr:hover > td { background: color-mix(in srgb, var(--primary-color, #2d78ba) 6%, transparent); }
+    html body .kq .kqcv-bang tbody tr.kq-chon > td { background: var(--primary-color, #2d78ba) !important; color: #fff !important; }
+    .kqcv-pt { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+    .kqcv-pt i { display: inline-block; height: 6px; width: 60px; border-radius: 3px; background: var(--border-color-second, #e2e8f0); position: relative; overflow: hidden; }
+    .kqcv-pt i > s { position: absolute; inset: 0 auto 0 0; background: var(--chart-1, #4B69BD); text-decoration: none; }
+    .kqcv-pt.thap i > s { background: var(--chart-5, #A6583F); }
+    .kqcv-pt.dat i > s { background: var(--chart-3, #50A0AE); }
+    .kqcv-chuaghi { margin-top: 8px; font-size: 13px; color: var(--color-label, #64748b); }
+    .kqcv-chuaghi summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+    .kqcv-trong { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--color-label, #64748b); }
+    .kqcv-ghichu { font-size: 12px; color: var(--color-label, #64748b); }
+    @@media (max-width: 991.98px) { .kqcv-than { grid-template-columns: 1fr; min-height: 0; } .kqcv-than > .kqcv-khung:first-child { min-height: 443px; } .kqcv-xem { margin-left: 0; } }
+    @@media (max-width: 767.98px) {
+        .kqcv-thang .btn { padding: 0 10px; flex: 0 0 auto; }
+        .kqcv-xem { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; }
+    }
+</style>
+
+<section class="content kq kqcv" data-fit-fill>
+    <div class="kq-loc">
+        <div class="kq-nam"><i class="fas fa-calendar" aria-hidden="true"></i><input type="number" id="yearPicker" class="form-control" min="2000" max="2100" aria-label="Năm" title="Năm"></div>
+        <div class="kq-thang kqcv-thang" role="group" aria-label="Chọn tháng">
+            @for (var m = 1; m <= 12; m++)
+            {
+                <button type="button" class="btn month-btn" data-month="@m" title="Tháng @m">T@(m)</button>
+            }
+        </div>
+        <div class="kq-gat" role="group" aria-label="Kiểu xem">
+            <a class="btn active" aria-current="page">Theo tháng</a>
+            <a class="btn" href="/ThongKeKetQuaCongViec/IndexY">Theo năm</a>
+            <a class="btn" href="/ThongKeKetQuaCongViec/IndexT">Theo tuần</a>
+        </div>
+        <button type="button" class="btn kq-nut" id="exportPerformance"><i class="fas fa-file-excel"></i> Excel</button>
+    </div>
+
+    <div class="kqcv-so" id="kqcvSo"></div>
+
+    <div class="kqcv-than">
+        <div class="kqcv-khung">
+            <h6><i class="fas fa-chart-bar"></i> <span id="kqcvTieuDe">Giờ công</span></h6>
+            <div class="kqcv-cuon">
+                <div class="kqcv-bieudo" id="kqcvBieuDo"><canvas id="monthlyChart"></canvas></div>
+                <div class="kqcv-trong" id="tkkqTrong"></div>
+            </div>
+            <div class="kqcv-ghichu">Chỉ nhân viên có tài khoản, đang trả lương, còn làm. Giờ = giờ công khai từng ngày của việc cấp lá + giờ duyệt việc chia đều cho người duyệt — cùng nguồn KPI. Vạch đứt = giờ chuẩn (T2–T6 × 8h, chưa trừ lễ).</div>
+        </div>
+        <div class="kqcv-khung">
+            <h6><i class="fas fa-clipboard-check"></i> Đánh giá so với giờ chuẩn</h6>
+            <div class="kqcv-cuon">
+                <table id="performanceTable" class="kqcv-bang">
+                    <thead><tr><th>#</th><th>Người thực hiện</th><th class="so">Giờ</th><th class="so">% chuẩn</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <details class="kqcv-chuaghi" id="kqcvChuaGhi" style="display:none">
+                    <summary></summary>
+                    <ul id="zeroHours" class="mb-0 ps-3"></ul>
+                </details>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+    (function () {
+        let currentYear = new Date().getFullYear();
+        let thangChon = new Date().getMonth() + 1;
+        let lanTai = 0, duLieu = [], namDaTai = null;
+        const $ = (id) => document.getElementById(id);
+        $("yearPicker").value = currentYear;
+
+        function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+        function so(v) { return (Math.round((+v || 0) * 10) / 10).toLocaleString("vi-VN"); }
+        function mau(i) { let v = getComputedStyle(document.documentElement).getPropertyValue("--chart-" + i).trim(); return v || ["", "#4B69BD", "#8A70C1", "#50A0AE", "#354981", "#A6583F", "#64748B", "#AFBAD8", "#8E4096"][i]; }
+        function mauChu() { return getComputedStyle(document.documentElement).getPropertyValue("--color-label").trim() || "#475569"; }
+
+        // Giờ chuẩn: số ngày T2–T6 × 8 (tháng đang chạy: đến hôm nay; năm: cộng các tháng)
+        function gioChuanThang(nam, thang) {
+            let homNay = new Date(); homNay.setHours(0, 0, 0, 0);
+            let cuoi = new Date(nam, thang, 0), n = 0;
+            for (let d = new Date(nam, thang - 1, 1); d <= cuoi; d.setDate(d.getDate() + 1)) {
+                if (d > homNay) break;
+                let w = d.getDay(); if (w !== 0 && w !== 6) n++;
+            }
+            return n * 8;
+        }
+        function gioChuan(nam, thang) {
+            if (thang) return gioChuanThang(nam, thang);
+            let t = 0; for (let m = 1; m <= 12; m++) t += gioChuanThang(nam, m); return t;
+        }
+
+        function baoTrong(thongBao) {
+            if (window.myChart instanceof Chart) { window.myChart.destroy(); window.myChart = null; }
+            $("monthlyChart").style.display = thongBao ? "none" : "block";
+            $("tkkqTrong").textContent = thongBao || "";
+            $("tkkqTrong").style.display = thongBao ? "flex" : "none";
+            if (thongBao) {
+                $("kqcvSo").innerHTML = "";
+                document.querySelector("#performanceTable tbody").innerHTML = "";
+                $("kqcvChuaGhi").style.display = "none"; $("zeroHours").innerHTML = "";
+            }
+        }
+
+        // Vạch giờ chuẩn trên biểu đồ thanh ngang
+        const vachChuan = {
+            id: "kqcvVachChuan",
+            afterDatasetsDraw(chart) {
+                let c = chart.options.plugins.kqcvVachChuan; if (!c || !c.gio) return;
+                let x = chart.scales.x.getPixelForValue(c.gio), a = chart.chartArea, ctx = chart.ctx;
+                if (x < a.left || x > a.right) return;
+                ctx.save(); ctx.strokeStyle = mauChu(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+                ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke();
+                ctx.setLineDash([]); ctx.fillStyle = mauChu(); ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("Chuẩn " + so(c.gio) + " h", x, a.top - 6); ctx.restore();
+            },
+            afterDraw(chart) {   // số ở cuối thanh
+                let meta = chart.getDatasetMeta(0), ctx = chart.ctx;
+                ctx.save(); ctx.font = "600 12px system-ui, sans-serif"; ctx.fillStyle = mauChu(); ctx.textBaseline = "middle";
+                meta.data.forEach((el, i) => { let v = chart.data.datasets[0].data[i]; if (v) ctx.fillText(so(v) + " h", el.x + 6, el.y); });
+                ctx.restore();
+            }
+        };
+
+        function ve() {
+            let nam = parseInt($("yearPicker").value);
+            let chuan = gioChuan(nam, thangChon);
+            let ds = duLieu.map(d => ({ ten: d.NguoiThucHien, gio: +(thangChon ? d["Thang" + thangChon] : d.TongSoGioNam) || 0 }));
+            let coGio = ds.filter(x => x.gio > 0).sort((a, b) => b.gio - a.gio);
+            let chuaGhi = ds.filter(x => !(x.gio > 0)).map(x => x.ten).sort((a, b) => a.localeCompare(b, "vi"));
+            let tong = coGio.reduce((s, x) => s + x.gio, 0);
+            let datChuan = chuan ? coGio.filter(x => x.gio >= chuan).length : 0;
+            $("kqcvTieuDe").textContent = "Giờ công " + (thangChon ? "tháng " + thangChon : "cả năm") + " " + nam;
+            $("kqcvSo").innerHTML =
+                `<span><b>${ds.length}</b> nhân viên</span>` +
+                `<span><b>${so(tong)}</b> giờ</span>` +
+                `<span>Bình quân <b>${so(coGio.length ? tong / coGio.length : 0)}</b> h/người có ghi giờ</span>` +
+                (chuan ? `<span>Giờ chuẩn <b>${so(chuan)}</b> h</span><span>Đạt chuẩn <b>${datChuan}</b>/${ds.length}</span>` : "") +
+                (chuaGhi.length ? `<span>Chưa ghi giờ <b>${chuaGhi.length}</b></span>` : "");
+
+            if (!coGio.length) { baoTrong(ds.length ? "Chưa có giờ công trong " + (thangChon ? "tháng " + thangChon : "năm") + " " + nam : "Không có dữ liệu"); $("kqcvSo").innerHTML = ""; }
+            else {
+                baoTrong("");
+                let mauThanh = coGio.map(x => !chuan ? mau(1) : x.gio >= chuan ? mau(3) : x.gio >= chuan * 0.8 ? mau(1) : mau(5));
+                $("kqcvBieuDo").style.height = Math.max(coGio.length * 30 + 50, 360) + "px";
+                if (window.myChart instanceof Chart) window.myChart.destroy();
+                window.myChart = new Chart($("monthlyChart").getContext("2d"), {
+                    type: "bar",
+                    data: { labels: coGio.map(x => x.ten), datasets: [{ label: "Giờ công", data: coGio.map(x => Math.round(x.gio * 100) / 100), backgroundColor: mauThanh, borderRadius: 4, barThickness: 18, sbGiuMau: true }] },
+                    options: {
+                        indexAxis: "y", responsive: true, maintainAspectRatio: false,
+                        layout: { padding: { right: 60, top: 18 } },
+                        scales: {
+                            x: { beginAtZero: true, suggestedMax: chuan ? chuan * 1.1 : undefined, grid: { color: "rgba(148,163,184,.2)" }, ticks: { callback: v => so(v) } },
+                            y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 12 } } }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: c => so(c.raw) + " h" + (chuan ? " · " + Math.round(c.raw * 100 / chuan) + "% chuẩn" : "") } },
+                            kqcvVachChuan: { gio: chuan }
+                        }
+                    },
+                    plugins: [vachChuan]
+                });
+            }
+
+            document.querySelector("#performanceTable tbody").innerHTML = coGio.map((x, i) => {
+                let pt = chuan ? Math.round(x.gio * 100 / chuan) : null;
+                let lop = pt == null ? "" : pt >= 100 ? "dat" : pt < 80 ? "thap" : "";
+                return `<tr><td>${i + 1}</td><td>${esc(x.ten)}</td><td class="so">${so(x.gio)}</td>` +
+                    `<td class="so">${pt == null ? "—" : `<span class="kqcv-pt ${lop}"><i><s style="width:${Math.min(pt, 100)}%"></s></i>${pt}%</span>`}</td></tr>`;
+            }).join("");
+            $("kqcvChuaGhi").style.display = chuaGhi.length ? "" : "none";
+            $("kqcvChuaGhi").querySelector("summary").textContent = "Chưa ghi giờ (" + chuaGhi.length + " người)";
+            $("zeroHours").innerHTML = chuaGhi.map(t => `<li>${esc(t)}</li>`).join("");
+        }
+
+        function tai(nam) {
+            let lan = ++lanTai;
+            if (!nam) { baoTrong("Nhập năm hợp lệ"); return; }
+            if (namDaTai === nam) { ve(); return; }   // đổi tháng không gọi lại máy chủ
+            baoTrong("Đang tải…");
+            fetch(`/ThongKeKetQuaCongViec/GetKetQua?nam=${encodeURIComponent(nam)}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (lan !== lanTai) return;
+                    if (!Array.isArray(data)) { namDaTai = null; duLieu = []; baoTrong("Không tải được dữ liệu năm " + nam + " — đổi Năm hoặc tải lại trang để thử lại."); return; }
+                    duLieu = data; namDaTai = nam;
+                    if (!data.length) { baoTrong("Không có dữ liệu"); return; }
+                    ve();
+                })
+                .catch(e => { if (lan !== lanTai) return; console.error("Lỗi khi lấy dữ liệu:", e); namDaTai = null; duLieu = []; baoTrong("Không tải được dữ liệu — kiểm tra kết nối rồi đổi Năm để thử lại."); });
+        }
+
+        function chonThang(m) {
+            thangChon = m;
+            document.querySelectorAll(".month-btn").forEach(b => { let on = +b.dataset.month === m; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); if (on && b.scrollIntoView) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });   /* điện thoại: dải tháng cuộn tới tháng đang chọn */
+        }
+        document.querySelectorAll(".month-btn").forEach(b => b.addEventListener("click", function () { chonThang(+this.dataset.month); tai(parseInt($("yearPicker").value)); }));
+        $("yearPicker").addEventListener("change", function () { namDaTai = null; tai(parseInt(this.value)); });
+
+        $("exportPerformance").addEventListener("click", function () {
+            if (typeof XLSX === "undefined") { alert("Chưa nạp được thư viện Excel — kiểm tra kết nối mạng."); return; }
+            let wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet($("performanceTable")), "Danh gia");
+            XLSX.writeFile(wb, "KetQuaCongViec_" + $("yearPicker").value + (thangChon ? "_T" + thangChon : "") + ".xlsx");
+        });
+
+        document.querySelector("#performanceTable tbody").addEventListener("click", e => window.SBKqcv && SBKqcv.chonDong(e.target.closest("tr")));
+        chonThang(thangChon);
+        tai(currentYear);
+    })();
+</script>

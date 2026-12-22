@@ -1,0 +1,235 @@
+﻿@model MODELS.BASE.MODELPartialView
+
+<script>
+    var isEdit = false;
+
+    function gridTepDinhKemFilter() {
+        filter = {
+            HoSoDuAnId: "@Model.ReferenceId",
+            LoaiHoSoId: $('#LoaiHoSoId').data("kendoDropDownList").value(),
+        };
+        return filter;
+    }
+
+    function refreshGrid_TepDinhKem() {
+        var grid = $("#gridTepDinhKem").data("kendoGrid");
+        grid.dataSource.read();
+        showLoading(false);
+    };
+
+    function onErrorGrid_TepDinhKem(e) {
+        var grid = $("#gridTepDinhKem").data("kendoGrid");
+        if (e.status == "customerror") {
+            var errors = e.errors;
+            if (errors) {
+                showErrorNotify(errors);
+            }
+        }
+    }
+
+    function showTepDinhKem_TepDinhKem(TepDinhKem) {
+        // 06/12/2026: ô tệp dùng chung (chip biểu tượng · tên · tải) — site.js sbTepOLuoi
+        return window.sbTepOLuoi(TepDinhKem);
+    }
+
+    function OnEditGridParam_TepDinhKem(e) {
+        var tepDinhKem = null;
+        if (e.model.TepDinhKem?.Url != null) {
+            tepDinhKem = Array.of(e.model.TepDinhKem.toJSON());
+            isEdit = true;
+        }
+        var data = {
+            obj: tepDinhKem,
+            isMultiple: false,
+            fileValidate: JSON.parse('@Json.Serialize(MODELS.COMMON.CommonConst._fileTaiLieuValid)')
+        }
+        $.ajax({
+            url: "/Home/ShowPartialUploadFileInGrid",
+            type: "POST",
+            data: data,
+            success: function (data) {
+                $('#divUploadFilePartial').html(data);
+                $('#UploadFileInGrid').attr('accept', "@string.Join(',', MODELS.COMMON.CommonConst._fileTaiLieuValid)");
+            },
+            error: function (xhr, status, err) {
+                alert(err);
+            }
+        });
+    }
+
+    async function luuThongTinTepDinhKem(e)
+    {
+        e.preventDefault();
+        var grid = $("#gridTepDinhKem").data("kendoGrid");
+        var editor = $(".k-grid-update");
+        var dataItem = grid.dataItem(editor.closest("tr"));
+
+        var param= {
+            TenTepDinhKem: (dataItem.TenTepDinhKem != "" ? dataItem.TenTepDinhKem : null),
+            FolderUpload: dataItem.FolderUpload,
+            TepDinhKemId: getTepDinhKemUploadFile(),
+            IsEdit: isEdit,
+            TepDinhKem: {
+                Id: dataItem.TepDinhKem.Id,
+                LienKetId: "@Model.ReferenceId",
+            },
+            BieuMauId: dataItem.BieuMauId,
+            GhiChu: dataItem.GhiChu,
+        }
+
+        showLoading(true);
+        await uploadFileInGrid(param.FolderUpload);
+
+        $.ajax({
+            type: 'POST',
+            url:  '@Url.Action("PostTepDinhKem", "HoSoDuAn")',
+            data: param,
+            success: function (data, textstatus) {
+                showLoading(false);
+                if (data.IsSuccess)
+                {
+                    if (data.Data)
+                    {
+                    }
+                    else
+                    {
+                    }
+                    refreshGrid_TepDinhKem();
+                }
+                else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+                showLoading(false);
+            }
+        });
+    }
+
+    function xoaThongTinTepDinhKem() {
+        var g = $("#gridTepDinhKem").getKendoGrid();
+        var itemSelectedIds = g.selectedKeyNames();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("DeleteTepDinhKem", "HoSoDuAn")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid_TepDinhKem();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // Xuất Excel
+    function xuatTepDinhKem() {
+        showLoading(true);
+        $.ajax({
+            type: 'GET',
+            url: '@Url.Action("ExportTepDinhKem", "HoSoDuAn")',
+            data: gridTepDinhKemFilter(),
+            success: function (data, textstatus) {
+                showLoading(false);
+                if (data != '') {
+                    window.location.href = data.Data.Host + data.Data.DocumentUrl;
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+                showLoading(false);
+            }
+        });
+    }
+</script>
+
+@(Html.Kendo().Grid<MODELS.DUAN.HOSODUAN.Dtos.MODELHoSoDuAn_TepDinhKem>()
+    .Name("gridTepDinhKem")
+    .Columns(columns =>
+    {
+        if (Model.IsView == false)
+        {
+            columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(68);
+            columns.Command(command =>
+                {
+                    command.Edit().Text("Sửa").UpdateText("Lưu").CancelText("Hủy").HtmlAttributes(new { @class = "btn" });
+                })
+                .HtmlAttributes(new { @class = "k-grid-edit" })
+                .HtmlAttributes(new { @class = "k-grid-update" })
+                .HtmlAttributes(new { @class = "k-grid-cancel" })
+                .Title("Hành động")
+                .Width(131);
+        }
+        columns.Bound(c => c.TenBieuMau).Title("Tên biểu mẫu").Width(191);
+        columns.Bound(c => c.TepDinhKemBieuMau).Title("Tệp đính kèm mẫu").Width(191).ClientTemplate("#=showTepDinhKem_TepDinhKem(TepDinhKemBieuMau)#");
+        columns.Bound(c => c.TepDinhKem).Title("Tệp đính kèm").Width(380).ClientTemplate("#=showTepDinhKem_TepDinhKem(TepDinhKem)#");
+        columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(450).HtmlAttributes(new { @style = "text-wrap: pretty;" });
+    })
+    .Sortable()
+    .ToolBar(toolBar =>
+    {
+        if (Model.IsView == false)
+        {
+            toolBar.Custom().Text("<div onclick='xoaThongTinTepDinhKem()'><i class='fa fa-trash' aria-hidden='true'></i> Xoá</div>").HtmlAttributes(new { @class = "toolbar-button-remove" });
+        }
+        toolBar.Custom().Text("<div onclick='xuatTepDinhKem()'><i class='fa fa-file-archive' aria-hidden='true'></i> Tải tất cả</div>").HtmlAttributes(new { @class = "toolbar-button-export" });
+    })
+    .Editable(editable => editable.Mode(GridEditMode.InLine))
+    .Resizable(x => x.Columns(true))
+    .Pageable()
+    .PersistSelection()
+    .Navigatable()
+    .Scrollable()
+    .AutoBind(true)
+    .DataSource(dataSource => dataSource
+        .Ajax()
+        .Batch(true)
+        .ServerOperation(false)
+        .Model(model =>
+        {
+            model.Id(p => p.TepDinhKem.Id);
+            model.Field(p => p.TepDinhKem.Id).Editable(false);
+            model.Field(p => p.BieuMauId).Editable(false);
+            model.Field(p => p.TenBieuMau).Editable(false);
+            model.Field(p => p.TepDinhKemBieuMau).Editable(false);
+            model.Field(p => p.GhiChu).DefaultValue("");
+            model.Field(m => m.FolderUpload).DefaultValue(Guid.NewGuid().ToString());
+            model.Field(m => m.TepDinhKem).DefaultValue(new MODELS.BASE.MODELTepDinhKem());
+        })
+    .Read(read => read.Action("GetListTepDinhKem", "HoSoDuAn")
+    .Data("gridTepDinhKemFilter"))
+    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+    .Events(e => e.Error("onErrorGrid_TepDinhKem"))
+    )
+    .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").Edit("OnEditGridParam_TepDinhKem").Save("luuThongTinTepDinhKem"); })
+    .Pageable(pager => pager
+    .Refresh(true).Input(true).Numeric(false)
+    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+    .NoRecords(n => n.Template("Không có dữ liệu"))
+)
+@* 06/12/2026 — tệp đã xoá của hồ sơ này + Phục hồi (nhật ký HT_TEP_DAXOA; cả popup Sửa lẫn Xem) — dùng chung _TepDaXoa.cshtml *@
+@await Html.PartialAsync("~/Views/Shared/Components/_TepDaXoa.cshtml")
+@if (Model.ReferenceId != Guid.Empty)
+{
+    <div class="sb-tdx" data-id="@Model.ReferenceId" data-sau="refreshGrid_TepDinhKem"><button type="button" class="sb-tdx-mo"><i class="fas fa-trash-restore"></i> Tệp đã xoá…</button><div class="sb-tdx-ds"></div></div>
+}

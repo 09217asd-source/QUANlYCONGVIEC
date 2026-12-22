@@ -1,0 +1,124 @@
+﻿@*
+    11/12/2026 khuya — «Kết quả công việc › Theo tuần» THIẾT KẾ LẠI (chủ dự án: «chồng lấn», «trống quá», «bấm chọn mục nào thì cho màu chọn mục đó»).
+    - Một hàng điều khiển: Năm · dải tháng · nút gạt Theo tháng | Theo năm | Theo tuần (mục đang xem tô màu chính) · Excel.
+    - Hai cột: trái bảng nhiệt người × 4 tuần (ô đậm theo giờ so với 40h/tuần), phải tổng giờ từng tuần; bấm dòng → tô dòng chọn.
+    - Nguồn: /ThongKeKetQuaCongViec/GetKetQuaTuan (SP bản 11/12: chỉ NV có tài khoản + trả lương + còn làm; tuần = ngày 1–7 / 8–14 / 15–21 / 22–cuối tháng).
+    Bản cũ: lịch sử git.
+*@
+<script src="~/lib/sheetjs/xlsx.full.min.js" asp-append-version="true"></script>
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+<partial name="~/Views/DuAn/ThongKeKetQuaCongViec/_KqcvChung.cshtml" />
+
+<section class="content kq kqt" data-fit-fill>
+    <div class="kq-loc">
+        <div class="kq-nam"><i class="fas fa-calendar" aria-hidden="true"></i><input type="number" id="yearPicker" class="form-control" min="2000" max="2100" aria-label="Năm" title="Năm"></div>
+        <div class="kq-thang" role="group" aria-label="Chọn tháng">
+            @for (var m = 1; m <= 12; m++)
+            {
+                <button type="button" class="btn month-btn" data-month="@m" title="Tháng @m">T@(m)</button>
+            }
+        </div>
+        <div class="kq-gat" role="group" aria-label="Kiểu xem">
+            <a class="btn" href="/ThongKeKetQuaCongViec/Index">Theo tháng</a>
+            <a class="btn" href="/ThongKeKetQuaCongViec/IndexY">Theo năm</a>
+            <a class="btn active" aria-current="page">Theo tuần</a>
+        </div>
+        <button type="button" class="btn kq-nut" id="btnExcel"><i class="fas fa-file-excel"></i> Excel</button>
+    </div>
+
+    <div class="kq-so" id="kqSo"></div>
+
+    <div class="kq-than">
+        <div class="kq-khung">
+            <h6><i class="fas fa-th"></i> <span id="kqTieuDe">Giờ công từng người theo tuần</span></h6>
+            <div class="kq-cuon">
+                <table class="kq-bang" id="kqBang"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+                <div class="kq-trong" id="kqTrong"></div>
+            </div>
+        </div>
+        <div class="kq-khung">
+            <h6><i class="fas fa-chart-bar"></i> Tổng giờ từng tuần</h6>
+            <div class="kq-bd"><canvas id="kqChart"></canvas></div>
+            <div class="kq-chu">
+                <span><i style="background:color-mix(in srgb,var(--chart-3,#50A0AE) 85%,transparent)"></i>≥ giờ chuẩn tuần</span>
+                <span><i style="background:color-mix(in srgb,var(--chart-1,#4B69BD) 55%,transparent)"></i>80–100%</span>
+                <span><i style="background:color-mix(in srgb,var(--chart-5,#A6583F) 45%,transparent)"></i>&lt; 80%</span>
+                <span>Tuần 1 = ngày 1–7 · 2 = 8–14 · 3 = 15–21 · 4 = 22–cuối tháng. Giờ chuẩn = Thứ 2–Thứ 6 trong tuần × 8h (đến hôm nay, chưa trừ lễ).</span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+    (function () {
+        const $ = id => document.getElementById(id);
+        let duLieu = [], lanTai = 0, thang = @ViewBag.thang, sx = { cot: "tong", giam: true };
+        $("yearPicker").value = @ViewBag.nam;
+        const K = window.SBKqcv;
+
+        function khoangTuan(nam, th, t) { let cuoi = new Date(nam, th, 0).getDate(); let tu = (t - 1) * 7 + 1; return [tu, t === 4 ? cuoi : t * 7]; }
+        function chuanTuan(nam, th, t) {
+            let [tu, den] = khoangTuan(nam, th, t), homNay = new Date(), n = 0; homNay.setHours(0, 0, 0, 0);
+            for (let d = tu; d <= den; d++) { let x = new Date(nam, th - 1, d); if (x > homNay) break; let w = x.getDay(); if (w && w !== 6) n++; }
+            return n * 8;
+        }
+
+        function baoTrong(tb) {
+            $("kqTrong").textContent = tb || ""; $("kqTrong").style.display = tb ? "flex" : "none";
+            // 12/12: năm/tháng không có dữ liệu hoặc lỗi → ẩn khung biểu đồ trống (không giữ tiêu đề/kỳ cũ); đang tải thì giữ để khỏi giật
+            let anBd = !!tb && !/^Đang tải/.test(tb), kbd = $("kqChart").closest(".kq-khung");
+            if (kbd) kbd.style.display = anBd ? "none" : "";
+            if (tb) { ["thead", "tbody", "tfoot"].forEach(t => $("kqBang").querySelector(t).innerHTML = ""); $("kqSo").innerHTML = ""; if (window.kqChart instanceof Chart) { window.kqChart.destroy(); window.kqChart = null; } }
+        }
+
+        function ve() {
+            let nam = parseInt($("yearPicker").value);
+            let chuan = [1, 2, 3, 4].map(t => chuanTuan(nam, thang, t));
+            let tongT = [1, 2, 3, 4].map(t => duLieu.reduce((s, d) => s + (+d["Tuan" + t] || 0), 0));
+            let tong = tongT.reduce((a, b) => a + b, 0), coGio = duLieu.filter(d => [1, 2, 3, 4].some(t => +d["Tuan" + t] > 0)).length;
+            $("kqTieuDe").textContent = `Giờ công từng người theo tuần · tháng ${thang}/${nam}`;
+            $("kqSo").innerHTML = `<span><b>${duLieu.length}</b> nhân viên</span><span><b>${K.so(tong)}</b> giờ trong tháng</span>` +
+                `<span>Bình quân <b>${K.so(coGio ? tong / coGio : 0)}</b> h/người có ghi giờ</span><span>Chưa ghi giờ <b>${duLieu.length - coGio}</b></span>`;
+
+            if (window.kqChart instanceof Chart) window.kqChart.destroy();
+            window.kqChart = K.cotDon($("kqChart"), tongT.map((_, i) => { let [a, b] = khoangTuan(nam, thang, i + 1); return `Tuần ${i + 1} (${a}–${b})`; }), tongT);
+
+            let ds = duLieu.slice(), gt = (d, c) => c === "ten" ? (d.NguoiThucHien || "") : c === "tong" ? [1, 2, 3, 4].reduce((s, t) => s + (+d["Tuan" + t] || 0), 0) : (+d["Tuan" + c] || 0);
+            ds.sort((a, b) => { let x = gt(a, sx.cot), y = gt(b, sx.cot); let r = typeof x === "string" ? x.localeCompare(y, "vi") : x - y; return sx.giam ? -r : r; });
+            let th = (c, t) => `<th data-sx="${c}" class="${sx.cot == c ? (sx.giam ? "sx-giam" : "sx-tang") : ""}">${t}</th>`;
+            let chuanThang = chuan.reduce((a, b) => a + b, 0);
+            $("kqBang").querySelector("thead").innerHTML = "<tr><th>#</th>" + th("ten", "Người thực hiện") + [1, 2, 3, 4].map(t => th(t, "Tuần " + t)).join("") + th("tong", "Cả tháng") + "<th>% chuẩn</th></tr>";
+            $("kqBang").querySelector("tbody").innerHTML = ds.map((d, i) => {
+                let tg = gt(d, "tong");
+                return `<tr><td class="stt">${i + 1}</td><td class="ten">${K.esc(d.NguoiThucHien)}</td>` + [1, 2, 3, 4].map(t => K.oNhiet(d["Tuan" + t], chuan[t - 1])).join("") +
+                    `<td class="tong">${K.so(tg)}</td><td>${chuanThang ? Math.round(tg * 100 / chuanThang) + "%" : "—"}</td></tr>`;
+            }).join("");
+            $("kqBang").querySelector("tfoot").innerHTML = `<tr><td></td><td class="ten">Tổng</td>` + tongT.map(v => `<td>${v ? K.so(v) : "·"}</td>`).join("") + `<td>${K.so(tong)}</td><td></td></tr>`;
+        }
+
+        $("kqBang").addEventListener("click", e => {
+            let h = e.target.closest("th[data-sx]");
+            if (h) { let c = h.dataset.sx; c = (c === "ten" || c === "tong") ? c : +c; sx = { cot: c, giam: sx.cot === c ? !sx.giam : c !== "ten" }; ve(); return; }
+            K.chonDong(e.target.closest("tbody tr"));
+        });
+
+        function chonThang(m) { thang = m; document.querySelectorAll(".month-btn").forEach(b => { let on = +b.dataset.month === m; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); if (on && b.scrollIntoView) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });   /* điện thoại: dải tháng cuộn tới tháng đang chọn */ }
+        function tai() {
+            let nam = parseInt($("yearPicker").value), lan = ++lanTai;
+            if (!nam) { baoTrong("Nhập năm hợp lệ"); return; }
+            $("kqTieuDe").textContent = `Giờ công từng người theo tuần · tháng ${thang}/${nam}`;   // 12/12: tiêu đề theo kỳ đang chọn cả khi rỗng / lỗi
+            baoTrong("Đang tải…");
+            fetch(`/ThongKeKetQuaCongViec/GetKetQuaTuan?nam=${encodeURIComponent(nam)}&thang=${thang}`).then(r => r.json()).then(data => {
+                if (lan !== lanTai) return;
+                if (!Array.isArray(data)) { duLieu = []; baoTrong("Không tải được dữ liệu tháng " + thang + "/" + nam + " — chọn lại để thử."); return; }
+                duLieu = data;
+                if (!data.length) { baoTrong("Không có dữ liệu"); return; }
+                baoTrong(""); ve();
+            }).catch(() => { if (lan === lanTai) { duLieu = []; baoTrong("Không tải được dữ liệu — kiểm tra kết nối rồi chọn lại."); } });
+        }
+        document.querySelectorAll(".month-btn").forEach(b => b.addEventListener("click", () => { chonThang(+b.dataset.month); tai(); }));
+        $("yearPicker").addEventListener("change", tai);
+        $("btnExcel").addEventListener("click", () => K.xuatExcel($("kqBang"), "GioCong_TheoTuan_" + $("yearPicker").value + "_T" + thang));
+        chonThang(thang); tai();
+    })();
+</script>

@@ -1,0 +1,91 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Tự động hoá công việc";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Tự động hoá theo luật thời gian (ClickUp/Jira Automation, AMIS): sắp đến hạn · quá hạn · lâu không cập nhật → thông báo chuông header.
+    // HT_TUDONG_QUYTAC + HT_TUDONG_NHATKY (phase31). Job BE chạy mỗi giờ; mỗi việc chỉ được báo 1 lần / luật. Sửa luật: admin/ceo.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Tự động hoá công việc<span class="kt-sub">Khi việc sắp đến hạn, quá hạn hoặc lâu không cập nhật → tự gửi thông báo cho người liên quan</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar"><span class="kt-tlabel">Luật đang có</span><div class="kt-spacer"></div>
+                    <button type="button" class="kt-btn kt-btn-ghost" id="tdNhatKy"><i class="fas fa-history"></i> Nhật ký</button>
+                    <button type="button" class="kt-btn kt-btn-ghost" id="tdChay" hidden><i class="fas fa-bolt"></i> Chạy ngay</button>
+                    <button type="button" class="kt-btn kt-btn-primary" id="tdThem" hidden><i class="fas fa-plus"></i> Thêm luật</button></div>
+                <div id="tdLuoi" data-nhom-luoi="SuKien:Sự kiện:map=SAPHAN=Sắp đến hạn|QUAHAN=Quá hạn|KHONGCAPNHAT=Không cập nhật,TenDuAn:Dự án"></div>
+                <p class="text-muted mt-3">Job chạy mỗi giờ trên máy chủ. Mỗi công việc chỉ được báo một lần cho mỗi luật, áp cho việc chính chưa hoàn thành.</p>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var SK = { SAPHAN: 'Sắp đến hạn (còn ≤ N ngày)', QUAHAN: 'Quá hạn ≥ N ngày', KHONGCAPNHAT: 'Không cập nhật ≥ N ngày' }, DS = [], QT = false;
+            function api(id, o) {
+                return fetch('/QuanLyCongViec/TuDongApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                    .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+            }
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+            function nhan(r) { var a = []; if (r.GuiThucHien) a.push('Người thực hiện'); if (r.GuiKiemTra) a.push('Người kiểm tra'); if (r.GuiTheoDoi) a.push('Người theo dõi'); if (r.TenTaiKhoan) a.push(esc(r.TenTaiKhoan)); return a.join(', '); }
+            $('#tdLuoi').kendoGrid({
+                dataSource: { data: [] }, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Chưa có luật nào.</div>' },
+                columns: [
+                    { field: 'Ten', title: 'Luật', width: 220, template: function (r) { return '<b>' + esc(r.Ten) + '</b>' + (r.IsActived ? '' : ' <small class="text-muted">(tắt)</small>'); } },
+                    { field: 'SuKien', title: 'Khi', width: 220, template: function (r) { return SK[r.SuKien].replace('N', r.SoNgay); } },
+                    { field: 'TenDuAn', title: 'Dự án', width: 160, template: function (r) { return r.DuAnId ? esc(r.MaDuAn || r.TenDuAn) : 'Mọi dự án'; } },
+                    { title: 'Báo cho', width: 220, template: nhan },
+                    { field: 'SoLanBao', title: 'Đã báo', width: 80, attributes: { 'class': 'text-center' } },
+                    { field: 'LanChayCuoi', title: 'Chạy lần cuối', width: 140, template: function (r) { return r.LanChayCuoi ? kendo.toString(new Date(r.LanChayCuoi), 'dd/MM HH:mm') : ''; } },
+                    { title: '', width: 70, template: function (r) { return QT ? '<button class="kt-btn kt-btn-ghost td-sua" data-id="' + r.Id + '"><i class="fas fa-pen"></i></button>' : ''; } }
+                ]
+            });
+            function nap() { api('danh-sach', {}).then(function (d) { DS = d.QuyTac || []; QT = !!d.QuanTri; $('#tdThem,#tdChay').prop('hidden', !QT); $('#tdLuoi').data('kendoGrid').dataSource.data(DS); }).catch(function (e) { alert(e.message); }); }
+            function mo(r) {
+                r = r || { SuKien: 'SAPHAN', SoNgay: 1, GuiThucHien: true, IsActived: true };
+                var $w = $('<div class="ok-form"></div>').html('<div class="form-row">' +
+                    '<div class="col-12"><label>Tên luật *</label><input class="form-control f-ten" maxlength="200" value="' + esc(r.Ten || '') + '" placeholder="VD: Nhắc việc còn 1 ngày đến hạn"></div>' +
+                    '<div class="col-md-8"><label>Khi</label><select class="form-control f-sk">' + Object.keys(SK).map(function (k) { return '<option value="' + k + '"' + (r.SuKien === k ? ' selected' : '') + '>' + SK[k] + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-4"><label>N (ngày)</label><input type="number" min="0" max="365" class="form-control f-n" value="' + r.SoNgay + '"></div>' +
+                    '<div class="col-12"><label>Chỉ dự án (bỏ trống = mọi dự án)</label><input class="f-da" style="width:100%"></div>' +
+                    '<div class="col-12"><label>Báo cho</label><div><label><input type="checkbox" class="f-th"' + (r.GuiThucHien ? ' checked' : '') + '> Người thực hiện</label> &nbsp; <label><input type="checkbox" class="f-kt"' + (r.GuiKiemTra ? ' checked' : '') + '> Người kiểm tra</label> &nbsp; <label><input type="checkbox" class="f-td"' + (r.GuiTheoDoi ? ' checked' : '') + '> Người theo dõi</label></div></div>' +
+                    '<div class="col-12"><label>Và tài khoản cụ thể</label><select class="form-control f-tk"></select></div>' +
+                    '<div class="col-12"><label><input type="checkbox" class="f-act"' + (r.IsActived ? ' checked' : '') + '> Đang bật</label>' + (r.Id ? '' : ' &nbsp; <label title="Mặc định chỉ báo việc MỚI rơi vào điều kiện sau khi tạo luật"><input type="checkbox" class="f-ton"> Báo cả việc đang tồn đọng</label>') + '</div></div>' +
+                    '<div style="display:flex;gap:13px;justify-content:flex-end;margin-top:13px">' + (r.Id ? '<button class="kt-btn kt-btn-ghost f-xoa" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i> Xoá</button>' : '') + '<button class="kt-btn kt-btn-primary f-luu"><i class="fas fa-save"></i> Lưu</button></div>').appendTo('body');
+                var w = $w.kendoWindow({ title: r.Id ? 'Sửa luật' : 'Thêm luật', modal: true, width: 600, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow'); w.center().open();
+                $w.find('.f-da').kendoComboBox({ dataTextField: 'Ten', dataValueField: 'Id', filter: 'contains', autoBind: false, placeholder: 'Gõ mã hoặc tên dự án…',
+                    dataSource: { serverFiltering: true, transport: { read: function (o) { var f = o.data.filter && o.data.filter.filters[0];
+                        fetch('/QuanLyCongViec/LapLaiApi/du-an', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ TuKhoa: f ? f.value : '' }) }).then(function (x) { return x.json(); })
+                            .then(function (j) { o.success(((j && j.Data) || []).map(function (x) { return { Id: x.Id, Ten: (x.MaDuAn ? x.MaDuAn + ' · ' : '') + x.TenDuAn }; })); }).catch(function () { o.success([]); }); } } } });
+                if (r.DuAnId) { var cb = $w.find('.f-da').data('kendoComboBox'); cb.dataSource.add({ Id: r.DuAnId, Ten: (r.MaDuAn ? r.MaDuAn + ' · ' : '') + (r.TenDuAn || '') }); cb.value(r.DuAnId); }
+                SBHD.api('nguoi-dung', {}).then(function (nd) { $w.find('.f-tk').html('<option value="">— không —</option>' + nd.map(function (u) { return '<option value="' + u.Id + '"' + (String(r.GuiTaiKhoanId || '') === String(u.Id) ? ' selected' : '') + '>' + esc(u.HoTen || u.UserName) + '</option>'; }).join('')); });
+                function luu(xoa) {
+                    api('luu', { Id: r.Id || null, Xoa: xoa, Ten: $w.find('.f-ten').val(), SuKien: $w.find('.f-sk').val(), SoNgay: Number($w.find('.f-n').val()), DuAnId: $w.find('.f-da').data('kendoComboBox').value() || null,
+                        GuiThucHien: $w.find('.f-th').prop('checked'), GuiKiemTra: $w.find('.f-kt').prop('checked'), GuiTheoDoi: $w.find('.f-td').prop('checked'), GuiTaiKhoanId: $w.find('.f-tk').val() || null, IsActived: $w.find('.f-act').prop('checked'), BaoTonDong: $w.find('.f-ton').prop('checked') })
+                        .then(function (k) { w.close(); if (k && k.BoQuaTonDong) alert('Đã lưu. ' + k.BoQuaTonDong + ' việc đang tồn đọng sẽ không bị báo dồn; chỉ việc mới rơi vào điều kiện mới được báo.'); nap(); }).catch(function (e) { alert(e.message); });
+                }
+                $w.on('click', '.f-luu', function () { luu(false); }); $w.on('click', '.f-xoa', function () { if (confirm('Xoá luật này?')) luu(true); });
+            }
+            $('#tdThem').on('click', function () { mo(null); });
+            $('#tdLuoi').on('click', '.td-sua', function () { var id = this.dataset.id; mo(DS.filter(function (x) { return String(x.Id) === String(id); })[0]); });
+            $('#tdChay').on('click', function () { if (!confirm('Chạy ngay mọi luật đang bật? Thông báo sẽ gửi tới người dùng thật.')) return; api('chay-ngay', {}).then(function (k) { alert('Đã báo ' + (k.SoThongBao || 0) + ' công việc.'); nap(); }).catch(function (e) { alert(e.message); }); });
+            $('#tdNhatKy').on('click', function () {
+                api('nhat-ky', {}).then(function (rows) {
+                    var $w = $('<div></div>').html((rows || []).length ? '<table class="table"><thead><tr><th>Lúc</th><th>Luật</th><th>Công việc</th><th>Số người</th></tr></thead><tbody>' + rows.map(function (x) { return '<tr><td>' + kendo.toString(new Date(x.NgayChay), 'dd/MM HH:mm') + '</td><td>' + esc(x.TenLuat) + '</td><td>' + esc(x.TenCongViec || '') + (x.MaDuAn ? ' <small class="text-muted">' + esc(x.MaDuAn) + '</small>' : '') + '</td><td>' + x.SoNguoi + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="text-muted p-3">Chưa có lượt báo nào.</div>').appendTo('body');
+                    var w = $w.kendoWindow({ title: 'Nhật ký tự động hoá', modal: true, width: 760, maxHeight: '85vh', actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow'); w.center().open();
+                }).catch(function (e) { alert(e.message); });
+            });
+            nap();
+        });
+    </script>
+}

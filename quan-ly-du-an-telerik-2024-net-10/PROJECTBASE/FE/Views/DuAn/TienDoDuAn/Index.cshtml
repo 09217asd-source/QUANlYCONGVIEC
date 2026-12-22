@@ -1,0 +1,752 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.FullWidth = true;
+}
+<style>
+    #gridData tbody tr.highlighted-row td {
+        color: var(--danger)!important;
+        /* color: white!important; */
+    }
+
+    .highlighted-row:hover td {
+        color: var(--text-main, #212529) !important;
+    }
+
+    #gridData.table-hover tbody tr.k-state-hover td {
+        border-color: var(--border-color-grid) !important;
+        background: var(--bg-color-grid) !important;
+        cursor: pointer;
+        opacity: 0.68;
+        color: var(--text-main, #212529) !important
+    }
+
+    #gridData.table-hover .k-grid-header thead > tr.k-state-hover:hover{
+        background-color: unset
+    }
+
+    #gridData.table-hover .k-grid-header thead > tr.k-state-hover th {
+        border-color: var(--border-color-grid) !important;
+        background: var(--bg-color-grid) !important;
+        cursor: pointer;
+        opacity: 0.68;
+    }
+
+    #gridData.table-hover .text-clamp {
+        text-align: left;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    #divThangQuyNam_LastChildren{
+        display: none
+    }
+</style>
+
+<script>
+    if ('@ViewBag.IsPartialView'.toUpperCase() == 'FALSE'){
+        let selectedProject = "";
+        let selectedGroup = "";
+        let selectedCongViec = "";
+    }
+</script>
+
+<script>
+    function showModalResponsive(url) {
+            var windowWidth = $(window).width();
+            if (windowWidth < 1024) {
+                showModal(url, "full");
+            } else {
+                showModal(url, "ls");
+            }
+        }
+
+    function btnCloseDocumentReader() {
+            hideModal();
+
+        }
+
+    function parseDateFromInput(inputValue) {
+            if (!inputValue || inputValue.trim() === "") return null;
+            const parts = inputValue.split('/');
+            if (parts.length !== 3) return null;
+
+            const day = parseInt(parts[0], 10);
+            const month = parseInt(parts[1], 10) - 1;
+            const year = parseInt(parts[2], 10);
+
+            const parsed = new Date(year, month, day);
+            return isNaN(parsed) ? null : parsed;
+        }
+
+    function gridDataFilter() {
+            var loaiDuAn =  $("#FilterLoaiDuAn").data("kendoDropDownList").value();
+            var giaiDoanId = $("#FilterGiaiDoanId").data("kendoDropDownList").value();
+
+            const tuNgayPicker = $("#dpTuNgay").data("kendoDatePicker");
+            const denNgayPicker = $("#dpDenNgay").data("kendoDatePicker");
+
+            const tuNgay = tuNgayPicker && typeof tuNgayPicker.value === "function" ? tuNgayPicker.value() : parseDateFromInput($("#dpTuNgay").val());
+            const denNgay = denNgayPicker && typeof denNgayPicker.value === "function" ? denNgayPicker.value() : parseDateFromInput($("#dpDenNgay").val());
+            filter = {
+                LoaiDuAn: loaiDuAn,
+                GiaiDoanId: giaiDoanId,
+                TuNgay: tuNgay instanceof Date ? tuNgay.toJSON() : null,
+                DenNgay: denNgay instanceof Date ? denNgay.toJSON() : null,
+                TextSearch: $("#TextSearch").val()
+            }
+            return filter;
+        }
+
+    function resetFilter() {
+            $("#FilterGiaiDoanId").data("kendoDropDownList").value("");
+            $("#FilterTuNgay").data("kendoDatePicker").value("");
+            $("#FilterDenNgay").data("kendoDatePicker").value("");
+            refreshGrid();
+        }
+
+    function resetAllTabContentsExceptProject() {
+            const tabContentIds = [
+                "#giaidoanContentContainer",
+                "#dangthuchienContentContainer",
+                "#daketthucContentContainer",
+                "#dangduytriContentContainer",
+                "#folderContentContainer"
+            ];
+            tabContentIds.forEach(id => $(id).empty());
+        }
+
+    function onTabSelected(e) {
+            var tabIndex = $(e.item).index();
+            var tabIndex = $(e.item).index();
+
+            if (tabIndex !== 0) {
+                resetAllTabContentsExceptProject();
+            }
+            if (tabIndex === 6) { // Tab "File / Thư mục"
+                const $container = $("#folderContentContainer");
+                $container.empty();
+                kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("FolderDuAn", "QuanLyDuAn")',
+                    type: 'GET',
+                    success: function (html) {
+                        kendo.ui.progress($container, false);
+                        $container.html(html);
+
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        // Gọi lại loadProjects nếu có
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                         kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải thư mục. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+              if (tabIndex === 1) { // giai đoạn
+                const $container = $("#giaidoanContentContainer");
+                    $container.empty();
+                        kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("PhanLoaiBuocThucHien", "QuanLyDuAn")',
+                    type: 'GET',
+                    data:{'TrangThai':"THEO-DOI"},
+                    success: function (html) {
+                        kendo.ui.progress($container, false);
+                        $container.html(html);
+
+                        // Reset biến toàn cục nếu cần
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        // Gọi lại loadProjects nếu có
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                             kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải dự án. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+              if (tabIndex === 2) { // dangthuchien
+                const $container = $("#dangthuchienContentContainer");
+        $container.empty();
+                        kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("PhanLoaiBuocThucHien", "QuanLyDuAn")',
+                    type: 'GET',
+                    data:{'TrangThai':"DANG-THUC-HIEN"},
+                    success: function (html) {
+                             kendo.ui.progress($container, false);
+                        $container.html(html);
+
+                        // Reset biến toàn cục nếu cần
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        // Gọi lại loadProjects nếu có
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                             kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải dự án. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+               if (tabIndex === 3) { // daketthuc
+                const $container = $("#daketthucContentContainer");
+
+                $container.empty();
+                kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("PhanLoaiBuocThucHien", "QuanLyDuAn")',
+                    type: 'GET',
+                    data:{'TrangThai':"DA-KET-THUC"},
+                    success: function (html) {
+                        kendo.ui.progress($container, false);
+                        $container.html(html);
+
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                         kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải dự án. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+               if (tabIndex === 4) { // dangduytri
+                const $container = $("#dangduytriContentContainer");
+                $container.empty();
+                        kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("PhanLoaiBuocThucHien", "QuanLyDuAn")',
+                    type: 'GET',
+                    data:{'TrangThai':"DANG-BAO-TRI"},
+                    success: function (html) {
+                        kendo.ui.progress($container, false);
+                        $container.html(html);
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                        kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải dự án. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+               if (tabIndex === 5) {
+                const $container = $("#granttContentContainer");
+                $container.empty();
+                kendo.ui.progress($container, true);
+                $.ajax({
+                    url: '@Url.Action("Grant", "QuanLyDuAn")',
+                    type: 'GET',
+                    data:null,
+                    success: function (html) {
+                        kendo.ui.progress($container, false);
+                        $container.html(html);
+                        if (typeof selectedProject !== "undefined") selectedProject = "";
+                        if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                        if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                        if (typeof loadProjects === 'function') {
+                            loadProjects();
+                        }
+                    },
+                    error: function () {
+                        kendo.ui.progress($container, false);
+                        $container.html("<div class='alert alert-danger'>Không thể tải dự án. Vui lòng thử lại sau.</div>");
+                    }
+                });
+            }
+        }
+
+    document.addEventListener("DOMContentLoaded", function () {
+
+                        setTimeout(function() {
+
+                                 XemChiTietDuAn();
+                           }, 1000);
+            });
+
+    function onDataBound(e) {
+        var grid = this;
+        var data = grid.dataSource.view();
+
+        for (var i = 0; i < data.length; i++) {
+            var row = "tr[data-uid='" + data[i].uid + "']"
+
+            if (data[i].IsCanhBao) {
+                $(row).addClass("highlighted-row");
+            } else {
+                $(row).removeClass("highlighted-row");
+            }
+        }
+
+        syncKendoGridRowHover()
+    }
+</script>
+<section class="content">
+    @if (@ViewBag.IsPartialView == false)
+    {
+        <div class="row">
+            <div class="col-md-12">
+                <h1 class="header-title">Tiến độ dự án</h1>
+            </div>
+        </div>
+    }
+    @if (Model.IsXem)
+    {
+        @* 04/12/2026 — tab «Báo cáo tiến độ tuần» theo hình Drive (#6/#43/#49/#183): sb-baocao-mau.js · quyền dùng chung màn này *@
+        <ul class="nav nav-tabs flex-nowrap overflow-auto mb-3 sb-tabthem" id="tdTabs" role="tablist" aria-label="Tiến độ dự án">
+            <li class="nav-item"><a class="nav-link active" href="#" data-td-tab="td" role="tab" aria-selected="true"><i class="fas fa-tasks mr-2" aria-hidden="true"></i>Tiến độ</a></li>
+            <li class="nav-item"><a class="nav-link" href="#" data-td-tab="bctd" role="tab" aria-selected="false"><i class="fas fa-stream mr-2" aria-hidden="true"></i>Báo cáo tiến độ tuần</a></li>
+        </ul>
+        <div data-td-pane="bctd" class="d-none" id="sbmBctd"></div>
+        <div data-td-pane="td">
+        <!--FILTER-->
+        <div id="accordion">
+            <div class="card card-info">
+                <div class="card-header w-100">
+                    <h4 class="box-title w-100 d-flex justify-content-between align-items-center">
+                        <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                            <i class="fas fa-filter"></i> Lọc danh sách
+                        </a>
+                    </h4>
+                </div>
+                <div id="divFilter" class="accordion-collapse collapse show" data-parent="#accordion">
+                    <div class="card-body">
+                        @Html.Partial("~/Views/Shared/PartialTemplates/PartialViewDatetimeFilterStyle2.cshtml", new MODELS.BASE.MODELPartialViewDateTimeFilter
+                        {
+                            EventReload = "refreshGrid",
+                            Loai = 1,
+                        })
+                        <div class="row">
+                            <div class="col-md-4">
+                                @(Html.Kendo().DropDownList().Name("FilterGiaiDoanId")
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .OptionLabel("-- Tất cả giai đoạn --")
+                                    .Filter(FilterType.Contains)
+                                    .Height(314)
+                                    .DataSource(source => source
+                                    .Custom()
+                                    .Transport(transport => transport
+                                    .Read(read => { read.Action("GetAllComboBox", "GiaiDoanDuAn"); })
+                                    )
+                                    )
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                                )
+                            </div>
+                            <div class="col-md-4">
+                                @(Html.Kendo().DropDownList()
+                                .Name("FilterLoaiDuAn")
+                                .OptionLabel("-- Tất cả loại dự án --")
+                                .Height(314)
+                                .DataTextField("Text")
+                                .DataValueField("Value")
+                                .BindTo(SYS_CONFIG.LOAIDUAN)
+                                .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                            </div>
+
+                            <div class="col-md-4">
+                                <div class="input-group">
+                                    <input id="TextSearch" type="text" class="form-control" placeholder="Tìm kiếm..." onchange="refreshGrid()">
+
+                                    <button onclick="refreshGrid()" class="btn btn-light mr-auto" type="button">
+                                        <i class="fas fa-search"></i>
+                                    </button>
+
+                                </div>
+                            </div>
+
+                        </div>
+                        @*<div class="row">
+                            <div class="col-md-4">
+                <div id="toolbar-datepicker-tungay-placeholder" style="width: 100%;"></div>
+            </div>
+            <div class="col-md-4">
+                <div id="toolbar-datepicker-denngay-placeholder" style="width: 100%;"></div>
+            </div>
+
+                            <div class="col-md-4" style="text-align: start">
+                                <button class="btn btn-success" onclick="resetFilter()"><i class="fa fa-undo"></i> Đặt lại</button>
+                            </div>
+                        </div>*@
+
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!--END FILTER-->
+
+        @(Html.Kendo().Grid<MODELS.DUAN.TIENDODUAN.Dtos.MODELTienDoDuAn>()
+            .Name("gridData")
+            .HtmlAttributes(new { @class = "table table-hover" })
+            .Scrollable(scroll => scroll.Height("auto"))
+            .Columns(columns =>
+            {
+                columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60)
+                .Filterable(false).Sortable(false).Lockable(true).Locked().HtmlAttributes(new { @class = "text-center" });
+                columns.Bound(c => c.MaDuAn)
+                    .Title("Mã dự án")
+                    .Width(180).HtmlAttributes(new { @style = "text-align: left;" })
+                    .Lockable(true).Locked();
+                columns.Bound(c => c.TenDuAn).Title("Dự án")
+                    .Width(320)
+                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" })
+                    .Lockable(true).Locked();
+                columns.Bound(c => c.ThoiGianKetThuc)
+                    .Title("Thời gian kết thúc")
+                    .Width(131)
+                    .HtmlAttributes(new { @style = "text-align: center;" })
+                    .ClientTemplate(
+                    "# if (ThoiGianKetThuc == null || kendo.parseDate(ThoiGianKetThuc) == null || kendo.toString(kendo.parseDate(ThoiGianKetThuc), 'dd/MM/yyyy') == '01/01/0001') { #" +
+                    "   <span>Cập nhật sau </span>" +
+                    "# } else { #" +
+                    "   #= kendo.toString(ThoiGianKetThuc, 'dd/MM/yyyy') #" +
+                    "# } #"
+                );
+                columns.Bound(c => c.ThoiGianConLai).Title("Số ngày còn lại").Width(131);
+                columns.Bound(c => c.GiaiDoan).Title("Giai đoạn").Width(227);
+                columns.Bound(c => c.KhoKhanVuongMac).Title("Khó khăn vướng mắc").Width(360)
+                .ClientTemplate("# if (KhoKhanVuongMac != null) { # " +
+                    "<div class='text-clamp'>#= KhoKhanVuongMac #</div>" +
+                    "# } #")
+                .HtmlAttributes(new { @style = "text-align: left;" });
+            })
+            .Sortable()
+            .Resizable(x => x.Columns(true))
+            .Pageable()
+            .EnableCustomBinding(true)
+            .PersistSelection()
+            .Scrollable()
+            .DataSource(dataSource => dataSource
+            .Ajax()
+            .Model(model => model.Id(p => p.Id))
+            .Read(read => read.Action("GetList", "TienDoDuAn")
+            .Data("gridDataFilter"))
+            .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+            .Events(e => e.Error("xoFunc.onErrorGrid"))
+            )
+            .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onDataBound"); })
+            .Pageable(pager => pager
+            .Refresh(true).Input(true).Numeric(false)
+            .PageSizes(SYS_CONFIG.PAGE_SIZES))
+            .NoRecords(n => n.Template("Không có dữ liệu"))
+        )
+        </div>
+        <link rel="stylesheet" href="~/css/sb-baocao-mau.css" asp-append-version="true" />
+        <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+        <script src="~/js/sb-baocao-mau.js" asp-append-version="true"></script>
+        <script>
+            (function () {
+                var daMo = false;
+                function moTab(t) {
+                    $("#tdTabs [data-td-tab]").each(function () { var on = this.getAttribute("data-td-tab") === t; $(this).toggleClass("active", on).attr("aria-selected", on); });
+                    $("[data-td-pane]").each(function () { $(this).toggleClass("d-none", this.getAttribute("data-td-pane") !== t); });
+                    if (t === "bctd" && !daMo && window.SBBaoCao) { daMo = true; SBBaoCao.tienDo(document.getElementById("sbmBctd"), @(Model.IsThem || Model.IsCapNhat ? "true" : "false")); }
+                    if (t === "td") { var g = $("#gridData").data("kendoGrid"); if (g) g.resize(true); }
+                }
+                $(document).off("click.tdTabs").on("click.tdTabs", "#tdTabs [data-td-tab]", function (e) { e.preventDefault(); moTab(this.getAttribute("data-td-tab")); });
+                if (/[?&]tab=bctd\b/i.test(location.search)) $(function () { moTab("bctd"); });
+            })();
+        </script>
+    }
+</section>
+
+<button type="button" id="fixedDetailMenuBtn" class="fixed-detail" title="Mở Trạng thái công việc" aria-label="Mở Trạng thái công việc">
+    <i class="fas fa-location-arrow" aria-hidden="true"></i>
+</button>
+
+<script>
+    var selectedProjectId = null;
+
+    function getRandomBtnColorClass() {
+        const colors = ['primary', 'success', 'info', 'warning', 'danger', 'secondary', 'dark'];
+        const randomColor = colors[Math.floor(Math.random() * colors.length)];
+        return `btn-${randomColor}`;
+    }
+
+    function applyColorToMaDuAnBtns() {
+        const gradients = [
+            'linear-gradient(to right, #a1c4fd, #c2e9fb)',    // xanh biển nhạt
+            'linear-gradient(to right, #fbc2eb, #a6c1ee)',    // hồng tím pastel
+            'linear-gradient(to right, #d4fc79, #96e6a1)',    // xanh lá pastel
+            'linear-gradient(to right, #fddb92, #d1fdff)',    // vàng kem nhẹ
+            'linear-gradient(to right, #e0c3fc, #8ec5fc)',    // tím nhạt
+            'linear-gradient(to right, #f6d365, #fda085)'     // cam sáng
+        ];
+
+        $(".btn-maDuAn").each(function () {
+            const gradient = gradients[Math.floor(Math.random() * gradients.length)];
+
+            $(this)
+                .removeClass()
+                .addClass("btn  btn-maDuAn text-dark fw-semibold border-0")
+                .css({
+                    "background-image": gradient,
+                    "color": "#333",
+                    "border-radius": "20px",
+                    "padding": "4px 13px",
+                    "font-size": "13px",
+                    "transition": "all 0.3s ease",
+                    "box-shadow": "0 1px 3px rgba(0,0,0,0.1)"
+                });
+        });
+    }
+
+    function renderTienDoThoiGian(startDate, endDate) {
+        if (!startDate || !endDate) return "<span class='text-muted'>Chưa xác định</span>";
+
+        try {
+            const now = new Date();
+            const start = new Date(startDate);
+            const end = new Date(endDate);
+            if (isNaN(start) || isNaN(end)) return "<span class='text-muted'>Không hợp lệ</span>";
+
+            const total = end - start;
+            const passed = now - start;
+            const percent = Math.min(100, Math.max(0, Math.round((passed / total) * 100)));
+
+            const remainingMs = end - now;
+            const remainingDays = Math.floor(remainingMs / (1000 * 60 * 60 * 24));
+
+            let tooltip = "";
+            let icon = "⏳";
+            if (remainingDays > 0) {
+                tooltip = `Còn ${remainingDays} ngày`;
+            } else if (remainingDays === 0) {
+                tooltip = `Hạn chót hôm nay`;
+                icon = "⚠️";
+            } else {
+                tooltip = `🚨 Quá hạn ${Math.abs(remainingDays)} ngày`;
+                icon = "🚨";
+            }
+
+            // Chọn màu gradient theo deadline
+            let gradient = "linear-gradient(90deg, #17a2b8, #5bc0de)";
+            if (remainingDays < 0) {
+                gradient = "linear-gradient(90deg, #dc3545, #f56c6c)";
+            } else if (percent >= 80) {
+                gradient = "linear-gradient(90deg, #28a745, #85e085)";
+            } else if (percent >= 50) {
+                gradient = "linear-gradient(90deg, #ffc107, #ffd966)";
+            } else {
+                gradient = "linear-gradient(90deg, #007bff, #66b3ff)";
+            }
+
+            const formatDate = (d) =>
+                `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1)
+                    .toString().padStart(2, '0')}/${d.getFullYear()}`;
+
+            return `
+                <div title="" style="font-size: 13px;">
+                    <div style="display: flex; justify-content: space-between; align-items:center; margin-bottom: 2px;">
+                        <span>${formatDate(start)}</span>
+                            <span>${icon}${tooltip} ${formatDate(end)}</span>
+                    </div>
+                    <div class="progress" style="height: 19px; background-color: #f1f1f1; border-radius: 13px; overflow: hidden;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated"
+                            role="progressbar"
+                            style="width: ${percent}%; background-image: ${gradient}; color: black; font-weight: 500;">
+                            ${percent}%
+                        </div>
+                    </div>
+                </div>
+            `;
+        } catch (e) {
+            return "<span class='text-danger'>Lỗi hiển thị</span>";
+        }
+    }
+
+    function renderTienDo(tongCV, gioHT, tongGio, tile) {
+        try {
+            tongCV = tongCV ?? 0;
+            gioHT = gioHT ?? 0;
+            tongGio = tongGio ?? 0;
+            tile = tile ?? 0;
+
+            const tileDisplay = tile.toFixed(2);
+            const percent = Math.min(100, Math.max(0, Math.round(tile)));
+
+            // Chọn biểu tượng theo mức độ hoàn thành
+            let icon = "🔄";
+            if (percent >= 90) {
+                icon = "✅";
+            } else if (percent >= 60) {
+                icon = "⚠";
+            } else {
+                icon = "❌";
+            }
+
+            // Màu nền động theo % hoàn thành
+            let gradient = "linear-gradient(90deg, #6c757d, #adb5bd)";
+            if (percent >= 90) {
+                gradient = "linear-gradient(90deg, #28a745, #88e088)";
+            } else if (percent >= 60) {
+                gradient = "linear-gradient(90deg, #ffc107, #ffe066)";
+            } else {
+                gradient = "linear-gradient(90deg, #dc3545, #f56c6c)";
+            }
+
+            const tooltip = `${icon} Tổng ${tongCV} công việc, đã hoàn thành ${gioHT}h / ${tongGio}h (${tileDisplay}%)`;
+
+            return `
+                <div title="${tooltip}" style="font-size: 13px;">
+                    <div style="text-align: center; font-weight: bold; margin-bottom: 4px;">
+                        ${tongCV} cv / ${gioHT}h / ${tongGio}h / ${tileDisplay}%
+                    </div>
+                    <div class="progress" style="height: 19px; border-radius: 13px; background-color: #f1f1f1;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated"
+                            role="progressbar"
+                            style="width: ${percent}%; background-image: ${gradient}; color: black; font-weight: 500;">
+                            ${icon} ${percent}%
+                        </div>
+                    </div>
+                </div>
+            `;
+        } catch (e) {
+            return "<span class='text-danger'>Lỗi hiển thị</span>";
+        }
+    }
+</script>
+
+<div id="template-datepicker-tungay" style="display:none;">
+    @(Html.Kendo().DatePicker()
+        .Name("FilterTuNgay")
+        .Format("dd/MM/yyyy")
+                              //.Value(DateTime.ParseExact(DateTime.Now.ToString("01/MM/yyyy"), "dd/MM/yyyy", null))
+        .HtmlAttributes(new { @class = "form-control", @style = "width:100%", @placeholder = "Từ ngày" }))
+</div>
+
+<div id="template-datepicker-denngay" style="display:none;">
+    @(Html.Kendo().DatePicker()
+        .Name("FilterDenNgay")
+        .Format("dd/MM/yyyy")
+                              //.Value(DateTime.Now)
+        .HtmlAttributes(new { @class = "form-control", @style = "width:100%", @placeholder = "Đến ngày" }))
+</div>
+
+<script>
+    function scaleUpCheckboxes() {
+        $("#gridData").find("input.k-checkbox").addClass("custom-k-checkbox");
+    }
+
+    $(document).ready(function () {
+
+
+        $("#toolbar-datepicker-tungay-placeholder").html($("#template-datepicker-tungay").html());
+        $("#toolbar-datepicker-denngay-placeholder").html($("#template-datepicker-denngay").html());
+        $("#FilterTuNgay").kendoDatePicker({
+            format: "dd/MM/yyyy"
+        });
+        $("#FilterDenNgay").kendoDatePicker({
+            format: "dd/MM/yyyy"
+        });
+        $('#fixedDetailMenuBtn').on('click', function () {
+            window.location.href = '@Url.Action("Index", "TrangThaiCongViec")';
+        });
+
+        scaleUpCheckboxes();
+    });
+
+    function syncKendoGridRowHover() {
+        // 1. Tìm tất cả các hàng trong grid
+        document.querySelectorAll('#gridData.k-grid tr').forEach((row) => {
+            // Lấy chỉ số (index) của hàng, Kendo dùng nó để định danh
+            const index = row.getAttribute('data-uid');
+
+            // Bỏ qua nếu hàng không có index (ví dụ: hàng tiêu đề)
+            if (index === null) {
+                return;
+            }
+
+            // 2. Thêm sự kiện 'mouseenter' (khi di chuột vào)
+            row.addEventListener('mouseenter', () => {
+                // Tìm hàng tương ứng ở phần còn lại của grid
+                const lockedRow = document.querySelector(`.k-grid-content-locked tr[data-uid="${index}"]`);
+                const contentRow = document.querySelector(`.k-grid-content tr[data-uid="${index}"]`);
+
+                // Thêm class 'k-state-hover' cho cả hai để chúng cùng sáng lên
+                if (lockedRow) {
+                    lockedRow.classList.add('k-state-hover');
+                }
+                if (contentRow) {
+                    contentRow.classList.add('k-state-hover');
+                }
+            });
+
+            // 3. Thêm sự kiện 'mouseleave' (khi di chuột ra)
+            row.addEventListener('mouseleave', () => {
+                // Tìm hàng tương ứng ở phần còn lại của grid
+                const lockedRow = document.querySelector(`.k-grid-content-locked tr[data-uid="${index}"]`);
+                const contentRow = document.querySelector(`.k-grid-content tr[data-uid="${index}"]`);
+
+                // Xóa class 'k-state-hover' khỏi cả hai
+                if (lockedRow) {
+                    lockedRow.classList.remove('k-state-hover');
+                }
+                if (contentRow) {
+                    contentRow.classList.remove('k-state-hover');
+                }
+            });
+        });
+
+        var headerLockedRow = document.querySelector(`.k-grid-header-locked thead>tr`)
+        var headerContentRow = document.querySelector(`.k-grid-header-wrap thead>tr`)
+        if (!headerLockedRow || !headerContentRow) return;
+
+        headerLockedRow.addEventListener('mouseenter', () => {
+            headerLockedRow.classList.add('k-state-hover');
+            headerContentRow.classList.add('k-state-hover');
+        });
+
+        headerContentRow.addEventListener('mouseenter', () => {
+            headerLockedRow.classList.add('k-state-hover');
+            headerContentRow.classList.add('k-state-hover');
+        });
+
+
+        headerLockedRow.addEventListener('mouseleave', () => {
+            headerLockedRow.classList.remove('k-state-hover');
+            headerContentRow.classList.remove('k-state-hover');
+        });
+
+        headerContentRow.addEventListener('mouseleave', () => {
+            headerLockedRow.classList.remove('k-state-hover');
+            headerContentRow.classList.remove('k-state-hover');
+        });
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        grid.dataSource.page(1);
+        showLoading(false);
+        scaleUpCheckboxes(); // đảm bảo checkbox mới cũng được scale
+    }
+</script>

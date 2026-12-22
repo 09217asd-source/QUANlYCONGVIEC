@@ -1,0 +1,244 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+
+    var tuNgay = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
+    var denNgay = tuNgay.AddMonths(1).AddDays(-1);
+
+    var user = ViewBag.User as MODELS.HETHONG.MODELTaiKhoan;
+}
+@* Chi tiết giờ làm thêm: header + thẻ lọc + lưới Kendo. Giao diện .tk-rp/.ln-card trong theme.css, giữ nguyên widget Kendo, lưới và logic lọc. *@
+<script>
+    function getFilterData() {
+        var tuNgay = $("#TuNgay").data("kendoDatePicker");
+        var denNgay = $("#DenNgay").data("kendoDatePicker");
+
+        return {
+            TuNgay: tuNgay && tuNgay.value() ? tuNgay.value().toJSON() : null,
+            DenNgay: denNgay && denNgay.value() ? denNgay.value().toJSON() : null,
+            DonViId: $("#DonViId").data("kendoDropDownList").value(),
+            PhongBanId: $("#PhongBanId").data("kendoDropDownList").value(),
+            NhanSuId: $("#NhanSuId").data("kendoDropDownList").value(),
+            DuAnId: $("#DuAnId").data("kendoDropDownList").value()
+        };
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+
+    function resetFilter() {
+        $("#TuNgay").data("kendoDatePicker").value("@tuNgay.ToString("yyyy-MM-dd")");
+        $("#DenNgay").data("kendoDatePicker").value("@denNgay.ToString("yyyy-MM-dd")");
+        $("#DonViId").data("kendoDropDownList").value("@user.DonViId.ToString()");
+        DonViId_OnChange(false);
+        $("#PhongBanId").data("kendoDropDownList").value("");
+        $("#NhanSuId").data("kendoDropDownList").value("");
+    }
+
+    function DonViId_OnChange(isRefreshGrid = true) {
+        var phongBan = $("#PhongBanId").data("kendoDropDownList");
+        phongBan.value("");
+        phongBan.dataSource.read();
+
+        var nhanSu = $("#NhanSuId").data("kendoDropDownList");
+        nhanSu.value("");
+        nhanSu.dataSource.read();
+
+        if (isRefreshGrid) {
+            refreshGrid();
+        }
+    }
+
+    function PhongBanId_OnChange(isRefreshGrid = true) {
+        var nhanSu = $("#NhanSuId").data("kendoDropDownList");
+        nhanSu.value("");
+        nhanSu.dataSource.read();
+
+        if (isRefreshGrid) {
+            refreshGrid();
+        }
+    }
+
+    function Export() {
+        showLoading(true)
+        $.ajax({
+            url: '@Url.Action("Export", "ThongKeCongViecOT")',
+            data: getFilterData(),
+            success: function (data, textstatus) {
+                if (data.Status) {
+                    showLoading(false)
+                    var link = document.createElement('a');
+                    link.href = data.Data.Host + data.Data.DocumentUrl; // adjust to match your actual response field
+                    link.target = '_blank';
+                    link.download = ''; // optional: forces download instead of navigation, if same-origin
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                } else {
+                    showLoading(false);
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+                showLoading(false);
+            }
+        });
+    }
+
+    /* 01/12/2026 — SỬA SỐ GIỜ LÀM THÊM TỪNG DÒNG: nhấp đúp ô «Số giờ» để sửa (có lý do); ô đã sửa tô vàng, rê chuột thấy số gốc;
+       chuột phải xem lịch sử / phục hồi. Lưu HR_GIOCONG_DIEUCHINH (Cot OT_CT) qua /Luong/TncnApi/gc-dc-*; số đã sửa chảy vào
+       tổng OT trên trang Thống kê giờ công và phân bổ chi phí dự án. */
+    function tkoGoi(op, p) { return $.ajax({ url: "/Luong/TncnApi/" + op, type: "POST", contentType: "application/json", dataType: "json", global: false, data: JSON.stringify(p) }).then(function (r) { return r && r.IsSuccess ? r.Data : $.Deferred().reject((r && r.Message) || "Không thực hiện được."); }); }
+    var tkoDc = {};
+    function tkoDanhDauSua() {
+        var g = $("#gridData").data("kendoGrid"); if (!g) return;
+        var ids = g.dataSource.view().map(function (x) { return x.Id; }); if (!ids.length) return;
+        tkoGoi("gc-dc-ct", { Ids: ids }).done(function (d) {
+            tkoDc = {}; ((d && d.Dong) || []).forEach(function (o) { tkoDc[String(o.ChiTietId).toLowerCase()] = o; });
+            $("#gridData .tko-gio").each(function () {
+                var o = tkoDc[String($(this).attr("data-ct")).toLowerCase()], $td = $(this).closest("td");
+                $td.toggleClass("tko-sua", !!o).attr("title", o ? "Đã sửa · số hệ thống: " + kendo.toString(+o.GiaTriGoc || 0, "n2") + " · " + (o.NguoiSua || "") + " " + (o.NgaySua || "") + (o.LyDo ? " · " + o.LyDo : "") + " · chuột phải xem lịch sử" : "Nhấp đúp để sửa");
+                if (o) $(this).text(kendo.toString(+o.GiaTriMoi || 0, "n2"));
+            });
+        });
+    }
+    $(function () {
+        $(document).on("dblclick", "#gridData td.tko-o-gio", function () {
+            var $td = $(this), id = String($td.find(".tko-gio").attr("data-ct") || ""); if (!id || $td.find("input").length) return;
+            var g = $("#gridData").data("kendoGrid"), x = g.dataItem($td.closest("tr")), o = tkoDc[id.toLowerCase()], goc = +(x && x.SoGioCong) || 0, hien = o ? +o.GiaTriMoi : goc, xong = false;
+            var $i = $("<input class='tko-nhap' inputmode='decimal'>").val(kendo.toString(hien, "#,##0.##")); $td.find(".tko-gio").hide().after($i); $i.trigger("focus").trigger("select");
+            function huy() { if (xong) return; xong = true; $i.remove(); $td.find(".tko-gio").show(); }
+            function luu() {
+                if (xong) return; var t = $.trim($i.val()); if (t === kendo.toString(hien, "#,##0.##")) return huy();
+                var moi = t === "" ? null : Number(t.replace(/\./g, "").replace(",", ".")); if (moi !== null && !isFinite(moi)) return showErrorNotify("Giá trị không phải số.");
+                if (moi === null && !o) return huy();
+                var ly = window.prompt((moi === null ? "Phục hồi số hệ thống" : "Sửa số giờ làm thêm: " + kendo.toString(hien, "#,##0.##") + " → " + moi) + ". Lý do (không bắt buộc):", ""); if (ly === null) return huy();
+                xong = true;
+                tkoGoi("gc-dc-luu", { ChiTietId: id, GiaTriGoc: goc, GiaTriMoi: moi, LyDo: ly }).done(function () { if (window.showSuccessNotify) showSuccessNotify(moi === null ? "Đã phục hồi số hệ thống." : "Đã lưu, có ghi lịch sử."); }).fail(function (m) { showErrorNotify(m); }).always(function () { $i.remove(); $td.find(".tko-gio").show(); tkoDanhDauSua(); });
+            }
+            $i.on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); luu(); } else if (e.key === "Escape") { e.preventDefault(); huy(); } }).on("blur", huy);
+        }).on("contextmenu", "#gridData td.tko-o-gio", function (e) {
+            var id = String($(this).find(".tko-gio").attr("data-ct") || ""); if (!id) return; e.preventDefault();
+            var x = $("#gridData").data("kendoGrid").dataItem($(this).closest("tr")), o = tkoDc[id.toLowerCase()];
+            tkoGoi("gc-dc-ls", { ChiTietId: id }).done(function (d) {
+                var ds = (d && d.Dong) || [];
+                sbMoKhoi("Lịch sử số giờ làm thêm · " + ((x && x.HoTenNhanSu) || "") + " · " + ((x && x.NgayHoanThanhStr) || ""), function ($o) {
+                    $o.html("<p class='bc-goi-y'>" + kendo.htmlEncode([(x && x.TenDuAn), (x && x.TenCongViec), (x && x.TenCongViecCon)].filter(Boolean).join(" · ")) + "</p>" + (ds.length ? "<ul class='bc-ls'>" + ds.map(function (r) {
+                        return "<li class='" + (r.IsHieuLuc ? "" : "cu") + "'>" + (r.Loai === "PHUCHOI" ? "Phục hồi số hệ thống " + kendo.toString(+r.GiaTriGoc || 0, "n2") : kendo.toString(+r.GiaTriGoc || 0, "n2") + " → <b>" + kendo.toString(+r.GiaTriMoi || 0, "n2") + "</b> giờ") + (r.IsHieuLuc ? " <em>(đang áp dụng)</em>" : "") + "<small>" + kendo.htmlEncode((r.NguoiSua || "") + " · " + (r.NgaySua || "") + (r.LyDo ? " · " + r.LyDo : "")) + "</small></li>";
+                    }).join("") + "</ul>" : "<p class='ln-trong'>Chưa có lần sửa nào.</p>") + (o ? "<div class='bc-ls-chan'><button type='button' class='btn btn-light border' data-ph='1'><i class='fas fa-undo mr-2' aria-hidden='true'></i>Phục hồi số hệ thống</button></div>" : ""));
+                    $o.on("click", "[data-ph]", function () { tkoGoi("gc-dc-luu", { ChiTietId: id, GiaTriGoc: +(x && x.SoGioCong) || 0, GiaTriMoi: null, LyDo: "Phục hồi số hệ thống" }).done(function () { tkoDanhDauSua(); $o.closest(".k-window-content").data("kendoWindow").close(); }).fail(function (m) { showErrorNotify(m); }); });
+                });
+            }).fail(function (m) { showErrorNotify(m); });
+        });
+    });
+</script>
+<style>
+    #gridData td.tko-o-gio { cursor: cell; }
+    #gridData td.tko-sua { position: relative; background: var(--warning-bg, #fff4ce) !important; }
+    #gridData td.tko-sua::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--danger-color, #d93025) transparent transparent; }
+    #gridData input.tko-nhap { width: 100%; height: 32px; border: 1px solid var(--primary-color); border-radius: 6px; padding: 0 6px; text-align: right; }
+</style>
+
+<!-- Main content -->
+<section class="content tk-rp">
+    <header class="tk-rp-dau">
+        <div class="tk-rp-ten">
+            <span data-card-icon aria-hidden="true"><i class="fas fa-business-time"></i></span>
+            <div><h1>Chi tiết giờ làm thêm</h1><small>Lọc giờ OT theo đơn vị, phòng ban, nhân sự và dự án</small></div>
+        </div>
+    </header>
+
+    @if (Model.IsXem)
+    {
+        <div class="tk-rp-loc">
+            <label><span>Từ ngày</span>
+                @(Html.Kendo().DatePicker().Name("TuNgay").Format("dd/MM/yyyy").Value(tuNgay)
+                    .HtmlAttributes(new { placeholder = "Từ ngày..." }).Events(e => e.Change("refreshGrid")))
+            </label>
+            <label><span>Đến ngày</span>
+                @(Html.Kendo().DatePicker().Name("DenNgay").Format("dd/MM/yyyy").Value(denNgay)
+                    .HtmlAttributes(new { placeholder = "Đến ngày..." }).Events(e => e.Change("refreshGrid")))
+            </label>
+            <label><span>Đơn vị</span>
+                @(Html.Kendo().DropDownList().Name("DonViId").OptionLabel("-- Tất cả đơn vị --").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                    .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "DonVi"); })))
+                    .Value(user.DonViId.ToString()).Events(e => e.Change("DonViId_OnChange")))
+            </label>
+            <label><span>Phòng ban</span>
+                @(Html.Kendo().DropDownList().Name("PhongBanId").OptionLabel("-- Tất cả phòng ban --").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                    .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_ComboboxWithDonVi", "PhongBan").Data(@<text>
+                        function(e) { return { donViId: $("#DonViId").data("kendoDropDownList").value() } }
+                    </text>); })))
+                    .Events(e => e.Change("PhongBanId_OnChange")))
+            </label>
+            <label><span>Nhân sự</span>
+                @(Html.Kendo().DropDownList().Name("NhanSuId").OptionLabel("-- Tất cả nhân sự --").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                    .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetAllByPhongBanId", "TaiKhoan").Data(@<text>
+                        function(e) { return { Id: $("#PhongBanId").data("kendoDropDownList").value() } }
+                    </text>); })))
+                    .Events(e => e.Change("refreshGrid")))
+            </label>
+            <label><span>Dự án</span>
+                @(Html.Kendo().DropDownList().Name("DuAnId").OptionLabel("-- Tất cả dự án --").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                    .DataSource(ds => ds.Read("GetAllComboBox", "QuanLyDuAn")).Events(e => e.Change("refreshGrid")))
+            </label>
+            <label><span>Tìm kiếm</span>
+                <input id="TextSearch" type="text" class="form-control" placeholder="Dự án, người, công việc..." onchange="refreshGrid()">
+            </label>
+            <button type="button" class="btn btn-outline-secondary tk-rp-xem" onclick="resetFilter()"><i class="fa fa-undo mr-2" aria-hidden="true"></i>Đặt lại</button>
+        </div>
+
+        <section class="ln-card ln-card--grid tko-luoi">
+    @(Html.Kendo().Grid<MODELS.THONGKE.THONGKECONGVIECOT.Dtos.MODELThongKeCongViecOT>()
+        .Name("gridData")
+        .Columns(columns =>
+        {
+            columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60)
+            .Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" });
+            columns.Bound(x => x.TenDuAn).Title("Dự án").Width(240);
+            columns.Bound(x => x.HoTenNhanSu).Title("Người thực hiện").Width(200);
+            columns.Bound(x => x.TenCongViec).Title("Công việc chính").Width(280);
+            columns.Bound(x => x.TenCongViecCon).Title("Nội dung chi tiết").Width(320);
+            columns.Bound(x => x.NgayHoanThanhStr).Title("Ngày hoàn thành").Width(150).HtmlAttributes(new { @class = "text-center" });
+            @* 01/12/2026: số giờ sửa được (nhấp đúp), có lịch sử + số gốc (HR_GIOCONG_DIEUCHINH) *@
+            columns.Bound(x => x.SoGioCong).Title("Số giờ").Width(130).ClientTemplate("<span class='tko-gio' data-ct='#= Id #'>#= kendo.toString(SoGioCong || 0, 'n2') #</span>").HtmlAttributes(new { @class = "text-right tko-o-gio" });
+            columns.Bound(x => x.LyDoOT).Title("Lý do OT").Width(260);
+        })
+        .Sortable()
+        .ToolBar(toolbar =>
+        {
+            toolbar.ClientTemplateId("GridToolbarTemplate");
+        })
+        .Resizable(x => x.Columns(true))
+        .Pageable()
+        .EnableCustomBinding(true)
+        .PersistSelection()
+        .Scrollable()
+        .DataSource(dataSource => dataSource
+        .Ajax()
+        .Model(model => model.Id(p => p.Id))
+        .Read(read => read.Action("GetList", "ThongKeCongViecOT")
+        .Data("getFilterData"))
+        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+        .Events(e => e.Error("xoFunc.onErrorGrid"))
+        )
+        .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); e.DataBound("tkoDanhDauSua"); })
+        .Pageable(pager => pager
+        .Refresh(true).Input(true).Numeric(false)
+        .PageSizes(SYS_CONFIG.PAGE_SIZES))
+        .NoRecords(n => n.Template("Không có dữ liệu"))
+    )
+        </section>
+    }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="tko-tb">
+        <button class="btn btn-primary" onclick="Export()"><i class="far fa-print mr-2"></i>Xuất danh sách</button>
+    </div>
+</script>

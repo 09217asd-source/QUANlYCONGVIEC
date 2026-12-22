@@ -1,0 +1,242 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+<script>
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function gridDataFilter() {
+        return {
+            TextSearch: $("#TextSearch").val(),
+            Keyword: $("#TextSearch").val()
+        };
+    }
+
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) {
+            $("#btnXoaThongTin").css("display", "inline-flex");
+        } else {
+            $("#btnXoaThongTin").css("display", "none");
+        }
+    }
+</script>
+
+<!-- Main content -->
+<section class="content">
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title">Phụ cấp</h1>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-12">
+            <div class="alert alert-info d-flex align-items-start mb-3" style="border-left:4px solid var(--primary-color, #3c8dbc);">
+                <i class="fas fa-info-circle mt-1 mr-2"></i>
+                <div>
+                    <b>Hướng dẫn:</b> Phụ cấp (xăng xe, cơm trưa…) gắn theo <b>Chức vụ</b> và <b>% hưởng</b>.
+                    Riêng <b>xăng xe</b> còn bị khống chế theo kỳ: nếu tháng đó đặt
+                    <i>Chi xăng xe = Không</i> ở màn <b>Cấu hình lương</b> thì phụ cấp xăng xe tự về 0.
+                    Chuỗi tính: <b>Chức vụ → % phụ cấp → kỳ lương (cờ Chi xăng xe)</b>.
+                </div>
+            </div>
+        </div>
+    </div>
+    @if (Model.IsXem)
+    {
+        <!--FILTER (toolbar gọn, luôn hiện) -->
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <div class="d-flex align-items-center flex-wrap" style="gap:10px;">
+                    <span class="font-weight-bold text-muted" style="white-space:nowrap"><i class="fas fa-filter mr-1"></i>Lọc danh sách:</span>
+                    <div class="input-group" style="max-width:380px;">
+                        <input id="TextSearch" type="text" class="form-control" placeholder="Tìm mã, tên phụ cấp..." onkeydown="if(event.key==='Enter'){ refreshGrid(); }">
+                        <button onclick="refreshGrid()" class="btn btn-primary" type="button"><i class="fas fa-search mr-1"></i> Tìm</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!--END FILTER-->
+        <div class="table-responsive">
+            @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PAYROLL.Dtos.PayrollAllowanceModel>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Columns(columns =>
+                {
+                    columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(68);
+                    columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Chức năng")
+                        .HtmlAttributes(new { style = "text-align:center" })
+                        .Hidden(SoLuongNut > 0 ? false : true)
+                        .Width(SoLuongNut == 3 ? 180 : (SoLuongNut == 2 ? 160 : 120));
+                    columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(72).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" });
+                    columns.Bound(c => c.MaPhuCap).Title("Mã phụ cấp").Width(150);
+                    columns.Bound(c => c.TenPhuCap).Title("Tên phụ cấp").Width(250);
+                    columns.Bound(c => c.ThuTu).Title("Thứ tự").Width(100).HtmlAttributes(new { @class = "text-center" });
+                    //columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(250);
+                    columns.Bound(c => c.IsActived).Title("Trạng thái").ClientTemplate(
+                        "# if(IsActived) { #" +
+                        "<button type='button' class='btn btn-outline-success btn-flat btn-status'>Đang hoạt động</button>" +
+                        "# } else { #" +
+                        "<button type='button' class='btn btn-outline-danger btn-flat btn-status'>Không hoạt động</button>" +
+                        "# } #").Width(170).HtmlAttributes(new { @class = "text-center" });
+                })
+                .Sortable()
+                .ToolBar(toolbar =>
+                {
+                    toolbar.ClientTemplateId("GridToolbarTemplate");
+                })
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                    .Ajax()
+                    .Model(model => model.Id(p => p.Id))
+                    .Read(read => read.Action("GetList", "PayrollAllowance").Data("gridDataFilter"))
+                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                    .Events(e => e.Error("xoFunc.onErrorGrid"))
+                )
+                .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange"); })
+                .Pageable(pager => pager
+                    .Refresh(true).Input(true).Numeric(false)
+                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu"))
+            )
+        </div>
+    }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+@{
+    <div class="row">
+        @{
+            if (Model.IsThem)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-primary" onclick="themThongTin()"><i class="fas fa-layer-plus"></i>&nbsp; Thêm</a>
+                </div>
+            }
+            if (Model.IsXoa)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-danger mr-auto" onclick="xoaThongTin()" id="btnXoaThongTin" style="display: none"><i class="fa fa-trash" aria-hidden="true"></i>&nbsp; Xóa </a>
+                </div>
+            }
+        }
+    </div>
+}
+</script>
+
+@*ROWDATA TEMPLATE*@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+@{
+    if (Model.IsCapNhat)
+    {
+        <a class="btn btn-success mr-1 btn-capnhat" onclick="suaThongTinNew('#=Id#')" title="Cập nhật"><i class="fas fa-wrench"></i> </a>
+    }
+    if (Model.IsXoa)
+    {
+        <a class="btn btn-danger mr-auto" onclick="xoaThongTinNew('#=Id#')" title="Xóa"><i class="fas fa-trash"></i> </a>
+    }
+}
+</script>
+
+<script>
+    // Thêm thông tin
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "PayrollAllowance")';
+        showModal(url, "lg");
+    }
+
+    // Sửa thông tin
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "PayrollAllowance")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    // Xóa nhiều
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "PayrollAllowance")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        };
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // Xóa 1 dòng
+    function xoaThongTinNew(id) {
+        if (!id) return;
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "PayrollAllowance")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: [id]
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        };
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.clearSelection();
+            grid.dataSource.page(0);
+        }
+        showLoading(false);
+    }
+
+    function closePopUp() {
+        hideModal();
+        refreshGrid();
+    }
+</script>

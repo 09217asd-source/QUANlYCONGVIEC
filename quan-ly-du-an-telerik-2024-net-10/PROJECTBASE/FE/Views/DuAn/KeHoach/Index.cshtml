@@ -1,0 +1,419 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var idPopup = "divPopup" + DateTime.Now.ToString("yyyyDDmmHHmmss");
+    string userId = ViewBag.UserId?.ToString() ?? "";
+
+    var configuration = FE.Helpers.Common.CauHinhGoc;
+
+    var HostBE = FE.Helpers.Common.TepTrinhDuyet(Context.Request);
+    var defaultNoImageUrl = Url.Content("~/theme/dist/img/default-avatar.png");
+}
+<link rel="stylesheet" href="~/css/sb-baocao-mau.css" asp-append-version="true" />
+<script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+<script src="~/js/sb-baocao-mau.js" asp-append-version="true"></script>
+<script>
+    function btnCloseDocumentReader() { hideModal(); }
+
+    function showModalResponsive(url) {
+        var windowWidth = $(window).width();
+        if (windowWidth < 1024) showModal(url, "full");
+        else showModal(url, "lg");
+    }
+
+    // ===== Actions (xem/sửa/xóa/ls) =====
+    function xemThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (!checkMultiSelectInGrid(itemSelectedIds)) return;
+        var url = '@Url.Action("ShowViewPopup", "QuanLyCongViec")' + "?id=" + itemSelectedIds[0];
+        showModalResponsive(url);
+    }
+    function xemThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowViewPopup", "QuanLyCongViec")' + "?id=" + id;
+        showModalResponsive(url);
+    }
+    function xemPopup(id) {
+        if (!id) return;
+        if (window.sbXemTepUrl) return window.sbXemTepUrl(id);   // 06/12/2026: trình xem tệp chung
+        var url = '@Url.Action("ViewDocument", "Home")' + "?file=" + encodeURI(id);
+        showModalResponsive(url);
+    }
+    function xemLichSu() {
+        var itemSelectedIds = getListIdSelected();
+        if (!checkMultiSelectInGrid(itemSelectedIds)) return;
+        var url = '@Url.Action("ShowWorkHistory", "QuanLyCongViec")' + "?id=" + itemSelectedIds[0];
+        showModalResponsive(url);
+    }
+    function xemLichSuNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowWorkHistory", "QuanLyCongViec")' + "?id=" + id;
+        showModalResponsive(url);
+    }
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "QuanLyCongViec")';
+        showModalResponsive(url);
+    }
+    function suaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (!checkMultiSelectInGrid(itemSelectedIds)) return;
+        var url = '@Url.Action("ShowUpdatePopup", "QuanLyCongViec")' + "?id=" + itemSelectedIds[0];
+        showModalResponsive(url);
+    }
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "QuanLyCongViec")' + "?id=" + id;
+        showModalResponsive(url);
+    }
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (!itemSelectedIds || itemSelectedIds.length === 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyCongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: { listSelectedId: itemSelectedIds },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+    function xoaThongTinNew(id) {
+        if (!id) return;
+        var myList = [id];
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyCongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: { listSelectedId: myList },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+     function ThemCongViecKeHoach(id) {
+        var congViecId = $("#FilterCongViecTrongGiaiDoanId").val();
+        var giaiDoanId = $("#FilterGiaiDoanId").val();
+
+
+
+        var url = '@Url.Action("ShowInsertFromKeHoach", "QuanLyCongViec")'
+            + "?CongViecGiaiDoanId=" + congViecId
+            + "&GiaiDoanId=" + giaiDoanId
+            + "&DuAnId=" + id;
+
+        showModalResponsive(url);
+    }
+
+
+        // Lập kế hoạch từ tệp hoặc tự nhập, mở sẵn dự án đang chọn
+        function TaskImport() { moLapKeHoach($("#duAnId").val() || window.__LAST_DUAN_ID__ || ""); }
+        function moLapKeHoach(duAnId) {
+            setActiveTab('tep');
+            $('#planningTools').addClass('d-none');
+            if (planningContentRequest && planningContentRequest.readyState !== 4) planningContentRequest.abort();
+            planningRequestVersion++;
+            var container = $('#ContentContainer');
+            if (window.kendo) kendo.destroy(container);
+            container.attr('aria-busy', 'false').html('<div id="lapKeHoach"></div>');
+            sbKeHoach($('#lapKeHoach'), { goc: '/KeHoach', urlDuAn: '@Url.Action("GetAllComboBoxByCurrentUser", "QuanLyDuAn")', duAnId: duAnId || "", sua: @(Model.IsThem ? "true" : "false"), daGiao: function (id) { window.__LAST_DUAN_ID__ = id; } });
+        }
+
+     function ThemNhomCongViec() {
+        var giaiDoanId = $("#FilterGiaiDoanId").val();
+        var url = '@Url.Action("ShowInsertFromKeHoach", "CongViecTrongGiaiDoan")' + "?id=" + giaiDoanId;
+        showModalResponsive(url);
+    }
+
+
+     function EditCongViecKeHoach(id) {
+        var url = '@Url.Action("ShowUpdatePopup", "QuanLyCongViec")' + "?id=" + id;
+        showModalResponsive(url);
+    }
+     function ViewCongViecKeHoach(id) {
+
+    if (id === null || id === '' || id === "") {
+              return;
+          }
+          var url = '@Url.Action("ShowViewPopup", "QuanLyCongViec")' + "?id=" + id + "";
+          var windowWidth = $(window).width();
+          showModalResponsive(url);
+    }
+     function DeleteCongViecKeHoach(id) {
+           if (!id) return;
+        var myList = [id];
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyCongViec")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: myList
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () { showLoading(false); }
+            });
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+
+
+    // ===== Excel =====
+    function xuatExcel() {
+        var gridExcel = $("#gridData").data("kendoGrid");
+        if (!gridExcel) return;
+        gridExcel.saveAsExcel();
+    }
+
+    function getFilterParams() {
+        var trangthai = '@ViewBag.TrangThai' ? '@ViewBag.TrangThai' : "";
+        return { TrangThai: trangthai };
+    }
+</script>
+
+@* Giao diện kế thừa Bootstrap 4, root.css và hinova.bootstrap.css từ _Layout. *@
+<section id="planningPage" class="container-fluid p-4" aria-labelledby="planningTitle">
+    <header class="card mb-3">
+        <div class="card-body d-flex flex-wrap align-items-center">
+            <span class="d-inline-flex align-items-center justify-content-center bg-light text-primary rounded p-3 mr-3" aria-hidden="true"><i class="fas fa-clipboard-list"></i></span>
+            <div>
+                <p class="small text-muted font-weight-bold mb-1">DỰ ÁN · KẾ HOẠCH</p>
+                <h1 id="planningTitle" class="h5 font-weight-bold text-body mb-1">Lập kế hoạch</h1>
+                <p class="small text-muted mb-0">Chọn dự án, lập và nhập kế hoạch công việc theo giai đoạn.</p>
+            </div>
+        </div>
+    </header>
+    <div class="card mb-3">
+        <div class="card-body p-2 p-lg-3">
+            <div class="row align-items-center">
+                <div class="col-12 col-lg-auto mb-2 mb-lg-0">
+                    <ul class="nav nav-tabs d-inline-flex flex-nowrap overflow-auto mw-100 pb-3" id="pcTabs" aria-label="Các bước lập kế hoạch">
+                        <li class="nav-item flex-grow-0 flex-shrink-0 w-auto" data-key="duan" data-code=""><button type="button" class="nav-link active d-inline-flex align-items-center text-nowrap w-auto px-3 py-1" data-planning-tab="duan" aria-pressed="true" aria-controls="ContentContainer"><i class="fas fa-folder-open small mr-2" aria-hidden="true"></i><span class="small">Chọn dự án</span></button></li>
+                        <li class="nav-item flex-grow-0 flex-shrink-0 w-auto" data-key="tep" data-code=""><button type="button" class="nav-link d-inline-flex align-items-center text-nowrap w-auto px-3 py-1" data-planning-tab="tep" aria-pressed="false" aria-controls="ContentContainer"><i class="fas fa-file-import small mr-2" aria-hidden="true"></i><span class="small">Lập từ tệp, tự nhập</span></button></li>
+                        <li class="nav-item flex-grow-0 flex-shrink-0 w-auto" data-key="kbt" data-code=""><button type="button" class="nav-link d-inline-flex align-items-center text-nowrap w-auto px-3 py-1" data-planning-tab="kbt" aria-pressed="false" aria-controls="ContentContainer"><i class="fas fa-vial small mr-2" aria-hidden="true"></i><span class="small">Kịch bản test</span></button></li>
+                        <li class="nav-item flex-grow-0 flex-shrink-0 w-auto d-none" data-key="doing" data-code="green"><button type="button" class="nav-link d-inline-flex align-items-center text-nowrap w-auto px-3 py-1" data-planning-tab="doing" aria-pressed="false" aria-controls="ContentContainer"><i class="fas fa-tasks small mr-2" aria-hidden="true"></i><span class="small">Lập kế hoạch</span></button></li>
+                    </ul>
+                </div>
+                <div id="planningTools" class="col-12 col-lg d-none">
+                    <div class="row align-items-center justify-content-end">
+                        <div class="col-12 col-md mb-2 mb-md-0">
+                            <div class="input-group input-group-sm">
+                                <input id="pcTextSearch" type="search" class="form-control" placeholder="Tìm công việc, người thực hiện…" aria-label="Tìm công việc trong kế hoạch" autocomplete="off" />
+                                <div class="input-group-append"><button id="pcSearchButton" type="button" class="btn btn-light" title="Tìm kiếm" aria-label="Tìm kiếm"><i class="fas fa-search" aria-hidden="true"></i></button></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-auto d-flex flex-nowrap align-items-center">
+                            <button type="button" class="btn btn-sm btn-light mr-2 text-nowrap" onclick="TaskImport()"><i class="far fa-file-excel mr-1" aria-hidden="true"></i>Nhập Excel</button>
+                            <button type="button" class="btn btn-sm btn-primary text-nowrap" data-toggle="collapse" data-target="#dvchonkehoach" aria-controls="dvchonkehoach" aria-expanded="false"><i class="fas fa-layer-group mr-1" aria-hidden="true"></i>Kế hoạch</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <main id="ContentContainer" class="position-relative w-100" aria-busy="false" aria-label="Nội dung lập kế hoạch"></main>
+</section>
+<script>
+    var planningContentRequest = null;
+    var planningRequestVersion = 0;
+    var planningResizeTimer = null;
+    function resizePlanningGrids() {
+        $('#ContentContainer .k-grid:visible').each(function () {
+            var grid = $(this).data('kendoGrid');
+            if (grid) grid.resize(true);
+        });
+    }
+    function loadPlanningContent(url, data) {
+        var container = $('#ContentContainer');
+        if (!container.length) return null;
+        var version = ++planningRequestVersion;
+        if (planningContentRequest && planningContentRequest.readyState !== 4) planningContentRequest.abort();
+        if (window.kendo) kendo.destroy(container);
+        container.attr('aria-busy', 'true').html('<div class="card mb-0"><div class="card-body py-5 text-center" role="status"><span class="spinner-border spinner-border-sm text-primary mr-2" aria-hidden="true"></span><span class="small text-muted">Đang tải dữ liệu…</span></div></div>');
+        planningContentRequest = $.ajax({
+            url: url, type: 'GET', data: data || {},
+            success: function (html) {
+                if (version !== planningRequestVersion || !container[0] || !document.documentElement.contains(container[0])) return;
+                container.html(html);
+                requestAnimationFrame(function () {
+                    if (version !== planningRequestVersion) return;
+                    resizePlanningGrids();
+                });
+            },
+            error: function (xhr, status) {
+                if (status === 'abort' || version !== planningRequestVersion) return;
+                container.html('<div class="alert alert-danger mb-0" role="alert"><i class="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>Không thể tải dữ liệu. Vui lòng thử lại.<button type="button" class="btn btn-sm btn-outline-danger ml-2" onclick="reloadPlanningContent()">Thử lại</button></div>');
+            },
+            complete: function () { if (version === planningRequestVersion) container.attr('aria-busy', 'false'); }
+        });
+        return planningContentRequest;
+    }
+    function TaskDuAn() {
+        setActiveTab('duan');
+        return loadPlanningContent('@Url.Action("TaskDuAn", "KeHoach")', {});
+    }
+    function TaskLapKeHoach(id) {
+        if (!id) {
+            window.__LAST_DUAN_ID__ = null;
+            return TaskDuAn();
+        }
+        window.__LAST_DUAN_ID__ = id;
+        showDoingTab();
+        setActiveTab('doing');
+        return loadPlanningContent('@Url.Action("TaskLapKeHoach", "KeHoach")', { Id: id });
+    }
+    // 04/12/2026 — tab «Kịch bản test» (hình Drive: kịch bản test case, kết quả test, báo cáo tuần tester, in) — wwwroot/js/sb-baocao-mau.js
+    function TaskKichBanTest(id) {
+        setActiveTab('kbt');
+        if (planningContentRequest && planningContentRequest.readyState !== 4) planningContentRequest.abort();
+        planningRequestVersion++;
+        var container = $('#ContentContainer');
+        if (window.kendo) kendo.destroy(container);
+        container.attr('aria-busy', 'false').html('<div id="sbmKichBan"></div>');
+        if (window.SBBaoCao) SBBaoCao.kichBan(document.getElementById('sbmKichBan'), id || '', @(Model.IsCapNhat || Model.IsThem ? "true" : "false"));
+    }
+    function reloadPlanningContent() {
+        return $('#pcTabs [data-planning-tab="doing"]').hasClass('active') && window.__LAST_DUAN_ID__
+            ? TaskLapKeHoach(window.__LAST_DUAN_ID__) : TaskDuAn();
+    }
+    function setActiveTab(key) {
+        $('#pcTabs [data-planning-tab]').each(function () {
+            var active = $(this).attr('data-planning-tab') === key;
+            $(this).toggleClass('active', active).attr('aria-pressed', String(active));
+        });
+        if (key === 'duan') hideDoingTab();
+    }
+    function showDoingTab() {
+        $('#pcTabs [data-key="doing"], #planningTools').removeClass('d-none');
+    }
+    function hideDoingTab() {
+        $('#pcTabs [data-key="doing"], #planningTools').addClass('d-none');
+    }
+    function initPcTabs() {
+        $(document).off('click.planningTabs', '#pcTabs [data-planning-tab]').on('click.planningTabs', '#pcTabs [data-planning-tab]', function (e) {
+            e.preventDefault();
+            var key = $(this).attr('data-planning-tab');
+            if (key === 'duan') TaskDuAn();
+            else if (key === 'tep') moLapKeHoach(window.__LAST_DUAN_ID__);
+            else if (key === 'kbt') TaskKichBanTest(window.__LAST_DUAN_ID__);
+            else if (window.__LAST_DUAN_ID__ && !$(this).closest('.nav-item').hasClass('d-none')) TaskLapKeHoach(window.__LAST_DUAN_ID__);
+        });
+        setActiveTab('duan');
+    }
+    // ===== Trả lại thanh cuộn của trang sau khi đóng popup =====
+    // Popup (modal Bootstrap / cửa sổ Kendo) khi mở sẽ khóa cuộn trang: body.modal-open (overflow:hidden),
+    // padding-right, lớp nền .modal-backdrop / .k-overlay. Nếu popup bị đóng/xóa trước khi Bootstrap kịp dọn
+    // (hideModal, lưu xong đóng, xác nhận xóa, reload nội dung…) thì các thứ này ở lại → trang không cuộn được.
+    // Hàm này chỉ dọn khi KHÔNG còn popup nào đang mở.
+    var planningScrollTimer = null;
+    function planningRestoreScroll() {
+        clearTimeout(planningScrollTimer);
+        planningScrollTimer = setTimeout(function () {
+            var hasModal = $('.modal.show, .modal.in').filter(':visible').length > 0;
+            var hasWindow = $('.k-window').filter(':visible').length > 0;
+            if (!hasModal) {
+                $('.modal-backdrop').remove();
+                $('body').removeClass('modal-open').css('padding-right', '');
+            }
+            if (!hasWindow) $('.k-overlay').remove();
+            if (!hasModal && !hasWindow) {
+                $('html, body').css('overflow', '');
+                $('.content-wrapper, .wrapper').css('overflow', '');
+            }
+        }, 400);
+    }
+    function initPlanningScrollGuard() {
+        // Modal Bootstrap đóng xong
+        $(document).off('hidden.bs.modal.planningScroll').on('hidden.bs.modal.planningScroll', planningRestoreScroll);
+        // hideModal() dùng chung của site (đóng popup sau khi lưu / bấm Đóng)
+        if (typeof window.hideModal === 'function' && !window.hideModal.__planningScroll) {
+            var originalHideModal = window.hideModal;
+            window.hideModal = function () {
+                var result = originalHideModal.apply(this, arguments);
+                planningRestoreScroll();
+                return result;
+            };
+            window.hideModal.__planningScroll = true;
+        }
+        // Cửa sổ Kendo đóng xong (sự kiện close/deactivate của từng cửa sổ)
+        $(document).off('click.planningScroll keyup.planningScroll').on('click.planningScroll keyup.planningScroll', '.k-window, .modal, .k-overlay, .modal-backdrop', function () {
+            planningRestoreScroll();
+        });
+        // Sau mỗi lần thao tác ajax (lưu, xóa, tải lại lưới) – kiểm tra lại
+        $(document).off('ajaxStop.planningScroll').on('ajaxStop.planningScroll', planningRestoreScroll);
+    }
+    function pcApplySearch() {
+        var val = ($('#pcTextSearch').val() || '').trim();
+        var grid = $('#gridData').data('kendoGrid');
+        if (!grid) return;
+        grid.dataSource.filter(val ? {
+            logic: 'or', filters: [
+                { field: 'TenCongViec', operator: 'contains', value: val },
+                { field: 'NguoiThucHien', operator: 'contains', value: val }
+            ]
+        } : {});
+    }
+    $(function () {
+        initPcTabs();
+        initPlanningScrollGuard();
+        var sbmQ = new URLSearchParams(location.search);   // 04/12: /KeHoach?tab=kbt[&duAnId=] mở thẳng tab Kịch bản test
+        if ((sbmQ.get('tab') || '').toLowerCase() === 'kbt') { window.__LAST_DUAN_ID__ = sbmQ.get('duAnId') || window.__LAST_DUAN_ID__ || null; TaskKichBanTest(window.__LAST_DUAN_ID__); }
+        else TaskDuAn();
+        $(document).off('keydown.planningSearch', '#pcTextSearch').on('keydown.planningSearch', '#pcTextSearch', function (e) {
+            if (e.key !== 'Enter') return;
+            e.preventDefault(); e.stopPropagation(); pcApplySearch();
+        });
+        $(document).off('click.planningSearch', '#pcSearchButton').on('click.planningSearch', '#pcSearchButton', function (e) {
+            e.preventDefault(); pcApplySearch();
+        });
+        $(window).off('resize.planningGrid').on('resize.planningGrid', function () {
+            clearTimeout(planningResizeTimer); planningResizeTimer = setTimeout(resizePlanningGrids, 100);
+        });
+    });
+</script>
+<style>
+    /* 06/12: điện thoại — thanh bước #pcTabs cuộn ngang trong khung (cột cha bị giãn theo nội dung → tab cuối bị cắt) */
+    @@media (max-width:991.98px){
+        html body #idpagebodywrapper #planningPage .row > .col-12:has(> #pcTabs){min-width:0 !important;max-width:100% !important;flex:0 0 100% !important}
+        html body #idpagebodywrapper #planningPage #pcTabs{display:flex !important;max-width:100% !important;width:100%;overflow-x:auto}
+    }
+</style>

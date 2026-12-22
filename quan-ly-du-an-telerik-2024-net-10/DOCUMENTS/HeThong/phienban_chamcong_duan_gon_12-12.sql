@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: Chấm công dự án đông người — chế độ Gọn, chọn vùng điền nhanh, chip ngoại lệ, Nhập nhanh chia trang (chỉ FE, commit 091507fd2).
+-- Chủ dự án «Ghi «Có gì mới» trên DEV» 12/12 — đã chạy DEV 12/12; «Chạy PROD» → đã chạy PROD 12/12 (nháp v2026.12.12-b1 hai bên).
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b25', @Muc=N'Chấm công dự án',
+  @NoiDung=N'**Chấm công dự án đông người — Gọn & nhập nhanh hơn**: nút «Gọn» ở thanh kỳ cho dòng thấp, thấy nhiều người hơn trên một màn, dàn nút gom còn một hàng; «Thu cột dự án» thành dải hẹp. Tab «Sản lượng theo tổ» thêm cột Giờ (quá 24 giờ tô cam), dòng «Cộng trang này», chip lọc Chưa nhập / Thiếu giờ / > 24 giờ / Chưa điểm danh / Đang sửa; kéo chuột chọn vùng rồi Ctrl+Enter điền cả vùng, Ctrl+D chép xuống, Delete xoá; bấm ô là gõ thay số cũ như Excel. «Nhập nhanh» dự án nhiều người tự chia trang 50 người + ô tìm người không cần dấu — [/ChamCongNhanSuDuAn](/ChamCongNhanSuDuAn)',
+  @Nguoi='claude:chamcong-duan-gon';

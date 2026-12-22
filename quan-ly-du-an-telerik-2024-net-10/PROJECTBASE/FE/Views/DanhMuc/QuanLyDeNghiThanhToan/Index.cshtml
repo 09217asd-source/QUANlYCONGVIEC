@@ -1,0 +1,994 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+@* =====================================================================
+   ĐỀ NGHỊ THANH TOÁN
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-kpi, data-panel, data-card-icon, data-avatar, data-fixed-col, data-tree-lines, data-text).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - Tab trạng thái: ul.nav.nav-tabs.flex-nowrap (HnNavScroll tự gắn ‹ › khi tràn), mỗi tab có số đếm.
+   - Thống kê, cây, biểu đồ: đọc toàn bộ kết quả lọc (mỗi lần 200 dòng, tối đa 5.000) rồi tính tại trình duyệt.
+     Lưới: không lọc theo cây / thẻ / biểu đồ → đọc máy chủ; có lọc → dùng dữ liệu đã đọc.
+   ===================================================================== *@
+
+@if (Model.IsXem)
+{
+    <section class="content sb-tu-gon">   @* 11/12: gọn giao diện — xem sb-chuan-giao-dien.css «sb-tu-gon» *@
+        <div class="container-fluid pt-0 pb-0">
+
+            @* ===== Tiêu đề + chuyển phân hệ + công cụ ===== *@
+            @if (!ViewBag.IsPartialView)
+            {
+                <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 sb-tu-dau">
+                    <div class="d-flex align-items-center mr-3 my-1 sb-tu-an">
+                        <span class="mr-3" data-card-icon aria-hidden="true"><i class="fas fa-file-invoice-dollar"></i></span>
+                        <div class="overflow-hidden">
+                            <h1 class="h5 font-weight-bold text-primary mb-0">Đề nghị thanh toán</h1>
+                            <small class="text-muted">Theo dõi đề nghị, tiến trình duyệt và tình hình chi trả</small>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-end my-1">
+                        @* Điều hướng nhanh sang Quản lý tạm ứng / Thanh toán tạm ứng (cùng kiểu nhóm nút của Quản lý công việc) *@
+                        <div class="btn-group btn-group-sm flex-shrink-0 my-1 mr-3" role="group" aria-label="Điều hướng phân hệ tài chính" data-sb-tu-an>
+                            <a class="btn btn-outline-primary d-flex align-items-center text-left px-3" href="@Url.Action("Index", "QuanLyTamUng")" title="Quản lý tạm ứng – khoản tạm ứng đã cấp">
+                                <i class="fas fa-hand-holding-usd fa-fw mr-2" aria-hidden="true"></i>
+                                <span class="d-flex flex-column"><strong class="small font-weight-bold">Quản lý tạm ứng</strong><small class="d-none d-xl-inline">Khoản tạm ứng đã cấp</small></span>
+                            </a>
+                            <a class="btn btn-outline-primary d-flex align-items-center text-left px-3" href="@Url.Action("Index", "QuanLyThanhToanTamUng")" title="Thanh toán tạm ứng – hoàn ứng các khoản đã tạm ứng">
+                                <i class="fas fa-receipt fa-fw mr-2" aria-hidden="true"></i>
+                                <span class="d-flex flex-column"><strong class="small font-weight-bold">Thanh toán tạm ứng</strong><small class="d-none d-xl-inline">Hoàn ứng khoản đã tạm ứng</small></span>
+                            </a>
+                        </div>
+                        @if (Model.IsThem)
+                        {
+                            <button type="button" class="btn btn-sm btn-primary mr-2 my-1" onclick="themThongTin()"><i class="fas fa-plus mr-2" aria-hidden="true"></i><span class="sb-tu-chu">Thêm đề nghị</span></button>
+                        }
+                        @if (Model.IsXoa)
+                        {
+                            <button type="button" id="btnXoaThongTin" class="btn btn-sm btn-outline-danger mr-2 my-1 d-none" onclick="xoaThongTin()"><i class="fas fa-trash-alt mr-2" aria-hidden="true"></i>Xóa</button>
+                        }
+                        <button type="button" class="btn btn-sm btn-light border my-1" onclick="refreshGrid()" title="Làm mới" aria-label="Làm mới"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+            }
+            else if (Model.IsXoa)
+            {
+                <button type="button" id="btnXoaThongTin" class="btn btn-sm btn-outline-danger mb-2 d-none" onclick="xoaThongTin()"><i class="fas fa-trash-alt mr-2" aria-hidden="true"></i>Xóa</button>
+            }
+
+        @* ===== Thẻ thống kê: bấm để lọc danh sách (bấm lại để bỏ) ===== *@
+        <section class="row align-items-stretch mx-n1 sb-tu-the" aria-label="Thống kê đề nghị thanh toán" style="margin-bottom:6px !important">
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2 sb-tu-an">
+                <button type="button" class="alert alert-primary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="all" aria-pressed="false">
+                    <span class="bg-primary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-file-invoice fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-primary text-truncate" style="font-size:13px;line-height:1.3">Tổng đề nghị</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="all">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-primary flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="all">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-warning h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="approving" aria-pressed="false">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-user-check fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-warning text-truncate" style="font-size:13px;line-height:1.3">Đang chờ duyệt</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="approving">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="approving">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-info h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="waitpay" aria-pressed="false">
+                    <span class="bg-info text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-wallet fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-info text-truncate" style="font-size:13px;line-height:1.3">Chờ thanh toán</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="waitpay">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-info flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="waitpay">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-success h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="paid" aria-pressed="false">
+                    <span class="bg-success text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-check-circle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-success text-truncate" style="font-size:13px;line-height:1.3">Đã thanh toán</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="paid">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-success flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="paid">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-danger h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="unpaid" aria-pressed="false">
+                    <span class="bg-danger text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-coins fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-danger text-truncate" style="font-size:13px;line-height:1.3">Tiền chưa chi</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="unpaid">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-danger flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="unpaid">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2 sb-tu-an">
+                <button type="button" class="alert alert-secondary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-pay-kpi="people" aria-pressed="false" title="Mở xếp hạng người đề nghị">
+                    <span class="bg-secondary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-users fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-secondary text-truncate" style="font-size:13px;line-height:1.3">Người đề nghị</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-pay-note="people">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-secondary flex-shrink-0" style="font-size:18px;line-height:1" data-pay-stat="people">—</strong>
+                </button>
+            </div>
+        </section>
+        <div id="payStatsMsg" class="small text-muted mb-2 d-none" role="status"></div>
+
+        @* ===== Vùng làm việc: cây | danh sách | biểu đồ ===== *@
+        <div class="row flex-lg-nowrap mb-0" style="margin-bottom:0 !important">
+
+            @* ----- Cột trái: cây đơn vị / phòng ban → người đề nghị ----- *@
+            <aside id="payTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0" data-fixed-col="tree" aria-label="Cây thống kê theo phòng ban và người đề nghị">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="payTreeFull">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Phòng ban, người đề nghị</h2>
+                                <small class="text-muted text-truncate d-block" id="payTreeNote">Bấm một nút để lọc danh sách</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2 d-none" id="payTreeClear" onclick="selectPayTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times text-danger" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="togglePayTree()" title="Thu gọn cây" aria-label="Thu gọn cây" aria-controls="payTreeCol" aria-expanded="true"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="payTreeSearch" class="form-control border-left-0" placeholder="Tìm phòng ban, người đề nghị..." autocomplete="off" aria-label="Tìm trong cây" />
+                        </div>
+                        <small class="d-block text-muted mt-2"><span class="badge badge-pill badge-light border text-primary mr-1">n</span>số đề nghị<span class="badge badge-pill badge-warning mx-1">n</span>chưa chi</small>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2">
+                        <div id="payTreeMsg" class="small text-muted p-2" role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+                        <div id="payTreeView" data-tree-lines></div>
+                    </div>
+                </div>
+                <div class="card h-100 mb-0 d-none" data-panel id="payTreeRail">
+                    <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                        <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="togglePayTree()" title="Mở cây" aria-label="Mở cây" aria-controls="payTreeCol" aria-expanded="false"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="togglePayTree()" title="Phòng ban / người đề nghị" aria-label="Phòng ban, người đề nghị"><span data-card-icon="sm"><i class="fas fa-sitemap" aria-hidden="true"></i></span></button>
+                        <span class="badge badge-pill badge-primary d-none" id="payTreeRailBadge" title="Đang lọc theo cây"><i class="fas fa-filter" aria-hidden="true"></i></span>
+                    </div>
+                </div>
+            </aside>
+
+            @* ----- Cột giữa: danh sách ----- *@
+            <div class="col-12 col-lg overflow-hidden">
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="payListCard" style="margin-bottom:0 !important">
+                    <div class="card-header bg-transparent pt-2 pb-0">
+                        @* 03/12/2026: LỌC NHANH luôn hiện (như QuanLyTamUng): dự án · người đề nghị · thời gian 1 chạm; điều kiện khác ở «Lọc thêm» *@
+                        <div class="d-flex flex-wrap align-items-center" style="gap:8px 10px" id="payQuick" role="group" aria-label="Lọc nhanh">
+                            @* nút ẩn/hiện cột cây ở ĐẦU hàng lọc (như QuanLyTamUng) *@
+                            <button type="button" class="btn btn-sm btn-light border position-relative" id="payNutCay" onclick="togglePayTree()" aria-controls="payTreeCol" aria-pressed="false" title="Ẩn / hiện cột cây" style="white-space:nowrap"><i class="fas fa-sitemap mr-1" aria-hidden="true"></i>Cây</button>
+                            <h2 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0 mr-1" style="white-space:nowrap" title="Bấm vào dòng để cập nhật"><i class="fas fa-list-alt mr-2 sb-tu-an" aria-hidden="true"></i><span class="sb-tu-an">Đề nghị</span><i class="fas fa-circle-notch fa-spin text-primary ml-2 d-none" id="payLoading" aria-hidden="true"></i><small class="sr-only" id="payListHint">Bấm vào dòng để cập nhật</small></h2>
+                            <div style="flex:1 1 220px;max-width:300px;min-width:170px">
+                                @(Html.Kendo().DropDownList().Name("FilterDuAnId")
+                                                                        .DataTextField("Text").DataValueField("Value").OptionLabel("Tất cả dự án").Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetAllComboBox", "QuanLyDuAn"))))
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100", aria_label = "Lọc theo dự án" }))
+                            </div>
+                            <div style="flex:1 1 220px;max-width:300px;min-width:170px">
+                                @(Html.Kendo().DropDownList().Name("FilterNguoiYeuCauId")
+                                                                        .DataTextField("Text").DataValueField("Value").OptionLabel("Tất cả người đề nghị").Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetAllComBoBoxHoTen", "TaiKhoan"))))
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100", aria_label = "Lọc theo người đề nghị" }))
+                            </div>
+                            <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Thời gian" id="payKy">
+                                <button type="button" class="btn btn-light border" data-pay-ky="all" onclick="setPayPeriod('all')" aria-pressed="false">Mọi lúc</button>
+                                <button type="button" class="btn btn-light border" data-pay-ky="month" onclick="setPayPeriod('month')" aria-pressed="false">Tháng này</button>
+                                <button type="button" class="btn btn-light border" data-pay-ky="lastmonth" onclick="setPayPeriod('lastmonth')" aria-pressed="false">Tháng trước</button>
+                                <button type="button" class="btn btn-light border" data-pay-ky="quarter" onclick="setPayPeriod('quarter')" aria-pressed="false">Quý này</button>
+                                <button type="button" class="btn btn-light border" data-pay-ky="year" onclick="setPayPeriod('year')" aria-pressed="false">Năm nay</button>
+                            </div>
+                        </div>
+
+                        @* Bộ lọc nâng cao *@
+                        <div id="divFilter" class="collapse">
+                            <div class="form-row bg-light border rounded-lg px-2 pt-3 pb-1 mt-2">
+                                
+                                                                                                                           
+                                                                                                                           <div class="form-group col-12 col-md-4 col-xl-4 mb-2">
+                                                                                                                               <label class="small font-weight-bold text-muted mb-1" for="FilterTrangThaiDuyet"><i class="fas fa-user-check text-primary mr-2" aria-hidden="true"></i>Trạng thái duyệt</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterTrangThaiDuyet")
+                                                                        .OptionLabel("Tất cả").DataTextField("Text").DataValueField("Value")
+                                                                        .BindTo(new List<SelectListItem>
+                                                                        {
+                                                                        new SelectListItem { Text = "Đã duyệt", Value = "true" },
+                                                                        new SelectListItem { Text = "Chưa duyệt", Value = "false" }
+                                                                        })
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                           </div>
+                                                                                                                           <div class="form-group col-6 col-md-4 col-xl-3 mb-2">
+                                                                                                                               <label class="small font-weight-bold text-muted mb-1" for="FilterTuNgay"><i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Từ ngày</label>
+                                                                                                                               @(Html.Kendo().DatePicker().Name("FilterTuNgay").Format("dd/MM/yyyy").Events(e => e.Change("refreshGrid")).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Từ ngày" }))
+                                                                                                                           </div>
+                                                                                                                           <div class="form-group col-6 col-md-4 col-xl-3 mb-2">
+                                                                                                                               <label class="small font-weight-bold text-muted mb-1" for="FilterDenNgay"><i class="far fa-calendar-check text-primary mr-2" aria-hidden="true"></i>Đến ngày</label>
+                                                                                                                               @(Html.Kendo().DatePicker().Name("FilterDenNgay").Format("dd/MM/yyyy").Events(e => e.Change("refreshGrid")).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Đến ngày" }))
+                                                                                                                           </div>
+                                                                                                                           
+                                                                                                                           @* Trạng thái chi: điều khiển bằng tab bên dưới *@
+                                                                                                                           <div class="d-none">
+                                    @(Html.Kendo().DropDownList().Name("FilterTrangThaiChi")
+                                                                        .OptionLabel("Trạng thái chi").DataTextField("Text").DataValueField("Value")
+                                                                        .BindTo(SYS_CONFIG.TRANG_THAI_CHI).Value("0")
+                                                                        .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                           </div>
+                                                                                                                       </div>
+                                                                                                                   </div>
+
+                        @* Dòng chip: phạm vi lọc từ cây / thẻ / biểu đồ *@
+                        <div class="d-none align-items-center flex-wrap border-top pt-2 mt-2" id="payChips" aria-live="polite">
+                            <small class="text-muted mr-2 mb-1"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Đang lọc:</small>
+                            <span id="payChipList"></span>
+                            <button type="button" class="btn btn-sm btn-link text-danger px-1 mb-1" onclick="clearPayScope()"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ tất cả</button>
+                        </div>
+
+                        @* Tab trạng thái chi (có số đếm) *@
+                        @* 04/12: như QuanLyTamUng — tab + công cụ (Tìm · Lọc thêm · Đặt lại · Biểu đồ) chung 1 hàng, nhường chiều cao cho bảng *@
+                        <div class="d-flex align-items-end sb-hang-congcu" style="gap:8px">
+                        <div style="flex:1 1 auto;min-width:0">
+                        <ul class="nav nav-tabs nav-justified bg-white d-block position-relative text-nowrap border-0" id="payTabs" role="tablist" data-tab-auto data-nav-scroll-target>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-pay-tab="" role="tab" aria-selected="false"><i class="fas fa-layer-group fa-fw" aria-hidden="true"></i><span>Tất cả</span><span data-tab-number data-pay-tab-count="">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link active" href="#" data-pay-tab="0" role="tab" aria-selected="true"><i class="far fa-clock text-warning fa-fw" id="payPendingIcon" aria-hidden="true"></i><span>Chờ xử lý</span><span data-tab-number data-pay-tab-count="0">0</span></a></li>
+                            <li class="nav-item d-inline-block"><a class="nav-link" href="#" data-pay-tab="1" role="tab" aria-selected="false"><i class="fas fa-check-double text-success fa-fw" aria-hidden="true"></i><span>Đã xử lý</span><span data-tab-number data-pay-tab-count="1">0</span></a></li>
+                        </ul>
+                        </div>
+                            <div class="d-flex flex-wrap align-items-center flex-shrink-0 ml-2 pb-1" id="payCongCu">
+                                <div class="input-group input-group-sm w-auto mr-2">
+                                    <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                    <input id="TextSearch" type="search" class="form-control border-left-0" placeholder="Người đề nghị, nội dung, dự án..." autocomplete="off" aria-label="Tìm đề nghị" />
+                                    <div class="input-group-append"><button type="button" class="btn btn-primary" onclick="refreshGrid()" title="Tìm kiếm" aria-label="Tìm kiếm"><i class="fas fa-search" aria-hidden="true"></i></button></div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-light border mr-2" data-toggle="collapse" data-target="#divFilter" aria-expanded="false" aria-controls="divFilter">
+                                    <i class="fas fa-sliders-h text-primary mr-2" aria-hidden="true"></i><span class="sb-tu-chu">Lọc thêm</span><i class="fas fa-chevron-down text-muted ml-2 sb-tu-chu" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border" onclick="resetFilter()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border ml-2" id="payNutBieuDo" onclick="togglePaySide()" aria-controls="paySideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i><span class="sb-tu-chu">Biểu đồ</span></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    @(Html.Kendo().Grid<MODELS.DANHMUC.QUANLYDENGHITHANHTOAN.Dtos.MODELQuanLyDeNghiThanhToan>()
+                                        .Name("gridData")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select().Width(46)
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .ClientFooterTemplate("<div id='gridData_TongTienThanhToan'></div>");
+                                            columns.Bound("").Title("STT").Width(55).Filterable(false).Sortable(false)
+                                            .ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                                            .HtmlAttributes(new { @class = "text-center text-muted" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound(c => c.NgayTao).Title("Ngày").Width(105)
+                                            .ClientTemplate("#= renderPayNgay(data) #")
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound(c => c.NguoiYeuCau).Title("Người đề nghị").Width(210)
+                                            .ClientTemplate("#= renderPayNguoi(data) #");
+                                            columns.Bound(c => c.LyDo).Title("Nội dung").Width(240)
+                                            .ClientTemplate("#= renderPayNoiDung(data) #");
+                                            columns.Bound(c => c.DuAn).Title("Dự án / Hợp đồng").Width(230).MinResizableWidth(180)
+                                            .ClientTemplate("#= renderPayDuAn(data) #");
+                                            columns.Bound(c => c.SoTienThanhToan).Title("Số tiền").Width(140)
+                                            .ClientTemplate("#= renderPayTien(data) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.IsDuyet).Title("Tiến trình").Width(270)
+                                            .ClientTemplate("#= renderPayTienTrinh(data) #")
+                                            .HtmlAttributes(new Dictionary<string, object> { ["data-pay-approval"] = "" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .EnableCustomBinding(true)
+                                        .PersistSelection()
+                                        .Scrollable()
+                                        .DataSource(dataSource => dataSource.Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "QuanLyDeNghiThanhToan").Data("gridDataFilter"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e.Error("gridData_Error").RequestStart("gridData_RequestStart").RequestEnd("gridData_RequestEnd")))
+                                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange").DataBound("gridData_DataBound"))
+                                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .NoRecords(n => n.Template("<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có đề nghị phù hợp</div>")))
+                </div>
+            </div>
+
+                @* ----- Cột phải: biểu đồ ----- *@
+                <aside id="paySideCol" class="col-12 col-lg-auto mt-3 mt-lg-0" data-fixed-col="side" aria-label="Biểu đồ đề nghị thanh toán">
+                    <div class="card h-100 mb-0 d-flex flex-column" data-panel id="paySideCard">
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ</h2>
+                                <small class="text-muted text-truncate d-block" id="paySideScope">Theo dữ liệu đang hiển thị</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="togglePaySide()" title="Thu gọn thành cột icon" aria-label="Thu gọn biểu đồ" aria-controls="paySideCol" aria-expanded="true"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-3 py-3" data-text="sm">
+                            @* 03/12/2026: biểu đồ CHIA TAB (như QuanLyTamUng) — nhớ tab đã chọn *@
+                            <div class="btn-group btn-group-sm d-flex mb-3" role="tablist" aria-label="Chọn biểu đồ" id="payCTabs">
+                                <button type="button" class="btn btn-light border active flex-fill" role="tab" aria-selected="true" data-pay-ctab-nut="1" title="Số tiền theo bước duyệt / tình trạng" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i>Duyệt</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-pay-ctab-nut="2" title="Theo tháng" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-chart-bar mr-1" aria-hidden="true"></i>Tháng</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-pay-ctab-nut="3" title="Số tiền lớn nhất theo người / phòng / dự án" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-sort-amount-down mr-1" aria-hidden="true"></i>Xếp hạng</button>
+                            </div>
+                            <div data-pay-ctab="1" role="tabpanel">
+                            @* 1. Vòng: số tiền theo tình trạng *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-chart-pie text-primary mr-2" aria-hidden="true"></i>Số tiền theo tình trạng</h3>
+                            <div class="d-flex align-items-center mb-3">
+                                <div class="flex-shrink-0 mr-3" id="payDonut" role="img" aria-label="Biểu đồ số tiền theo tình trạng"></div>
+                                <ul class="list-unstyled small mb-0 flex-grow-1 overflow-hidden" id="payDonutLegend"></ul>
+                            </div>
+                            </div>
+                            <div data-pay-ctab="2" role="tabpanel" class="d-none">
+                            @* 2. Theo tháng *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Theo tháng <small class="text-muted font-weight-normal">(số tiền)</small></h3>
+                            <div class="mb-3" id="payMonths"></div>
+                            </div>
+                            <div data-pay-ctab="3" role="tabpanel" class="d-none">
+                            @* 3. Xếp hạng *@
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <h3 class="h6 font-weight-bold text-body mb-0"><i class="fas fa-sort-amount-down text-primary mr-2" aria-hidden="true"></i>Số tiền lớn nhất</h3>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Xếp hạng theo">
+                                    <button type="button" class="btn btn-light border active" data-pay-rank="project" aria-pressed="true">Dự án</button>
+                                    <button type="button" class="btn btn-light border" data-pay-rank="person" aria-pressed="false">Người</button>
+                                    <button type="button" class="btn btn-light border" data-pay-rank="dept" aria-pressed="false">Phòng</button>
+                                </div>
+                            </div>
+                            <ol class="list-unstyled mb-0" id="payRank"></ol>
+                            <small class="d-block text-muted mt-2"><i class="fas fa-mouse-pointer mr-1" aria-hidden="true"></i>Bấm một dòng để lọc danh sách.</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card h-100 mb-0 d-none" data-panel id="paySideRail">
+                        <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="togglePaySide()" title="Mở biểu đồ" aria-label="Mở biểu đồ" aria-controls="paySideCol" aria-expanded="false"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="togglePaySide()" title="Biểu đồ" aria-label="Biểu đồ"><span data-card-icon="sm"><i class="fas fa-chart-pie" aria-hidden="true"></i></span></button>
+                            <span class="badge badge-pill badge-warning" id="paySideRailBadge" title="Đề nghị chưa chi">0</span>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </section>
+}
+
+<script src="~/js/sb-mau-thanhtoan.js" asp-append-version="true"></script>
+<script src="~/js/sb-tc-duyet.js" asp-append-version="true"></script>
+<script>
+    // 04/12/2026: 39 hàm giống hệt nhau ở 3 màn thanh toán đã chuyển sang ~/js/sb-mau-thanhtoan.js (payNorm, payKyRange, togglePayTree, xemThongTin, ...)
+    /* =========================================================
+       DỮ LIỆU + TRẠNG THÁI
+       ========================================================= */
+    var gridData_TongTienThanhToan = null;   // tổng tiền máy chủ trả về (nếu có)
+    var PAY_EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+    var PAY_LIMIT = 5000;
+
+    // Tên trường (thử lần lượt; sửa tại đây nếu DTO dùng tên khác)
+    var payFields = {
+        donVi: ["DonVi", "TenDonVi", "DonViYeuCau"],
+        phongBan: ["PhongBan", "TenPhongBan"],
+        person: ["NguoiYeuCau", "HoTenNguoiYeuCau"],
+        project: ["DuAn", "TenDuAn"]
+    };
+    var PAY_NONE = { unit: "Chưa có đơn vị", dept: "Chưa có phòng ban", person: "Chưa có người đề nghị", project: "Chưa gắn dự án" };
+
+    var payRows = [];             // toàn bộ đề nghị theo bộ lọc (mọi trạng thái chi)
+    var payRowsKey = "";
+    var payLoadToken = 0;
+    var payServerDs = null;
+    var payTab = "0";             // "" | "0" | "1"  (trạng thái chi)
+    var payTreeFilter = null;     // { path: [..], label }
+    var payProjectFilter = null;  // { name, label }
+    var payKpiFilter = null;      // approving | waitpay | paid | unpaid
+    var payTreeOpen = {};
+    var payTreeCollapsed = true;
+    // nút đang bật nổi theo màu theme (inline — view không dùng lớp riêng); đổi cột → layout-2.js fit tính lại
+    function payNutBat(el, bat) {
+        if (!el) return; var st = el.style; el.setAttribute("aria-pressed", bat ? "true" : "false");
+        if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); st.setProperty("z-index", "2"); }
+        else ["background", "color", "border-color", "font-weight", "z-index"].forEach(function (k) { st.removeProperty(k); });
+        if (el.id && /Nut(Cay|BieuDo)$/.test(el.id)) setTimeout(function () { $(window).trigger("resize"); }, 80);
+    }
+    // tab biểu đồ
+    function paySetCTab(k) {
+        if (!$('[data-pay-ctab="' + k + '"]').length) k = "1";
+        $("[data-pay-ctab]").each(function () { $(this).toggleClass("d-none", this.getAttribute("data-pay-ctab") !== k); });
+        $("[data-pay-ctab-nut]").each(function () { var on = this.getAttribute("data-pay-ctab-nut") === k; $(this).toggleClass("active", on).attr("aria-selected", on ? "true" : "false"); payNutBat(this, on); });
+        try { localStorage.setItem("smartbee.pay.ctab", k); } catch (e) { }
+    }
+    $(function () {
+        $("#payCTabs").on("click", "[data-pay-ctab-nut]", function () { paySetCTab(this.getAttribute("data-pay-ctab-nut")); });
+        try { paySetCTab(localStorage.getItem("smartbee.pay.ctab") || "1"); } catch (e) { }
+        [700, 1600].forEach(function (t) { setTimeout(function () { $(window).trigger("resize"); }, t); });
+        setTimeout(paySyncKy, 300);
+    });
+    var paySideHidden = true;
+    var payRankBy = "project";
+
+    // Tiền tệ gọn: 1,25 tỷ · 350 tr · 12.000 đ
+    // Khóa + cờ của 1 đề nghị
+    function payInfo(row) {
+        if (row.__p) return row.__p;
+        var progress = Number(row.ProgressStatus) || 0;
+        var chi = Number(row.TrangThaiChiId) || 0;
+        var amount = parsePaymentAmount(row.SoTienThanhToan);
+        var paid = chi === 1;
+        row.__p = {
+            amount: amount,
+            progress: progress,
+            chi: chi,
+            approving: !paid && progress < 3,
+            waitpay: !paid && progress >= 3,
+            paid: paid,
+            unpaid: !paid,
+            unit: payPick(row, payFields.donVi),
+            dept: payPick(row, payFields.phongBan) || PAY_NONE.dept,
+            person: payPick(row, payFields.person) || PAY_NONE.person,
+            project: payPick(row, payFields.project) || PAY_NONE.project,
+            date: row.NgayTao instanceof Date ? row.NgayTao : kendo.parseDate(row.NgayTao)
+        };
+        return row.__p;
+    }
+
+    var payHasUnit = false;
+    function payMatchTab(row) { return payTab === "" || String(payInfo(row).chi) === payTab; }
+    // Phạm vi cho thẻ thống kê: cây + dự án (không theo tab, không theo thẻ)
+    // Đang hiển thị (lưới + biểu đồ): tất cả điều kiện
+    /* =========================================================
+       BỘ LỌC MÁY CHỦ
+       ========================================================= */
+    function gridDataFilter() {
+        var ddlTrangThaiChi = $("#FilterTrangThaiChi").data("kendoDropDownList");
+        var ddlNguoiYeuCau = $("#FilterNguoiYeuCauId").data("kendoDropDownList");
+        var ddlDuAn = $("#FilterDuAnId").data("kendoDropDownList");
+        var ddlDuyet = $("#FilterTrangThaiDuyet").data("kendoDropDownList");
+        var dpTuNgay = $("#FilterTuNgay").data("kendoDatePicker");
+        var dpDenNgay = $("#FilterDenNgay").data("kendoDatePicker");
+        return {
+            NguoiYeuCauId: (ddlNguoiYeuCau && ddlNguoiYeuCau.value()) || PAY_EMPTY_GUID,
+            TextSearch: ($("#TextSearch").val() || "").trim(),
+            TrangThaiDuyet: ddlDuyet ? ddlDuyet.value() : "",
+            TuNgay: dpTuNgay ? dpTuNgay.value() : null,
+            DenNgay: dpDenNgay ? dpDenNgay.value() : null,
+            DuAnId: ddlDuAn ? ddlDuAn.value() : "",
+            TrangThaiChi: ddlTrangThaiChi ? ddlTrangThaiChi.value() : ""
+        };
+    }
+
+    // Tham số gửi khi đọc toàn bộ: mọi trạng thái chi; Date → chuỗi
+    function payStatsFilter() {
+        var f = gridDataFilter(), out = {};
+        f.TrangThaiChi = "";
+        Object.keys(f).forEach(function (k) {
+            var v = f[k];
+            out[k] = v instanceof Date ? kendo.toString(v, "yyyy-MM-ddTHH:mm:ss") : (v == null ? "" : v);
+        });
+        return out;
+    }
+
+    function resetFilter() {
+        ["#FilterDuAnId", "#FilterNguoiYeuCauId", "#FilterTrangThaiDuyet"].forEach(function (id) { var w = $(id).data("kendoDropDownList"); if (w) w.value(""); });
+        ["#FilterTuNgay", "#FilterDenNgay"].forEach(function (id) { var w = $(id).data("kendoDatePicker"); if (w) w.value(null); });
+        $("#TextSearch").val("");
+        payTreeFilter = null; payProjectFilter = null; payKpiFilter = null;
+        setPayTab("0", true);
+        refreshGrid();
+    }
+
+    // nút thời gian đang chọn theo từ/đến ngày hiện có
+    function paySyncKy() {
+        var a = $("#FilterTuNgay").data("kendoDatePicker"), b = $("#FilterDenNgay").data("kendoDatePicker"); if (!a || !b) return;
+        var tu = a.value(), den = b.value(), d0 = function (x) { return x ? kendo.toString(x, "yyyyMMdd") : ""; }, on = "";
+        if (!tu && !den) on = "all";
+        else ["month", "lastmonth", "quarter", "year"].forEach(function (k) { var r = payKyRange(k); if (d0(r[0]) === d0(tu) && d0(r[1]) === d0(den)) on = k; });
+        $("#payKy [data-pay-ky]").each(function () { var x = this.getAttribute("data-pay-ky") === on; $(this).toggleClass("active", x); payNutBat(this, x); });
+    }
+    /* =========================================================
+       ĐỌC TOÀN BỘ KẾT QUẢ LỌC (200 dòng / lần, tối đa 5.000)
+       ========================================================= */
+    function loadPayRows(force) {
+        var filter = payStatsFilter();
+        var key = JSON.stringify(filter);
+        if (!force && key === payRowsKey) return;
+        payRowsKey = key;
+        var token = ++payLoadToken, pageSize = 200, rows = [], expected = null;
+        $("#payTreeMsg").removeClass("d-none text-danger").addClass("text-muted").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...');
+
+        function fail() {
+            if (token !== payLoadToken) return;
+            payRowsKey = "";
+            $("#payTreeMsg").removeClass("d-none text-muted").addClass("text-danger").html('<i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Không thống kê được dữ liệu.');
+            $("#payStatsMsg").removeClass("d-none").text("Không đọc được toàn bộ kết quả lọc – thẻ, cây và biểu đồ chưa cập nhật.");
+        }
+        function read(page) {
+            $.ajax({
+                url: '@Url.Action("GetList", "QuanLyDeNghiThanhToan")', type: "POST", dataType: "json",
+                data: $.extend({}, filter, { page: page, pageSize: pageSize, skip: (page - 1) * pageSize, take: pageSize })
+            }).done(function (res) {
+                if (token !== payLoadToken) return;
+                var batch = getPaymentRows(res), total = getPaymentTotal(res);
+                if (!Array.isArray(batch) || (res && (res.Errors || res.errors))) { fail(); return; }
+                if (total == null) total = batch.length < pageSize ? rows.length + batch.length : Infinity;
+                if (expected !== null && isFinite(expected) && expected !== total) { fail(); return; }
+                expected = total;
+                rows = rows.concat(batch);
+                if (rows.length >= Math.min(total, PAY_LIMIT) || batch.length < pageSize) done(rows.slice(0, PAY_LIMIT), isFinite(total) ? total : rows.length);
+                else read(page + 1);
+            }).fail(fail);
+        }
+        function done(list, total) {
+            payRows = list;
+            payHasUnit = payRows.some(function (r) { return !!payPick(r, payFields.donVi); });
+            $("#payStatsMsg").toggleClass("d-none", list.length >= total)
+                .text("Thống kê theo " + kendo.toString(list.length, "n0") + " / " + kendo.toString(total, "n0") + " đề nghị (giới hạn 5.000). Thu hẹp bộ lọc để đủ.");
+            payRenderAll(payHasLocalFilter());
+        }
+        read(1);
+    }
+
+    function payRenderAll(withGrid) {
+        renderPayStats();
+        renderPayTabs();
+        renderPayTree();
+        renderPayChips();
+        renderPayCharts();
+        if (withGrid) applyPayGrid();
+    }
+
+    /* =========================================================
+       LƯỚI
+       ========================================================= */
+    function applyPayGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if (!payServerDs) payServerDs = grid.dataSource;
+        var pageSize = grid.dataSource.pageSize() || payServerDs.pageSize();
+        grid.clearSelection();
+        if (!payHasLocalFilter()) {
+            if (grid.dataSource !== payServerDs) grid.setDataSource(payServerDs);
+            payServerDs.page(1);
+            $("#payListHint").text("Bấm vào dòng để cập nhật");
+            return;
+        }
+        gridData_TongTienThanhToan = null;
+        grid.setDataSource(new kendo.data.DataSource({ data: payVisibleRows(), pageSize: pageSize, schema: { model: { id: "Id" } } }));
+        $("#payListHint").text("Đang lọc theo cây / thẻ / biểu đồ");
+    }
+
+    function gridData_RequestEnd(e) {
+        $("#payLoading").addClass("d-none");
+        if (!e || e.type !== "read") return;
+        var r = e.response || {};
+        var t = r.TongTienThanhToan;
+        if (t == null && r.Data) t = r.Data.TongTienThanhToan;
+        if (t == null && r.Result) t = r.Result.TongTienThanhToan;
+        gridData_TongTienThanhToan = t != null ? parsePaymentAmount(t) : null;
+    }
+
+    function gridData_DataBound() {
+        var grid = $("#gridData").data("kendoGrid");
+        var total = gridData_TongTienThanhToan;
+        if (total == null || payHasLocalFilter()) {
+            // Không có tổng từ máy chủ / đang lọc tại trình duyệt: cộng toàn bộ dữ liệu của nguồn hiện tại
+            var src = payHasLocalFilter() ? payVisibleRows() : (grid ? grid.dataSource.data() : []);
+            total = 0;
+            for (var i = 0; i < src.length; i++) total += parsePaymentAmount(src[i].SoTienThanhToan);
+        }
+        $("#gridData_TongTienThanhToan").html("<span class='text-muted font-weight-bold text-nowrap'>Tổng <strong class='text-success ml-1'>" + kendo.toString(total, "n0") + " đ</strong></span>");
+        onGridChange();
+        resizePayGrid();
+    }
+
+    function refreshGrid() {
+        paySyncKy();
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        gridData_TongTienThanhToan = null;
+        $("#btnXoaThongTin").addClass("d-none");
+        if (!payHasLocalFilter()) {
+            if (payServerDs && grid.dataSource !== payServerDs) grid.setDataSource(payServerDs);
+            if (grid.dataSource.page() === 1) grid.dataSource.read(); else grid.dataSource.page(1);
+        }
+        loadPayRows(true);
+    }
+
+    function resizePayGrid() {
+        var $grid = $("#gridData"), grid = $grid.data("kendoGrid");
+        if (!grid || !$grid.is(":visible")) return;
+        var $card = $("#payListCard");
+        var chrome = Math.max(0, $grid.offset().top - $card.offset().top);
+        // 03/12/2026: layout-2.js (fit) là nơi DUY NHẤT đặt chiều cao lưới khi đang bật — trước đây ép tối thiểu 420px, giành nhau với fit → trang tràn
+        if (!document.documentElement.hasAttribute("data-fit-content")) {
+            var height = Math.max(420, Math.round(window.innerHeight - $card.offset().top - chrome - 31));
+            if (Math.abs($grid.height() - height) > 1) $grid.height(height);
+        }
+        grid.resize(true);
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#payTreeFull, #payTreeRail, #paySideCard, #paySideRail").css("max-height", lg ? $card.outerHeight() + "px" : "");
+    }
+
+    /* ---------- Ô lưới ---------- */
+    var PAY_AVATAR_TONES = ["bg-primary", "bg-purple", "bg-success", "bg-warning", "bg-danger", "bg-info"];
+    function renderPayDuAn(d) {
+        var name = payPick(d, payFields.project);
+        if (!name) return "<span class='small text-muted font-italic'>Chưa gắn dự án</span>";
+        return "<span class='d-flex align-items-center'>" +
+            "<span class='badge badge-light border text-primary font-weight-normal text-truncate text-left px-2 py-1 mw-100' title='" + payEnc(name) + "'><i class='fas fa-project-diagram text-muted mr-1' aria-hidden='true'></i>" + payEnc(name) + "</span>" +
+            (name.length > 40 ? "<button type='button' class='btn btn-link btn-sm text-muted p-0 ml-2 flex-shrink-0' onclick='event.stopPropagation(); showGridFullText(\"Dự án / Hợp đồng\", " + payEnc(JSON.stringify(name)) + ")' title='Xem đầy đủ' aria-label='Xem đầy đủ tên dự án'><i class='fas fa-expand-alt' aria-hidden='true'></i></button>" : "") +
+            "</span>";
+    }
+
+    // Tiến trình: 3 bước duyệt (Trưởng phòng → Tổng giám đốc → Kế toán) + kết quả chi
+    var PAY_STEPS = ["Trưởng phòng", "Tổng giám đốc", "Kế toán"];
+    // 14/12/2026 (Đ2 luồng duyệt 4 bước): thanh bước CÓ CHỮ Lập · Trưởng phòng · Kế toán · CEO + «Chờ <tên> … · n ngày» — ~/js/sb-tc-duyet.js
+    // (thay chip 1/2/3 + «Chờ Tổng giám đốc duyệt» theo thứ tự cũ, chủ dự án chê khó hiểu)
+    function renderPayTienTrinh(d) {
+        return window.SBTcDuyet ? SBTcDuyet.oTienTrinh(d, "DN") : "";
+    }
+
+    /* =========================================================
+       THẺ THỐNG KÊ + TAB
+       ========================================================= */
+    function renderPayStats() {
+        var rows = payScopeRows();
+        var s = { all: [0, 0], approving: [0, 0], waitpay: [0, 0], paid: [0, 0], unpaid: [0, 0] };
+        var people = Object.create(null);
+        rows.forEach(function (r) {
+            var p = payInfo(r);
+            s.all[0]++; s.all[1] += p.amount;
+            ["approving", "waitpay", "paid", "unpaid"].forEach(function (k) { if (p[k]) { s[k][0]++; s[k][1] += p.amount; } });
+            if (p.person !== PAY_NONE.person) people[payNorm(p.person)] = true;
+        });
+        var n = function (v) { return kendo.toString(v, "n0"); };
+        var set = function (k, value, note) { $('[data-pay-stat="' + k + '"]').text(value); $('[data-pay-note="' + k + '"]').text(note); };
+        set("all", n(s.all[0]), "Tổng " + payMoneyShort(s.all[1]));
+        set("approving", n(s.approving[0]), payMoneyShort(s.approving[1]) + " đang duyệt");
+        set("waitpay", n(s.waitpay[0]), payMoneyShort(s.waitpay[1]) + " đã duyệt, chờ chi");
+        set("paid", n(s.paid[0]), payMoneyShort(s.paid[1]) + " đã chi");
+        set("unpaid", payMoneyShort(s.unpaid[1]), n(s.unpaid[0]) + " đề nghị chưa chi");
+        var pc = Object.keys(people).length;
+        set("people", n(pc), pc ? "TB " + payMoneyShort(s.all[1] / Math.max(1, s.all[0])) + " / đề nghị" : "—");
+        $("[data-pay-kpi]").each(function () { $(this).attr("aria-pressed", $(this).attr("data-pay-kpi") === payKpiFilter); });
+        $("#paySideRailBadge").text(n(s.unpaid[0]));
+    }
+
+    function renderPayTabs() {
+        var rows = payRows.filter(function (r) { return payMatchTree(r) && payMatchProject(r) && payMatchKpi(r); });
+        var c = { "": rows.length, "0": 0, "1": 0 };
+        rows.forEach(function (r) { var k = String(payInfo(r).chi); if (c[k] != null) c[k]++; });
+        Object.keys(c).forEach(function (k) { $('[data-pay-tab-count="' + k + '"]').text(kendo.toString(c[k], "n0")); });
+        $('[data-pay-tab-count="0"]').attr("data-tone", c["0"] > 0 ? "warning" : null)
+            .attr("data-attention", c["0"] > 0 ? "" : null)
+            .attr("title", c["0"] > 0 ? c["0"] + " đề nghị chờ xử lý" : "Không có đề nghị chờ xử lý");
+        // Còn đề nghị chờ xử lý: icon đồng hồ nhấp nháy phát sáng (hn-shared.css – [data-attention])
+        $("#payPendingIcon").attr("data-attention", c["0"] > 0 ? "" : null)
+            .toggleClass("text-warning", c["0"] > 0).toggleClass("text-muted", c["0"] === 0);
+        if (window.HnNavScroll) HnNavScroll.refresh();
+    }
+
+    function setPayTab(value, silent) {
+        payTab = value;
+        var ddl = $("#FilterTrangThaiChi").data("kendoDropDownList");
+        if (ddl) ddl.value(value);
+        $("#payTabs .nav-link").each(function () {
+            var on = $(this).attr("data-pay-tab") === value;
+            $(this).toggleClass("active", on).attr("aria-selected", on);
+        });
+        if (silent) return;
+        var grid = $("#gridData").data("kendoGrid");
+        if (payHasLocalFilter()) { applyPayGrid(); renderPayTree(); renderPayCharts(); }
+        else if (grid) { grid.clearSelection(); grid.dataSource.page(1); renderPayTree(); renderPayCharts(); }
+    }
+
+    function selectPayKpi(key) {
+        if (key === "people") {
+            paySetCTab("3");
+            payRankBy = "person";
+            syncPayRankButtons();
+            if (paySideHidden) togglePaySide(); else renderPayCharts();
+            return;
+        }
+        payKpiFilter = key === "all" || key === payKpiFilter ? null : key;
+        payRenderAll(true);
+    }
+
+    /* =========================================================
+       DÒNG CHIP
+       ========================================================= */
+    var PAY_KPI_LABEL = { approving: "Đang chờ duyệt", waitpay: "Chờ thanh toán", paid: "Đã thanh toán", unpaid: "Chưa chi" };
+    /* =========================================================
+       CÂY: (Đơn vị →) Phòng ban → Người đề nghị
+       Số: đề nghị theo tab đang chọn · badge vàng: chưa chi · dòng phụ: tổng tiền
+       ========================================================= */
+    function payTreeItems() {
+        var q = payNorm($("#payTreeSearch").val());
+        var rows = payRows.filter(function (r) { return payMatchTab(r) && payMatchProject(r); });
+        var kinds = payHasUnit ? ["unit", "dept", "person"] : ["dept", "person"];
+        var root = { children: {}, count: 0, amount: 0, unpaid: 0 };
+        rows.forEach(function (r) {
+            var p = payInfo(r), node = root;
+            root.count++; root.amount += p.amount; if (p.unpaid) root.unpaid++;
+            payPath(r).forEach(function (name, i) {
+                if (!node.children[name]) node.children[name] = { name: name, kind: kinds[i], children: {}, count: 0, amount: 0, unpaid: 0 };
+                node = node.children[name];
+                node.count++; node.amount += p.amount; if (p.unpaid) node.unpaid++;
+            });
+        });
+        var none = {}; Object.keys(PAY_NONE).forEach(function (k) { none[PAY_NONE[k]] = true; });
+        function toItems(children, path) {
+            return Object.keys(children).map(function (k) { return children[k]; })
+                .sort(function (a, b) { return (none[a.name] ? 0 : 1) - (none[b.name] ? 0 : 1) || b.amount - a.amount || a.name.localeCompare(b.name, "vi"); })
+                .map(function (n) {
+                    var pth = path.concat([n.name]), kids = toItems(n.children, pth);
+                    if (q && payNorm(n.name).indexOf(q) < 0 && !kids.length) return null;
+                    var id = pth.join("|");
+                    return { id: id, text: n.name, kind: none[n.name] ? "none" : n.kind, count: n.count, amount: n.amount, unpaid: n.unpaid, path: pth, expanded: !!q || !!payTreeOpen[id], items: kids };
+                }).filter(Boolean);
+        }
+        return [{ id: "all", text: "Tất cả", kind: "all", count: root.count, amount: root.amount, unpaid: root.unpaid, path: [], expanded: true, items: toItems(root.children, []) }];
+    }
+
+    var PAY_KIND = {
+        all: { icon: "fas fa-layer-group", tone: "text-primary", name: "font-weight-bold", attr: "all" },
+        none: { icon: "fas fa-exclamation-circle", tone: "text-danger", name: "font-italic text-danger", attr: "none" },
+        unit: { icon: "far fa-building", tone: "text-warning", name: "font-weight-bold", attr: "donvi" },
+        dept: { icon: "fas fa-users", tone: "text-info", name: "font-weight-bold", attr: "donvi" },
+        person: { icon: "fas fa-user", tone: "text-success", name: "", attr: "phongban" }
+    };
+
+    function renderPayTree() {
+        var $tv = $("#payTreeView"), tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({ data: payTreeItems(), schema: { model: { id: "id", children: "items" } } });
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                template: function (e) {
+                    var it = e.item, k = PAY_KIND[it.kind] || PAY_KIND.all;
+                    return '<span class="d-flex flex-wrap align-items-start w-100" data-tree-node="' + k.attr + '" title="' + payEnc(it.text) + ' – ' + it.count + ' đề nghị, ' + kendo.toString(it.amount, "n0") + ' đ">' +
+                        '<i class="' + k.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + k.tone + '" aria-hidden="true"></i>' +
+                        '<span class="mr-2" data-tree-name><span class="text-body ' + k.name + '">' + payEnc(it.text) + '</span>' +
+                        '<small class="d-block text-muted">' + payMoneyShort(it.amount) + '</small></span>' +
+                        '<span class="d-inline-flex align-items-center" data-tree-count>' +
+                        (it.unpaid ? '<span class="badge badge-pill badge-warning mr-1" title="' + it.unpaid + ' đề nghị chưa chi">' + it.unpaid + '</span>' : '') +
+                        '<span class="badge badge-pill badge-light border text-primary">' + kendo.toString(it.count, "n0") + '</span></span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var node = it.kind === "all" ? null : { path: it.path.slice(), label: it.path.join(" › ") };
+                    setTimeout(function () { selectPayTreeNode(node); }, 0);
+                },
+                expand: function (e) { var it = this.dataItem(e.node); if (it) payTreeOpen[it.id] = true; },
+                collapse: function (e) { var it = this.dataItem(e.node); if (it) payTreeOpen[it.id] = false; }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+        var node = ds.get(payTreeFilter ? payTreeFilter.path.join("|") : "all");
+        if (node) tv.select(tv.findByUid(node.uid)); else tv.select($());
+        var first = ds.data()[0], empty = !first || !first.items.length;
+        $("#payTreeMsg").toggleClass("d-none", !empty).removeClass("text-danger").addClass("text-muted").text(empty ? "Không có dữ liệu phù hợp" : "");
+        $("#payTreeNote").text(payTreeFilter ? "Lọc: " + payTreeFilter.label : "Bấm một nút để lọc danh sách");
+        $("#payTreeClear, #payTreeRailBadge").toggleClass("d-none", !payTreeFilter);
+    }
+
+    function applyPayTreeState() {
+        $("#payTreeFull").toggleClass("d-none", payTreeCollapsed);
+        $("#payTreeRail").toggleClass("d-none", !payTreeCollapsed);
+        $("#payTreeCol").attr("data-fixed-col", payTreeCollapsed ? "rail" : "tree");
+        $("#payTreeCol").toggleClass("d-none", payTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» đầu trái)
+        payNutBat(document.getElementById("payNutCay"), !payTreeCollapsed);
+        setTimeout(resizePayGrid, 60);
+    }
+    /* =========================================================
+       BIỂU ĐỒ (cột phải) – màu theo :root (đọc màu của lớp text-*)
+       ========================================================= */
+    function renderPayCharts() {
+        if (paySideHidden) return;
+        var rows = payVisibleRows();
+        var scope = [payTreeFilter && payTreeFilter.label, payProjectFilter && payProjectFilter.label, payKpiFilter && PAY_KPI_LABEL[payKpiFilter]].filter(Boolean).join(" · ");
+        $("#paySideScope").text((scope ? scope + " · " : "") + kendo.toString(rows.length, "n0") + " đề nghị · " + $("#payTabs .nav-link.active > span:not([data-tab-number])").first().text().trim());
+
+        // 1. Vòng số tiền theo tình trạng
+        var parts = [
+            { label: "Đang chờ duyệt", tone: "warning", v: 0, n: 0, key: "approving" },
+            { label: "Chờ thanh toán", tone: "info", v: 0, n: 0, key: "waitpay" },
+            { label: "Đã thanh toán", tone: "success", v: 0, n: 0, key: "paid" }
+        ];
+        rows.forEach(function (r) {
+            var p = payInfo(r);
+            parts.forEach(function (x) { if (p[x.key]) { x.v += Math.max(0, p.amount); x.n++; } });
+        });
+        var sum = parts.reduce(function (t, x) { return t + x.v; }, 0);
+        var r0 = 44, c = 2 * Math.PI * r0, off = 0;
+        var svg = '<svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + payColor("text-light") + '" stroke-width="16"></circle>';
+        parts.forEach(function (x) {
+            if (!x.v) return;
+            var len = c * x.v / sum;
+            svg += '<circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + payColor("text-" + x.tone) + '" stroke-width="16" stroke-dasharray="' + len + ' ' + (c - len) + '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 56 56)"><title>' + x.label + ': ' + kendo.toString(x.v, "n0") + ' đ</title></circle>';
+            off += len;
+        });
+        svg += '<text x="56" y="54" text-anchor="middle" font-weight="700" font-size="13" fill="' + payColor("text-primary") + '">' + payMoneyShort(sum).replace(" đ", "") + '</text>' +
+            '<text x="56" y="70" text-anchor="middle" font-size="10" fill="' + payColor("text-muted") + '">tổng tiền</text></svg>';
+        $("#payDonut").html(svg);
+        $("#payDonutLegend").html(parts.map(function (x) {
+            var pct = sum ? Math.round(x.v * 100 / sum) : 0;
+            // 1 dòng/mục, căn cột: chấm · tên · (đề nghị · tiền) · % — gọn, cân đối (inline theo quy ước view)
+            return '<li style="margin:0"><a href="#" data-pay-kpi-link="' + x.key + '" title="Lọc: ' + x.label + '" class="text-decoration-none" ' +
+                'style="display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;column-gap:12px;padding:8px 10px;border-radius:9px">' +
+                '<i class="fas fa-circle text-' + x.tone + '" style="font-size:9px" aria-hidden="true"></i>' +
+                '<span class="text-truncate" style="font-weight:600;color:var(--text-title-color)">' + x.label + '</span>' +
+                '<span class="text-muted" style="font-size:12px;white-space:nowrap">' + x.n + ' đề nghị · ' + payMoneyShort(x.v) + '</span>' +
+                '<strong style="font-size:14px;color:var(--text-title-color);font-variant-numeric:tabular-nums;min-width:40px;text-align:right">' + pct + '%</strong></a></li>';
+        }).join(""));
+
+        // 2. Theo tháng (12 tháng gần nhất có dữ liệu): cột = tổng tiền, phần xanh = đã chi
+        var months = new Map();
+        rows.forEach(function (r) {
+            var p = payInfo(r);
+            if (!p.date) return;
+            var k = kendo.toString(p.date, "yyyy-MM");
+            if (!months.has(k)) months.set(k, { key: k, date: new Date(p.date.getFullYear(), p.date.getMonth(), 1), total: 0, paid: 0, n: 0 });
+            var m = months.get(k);
+            m.total += Math.max(0, p.amount); m.n++;
+            if (p.paid) m.paid += Math.max(0, p.amount);
+        });
+        var list = Array.from(months.values()).sort(function (a, b) { return a.date - b.date; }).slice(-12);
+        if (!list.length) {
+            $("#payMonths").html('<div class="small text-muted font-italic">Chưa có dữ liệu</div>');
+        } else {
+            var max = Math.max.apply(null, list.map(function (m) { return m.total; })) || 1;
+            var W = 300, H = 120, pad = 18, step = (W - 10) / list.length, bw = Math.max(8, Math.floor(step) - 8);
+            var cT = payColor("text-primary"), cP = payColor("text-success"), cM = payColor("text-muted");
+            var bars = list.map(function (m, i) {
+                var x = 5 + i * step + (step - bw) / 2, hT = (H - pad) * m.total / max, hP = (H - pad) * m.paid / max, y = H - pad;
+                return '<g><title>' + kendo.toString(m.date, "MM/yyyy") + ': ' + m.n + ' đề nghị · ' + kendo.toString(m.total, "n0") + ' đ (đã chi ' + kendo.toString(m.paid, "n0") + ' đ)</title>' +
+                    '<rect x="' + x + '" y="' + (y - hT) + '" width="' + bw + '" height="' + hT + '" rx="2" fill="' + cT + '" opacity=".35"></rect>' +
+                    '<rect x="' + x + '" y="' + (y - hP) + '" width="' + bw + '" height="' + hP + '" rx="2" fill="' + cP + '"></rect>' +
+                    '<text x="' + (x + bw / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="9" fill="' + cM + '">' + kendo.toString(m.date, "MM") + '</text></g>';
+            }).join("");
+            $("#payMonths").html('<svg class="w-100" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Số tiền đề nghị theo tháng">' + bars + '</svg>' +
+                '<div class="d-flex flex-wrap small text-muted mt-1"><span class="mr-3"><i class="fas fa-square text-primary mr-1" aria-hidden="true"></i>Tổng đề nghị</span><span><i class="fas fa-square text-success mr-1" aria-hidden="true"></i>Đã chi</span></div>');
+        }
+
+        // 3. Xếp hạng top 8
+        var field = { project: "project", person: "person", dept: "dept" }[payRankBy];
+        var groups = new Map();
+        rows.forEach(function (r) {
+            var p = payInfo(r), k = p[field];
+            if (!groups.has(k)) groups.set(k, { name: k, amount: 0, n: 0, dept: p.dept, unit: p.unit });
+            var g = groups.get(k); g.amount += p.amount; g.n++;
+        });
+        var top = Array.from(groups.values()).sort(function (a, b) { return b.amount - a.amount || b.n - a.n; }).slice(0, 8);
+        var maxA = top.length ? Math.max(1, top[0].amount) : 1;
+        $("#payRank").html(top.length ? top.map(function (g, i) {
+            var pct = Math.max(2, Math.round(Math.max(0, g.amount) * 100 / maxA));
+            return '<li class="mb-2"><a href="#" class="d-block text-decoration-none" data-pay-rank-item="' + i + '" title="' + payEnc(g.name) + '">' +
+                '<span class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-truncate mr-2"><span class="badge badge-pill ' + (i < 3 ? "badge-primary" : "badge-light border") + ' mr-2">' + (i + 1) + '</span><span class="text-body">' + payEnc(g.name) + '</span></span>' +
+                '<small class="text-nowrap text-muted"><strong class="text-success">' + payMoneyShort(g.amount) + '</strong> · ' + g.n + '</small></span>' +
+                '<span class="progress progress-xs d-flex"><span class="progress-bar bg-primary" data-pct="' + pct + '"></span></span></a></li>';
+        }).join("") : '<li class="small text-muted font-italic">Chưa có dữ liệu</li>');
+        $("#payRank [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+        $("#payRank").data("items", top);
+    }
+
+    // Bấm dòng xếp hạng → lọc: dự án (bộ lọc dự án) · người / phòng ban (chọn nút cây)
+    function applyPaySideState() {
+        $("#paySideCard").toggleClass("d-none", paySideHidden);
+        $("#paySideRail").toggleClass("d-none", !paySideHidden);
+        $("#paySideCol").attr("data-fixed-col", paySideHidden ? "rail" : "side");
+        $("#paySideCol").toggleClass("d-none", paySideHidden);   // 03/12: ẩn HẲN cột (nút «Biểu đồ» cuối phải)
+        payNutBat(document.getElementById("payNutBieuDo"), !paySideHidden);
+        setTimeout(resizePayGrid, 60);
+    }
+    /* =========================================================
+       KHỞI TẠO
+       ========================================================= */
+    $(function () {
+        try {
+            payTreeCollapsed = true;   // 04/12/2026: LUÔN đóng khi mở trang (không nhớ trạng thái mở)   // 03/12: mặc định thu gọn (như QuanLyTamUng)
+            paySideHidden = localStorage.getItem("smartbee.pay.side.hidden") !== "0";
+        } catch (e) { }
+        applyPayTreeState();
+        applyPaySideState();
+
+        $("#TextSearch").on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); refreshGrid(); } });
+        $("#payTreeSearch").on("input", function () { clearTimeout(window.payTreeSearchTimer); window.payTreeSearchTimer = setTimeout(renderPayTree, 200); });
+        $("#payTabs").on("click", "[data-pay-tab]", function (e) { e.preventDefault(); setPayTab($(this).attr("data-pay-tab")); });
+        // 14/12/2026: tab «Chờ tôi duyệt» + bàn duyệt (lọc theo bước, duyệt / trả lại hàng loạt, từ chối, lịch sử) — sb-tc-duyet.js
+        if (window.SBTcDuyet) setTimeout(function () { SBTcDuyet.gan("DN"); }, 0);
+        $("[data-pay-kpi]").on("click", function () { selectPayKpi($(this).attr("data-pay-kpi")); });
+        $("#payDonutLegend").on("click", "[data-pay-kpi-link]", function (e) { e.preventDefault(); selectPayKpi($(this).attr("data-pay-kpi-link")); });
+        $("#payRank").on("click", "[data-pay-rank-item]", function (e) { e.preventDefault(); payRankClick(+$(this).attr("data-pay-rank-item")); });
+        $("[data-pay-rank]").on("click", function () { payRankBy = $(this).attr("data-pay-rank"); syncPayRankButtons(); renderPayCharts(); });
+        $("#divFilter").on("shown.bs.collapse hidden.bs.collapse", resizePayGrid);
+        $(window).off("resize.pay").on("resize.pay", function () { clearTimeout(window.payResizeTimer); window.payResizeTimer = setTimeout(resizePayGrid, 120); });
+
+        // Tooltip người duyệt trên cột tiến trình
+        $("#gridData").kendoTooltip({
+            filter: "td[data-pay-approval]",
+            position: "left",
+            content: function (e) {
+                var grid = $("#gridData").data("kendoGrid");
+                var d = grid && grid.dataItem(e.target.closest("tr"));
+                if (!d) return "";
+                return "Trưởng phòng: " + kendo.htmlEncode(d.TruongPhong_HoTen || "Chưa xử lý") + "<br />" +
+                    "Tổng giám đốc: " + kendo.htmlEncode(d.TongGiamDoc_HoTen || "Chưa xử lý") + "<br />" +
+                    "Kế toán: " + kendo.htmlEncode(d.KeToan_HoTen || "Chưa xử lý");
+            }
+        });
+
+        @if (Model.IsCapNhat)
+        {
+                    <text>
+                    $("#gridData").off("click.payRowEdit").on("click.payRowEdit", "tbody tr", function (e) {
+                        if ($(e.target).closest("input, button, a, .k-checkbox").length) return;
+                        var grid = $("#gridData").data("kendoGrid");
+                        var d = grid && grid.dataItem(this);
+                        if (d && d.Id) suaThongTinNew(d.Id);
+                    });
+                    </text>
+        }
+
+        setPayTab(payTab, true);
+        loadPayRows(true);
+    });
+
+    /* =========================================================
+       THAO TÁC
+       ========================================================= */
+    function xemThongTinNew(id) { showModal('@Url.Action("ShowViewPopup", "QuanLyDeNghiThanhToan")' + "?id=" + id, "lg"); }
+    function themThongTin() { showModal('@Url.Action("ShowInsertPopup", "QuanLyDeNghiThanhToan")', "lg"); }
+    function suaThongTinNew(id) { showModal('@Url.Action("ShowUpdatePopup", "QuanLyDeNghiThanhToan")' + "?id=" + id, "lg"); }
+    function xoaThongTin() {
+        var ids = getListIdSelected();
+        if (!ids.length) { showErrorNotify(noDataMessage); return; }
+        deletePaymentRequest(ids);
+    }
+    function xoaThongTinNew(id) { deletePaymentRequest([id]); }
+    function deletePaymentRequest(ids) {
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyDeNghiThanhToan")', type: "POST", dataType: "json",
+                data: { listSelectedId: ids },
+                success: function (data) {
+                    if (data.IsSuccess) { showSuccessNotify(deleteSuccess); refreshGrid(); }
+                    else showErrorNotify(data.Message);
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        });
+    }
+</script>
+
+<script>
+    /* Điện thoại: mỗi đề nghị một thẻ, dùng lại đúng các hàm hiển thị của bảng */
+    $(function () { sbTheLuoi("#gridData", function (x) {
+        return "<div class='sbt-pay'><div class='sbt-row' style='margin-top:0'><div>" + renderPayNguoi(x) + "</div><small>" + renderPayNgay(x) + "</small></div>" +
+            "<div class='mt-2'>" + renderPayNoiDung(x) + "</div>" +
+            (typeof renderPayDuAn === "function" ? "<div class='mt-2'>" + renderPayDuAn(x) + "</div>" : "") +
+            "<div class='sbt-row'><small>Số tiền</small><div class='sbt-tien'>" + renderPayTien(x) + "</div></div>" +
+            "<div class='mt-2 mb-2'>" + renderPayTienTrinh(x) + "</div></div>";
+    }); });
+</script>
+
+@* 06/12: số đếm trên tab ĐANG CHỌN — theme.css tô chữ trắng (thiết kế cho tab nền màu), nhưng tab giờ kiểu gạch chân nền trắng → số vô hình. Tô màu chính trên nền nhạt. *@
+<style>
+    html body #idpagebodywrapper ul.nav.nav-tabs > li.nav-item > .nav-link.active > span[data-tab-number],
+    html body #idpagebodywrapper .nav .nav-link.active > .badge.badge-pill { color: var(--primary-color) !important; background: var(--primary-color-soft, #eef2fb) !important; border-color: color-mix(in srgb, var(--primary-color) 35%, transparent) !important; }
+</style>

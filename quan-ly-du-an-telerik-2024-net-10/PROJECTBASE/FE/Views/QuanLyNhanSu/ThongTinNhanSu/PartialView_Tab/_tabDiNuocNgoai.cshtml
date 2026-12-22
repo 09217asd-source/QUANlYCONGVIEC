@@ -1,0 +1,276 @@
+@using MODELS.BASE
+@model MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostThongTinNhanSuRequest
+@{
+    bool isViewTabDiNuocNgoai = Model.IsView != null ? (bool)Model.IsView : false;
+}
+
+<script>
+    function gridDiNuocNgoai_AddData() {
+        var grid = $("#gridDiNuocNgoai").data("kendoGrid");
+        if (grid) {
+            grid.addRow();
+        }
+    }
+
+    function gridDiNuocNgoai_DeleteData() {
+        var row = $(event.currentTarget).closest("tr");
+        var grid = $("#gridDiNuocNgoai").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+        }
+    }
+
+    function gridDiNuocNgoai_GetListData() {
+        var nhanSuId = '@(Model.Id != Guid.Empty ? Model.Id.ToString() : "00000000-0000-0000-0000-000000000000")';
+        var grid = $("#gridDiNuocNgoai").data("kendoGrid");
+        if (!grid) return [];
+
+        var data = grid.dataSource.data();
+
+        return data.map(function(item) {
+            var ngayQdVal = item.NgayQuyetDinh ? (item.NgayQuyetDinh.toJSON ? item.NgayQuyetDinh.toJSON() : item.NgayQuyetDinh) : null;
+            var ngayDiVal = item.NgayDi ? (item.NgayDi.toJSON ? item.NgayDi.toJSON() : item.NgayDi) : null;
+            var ngayVeVal = item.NgayVe ? (item.NgayVe.toJSON ? item.NgayVe.toJSON() : item.NgayVe) : null;
+
+            var quocGiaId = null;
+            if (item.ClientQuocGia && item.ClientQuocGia.Value) {
+                var parsedQG = parseInt(item.ClientQuocGia.Value, 10);
+                if (!isNaN(parsedQG)) quocGiaId = parsedQG;
+            } else if (item.QuocGiaId) {
+                quocGiaId = parseInt(item.QuocGiaId, 10);
+            }
+
+            var mucDichId = null;
+            if (item.ClientMucDich && item.ClientMucDich.Value) {
+                var parsedMD = parseInt(item.ClientMucDich.Value, 10);
+                if (!isNaN(parsedMD)) mucDichId = parsedMD;
+            } else if (item.MucDichId) {
+                mucDichId = parseInt(item.MucDichId, 10);
+            }
+
+            var nhomChucDanhId = null;
+            if (item.ClientNhomChucDanh && item.ClientNhomChucDanh.Value && item.ClientNhomChucDanh.Value !== "00000000-0000-0000-0000-000000000000") {
+                nhomChucDanhId = item.ClientNhomChucDanh.Value;
+            } else if (item.NhomChucDanhId && item.NhomChucDanhId !== "00000000-0000-0000-0000-000000000000") {
+                nhomChucDanhId = item.NhomChucDanhId;
+            }
+
+            var tongSoNgay = item.TongSoNgay != null && item.TongSoNgay !== "" ? parseInt(item.TongSoNgay, 10) : null;
+            if (tongSoNgay === null || isNaN(tongSoNgay)) {
+                tongSoNgay = calculateDaysBetween(ngayDiVal, ngayVeVal);
+            }
+
+            return {
+                Id: item.Id || "00000000-0000-0000-0000-000000000000",
+                NhanSuId: nhanSuId,
+                SoQuyetDinh: item.SoQuyetDinh || "",
+                NgayQuyetDinh: ngayQdVal,
+                QuocGiaId: quocGiaId,
+                ClientQuocGia: item.ClientQuocGia || null,
+                NgayDi: ngayDiVal,
+                NgayVe: ngayVeVal,
+                TongSoNgay: tongSoNgay,
+                MucDichId: mucDichId,
+                ClientMucDich: item.ClientMucDich || null,
+                NhomChucDanhId: nhomChucDanhId,
+                ClientNhomChucDanh: item.ClientNhomChucDanh || null,
+                IsViecRieng: !!item.IsViecRieng,
+                MoTa: item.MoTa || "",
+                GhiChu: item.GhiChu || ""
+            };
+        });
+    }
+
+    function calculateDaysBetween(valDi, valVe) {
+        if (!valDi || !valVe) return null;
+        var d1 = valDi instanceof Date ? new Date(valDi.getTime()) : kendo.parseDate(valDi, ["dd/MM/yyyy", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd"]);
+        var d2 = valVe instanceof Date ? new Date(valVe.getTime()) : kendo.parseDate(valVe, ["dd/MM/yyyy", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd"]);
+        if (!d1 || !d2) return null;
+        d1.setHours(0, 0, 0, 0);
+        d2.setHours(0, 0, 0, 0);
+        var diff = Math.round((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+        return diff > 0 ? diff : 0;
+    }
+
+    function gridDiNuocNgoai_OnSave(e) {
+        if (e.values.NgayDi !== undefined || e.values.NgayVe !== undefined) {
+            var ngayDi = e.values.NgayDi !== undefined ? e.values.NgayDi : e.model.NgayDi;
+            var ngayVe = e.values.NgayVe !== undefined ? e.values.NgayVe : e.model.NgayVe;
+            var soNgay = calculateDaysBetween(ngayDi, ngayVe);
+            if (soNgay !== null) {
+                setTimeout(function () {
+                    e.model.set("TongSoNgay", soNgay);
+                }, 50);
+            }
+        }
+    }
+
+    function gridDiNuocNgoai_OnEdit(e) {
+        var grid = $("#gridDiNuocNgoai").data("kendoGrid");
+        var dataItem = grid.dataItem(e.container.closest("tr"));
+        if (!dataItem) return;
+
+        var datePicker = e.container.find("input[data-role='datepicker']");
+        if (datePicker.length > 0) {
+            var widget = datePicker.data("kendoDatePicker");
+            if (widget) {
+                var fieldName = datePicker.attr("name");
+                widget.bind("change", function () {
+                    var val = widget.value();
+                    var ngayDi = fieldName === "NgayDi" ? val : dataItem.NgayDi;
+                    var ngayVe = fieldName === "NgayVe" ? val : dataItem.NgayVe;
+                    var soNgay = calculateDaysBetween(ngayDi, ngayVe);
+                    if (soNgay !== null) {
+                        dataItem.set("TongSoNgay", soNgay);
+                    }
+                });
+            }
+        }
+    }
+</script>
+
+<section class="hrm-card mb-0">
+    <div class="hrm-card-header">
+        <div class="hrm-card-icon">
+            <i class="fas fa-plane-departure"></i>
+        </div>
+        <h2 class="hrm-card-title">Thông tin đi nước ngoài</h2>
+    </div>
+    <div style="width: 100%; overflow: hidden;">
+        @(
+            Html.Kendo().Grid<MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostNhanSu_NuocNgoai_DaDiRequest>()
+            .Name("gridDiNuocNgoai")
+            .HtmlAttributes(new { @class = "table table-hover table-striped modal-grid mb-0" })
+            .Columns(columns =>
+            {
+                columns.Command(command =>
+                {
+                    if (!isViewTabDiNuocNgoai)
+                    {
+                        command.Custom("btnDeleteDiNuocNgoai")
+                            .Template("<button type='button' class='btn btn-sm btn-danger' onclick='gridDiNuocNgoai_DeleteData()' title='Xóa dòng'><i class='fa fa-trash'></i></button>");
+                    }
+                })
+                .Title("Chức năng")
+                .HtmlAttributes(new { style = "text-align:center" })
+                .Width(100)
+                .Locked();
+
+                columns.Bound(c => c.SoQuyetDinh)
+                    .Title("Số quyết định")
+                    .Width(150)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+
+                columns.Bound(c => c.NgayQuyetDinh)
+                    .Title("Ngày quyết định")
+                    .Width(140)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: center;" })
+                    .Format("{0: dd/MM/yyyy}");
+
+                columns.Bound(c => c.ClientQuocGia)
+                    .Title("Tên nước / Quốc gia")
+                    .Width(200)
+                    .ClientTemplate("#=ClientQuocGia ? (ClientQuocGia.Text || '') : ''#")
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+
+                columns.Bound(c => c.NgayDi)
+                    .Title("Ngày đi")
+                    .Width(140)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: center;" })
+                    .Format("{0: dd/MM/yyyy}");
+
+                columns.Bound(c => c.NgayVe)
+                    .Title("Ngày về")
+                    .Width(140)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: center;" })
+                    .Format("{0: dd/MM/yyyy}");
+
+                columns.Bound(c => c.TongSoNgay)
+                    .Title("Tổng số ngày")
+                    .Width(120)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: center;" })
+                    .Format("{0:n0}");
+
+                columns.Bound(c => c.ClientMucDich)
+                    .Title("Mục đích chuyến đi")
+                    .Width(240)
+                    .ClientTemplate("#=ClientMucDich ? (ClientMucDich.Text || '') : ''#")
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+
+                columns.Bound(c => c.ClientNhomChucDanh)
+                    .Title("Đối tượng")
+                    .Width(220)
+                    .ClientTemplate("#=ClientNhomChucDanh ? (ClientNhomChucDanh.Text || '') : ''#")
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+
+                columns.Bound(c => c.IsViecRieng)
+                    .Title("Việc riêng")
+                    .Width(110)
+                    .ClientTemplate("#= IsViecRieng ? '<i class=\"fa fa-check-circle text-success\" style=\"font-size: 16px;\"></i>' : '' #")
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: center;" });
+
+                columns.Bound(c => c.MoTa)
+                    .Title("Mô tả")
+                    .Width(200)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+
+                columns.Bound(c => c.GhiChu)
+                    .Title("Ghi chú")
+                    .Width(200)
+                    .HtmlAttributes(new { @class = "k-grid-custom", @style = "text-align: left;" });
+            })
+            .ToolBar(toolbar =>
+            {
+                if (!isViewTabDiNuocNgoai)
+                {
+                    toolbar.ClientTemplateId("gridDiNuocNgoai_ToolBar");
+                }
+            })
+            .Editable(editable =>
+            {
+                if (!isViewTabDiNuocNgoai)
+                {
+                    editable.Mode(GridEditMode.InCell)
+                        .DisplayDeleteConfirmation(false);
+                }
+            })
+            .Resizable(x => x.Columns(true))
+            .Scrollable()
+            .Navigatable()
+            .Events(e => e.Edit("gridDiNuocNgoai_OnEdit").Save("gridDiNuocNgoai_OnSave"))
+            .BindTo(Model.ListDiNuocNgoai)
+            .DataSource(dataSource => dataSource
+                .Ajax()
+                .Model(model =>
+                {
+                    model.Id(p => p.Id);
+                    model.Field(p => p.NhanSuId).DefaultValue(Model.Id);
+                    model.Field(p => p.SoQuyetDinh).DefaultValue("");
+                    model.Field(p => p.NgayQuyetDinh).DefaultValue(DateTime.Now);
+                    model.Field(p => p.ClientQuocGia).DefaultValue(new MODELCombobox());
+                    model.Field(p => p.NgayDi).DefaultValue(DateTime.Now);
+                    model.Field(p => p.NgayVe).DefaultValue(DateTime.Now);
+                    model.Field(p => p.TongSoNgay).DefaultValue(1);
+                    model.Field(p => p.ClientMucDich).DefaultValue(new MODELCombobox());
+                    model.Field(p => p.ClientNhomChucDanh).DefaultValue(new MODELCombobox());
+                    model.Field(p => p.IsViecRieng).DefaultValue(false);
+                    model.Field(p => p.MoTa).DefaultValue("");
+                    model.Field(p => p.GhiChu).DefaultValue("");
+                })
+            )
+        )
+    </div>
+</section>
+
+<script id="gridDiNuocNgoai_ToolBar" type="text/x-kendo-template">
+    <div class="row">
+        <div class="col-md-auto">
+            @if (!isViewTabDiNuocNgoai)
+            {
+                <a class="btn btn-sm btn-primary" onclick="gridDiNuocNgoai_AddData()">
+                    <i class="fas fa-plus mr-1"></i> Thêm thông tin đi nước ngoài
+                </a>
+            }
+        </div>
+    </div>
+</script>

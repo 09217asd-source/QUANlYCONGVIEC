@@ -1,0 +1,530 @@
+@using MODELS.BASE
+@model MODELS.QUANLYNHANSU.PCKHAC.Requests.PostPhuCapKhacRequest
+
+<style>
+    #gridDataChiTiet .k-grid-content {
+        max-height: 280px !important;
+        min-height: 140px;
+    }
+</style>
+
+<script>
+    function renderNhanSuCell(data) {
+        if (!data) return "";
+        if (data.ClientNhanSu && data.ClientNhanSu.Text) return data.ClientNhanSu.Text;
+        if (data.HoTen) return data.HoTen;
+        return "";
+    }
+
+    function renderIsThue(data) {
+        if (!data) return "";
+        var checked = data.IsThue ? 'checked="checked"' : '';
+        return '<input type="checkbox" ' + checked + ' onclick="onToggleIsThue(this, event)" />';
+    }
+
+    function renderPhanTramThue(data) {
+        if (!data || !data.IsThue) return '<span class="text-muted">-</span>';
+        var pt = data.PhanTramThue !== null && data.PhanTramThue !== undefined ? data.PhanTramThue : 0;
+        return pt + '%';
+    }
+
+    function renderTienThue(data) {
+        if (!data || !data.IsThue) return '<span class="text-muted">-</span>';
+        var tt = data.TienThue !== null && data.TienThue !== undefined ? data.TienThue : 0;
+        return kendo.toString(tt, 'n0');
+    }
+
+    function gridChiTiet_GetListData() {
+        var listData = [];
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.closeCell();
+            var data = grid.dataSource.data();
+            for (var i = 0; i < data.length; i++) {
+                var item = data[i];
+                var soTien = parseFloat(item.SoTien) || 0;
+                var isThue = item.IsThue === true || item.IsThue === "true";
+                var phanTram = isThue ? (parseFloat(item.PhanTramThue) || 0) : 0;
+                var tienThue = isThue ? Math.round(soTien * (phanTram / 100.0)) : 0;
+                var thanhTien = soTien - tienThue;
+
+                var nsId = (item.ClientNhanSu && item.ClientNhanSu.Value)
+                    ? item.ClientNhanSu.Value
+                    : (item.NhanSuId && item.NhanSuId !== '@Guid.Empty' ? item.NhanSuId : '@Guid.Empty');
+
+                listData.push({
+                    Id: item.Id && item.Id !== '@Guid.Empty' ? item.Id : '@Guid.Empty',
+                    PhuCapKhacId: '@Model.Id',
+                    NhanSuId: nsId,
+                    ClientNhanSu: item.ClientNhanSu,
+                    SoTien: soTien,
+                    IsThue: isThue,
+                    PhanTramThue: phanTram,
+                    TienThue: tienThue,
+                    ThanhTienSauThue: thanhTien,
+                    ChiTietGhiChu: item.ChiTietGhiChu || item.GhiChu || "",
+                    GhiChu: item.ChiTietGhiChu || item.GhiChu || "",
+                    IsDeleted: item.IsDeleted || false
+                });
+            }
+        }
+        return listData;
+    }
+
+    function gridChiTiet_AddData() {
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.add({
+                Id: '@Guid.Empty',
+                PhuCapKhacId: '@Model.Id',
+                ClientNhanSu: { Value: '', Text: '' },
+                NhanSuId: '@Guid.Empty',
+                SoTien: 0,
+                IsThue: false,
+                PhanTramThue: 0,
+                TienThue: 0,
+                ThanhTienSauThue: 0,
+                ChiTietGhiChu: '',
+                GhiChu: '',
+                IsDeleted: false
+            });
+        }
+    }
+
+    function gridChiTiet_Delete(button) {
+        var row = $(button).closest("tr");
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+            tinhTongThanhTien();
+        }
+    }
+
+    function onToggleIsThue(checkbox, event) {
+        event.stopPropagation();
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        var row = $(checkbox).closest("tr");
+        var dataItem = grid.dataItem(row);
+        if (!dataItem) return;
+
+        var isChecked = checkbox.checked;
+        var soTien = parseFloat(dataItem.SoTien) || 0;
+        dataItem.IsThue = isChecked;
+
+        if (isChecked) {
+            var pt = parseFloat(dataItem.PhanTramThue) || 0;
+            var tienThue = Math.round(soTien * (pt / 100.0));
+            dataItem.PhanTramThue = pt;
+            dataItem.TienThue = tienThue;
+            dataItem.ThanhTienSauThue = soTien - tienThue;
+        } else {
+            dataItem.PhanTramThue = 0;
+            dataItem.TienThue = 0;
+            dataItem.ThanhTienSauThue = soTien;
+        }
+        grid.refresh();
+        tinhTongThanhTien();
+    }
+
+    function onGridChiTietEdit(e) {
+        var container = e.container;
+        // Nếu chưa tick Tính thuế thì chặn không cho sửa 2 ô % Thuế và Tiền thuế
+        if (container.find("[name='PhanTramThue']").length > 0 || container.find("[name='TienThue']").length > 0) {
+            if (!e.model.IsThue) {
+                this.closeCell();
+                return;
+            }
+        }
+    }
+
+    function onGridChiTietSave(e) {
+        var model = e.model;
+        var values = e.values;
+
+        // Nếu vừa chọn ClientNhanSu
+        if (values.ClientNhanSu !== undefined) {
+            if (values.ClientNhanSu && values.ClientNhanSu.Value) {
+                model.NhanSuId = values.ClientNhanSu.Value;
+            }
+            return;
+        }
+
+        // Chỉ tính toán khi thay đổi SoTien, PhanTramThue, TienThue
+        if (values.SoTien === undefined && values.PhanTramThue === undefined && values.TienThue === undefined) {
+            return;
+        }
+
+        var soTien = values.SoTien !== undefined ? (parseFloat(values.SoTien) || 0) : (parseFloat(model.SoTien) || 0);
+        var isThue = model.IsThue === true || model.IsThue === "true";
+        var phanTramThue = values.PhanTramThue !== undefined ? (parseFloat(values.PhanTramThue) || 0) : (parseFloat(model.PhanTramThue) || 0);
+        var tienThue = values.TienThue !== undefined ? (parseFloat(values.TienThue) || 0) : (parseFloat(model.TienThue) || 0);
+
+        if (isThue) {
+            if (values.TienThue !== undefined) {
+                // Người dùng nhập trực tiếp tiền thuế -> tự tính ngược lại % thuế
+                phanTramThue = soTien > 0 ? Math.round((tienThue / soTien) * 100) : 0;
+                model.PhanTramThue = phanTramThue;
+            } else {
+                // Người dùng sửa số tiền hoặc % thuế -> tự tính tiền thuế
+                tienThue = Math.round(soTien * (phanTramThue / 100.0));
+                model.TienThue = tienThue;
+            }
+            model.ThanhTienSauThue = soTien - tienThue;
+        } else {
+            model.PhanTramThue = 0;
+            model.TienThue = 0;
+            model.ThanhTienSauThue = soTien;
+        }
+
+        setTimeout(function () {
+            var grid = $("#gridDataChiTiet").data("kendoGrid");
+            if (grid) {
+                grid.refresh();
+                tinhTongThanhTien();
+            }
+        }, 50);
+    }
+
+    function tinhTongThanhTien() {
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (!grid) return;
+        var data = grid.dataSource.data();
+        var tong = 0;
+        for (var i = 0; i < data.length; i++) {
+            var row = data[i];
+            if (!row.IsDeleted) {
+                var soTien = parseFloat(row.SoTien) || 0;
+                var isThue = row.IsThue === true || row.IsThue === "true";
+                var phanTram = isThue ? (parseFloat(row.PhanTramThue) || 0) : 0;
+                var tienThue = isThue ? Math.round(soTien * (phanTram / 100.0)) : 0;
+                var thanhTien = soTien - tienThue;
+                tong += thanhTien;
+            }
+        }
+        var numThanhTien = $("#ThanhTien").data("kendoNumericTextBox");
+        if (numThanhTien) {
+            numThanhTien.value(tong);
+        }
+    }
+
+    function onIsDinhKyChange() {
+        var ddl = $("#IsDinhKy").data("kendoDropDownList");
+        var val = ddl ? parseInt(ddl.value()) : 0;
+        if (val === 1) {
+            $("#divNgayThucHien").hide();
+            $("#divKhoangThoiGian").show();
+        } else {
+            $("#divNgayThucHien").show();
+            $("#divKhoangThoiGian").hide();
+        }
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmPCKhac", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title font-weight-bold text-primary"><i class="fas fa-plus-circle mr-1"></i> Thêm phụ cấp khác</h4>
+            }
+            else
+            {
+                <h4 class="modal-title font-weight-bold text-primary"><i class="fas fa-edit mr-1"></i> Sửa phụ cấp khác</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="modal-body shadow-sm">
+            <input type="hidden" id="IsEdit" name="IsEdit" value="@(Model.IsEdit ? "true" : "false")" />
+            <input type="hidden" id="Id" name="Id" value="@Model.Id" />
+
+            <!-- THÔNG TIN CHUNG -->
+            <div class="row">
+                <div class="col-md-4 mb-2">
+                    <label class="form-label font-weight-bold">Loại phụ cấp <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DropDownListFor(model => model.LoaiPhuCapId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .OptionLabel("-- Chọn loại phụ cấp --")
+                        .DataSource(ds => ds.Read(r => r.Action("GetAllCombobox", "PayrollAllowance")))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.LoaiPhuCapId, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-8 mb-2">
+                    <label class="form-label font-weight-bold">Nội dung phụ cấp <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().TextBoxFor(model => model.NoiDung)
+                        .Placeholder("Nhập nội dung/lý do chi trả phụ cấp...")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.NoiDung, "", new { @class = "text-danger" })
+                </div>
+            </div>
+
+            <!-- HÌNH THỨC & THỜI GIAN ÁP DỤNG -->
+            <div class="row">
+                <div class="col-md-4 mb-2">
+                    <label class="form-label font-weight-bold">Hình thức áp dụng <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DropDownListFor(model => model.IsDinhKy)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .BindTo(new List<SelectListItem>
+                        {
+                            new SelectListItem { Text = "Chi trả 1 lần", Value = "0" },
+                            new SelectListItem { Text = "Định kỳ nhiều tháng", Value = "1" }
+                        })
+                        .Events(e => e.Change("onIsDinhKyChange"))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                </div>
+
+                <!-- KHỐI 1 LẦN -->
+                <div class="col-md-8 mb-2" id="divNgayThucHien" style="@(Model.IsDinhKy == 1 ? "display:none;" : "")">
+                    <label class="form-label font-weight-bold">Ngày thực hiện / chi trả <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DatePickerFor(model => model.NgayThucHien)
+                        .Format("dd/MM/yyyy")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "dd/MM/yyyy" }))
+                    @Html.ValidationMessageFor(model => model.NgayThucHien, "", new { @class = "text-danger" })
+                </div>
+
+                <!-- KHỐI ĐỊNH KỲ NHIỀU THÁNG -->
+                <div class="col-md-8 mb-2" id="divKhoangThoiGian" style="@(Model.IsDinhKy == 1 ? "" : "display:none;")">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Từ ngày / tháng <span class="text-danger">(*)</span></label>
+                            @(Html.Kendo().DatePickerFor(model => model.TuNgay)
+                                .Format("dd/MM/yyyy")
+                                .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "dd/MM/yyyy" }))
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label font-weight-bold">Đến ngày / tháng <small class="text-muted">(trống = vô thời hạn)</small></label>
+                            @(Html.Kendo().DatePickerFor(model => model.DenNgay)
+                                .Format("dd/MM/yyyy")
+                                .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "dd/MM/yyyy" }))
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TỔNG TIỀN & GHI CHÚ -->
+            <div class="row">
+                <div class="col-md-4 mb-2">
+                    <label class="form-label font-weight-bold">Tổng thành tiền (VNĐ)</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.ThanhTien)
+                        .Format("n0")
+                        .Decimals(0)
+                        .Min(0)
+                        .Enable(false)
+                        .HtmlAttributes(new { @class = "form-control font-weight-bold text-success", @style = "width:100%; max-width:none; text-align:right;" }))
+                </div>
+                <div class="col-md-8 mb-2">
+                    <label class="form-label font-weight-bold">Ghi chú</label>
+                    @(Html.Kendo().TextBoxFor(model => model.GhiChu)
+                        .Placeholder("Nhập ghi chú thêm...")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                </div>
+            </div>
+
+            <!-- DANH SÁCH NHÂN SỰ HƯỞNG PHỤ CẤP -->
+            <div class="row mt-2">
+                <div class="col-md-12">
+                    <div class="card border">
+                        <div class="bg-light py-2 d-flex justify-content-between align-items-center" style="padding: 4px 14px">
+                            <span class="font-weight-bold text-primary">
+                                <i class="fas fa-users mr-1"></i> DANH SÁCH NHÂN SỰ HƯỞNG PHỤ CẤP
+                            </span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" onclick="gridChiTiet_AddData()">
+                                <i class="fas fa-user-plus mr-1"></i> Thêm nhân sự
+                            </button>
+                        </div>
+                        <div class="card-body p-0">
+                            @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PCKHAC.Requests.PostPhuCapKhacChiTietRequest>()
+                                .Name("gridDataChiTiet")
+                                .HtmlAttributes(new { @class = "table table-hover mb-0" })
+                                .Columns(columns =>
+                                {
+                                    columns.Command(command =>
+                                    {
+                                        command.Custom("Delete").Template("<button type='button' class='btn btn-outline-danger btn-sm' onclick='gridChiTiet_Delete(this)' title='Xóa dòng'><i class='fa fa-trash'></i></button>");
+                                    }).Title("").HtmlAttributes(new { style = "text-align:center" }).Width(60);
+                                    columns.Bound(c => c.ClientNhanSu).Title("Nhân sự (*)")
+                                        .ClientTemplate("#= renderNhanSuCell(data) #").Width(260);
+                                    columns.Bound(c => c.SoTien).Title("Mức phụ cấp (VNĐ) (*)").Format("{0:n0}")
+                                        .HtmlAttributes(new { style = "text-align:right!important" }).Width(170);
+                                    columns.Bound(c => c.IsThue).Title("Tính thuế")
+                                        .ClientTemplate("#= renderIsThue(data) #")
+                                        .HtmlAttributes(new { @class = "text-center" }).Width(90);
+                                    columns.Bound(c => c.PhanTramThue).Title("% Thuế").Format("{0:n0}")
+                                        .ClientTemplate("#= renderPhanTramThue(data) #")
+                                        .HtmlAttributes(new { style = "text-align:right!important" }).Width(90);
+                                    columns.Bound(c => c.TienThue).Title("Tiền thuế (VNĐ)").Format("{0:n0}")
+                                        .ClientTemplate("#= renderTienThue(data) #")
+                                        .HtmlAttributes(new { style = "text-align:right!important" }).Width(130);
+                                    columns.Bound(c => c.ThanhTienSauThue).Title("Thực nhận (VNĐ)").Format("{0:n0}")
+                                        .HtmlAttributes(new { @class = "text-right font-weight-bold text-success" }).Width(150);
+                                    columns.Bound(c => c.ChiTietGhiChu).Title("Ghi chú");
+                                })
+                                .Editable(editable => editable.Mode(GridEditMode.InCell).DisplayDeleteConfirmation(false))
+                                .Scrollable(s => s.Height("auto"))
+                                .BindTo(Model.ChiTiets ?? new List<MODELS.QUANLYNHANSU.PCKHAC.Requests.PostPhuCapKhacChiTietRequest>())
+                                .DataSource(dataSource => dataSource
+                                    .Ajax()
+                                    .Batch(true)
+                                    .ServerOperation(false)
+                                    .Model(m =>
+                                    {
+                                        m.Id(p => p.Id);
+                                        m.Field(p => p.Id).DefaultValue(Guid.Empty);
+                                        m.Field(p => p.PhuCapKhacId).DefaultValue(Model.Id);
+                                        m.Field(p => p.ClientNhanSu).DefaultValue(new MODELCombobox());
+                                        m.Field(p => p.NhanSuId).DefaultValue(Guid.Empty);
+                                        m.Field(p => p.SoTien).DefaultValue(0);
+                                        m.Field(p => p.IsThue).DefaultValue(false);
+                                        m.Field(p => p.PhanTramThue).DefaultValue(0);
+                                        m.Field(p => p.TienThue).DefaultValue(0);
+                                        m.Field(p => p.ThanhTienSauThue).Editable(false);
+                                        m.Field(p => p.ChiTietGhiChu).DefaultValue("");
+                                    })
+                                    .Events(e => e.Change("tinhTongThanhTien"))
+                                )
+                                .Events(e => e.Edit("onGridChiTietEdit").Save("onGridChiTietSave"))
+                                .Navigatable(true)
+                                .NoRecords(n => n.Template("Chưa có nhân sự nào được thêm"))
+                            )
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left mr-1"></i> Đóng</button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square mr-1"></i> Lưu</button>
+                @if (!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success ml-1" id="btnLuuTiep"><i class="fad fa-save mr-1"></i> Lưu và thêm</button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    $(document).ready(function () {
+        $("#frmPCKhac").find("span.field-validation-valid").hide();
+        var validator = $("#frmPCKhac").kendoValidator().data("kendoValidator");
+
+        function thuThapDuLieuForm() {
+            var chiTiets = gridChiTiet_GetListData();
+
+            // Validate chi tiết
+            for (var j = 0; j < chiTiets.length; j++) {
+                if (!chiTiets[j].IsDeleted) {
+                    var nsId = chiTiets[j].NhanSuId;
+                    if (!nsId || nsId === '@Guid.Empty') {
+                        showErrorNotify("Dòng " + (j + 1) + ": Vui lòng chọn nhân sự");
+                        return null;
+                    }
+                    if (chiTiets[j].SoTien <= 0) {
+                        showErrorNotify("Dòng " + (j + 1) + ": Vui lòng nhập số tiền phụ cấp lớn hơn 0");
+                        return null;
+                    }
+                }
+            }
+
+            var formData = $("#frmPCKhac").serializeArray();
+            for (var i = 0; i < chiTiets.length; i++) {
+                formData.push({ name: `ChiTiets[${i}].Id`, value: chiTiets[i].Id });
+                formData.push({ name: `ChiTiets[${i}].PhuCapKhacId`, value: chiTiets[i].PhuCapKhacId });
+                formData.push({ name: `ChiTiets[${i}].NhanSuId`, value: chiTiets[i].NhanSuId });
+                if (chiTiets[i].ClientNhanSu) {
+                    formData.push({ name: `ChiTiets[${i}].ClientNhanSu.Value`, value: chiTiets[i].ClientNhanSu.Value || chiTiets[i].NhanSuId });
+                    formData.push({ name: `ChiTiets[${i}].ClientNhanSu.Text`, value: chiTiets[i].ClientNhanSu.Text || "" });
+                }
+                formData.push({ name: `ChiTiets[${i}].SoTien`, value: chiTiets[i].SoTien });
+                formData.push({ name: `ChiTiets[${i}].IsThue`, value: chiTiets[i].IsThue });
+                formData.push({ name: `ChiTiets[${i}].PhanTramThue`, value: chiTiets[i].PhanTramThue });
+                formData.push({ name: `ChiTiets[${i}].TienThue`, value: chiTiets[i].TienThue });
+                formData.push({ name: `ChiTiets[${i}].ThanhTienSauThue`, value: chiTiets[i].ThanhTienSauThue });
+                formData.push({ name: `ChiTiets[${i}].ChiTietGhiChu`, value: chiTiets[i].ChiTietGhiChu || chiTiets[i].GhiChu || "" });
+                formData.push({ name: `ChiTiets[${i}].GhiChu`, value: chiTiets[i].ChiTietGhiChu || chiTiets[i].GhiChu || "" });
+                formData.push({ name: `ChiTiets[${i}].IsDeleted`, value: chiTiets[i].IsDeleted });
+            }
+            return formData;
+        }
+
+        // Thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCKhac")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "PCKhac")';
+                            reloadModal(url);
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Lưu
+        $("#frmPCKhac").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCKhac")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data) {
+                                showSuccessNotify(updateSuccess);
+                            } else {
+                                showSuccessNotify(addSuccess);
+                            }
+                            closePopUp();
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Tính tổng lần đầu nếu có dữ liệu
+        tinhTongThanhTien();
+    });
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>

@@ -1,0 +1,415 @@
+@model MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostThongTinNhanSuRequest
+@{
+    bool isViewTabDienBienBacLuong = Model.IsView != null ? (bool)Model.IsView : false;
+}
+
+<script>
+    function gridDataLuongCoBan_AddData() {
+        var grid = $("#gridDataLuongCoBan").data("kendoGrid");
+        if (grid) {
+            grid.addRow();
+        }
+    }
+
+    function gridDataLuongCoBan_DeleteData(btn) {
+        var row = btn ? $(btn).closest("tr") : $(event.currentTarget).closest("tr");
+        var grid = $("#gridDataLuongCoBan").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+        }
+    }
+
+    function gridLuongCoBan_GetListData() {
+        var nhanSuId = '@(Model.Id != Guid.Empty ? Model.Id.ToString() : "00000000-0000-0000-0000-000000000000")';
+        var grid = $("#gridDataLuongCoBan").data("kendoGrid");
+        if (!grid) return [];
+        var data = grid.dataSource.data();
+
+        return data.map(function(item) {
+            var ngayApDungVal = item.NgayApDung ? (item.NgayApDung.toJSON ? item.NgayApDung.toJSON() : item.NgayApDung) : null;
+
+            return {
+                Id: item.Id || "00000000-0000-0000-0000-000000000000",
+                NhanSuId: nhanSuId,
+                LuongCoBan: item.LuongCoBan != null ? item.LuongCoBan : 0,
+                NgayApDung: ngayApDungVal,
+                GhiChu: item.GhiChu || ""
+            };
+        });
+    }
+
+    function getFilterDienBienLuong() {
+        var grid = $("#gridDataDienBienBacLuong").data("kendoGrid");
+        var editRow = grid ? grid.tbody.find(".k-edit-cell").closest("tr") : null;
+        var dataItem = (grid && editRow && editRow.length) ? grid.dataItem(editRow) : null;
+
+        return {
+            ChucDanhId: dataItem && dataItem.ClientChucDanhId
+                       ? dataItem.ClientChucDanhId.Value : null
+        };
+    }
+
+    function onChucDanhChange(e) {
+        var ddl = e.sender;
+        var row = ddl.element.closest("tr");
+        var grid = $("#gridDataDienBienBacLuong").data("kendoGrid");
+        if (!grid) return;
+        var dataItem = grid.dataItem(row);
+
+        if (dataItem) {
+            dataItem.set("ClientHeSoLuongId", { Text: "", Value: null });
+        }
+
+        var ddlHeSoLuong = row.find("input[name='ClientHeSoLuongId']").data("kendoDropDownList");
+        if (ddlHeSoLuong) {
+            ddlHeSoLuong.dataSource.read();
+        }
+    }
+
+    function gridDataDienBienBacLuong_AddData() {
+        var grid = $("#gridDataDienBienBacLuong").data("kendoGrid");
+        if (grid) {
+            grid.addRow();
+        }
+    }
+
+    function gridDataDienBienBacLuong_DeleteData() {
+        var row = $(event.currentTarget).closest("tr");
+        var grid = $("#gridDataDienBienBacLuong").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+        }
+    }
+
+    function gridDienBienBacLuong_GetListData() {
+        var nhanSuId = '@(Model.Id != Guid.Empty ? Model.Id.ToString() : "00000000-0000-0000-0000-000000000000")';
+        var grid = $("#gridDataDienBienBacLuong").data("kendoGrid");
+        if (!grid) return [];
+        var data = grid.dataSource.data();
+
+        return data.map(function(item) {
+            var chucDanhVal = item.ClientChucDanhId ? item.ClientChucDanhId.Value : item.ChucDanhId;
+            var heSoLuongVal = item.ClientHeSoLuongId ? item.ClientHeSoLuongId.Value : item.HeSoLuongId;
+            var ngayApDungVal = item.NgayApDung ? (item.NgayApDung.toJSON ? item.NgayApDung.toJSON() : item.NgayApDung) : null;
+
+            return {
+                Id: item.Id || "00000000-0000-0000-0000-000000000000",
+                NhanSuId: nhanSuId,
+                ChucDanhId: chucDanhVal,
+                HeSoLuongId: heSoLuongVal,
+                NgayApDung: ngayApDungVal
+            };
+        });
+    }
+</script>
+
+@* 03/12/2026 — Tab «Bậc lương & đãi ngộ» = CHÍNH sheet «Quá trình thâm niên» của Sổ lương (một chức năng, một nguồn dữ liệu), lọc đúng người này.
+   Nhúng /Luong/SoLuong?sheet=quatrinh&sbembed=1 (quyền theo chức năng Lương), điền sẵn ô lọc = họ tên, ẩn thanh chuyển sheet.
+   Lưới «Lương cơ bản» + khối quá trình bậc cũ vẫn giữ trong form nhưng ẩn: «Lưu hồ sơ» gửi Json_ListLuongCoBan từ lưới này — bỏ đi sẽ gửi rỗng. *@
+<style>
+    @@media (max-width: 767.98px) { .ttns-qtn-the { border: 0 !important; box-shadow: none !important; background: transparent !important; margin: 0 4px 12px !important; } #tabDienBienBacLuong .ttns-qtn-the > .card-body, .ttns-qtn-the > .card-body.p-2 { padding: 0 !important; } }
+</style>
+<section class="card border rounded-lg shadow-sm mb-3 ttns-qtn-the">
+    <div class="card-body p-2">
+        @* [04/12] người dùng: bỏ dòng tiêu đề «Quá trình thâm niên» + nút «Mở Sổ lương» (thừa khoảng trống) — sheet nằm ngay đầu tab *@
+        @if (Model.Id == Guid.Empty)
+        {
+            <p class="text-muted mb-0 p-3"><i class="fas fa-info-circle mr-1" aria-hidden="true"></i>Lưu hồ sơ trước — sau đó quá trình thâm niên (bậc, mức đóng, Lương CB, xét tăng thâm niên) cập nhật ngay tại tab này.</p>
+        }
+        else
+        {
+            <div id="ttnsQtnKhung" data-hoten="@Model.HoTen" style="position:relative;min-height:520px">
+                <div class="text-muted p-3" data-cho><i class="fas fa-circle-notch fa-spin mr-1" aria-hidden="true"></i>Đang mở sheet Quá trình thâm niên…</div>
+            </div>
+        }
+    </div>
+</section>
+<script>
+    (function () {
+        var $k = $("#ttnsQtnKhung"); if (!$k.length) return;
+        var ten = $.trim($k.attr("data-hoten") || ""), daNap = false;
+        function nap() {
+            if (daNap) return; daNap = true;
+            var cu = null; try { cu = localStorage.getItem("soLuong:sheet"); } catch (e) { }
+            var f = document.createElement("iframe");
+            f.src = "/Luong/SoLuong?sbph=luong&sheet=quatrinh&sbembed=1";
+            f.title = "Quá trình thâm niên — " + ten;
+            f.style.cssText = "width:100%;height:calc(100vh - 300px);min-height:520px;border:0;display:block;background:transparent";
+            f.onload = function () {
+                var w = f.contentWindow, lan = 0;
+                try {
+                    var st = w.document.createElement("style");
+                    // chỉ sheet Quá trình thâm niên của MỘT người: ẩn chuyển sheet, lọc tên / đơn vị (đã khoá theo người) và các lệnh cấp bảng lương
+                    // (duyệt / xác nhận chi trả / import file lương / nhập ÁP THÂM NIÊN / tệp & chứng từ tháng) — giữ tháng / năm, Xuất Excel, Lưu cập nhật, Hoàn tác
+                    st.textContent = "#slTabs,.sl-tabs,.sl-day__nut,#slChiTra,.sl-loc__nhom,#slTep,#slCTThang,.sl-loc__tim,.sl-loc__dv{display:none!important}" +
+                        // [04/12] điện thoại: khung nhúng vẫn hiện thanh đầu trang / menu / chân trang của trang Sổ lương → ẩn; bảng cao tối thiểu 413px
+                        "nav.main-header,.main-sidebar,footer.main-footer,.sbai-bar,#sbAiBar{display:none!important}" +
+                        "body,.content-wrapper{padding-top:0!important;margin-top:0!important;min-height:0!important}" +
+                        "#slThan{min-height:413px!important}section.content,.content-wrapper>.content,#idpagebodywrapper section.content{padding-bottom:0!important;margin-bottom:0!important}" +
+                        // Sổ lương tự đặt #soLuong cao theo khung nhúng → khung cao thêm thì sheet dài thêm (cuộn kép); để khối ôm nội dung, bảng do datCao quyết định
+                        // vùng cuộn của trang (overscroll-behavior:contain) giữ cử chỉ lăn/vuốt → trên sheet khó cuộn popup; trong khung nhúng để cuộn chuyển ra popup
+                        "html,body,html body #idpagebodywrapper section.content{overflow:visible!important;overscroll-behavior:auto!important}" +
+                        "html body #idpagebodywrapper section.content{height:auto!important;min-height:0!important;padding:0!important;margin:0!important}html body #pageLoading.wrapper,html body #idpagebodywrapper{min-height:0!important}" +
+                        "#soLuong{height:auto!important}#popupWindowModal:empty,#popupWindowModalP:empty{display:none!important}" +
+                        // [04/12] «khoảng trống nhiều quá»: thanh Sổ lương 1 hàng (bỏ tiêu đề trùng, bỏ hàng ⤢ phóng to; điện thoại bỏ nút In) — tháng/năm · Excel · tải lại
+                        "html body .sl-loc{display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px!important;padding:6px!important;margin:0 0 6px!important}" +
+                        "html body .sl-loc__ic,html body .sl-loc__tt>div{display:none!important}html body .sl-loc__tt{order:2;flex:0 0 auto;margin-left:auto}" +
+                        "html body .sl-loc__dk{order:1;display:flex!important;flex-wrap:nowrap!important;gap:6px!important;flex:1 1 auto;min-width:0}" +
+                        "html body .sl-day--tren{display:none!important}@@media (max-width:767.98px){#slIn{display:none!important}html body #idpagebodywrapper section.content,html body #idpagebodywrapper section.content>.container-fluid{padding-left:0!important;padding-right:0!important;margin-left:0!important;margin-right:0!important}#soLuong{margin:0!important;padding:0!important}}";
+                    w.document.head.appendChild(st);
+                } catch (e) { }
+                (function cho() {   // chờ Sổ lương dựng xong rồi lọc đúng người
+                    try {
+                        var $w = w.jQuery, o = w.document.getElementById("slLoc");
+                        if ($w && o && w.document.querySelector("#slThan table, #slThan .sl-trong, #slThan")) {
+                            $w(o).val(ten).trigger("input").trigger("change");
+                            $k.find("[data-cho]").remove();
+                            // [04/12] sheet LẤP ĐẦY phần còn lại của popup, bảng (#slThan) tối thiểu 413px — đặt chiều cao cố định (không để sheet tự giãn theo khung → tràn)
+                            var datCao = function () { try {
+                                var than = w.document.getElementById("slThan"); if (!than) return;
+                                // khung cuộn thật của popup (thân modal overflow:auto), không phải .k-window-content → trước đo sai, sheet không xuống tới đáy
+                                var kc = f.parentElement; while (kc && kc !== document.body && !/(auto|scroll)/.test(getComputedStyle(kc).overflowY)) kc = kc.parentElement;
+                                if (!kc || kc === document.body) kc = f.closest(".k-window-content") || document.documentElement;
+                                var ft = f.getBoundingClientRect().top - kc.getBoundingClientRect().top + kc.scrollTop + (parseFloat(getComputedStyle(kc).paddingBottom) || 0);
+                                var trenBang = Math.ceil(than.getBoundingClientRect().top + w.scrollY);                       // tháng / nút phía trên bảng (trong khung)
+                                var con = kc.clientHeight - ft - 2;                                                         // phần còn lại của popup tính từ đầu khung
+                                var H = Math.max(trenBang + 413 + 2, con);
+                                f.style.height = H + "px"; f.style.minHeight = "0"; $k[0].style.minHeight = "0";   // khung giữ chỗ 520px lúc chờ → bỏ khi sheet đã dựng
+                                [["height", (H - trenBang - 2) + "px"], ["max-height", (H - trenBang - 2) + "px"], ["min-height", "413px"], ["overflow", "auto"]].forEach(function (k) { than.style.setProperty(k[0], k[1], "important"); });
+                                // khung ôm sát đáy bảng (không chừa khoảng trống dưới sheet)
+                                var dayBang = Math.ceil(than.getBoundingClientRect().bottom + w.scrollY) + 2;
+                                if (dayBang < H) f.style.height = dayBang + "px";
+                                // phần dư dưới bảng (lề / chân trang Sổ lương) làm khung cuộn kép → trừ bớt vào bảng (không dưới 413px), còn dư thì nới khung
+                                var du = w.document.documentElement.scrollHeight - f.clientHeight;
+                                if (du > 0) {
+                                    var hb = Math.max(413, (H - trenBang - 2) - du);
+                                    ["height", "max-height"].forEach(function (k) { than.style.setProperty(k, hb + "px", "important"); });
+                                    du = w.document.documentElement.scrollHeight - f.clientHeight;
+                                    if (du > 0) f.style.height = (f.clientHeight + du) + "px";
+                                }
+                            } catch (e) { } };
+                            setTimeout(datCao, 400); setTimeout(datCao, 1500); $(window).off("resize.ttnsQtn").on("resize.ttnsQtn", function () { clearTimeout(f.__hen); f.__hen = setTimeout(datCao, 200); });
+                            setTimeout(function () { try { if (cu) localStorage.setItem("soLuong:sheet", cu); } catch (e) { } }, 1500);   // không đổi sheet nhớ của Sổ lương
+                            return;
+                        }
+                    } catch (e) { }
+                    if (++lan < 60) setTimeout(cho, 250); else $k.find("[data-cho]").html("Không mở được sheet (cần quyền chức năng Lương).");
+                })();
+            };
+            $k.append(f);
+        }
+        if ($("#tabDienBienBacLuong").hasClass("active")) nap();
+        $(document).off("click.ttnsQtn").on("click.ttnsQtn", "#nhanSuTab .nav-link[href='#tabDienBienBacLuong']", function () { setTimeout(nap, 50); });
+    })();
+</script>
+<div class="ttns-qt-cu" hidden>
+
+<!-- Khối: Quản lý lương cơ bản -->
+<section class="card border rounded-lg shadow-sm mb-3">
+    <div class="card-body p-3">
+        <div class="d-flex flex-nowrap align-items-center border-bottom pb-2 mb-3">
+            <span class="badge badge-primary rounded-lg flex-shrink-0 p-2 mr-2"><i class="fas fa-money-bill-wave fa-fw" aria-hidden="true"></i></span>
+            <h2 class="h6 font-weight-bold text-body text-truncate mb-0">Lương cơ bản</h2>
+        </div>
+        <div class="table-responsive">
+            @(
+                        Html.Kendo().Grid<MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostNhanSu_LuongCoBanRequest>()
+                        .Name("gridDataLuongCoBan")
+                        .HtmlAttributes(new { @class = "table table-hover table-striped modal-grid mb-0" })
+                        .Columns(columns =>
+                        {
+                            columns.Command(command =>
+                            {
+                                if (!isViewTabDienBienBacLuong)
+                                {
+                                    command.Custom("btnDeleteLuongCoBan")
+                                .Template("<button type='button' class='btn btn-sm btn-danger' onclick='gridDataLuongCoBan_DeleteData(this)' title='Xóa dòng' aria-label='Xóa dòng'><i class='fas fa-trash-alt' aria-hidden='true'></i></button>");
+                                }
+                            })
+                            .Title("Chức năng")
+                            .HtmlAttributes(new { @class = "text-center" })
+                            .Width(90);
+
+                            columns.Bound(c => c.NgayApDung)
+                            .Title("Ngày áp dụng")
+                            .Width(150)
+                            .HtmlAttributes(new { @class = "k-grid-custom text-center" })
+                            .Format("{0: dd/MM/yyyy}");
+
+                            columns.Bound(c => c.LuongCoBan)
+                            .Title("Lương cơ bản")
+                            .Width(200)
+                            .HtmlAttributes(new { @class = "k-grid-custom text-right" })
+                            .Format("{0:n0}");
+
+                            columns.Bound(c => c.GhiChu)
+                            .Title("Ghi chú")
+                            .HtmlAttributes(new { @class = "text-left" });
+                        })
+                        .ToolBar(toolbar =>
+                        {
+                            if (!isViewTabDienBienBacLuong)
+                            {
+                                toolbar.ClientTemplateId("gridDataLuongCoBan_ToolBar");
+                            }
+                        })
+                        .Editable(editable =>
+                        {
+                            if (!isViewTabDienBienBacLuong)
+                            {
+                                editable.Mode(GridEditMode.InCell)
+                                .DisplayDeleteConfirmation(false);
+                            }
+                        })
+                        .Resizable(x => x.Columns(true))
+                        .Scrollable()
+                        .Navigatable()
+                        .BindTo(Model.ListLuongCoBan)
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Model(model =>
+                        {
+                            model.Id(p => p.Id);
+                            model.Field(p => p.NhanSuId).DefaultValue(Model.Id);
+                            model.Field(p => p.LuongCoBan).DefaultValue(0);
+                            model.Field(p => p.NgayApDung).DefaultValue(DateTime.Now);
+                            model.Field(p => p.GhiChu).DefaultValue("");
+                        })
+                        )
+                        )
+        </div>
+    </div>
+</section>
+
+<!-- 03/12/2026: Quá trình bậc lương = MỘT NGUỒN với chức năng Lương (HR_QUATRINH_BACLUONG theo Thang bảng lương VTVL / phiên bản).
+     Thêm / đổi bậc dùng CHUNG luồng Lương (qt-them-goiy XEM → qt-them GHI). sb-quatrinh-bac.js; quyền theo chức năng Lương. -->
+<section class="card border rounded-lg shadow-sm mb-3">
+    <div class="card-body p-3">
+        <div id="ttnsQuaTrinhBac" data-nhansu="@(Model.Id != Guid.Empty ? Model.Id.ToString() : "")" data-hoten="@Model.HoTen" data-xem="@(isViewTabDienBienBacLuong ? "1" : "0")"></div>
+    </div>
+</section>
+<script>
+    (function () {
+        var gan = function () { var el = document.getElementById("ttnsQuaTrinhBac"); if (el && window.SBQuaTrinhBac) SBQuaTrinhBac.mount(el); };
+        if (window.SBQuaTrinhBac) gan(); else $.ajax({ url: "/js/sb-quatrinh-bac.js?v=0312", dataType: "script", cache: true }).done(gan);
+    })();
+</script>
+</div>
+
+@*
+<!-- Khối 1: Diễn biến ngạch / bậc lương -->
+<section class="card border rounded-lg shadow-sm mb-3">
+    <div class="card-body p-3">
+        <div class="d-flex flex-nowrap align-items-center border-bottom pb-2 mb-3">
+            <span class="badge badge-primary rounded-lg flex-shrink-0 p-2 mr-2"><i class="fas fa-layer-group fa-fw" aria-hidden="true"></i></span>
+            <h2 class="h6 font-weight-bold text-body text-truncate mb-0">Quá trình lên bậc lương</h2>
+        </div>
+        <div class="table-responsive">
+            @(
+                        Html.Kendo().Grid<MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostDienBienBacLuongRequest>()
+                        .Name("gridDataDienBienBacLuong")
+                        .HtmlAttributes(new { @class = "table table-hover table-striped modal-grid mb-0" })
+                        .Columns(columns =>
+                        {
+                            columns.Command(command =>
+                            {
+                                if (!isViewTabDienBienBacLuong)
+                                {
+                                    command.Custom("btnDeleteDienBienBacLuong")
+                                .Template("<button type='button' class='btn btn-sm btn-danger' onclick='gridDataDienBienBacLuong_DeleteData()' title='Xóa dòng' aria-label='Xóa dòng'><i class='fas fa-trash-alt' aria-hidden='true'></i></button>");
+                                }
+                            })
+                            .Title("Chức năng")
+                            .HtmlAttributes(new { @class = "text-center" })
+                            .Width(90);
+
+                            columns.Bound(c => c.NgayApDung)
+                            .Title("Ngày áp dụng")
+                            .Width(150)
+                            .HtmlAttributes(new { @class = "k-grid-custom text-center" })
+                            .Format("{0: dd/MM/yyyy}");
+
+                            columns.Bound(c => c.ClientChucDanhId)
+                            .Title("Chức danh")
+                            .Width(250)
+                            .ClientTemplate("#= ClientChucDanhId ? ClientChucDanhId.Text : '' #")
+                            .HtmlAttributes(new { @class = "text-left" });
+
+                            columns.Bound(c => c.ClientHeSoLuongId)
+                            .Title("Bậc lương")
+                            .Width(300)
+                            .ClientTemplate("#= ClientHeSoLuongId ? ClientHeSoLuongId.Text : '' #")
+                            .HtmlAttributes(new { @class = "k-grid-custom text-left" });
+                        })
+                        .ToolBar(toolbar =>
+                        {
+                            if (!isViewTabDienBienBacLuong)
+                            {
+                                toolbar.ClientTemplateId("gridDataDienBienBacLuong_ToolBar");
+                            }
+                        })
+                        .Editable(editable =>
+                        {
+                            if (!isViewTabDienBienBacLuong)
+                            {
+                                editable.Mode(GridEditMode.InCell)
+                                .DisplayDeleteConfirmation(false);
+                            }
+                        })
+                        .Resizable(x => x.Columns(true))
+                        .Scrollable()
+                        .Navigatable()
+                        .BindTo(Model.ListDienBienBacLuong)
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Model(model =>
+                        {
+                            model.Id(p => p.Id);
+                            model.Field(p => p.NhanSuId).DefaultValue(Model.Id);
+                            model.Field(p => p.ClientChucDanhId).DefaultValue(new MODELS.BASE.MODELCombobox());
+                            model.Field(p => p.ClientHeSoLuongId).DefaultValue(new MODELS.BASE.MODELCombobox());
+                            model.Field(p => p.NgayApDung).DefaultValue(DateTime.Now);
+                        })
+                        )
+                        )
+        </div>
+    </div>
+</section>
+*@
+
+<!-- Khối 2: Danh sách phụ cấp khác ngoài lương -->
+<section class="card border rounded-lg shadow-sm mb-0">
+    <div class="card-body p-3">
+        <div class="d-flex flex-nowrap align-items-center border-bottom pb-2 mb-3">
+            <span class="badge badge-primary rounded-lg flex-shrink-0 p-2 mr-2"><i class="fas fa-hand-holding-usd fa-fw" aria-hidden="true"></i></span>
+            <h2 class="h6 font-weight-bold text-body text-truncate mb-0">Phụ cấp khác ngoài lương</h2>
+        </div>
+        <div class="table-responsive">
+            @(Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/ListChiTietPhuCap.cshtml", Model))
+        </div>
+    </div>
+</section>
+
+<script id="gridDataLuongCoBan_ToolBar" type="text/x-kendo-template">
+    <div class="d-flex align-items-center">
+        @if (!isViewTabDienBienBacLuong)
+        {
+                <button type="button" class="btn btn-sm btn-primary" onclick="gridDataLuongCoBan_AddData()">
+                    <i class="fas fa-plus mr-1" aria-hidden="true"></i> Thêm mức lương
+                </button>
+        }
+    </div>
+</script>
+
+@*
+<script id="gridDataDienBienBacLuong_ToolBar" type="text/x-kendo-template">
+    <div class="d-flex align-items-center">
+        @if (!isViewTabDienBienBacLuong)
+        {
+                <button type="button" class="btn btn-sm btn-primary" onclick="gridDataDienBienBacLuong_AddData()">
+                    <i class="fas fa-plus mr-1" aria-hidden="true"></i> Thêm mốc lương
+                </button>
+        }
+    </div>
+</script>
+*@

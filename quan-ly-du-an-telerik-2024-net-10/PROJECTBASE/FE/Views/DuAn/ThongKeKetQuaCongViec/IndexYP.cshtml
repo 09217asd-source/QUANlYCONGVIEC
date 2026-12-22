@@ -1,0 +1,234 @@
+ <!-- Chart.js -->
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+<script src="~/lib/chartjs/chartjs-plugin-datalabels.min.js" asp-append-version="true"></script>
+
+<!-- jQuery -->
+<style>
+    .container-fluid-tk {
+        height: calc(100vh - 131px);
+        display: flex;
+        flex-direction: column;
+        padding: 31px;
+    }
+
+    /* Thanh timeline */
+    .horizontal-timeline {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        background: var(--bg-body, #f8f9fa);
+        padding: 10px;
+        border-radius: 10px;
+        justify-content: space-between;
+    }
+
+    /* Bộ chọn năm */
+    .year-picker-container {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: bold;
+    }
+
+        .year-picker-container input {
+            width: 90px;
+            text-align: center;
+        }
+
+    /* Nút chuyển trang */
+    .view-btn {
+        height: 35px;
+        font-size: 14px;
+        font-weight: bold;
+        border: 2px solid var(--border-color-second, #ccc);
+        background: linear-gradient(to bottom, #f1f1f1, #ddd);
+        color: var(--color-label, #555);
+        padding: 5px 15px;
+        transition: all 0.3s ease-in-out;
+        cursor: pointer;
+        border-radius: 5px;
+    }
+
+        .view-btn:hover {
+            background: linear-gradient(to bottom, #41B1E1, var(--primary-color, #2d78ba));
+            color: white;
+            border-color: #41B1E1;
+            transform: scale(1.05);
+        }
+
+    /* Nút tháng */
+    .month-btn {
+        height: 35px;
+        font-size: 15px;
+        font-weight: bold;
+        border: 2px solid var(--border-color-second, #ccc);
+        background: linear-gradient(to bottom, #f1f1f1, #ddd);
+        color: var(--color-label, #555);
+        transition: all 0.3s ease-in-out;
+        box-shadow: 2px 4px 3px rgba(0, 0, 0, 0.2);
+        position: relative;
+        cursor: pointer;
+    }
+
+        .month-btn:hover {
+            background: linear-gradient(to bottom, #41B1E1, var(--primary-color, #2d78ba));
+            color: white;
+            border-color: #41B1E1;
+            transform: scale(1.05);
+        }
+
+        .month-btn.active {
+            background: linear-gradient(to bottom, var(--danger-color, #E74C3C), var(--danger-color, #C0392B)) !important;
+            color: white !important;
+            border-color: var(--danger-color, #E74C3C) !important;
+            box-shadow: 0px 6px 13px rgba(231, 76, 60, 0.4);
+            transform: scale(1.1);
+        }
+
+    /* Biểu đồ */
+    .chart-container {
+        flex-grow: 1;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    canvas {
+        max-height: calc(78vh - 68px);
+        width: 100%;
+    }
+
+    /* Hiệu ứng bóng */
+    .chart-container .chartjs-render-monitor {
+        filter: drop-shadow(3px 3px 5px rgba(0, 0, 0, 0.2));
+    }
+
+    /* Nếu tổng giờ = 0, tô đỏ tên */
+    .text-red {
+        color: var(--status-overdue) !important;
+        font-weight: bold;
+        text-shadow: 1px 1px 4px rgba(228, 82, 82, 0.8);
+    }
+
+</style>
+<section class="content">
+    <!-- Thanh timeline -->
+    <div class="horizontal-timeline">
+        <!-- Bộ chọn năm -->
+        <div class="year-picker-container">
+            <label for="yearPicker">Năm:</label>
+            <input type="number" id="yearPicker" class="form-control" min="2000" max="2100">
+        </div>
+
+     
+
+        <!-- Nút chuyển đổi chế độ xem -->
+        <div class="view-mode">
+            <button class="btn view-btn" id="btnViewMonthY">Xem cá nhân</button>
+            <button class="btn view-btn" id="btnViewMonth">Xem theo Tháng</button>
+            
+            <button class="btn view-btn" id="btnViewWeek">Xem theo Tuần</button>
+        </div>
+    </div>
+
+
+    <!-- Biểu đồ -->
+    <div class="chart-container">
+        <canvas id="monthlyChart"></canvas>
+    </div>
+</section>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        let currentYear = new Date().getFullYear();
+        document.getElementById("yearPicker").value = currentYear;
+
+        function getRandomColor() {
+            return "#" + Math.floor(Math.random() * 16777215).toString(16);
+        }
+
+        function loadChart(selectedYear) {
+            fetch(`/ThongKeKetQuaCongViec/GetKetQuaP?nam=${selectedYear}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (!Array.isArray(data)) {
+                        console.error("API không trả về danh sách JSON hợp lệ.");
+                        return;
+                    }
+
+                    let labels = data.map(d => d.NguoiThucHien);
+                    let months = ["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"];
+                    let colors = labels.map(() => getRandomColor());
+
+                    let datasets = months.map((month, index) => ({
+                        label: month,
+                        backgroundColor: colors[index % colors.length],
+                        borderColor: colors[index % colors.length],
+                        data: data.map(d => d[`Thang${index + 1}`] || 0),
+                        borderWidth: 1
+                    }));
+
+                    let labelColors = data.map(d => {
+                        let total = months.reduce((sum, month, index) => sum + (d[`Thang${index + 1}`] || 0), 0);
+                        return total === 0 ? "#E74C3C" : "#000";
+                    });
+
+                    let ctx = document.getElementById("monthlyChart").getContext("2d");
+                    document.getElementById("monthlyChart").style.display = "block";
+
+                    if (window.myChart instanceof Chart) {
+                        window.myChart.destroy();
+                    }
+
+                    window.myChart = new Chart(ctx, {
+                        type: "bar",
+                        data: { labels, datasets },
+                        options: {
+                            responsive: true,
+                            scales: {
+                                y: { beginAtZero: true },
+                                x: { stacked: true },
+                                y: { stacked: true }
+                            },
+                            plugins: {
+                                datalabels: {
+                                    anchor: "end",
+                                    align: "top",
+                                    font: { weight: "bold", size: 14 },
+                                    color: function (context) {
+                                        return context.dataset.data[context.dataIndex] === 0 ? "transparent" : "#000";
+                                    },
+                                    rotation: 13,
+                                    formatter: (value) => value.toFixed(2) // 🔥 Làm tròn hai chữ số thập phân
+                                }
+                            }
+                        },
+                        plugins: [ChartDataLabels]
+                    });
+                });
+        }
+
+        // Load biểu đồ khi trang web mở
+        loadChart(currentYear);
+
+        // Sự kiện khi thay đổi năm
+        document.getElementById("yearPicker").addEventListener("change", function () {
+            loadChart(parseInt(this.value));
+        });
+
+        // Xử lý sự kiện nút chuyển đổi chế độ xem
+        document.getElementById("btnViewMonthY").addEventListener("click", function () {
+            window.location.href = "/ThongKeKetQuaCongViec/indexY";
+        });
+
+        document.getElementById("btnViewMonth").addEventListener("click", function () {
+            window.location.href = "/ThongKeKetQuaCongViec/index";
+        });
+
+        document.getElementById("btnViewWeek").addEventListener("click", function () {
+            window.location.href = "/ThongKeKetQuaCongViec/indexT";
+        });
+    });
+
+</script>

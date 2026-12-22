@@ -1,0 +1,644 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    //Hai bảng dùng chung một khung: ma = khoá trong script bên dưới
+    var bangNhatKy = new[]
+    {
+        new { Ma = "thaotac", Khoi = "divNhatKyThaoTac", Luoi = "grid_DSLogThaoTac", Ten = "Nhật ký thao tác", Icon = "fas fa-tasks", Action = "NhatKyThaoTac_GetList", Loc = "nkLocThaoTac", IsTruyCap = false },
+        new { Ma = "truycap", Khoi = "divNhatKyDangNhap", Luoi = "grid_DSLog", Ten = "Nhật ký đăng nhập", Icon = "fas fa-sign-in-alt", Action = "NhatKyTruyCap_GetList", Loc = "nkLocTruyCap", IsTruyCap = true }
+    };
+}
+<!-- Main content -->
+<section class="content">
+    <div class="row">
+        @* 07/12/2026: lớp KHÔNG bắt đầu bằng «col-» — script.js ẩn cả .row khi cha trực tiếp của .header-title là col-* (tiêu đề lên breadcrumb), làm ẩn luôn nút lối vào *@
+        <div class="d-flex col-md-12 flex-wrap align-items-center" style="gap:12px">
+            <h1 class="header-title mb-0">Nhật ký sử dụng</h1>
+            <a href="@Url.Action("TheoDoiSuDung", "NhatKy")" class="btn btn-sm btn-outline-primary ml-auto" title="Thống kê chức năng dùng nhiều nhất / ít nhất"><i class="fas fa-wave-square mr-1"></i>Theo dõi sử dụng</a>
+        </div>
+    </div>
+    @if (Model.IsXem)
+    {
+        <!--FILTER-->
+        <div id="accordion">
+            <div class="card card-info">
+                <div class="card-header w-100">
+                    <h4 class="box-title w-100">
+                        <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                            <i class="fas fa-filter"></i> Lọc danh sách
+                        </a>
+                    </h4>
+                </div>
+                <div id="divFilter" class="accordion-collapse collapse show" data-parent="#accordion">
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-sm-auto">
+                                <div class="form-group">
+                                    <label>Đơn vị</label>
+                                    @(Html.Kendo().DropDownList().Name("DonViId")
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .OptionLabel("-- Chọn đơn vị --").Filter(FilterType.Contains)
+                                                                    .DataSource(source => source
+                                                                    .Custom()
+                                                                    .Transport(transport => transport
+                                                                    .Read(read =>
+                                                                    {
+                                                                        read.Action("GetList_Combobox", "DonVi");
+                                                                    })))
+                                                                    .HtmlAttributes(new { style = "width:100%;  max-width:none;", @class = "form-control" }))
+                                                                                                                                                         </div>
+                                                                                                                                                     </div>
+                                                                                                                                                     <div class="col-sm-auto">
+                                                                                                                                                         <div class="form-group">
+                                                                                                                                                             <label>Chọn</label>
+                                    @(Html.Kendo().DropDownList()
+                                                                    .Name("drlDieuKien")
+                                                                    .DataTextField("Text")
+                                                                    .DataValueField("Value")
+                                                                    .BindTo(new List<SelectListItem>() {
+                                                                new SelectListItem() { Text = "Tất cả", Value = "" },
+                                                                new SelectListItem() { Text = "INFO", Value = "INFO" },
+                                                                new SelectListItem() { Text = "ERROR", Value = "ERROR" }
+                                                                    })
+                                                                    .SelectedIndex(0)
+                                                                    .HtmlAttributes(new { style = "width:100%; max-width:none;", @class = "form-control" }))
+                            </div>
+                        </div>
+                        <div class="col-sm-auto">
+                            <div class="form-group">
+                                <label>Tìm kiếm</label>
+                                @(Html.Kendo().TextBox().Name("TextSearch").Placeholder("Nhập thông tin tìm kiếm").HtmlAttributes(new { style = "width:100%; max-width:none;", @class = "form-control" }))
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm-12">
+                            @Html.Partial("~/Views/Shared/PartialTemplates/PartialViewDatetimeFilter.cshtml", 1)
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!--END FILTER-->
+    <div data-fit-self>
+        @foreach (var bang in bangNhatKy)
+            {
+                <div class="card card-info mb-4 mt-4" data-nk="@bang.Ma">
+                    <div class="card-header w-100">
+                        <h4 class="box-title w-100">
+                            <a class="d-block w-100 text-uppercase" data-toggle="collapse" href="#@bang.Khoi" aria-expanded="true">
+                                <i class="@bang.Icon"></i> @bang.Ten
+                            </a>
+                        </h4>
+                    </div>
+                    <div id="@bang.Khoi" class="collapse show">
+                        <div class="card-body">
+                            @* ===== Thẻ thống kê: theo bộ lọc + nút đang chọn trên cây ===== *@
+                            <div class="row align-items-stretch mx-n1" aria-label="Thống kê @bang.Ten.ToLower()">
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <div class="alert alert-primary h-100 mb-0" data-kpi="sm">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-primary text-truncate mb-1">@(bang.IsTruyCap ? "Tổng lượt" : "Tổng thao tác")</span>
+                                            <span class="bg-primary text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="@bang.Icon fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-primary text-truncate mb-0" data-nk-so="tong">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="tong">&nbsp;</small>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <div class="alert alert-info h-100 mb-0" data-kpi="sm">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-info text-truncate mb-1">Người dùng</span>
+                                            <span class="bg-info text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-users fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-info text-truncate mb-0" data-nk-so="nguoidung">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="nguoidung">&nbsp;</small>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <button type="button" class="alert alert-success h-100 mb-0" data-kpi="sm" data-nk-nhanh="homnay" title="Bấm để lọc cả hai bảng theo hôm nay">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-success text-truncate mb-1">Hôm nay</span>
+                                            <span class="bg-success text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="far fa-calendar-check fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-success text-truncate mb-0" data-nk-so="homnay">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="homnay">&nbsp;</small>
+                                    </button>
+                                </div>
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <button type="button" class="alert alert-secondary h-100 mb-0" data-kpi="sm" data-nk-nhanh="7ngay" title="Bấm để lọc cả hai bảng theo 7 ngày gần nhất">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-secondary text-truncate mb-1">7 ngày gần nhất</span>
+                                            <span class="bg-secondary text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="far fa-calendar-alt fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-secondary text-truncate mb-0" data-nk-so="7ngay">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="7ngay">&nbsp;</small>
+                                    </button>
+                                </div>
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <button type="button" class="alert alert-danger h-100 mb-0" data-kpi="sm" data-nk-nhanh="loi" aria-pressed="false" title="Đếm các dòng mức ERROR trong bảng. Bấm để chỉ xem ERROR ở cả hai bảng, bấm lại để bỏ">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-danger text-truncate mb-1">Lượt lỗi</span>
+                                            <span class="bg-danger text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-exclamation-triangle fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-danger text-truncate mb-0" data-nk-so="loi">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="loi">&nbsp;</small>
+                                    </button>
+                                </div>
+                                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                                    <div class="alert alert-warning h-100 mb-0" data-kpi="sm">
+                                        <span class="d-flex align-items-start justify-content-between w-100">
+                                            <span class="h6 d-block font-weight-bold text-warning text-truncate mb-1">Địa chỉ IP</span>
+                                            <span class="bg-warning text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-network-wired fa-fw" aria-hidden="true"></i></span>
+                                        </span>
+                                        <strong class="h3 d-block font-weight-bold text-warning text-truncate mb-0" data-nk-so="ip">—</strong>
+                                        <small class="d-block text-muted text-truncate mt-auto" data-nk-ghichu="ip">&nbsp;</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="small text-danger mb-2 d-none" data-nk-canhbao role="status"></div>
+
+                            @* ===== Cây | bảng ===== *@
+                            <div class="row flex-lg-nowrap">
+                                <aside class="col-12 col-lg-auto mb-3" data-fixed-col="tree" data-nk-cot aria-label="Cây đơn vị, phòng ban, người dùng – @bang.Ten.ToLower()">
+                                    <div class="card mb-0 d-flex flex-column overflow-hidden" data-panel>
+                                        <div class="card-header bg-transparent flex-shrink-0 py-2" data-nk-mo>
+                                            <div class="d-flex align-items-start">
+                                                <span class="flex-shrink-0 mr-3" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                                                <div class="flex-grow-1 overflow-hidden">
+                                                    <h2 class="h6 font-weight-bold text-body text-break mb-1">Đơn vị › Phòng ban › Người dùng</h2>
+                                                    <small class="d-block text-muted text-break" data-nk-chon>Bấm một nút để lọc bảng</small>
+                                                </div>
+                                                <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" data-nk-thu title="Thu gọn cây" aria-label="Thu gọn cây"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                                            </div>
+                                            <div class="input-group input-group-sm mt-2">
+                                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search fa-fw text-muted" aria-hidden="true"></i></span></div>
+                                                <input type="search" class="form-control border-left-0" data-nk-tim placeholder="Tìm đơn vị, phòng ban, người dùng..." autocomplete="off" aria-label="Tìm trong cây">
+                                                <div class="input-group-append">
+                                                    <button type="button" class="btn btn-light border" data-nk-nhanhcay="mo" title="Mở hết / đóng hết các nhánh" aria-label="Mở hết hoặc đóng hết các nhánh"><i class="fas fa-expand-alt fa-fw" aria-hidden="true"></i></button>
+                                                    <button type="button" class="btn btn-light border d-none" data-nk-bo title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times fa-fw text-danger" aria-hidden="true"></i></button>
+                                                </div>
+                                            </div>
+                                            <small class="d-flex flex-wrap align-items-center text-muted mt-2">
+                                                <span class="mr-3"><span class="badge badge-pill badge-light border text-primary mr-1">n</span>@(bang.IsTruyCap ? "lượt truy cập" : "lượt thao tác")</span>
+                                                <span><span class="badge badge-pill badge-danger mr-1">n</span>lượt lỗi</span>
+                                            </small>
+                                        </div>
+                                        <div class="card-body flex-grow-1 overflow-auto px-2 py-2" data-nk-mo>
+                                            <div class="small text-muted p-2" data-nk-tin role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+                                            <div data-nk-cay data-tree-lines></div>
+                                        </div>
+                                        <div class="card-body d-none flex-lg-column align-items-center p-2" data-nk-ray>
+                                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" data-nk-thu title="Mở cây" aria-label="Mở cây"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                                            <span class="mb-lg-2 mr-2 mr-lg-0" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                                            <span class="d-lg-none text-truncate mr-2" data-nk-chon>Lọc theo đơn vị, phòng ban, người dùng</span>
+                                            <button type="button" class="btn btn-sm btn-light border d-none" data-nk-bo title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times fa-fw text-danger" aria-hidden="true"></i></button>
+                                        </div>
+                                    </div>
+                                </aside>
+                                <div class="col-12 col-lg overflow-hidden mb-3">
+                                    @(Html.Kendo().Grid<MODELS.HETHONG.TAIKHOAN.Dtos.MODELNhatKy>()
+                                                                .Name(bang.Luoi)
+                                                                .HtmlAttributes(new Dictionary<string, object> { { "class", "table table-hover mb-0" }, { "data-hn-thanh", "1" }, { "data-hn-truong", bang.IsTruyCap ? "Level:Loại,UserName:Người dùng,IpAddress:Địa chỉ IP" : "Level:Loại,UserName:Người dùng,ChucNang:Chức năng" } })   /* 05/12/2026: thanh lọc nhanh + gom nhóm chung (site.js) */
+                                                                .Columns(columns =>
+                                                                {
+                                                                    columns.Bound(c => c.Level).Title("Loại").HtmlAttributes(new { @style = "text-align:center;" }).ClientTemplate("#= nkMauLoai(data) #").Width(100);
+                                                                    columns.Bound(c => c.Date).Format("{0: dd/MM/yyyy HH:mm}").Width(140).Title("Ngày tháng HH:MM").HtmlAttributes(new { @style = "text-align:center;" });
+                                                                    columns.Bound(c => c.UserName).Title("Người dùng").ClientTemplate("#= nkMauNguoiDung(data) #").Width(180);
+                                                                    if (bang.IsTruyCap)
+                                                                    {
+                                                                        columns.Bound(c => c.IpAddress).Title("Địa chỉ IP").Width(140);
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        columns.Bound(c => c.Message).Title("Thao tác").Width(170);
+                                                                        columns.Bound(c => c.ChucNang).Title("Chức năng").Width(170);
+                                                                    }
+                                                                    columns.Bound(c => c.PhongBan).Title("Phòng ban").Width(180);
+                                                                    columns.Bound(c => c.DonVi).Title("Thuộc đơn vị").Width(220);
+                                                                    if (!bang.IsTruyCap)
+                                                                    {
+                                                                        columns.Bound(c => c.Logger).Title("Nội dung").Width(240);
+                                                                    }
+                                                                })
+                                                                .EnableCustomBinding(true)
+                                                                .Scrollable(s => s.Height(440))
+                                                                .DataSource(dataSource => dataSource
+                                                                .Ajax()
+                                                                .Model(model => model.Id(p => p.Id))
+                                                                .Read(read => read.Action(bang.Action, "NhatKy").Data(bang.Loc))
+                                                                .PageSize(20)
+                                                                .Events(e => e.Error("xoFunc.onErrorGrid"))
+                                                                )
+                                                                .Events(e => { e.DataBound("xoFunc.resetRowNumberGrid"); e.DataBinding("xoFunc.onDataBindingGrid"); })
+                                                                .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false))
+                                                                .NoRecords(n => n.Template("Không có dữ liệu"))
+                                                                )
+                        </div>
+                    </div>
+
+                            @* ===== Biểu đồ và xếp hạng ===== *@
+                            <div class="row mx-n1">
+                                <div class="col-12 col-xl-6 px-1 mb-2">
+                                    <div class="card h-100 mb-0" data-panel>
+                                        <div class="card-header bg-transparent py-2"><h2 class="h6 font-weight-bold text-body mb-0" data-nk-tenbieudo>Số lượt theo ngày</h2></div>
+                                        <div class="card-body p-2"><div data-nk-bieudo style="height: 230px;"></div></div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6 col-xl-3 px-1 mb-2">
+                                    <div class="card h-100 mb-0" data-panel>
+                                        <div class="card-header bg-transparent py-2"><h2 class="h6 font-weight-bold text-body mb-0">Người dùng nhiều nhất</h2></div>
+                                        <div class="card-body px-3 py-2" data-nk-top="nguoidung"></div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6 col-xl-3 px-1 mb-2">
+                                    <div class="card h-100 mb-0" data-panel>
+                                        <div class="card-header bg-transparent py-2"><h2 class="h6 font-weight-bold text-body mb-0">@(bang.IsTruyCap ? "Địa chỉ IP nhiều nhất" : "Chức năng nhiều nhất")</h2></div>
+                                        <div class="card-body px-3 py-2" data-nk-top="@(bang.IsTruyCap ? "ip" : "chucnang")"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                }
+        </div>
+    }
+
+</section>
+
+@if (Model.IsXem)
+{
+    <script>
+        function nkEnc(v) { return kendo.htmlEncode(v == null ? "" : String(v)); }
+
+        function nkMauLoai(d) {
+            var loi = /^(error|fatal)$/i.test(d.Level || "");
+            return '<span class="badge badge-pill ' + (loi ? "badge-danger" : "badge-info") + '">' + nkEnc(d.Level) + '</span>';
+        }
+
+        /* Bấm tên người dùng trong bảng = chọn người đó trên cây */
+        function nkMauNguoiDung(d) {
+            var ten = d.HoTen || d.UserName || "Không rõ người dùng";
+            return '<a href="javascript:void(0)" data-nk-nguoi="' + nkEnc(d.KhoaNguoiDung) + '" title="Lọc theo người dùng này">' + nkEnc(ten) + '</a>' +
+                (d.HoTen ? '<small class="d-block text-muted">' + nkEnc(d.UserName) + '</small>' : '');
+        }
+
+        function taiLaiDuLieu() {
+            $.each(nkBang, function (_, b) { b.taiLai(true); });
+        }
+
+        function gridDataFilter() {
+            return {
+                TuNgay: $("#dpTuNgay").data("kendoDatePicker").value(),
+                DenNgay: $("#dpDenNgay").data("kendoDatePicker").value(),
+                DonViId: $("#DonViId").data("kendoDropDownList").value(),
+                TextSearch: $("#TextSearch").data("kendoTextBox").value(),
+                Level: $("#drlDieuKien").data("kendoDropDownList").value()
+            };
+        }
+        function nkLocThaoTac() { return $.extend(gridDataFilter(), nkBang.thaotac.locCay()); }
+        function nkLocTruyCap() { return $.extend(gridDataFilter(), nkBang.truycap.locCay()); }
+
+        function closeWindow() { }
+
+        /* =====================================================================
+           CÂY ĐƠN VỊ › PHÒNG BAN › NGƯỜI DÙNG + THỐNG KÊ, mỗi bảng một bộ riêng.
+           - Số trên cây: theo bộ lọc ở đầu trang, KHÔNG tính nút đang chọn → không mất nhánh.
+           - Thẻ, biểu đồ, xếp hạng: theo bộ lọc + nút đang chọn.
+           - Khoá nút: donVi | phongBan | nguoi (máy chủ so khớp chính xác, không dùng Contains).
+           ===================================================================== */
+        var nkBang = (function ($) {
+            "use strict";
+            var URL = '@Url.Action("ThongKe", "NhatKy")';
+
+            function norm(v) { return String(v || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").trim(); }
+            function so(v) { return kendo.toString(v || 0, "n0"); }
+            function ngayGui(v) { return v ? kendo.toString(v, "yyyy-MM-dd") : ""; }
+            function ngayGio(v) { return v ? kendo.toString(kendo.parseDate(v), "dd/MM/yyyy HH:mm") : ""; }
+            function mau(ten, macDinh) { return $.trim(getComputedStyle(document.documentElement).getPropertyValue(ten)) || macDinh; }
+            function laDienThoai() { return window.matchMedia("(max-width: 991.98px)").matches; }
+
+            var KIEU = {
+                all: { icon: "fas fa-layer-group", tone: "text-primary", ten: "font-weight-bold", attr: "all" },
+                donvi: { icon: "fas fa-building", tone: "text-warning", ten: "font-weight-bold", attr: "donvi" },
+                phongban: { icon: "fas fa-users", tone: "text-info", ten: "", attr: "phongban" },
+                nguoi: { icon: "fas fa-user", tone: "text-muted", ten: "", attr: "phongban" },
+                rieng: { icon: "fas fa-exclamation-circle", tone: "text-danger", ten: "font-italic", attr: "none" }
+            };
+
+            function taoBang(ma, luoi, isTruyCap) {
+                var $b = $('[data-nk="' + ma + '"]');
+                var donVi = isTruyCap ? "lượt" : "thao tác";
+                var cay = [], chuKyCay = null, chon = null, mo = {}, req = null, lan = 0, bieuDo = null, daVe = false;
+                var khoaLuu = "nhatky:cay:" + ma;
+
+                function $q(s) { return $b.find(s); }
+                function grid() { return $("#" + luoi).data("kendoGrid"); }
+
+                /* ---------- Tham số ---------- */
+                function locCay() { return chon ? { KhoaDonVi: chon.donVi, KhoaPhongBan: chon.phongBan || "", UserName: chon.nguoi || "" } : {}; }
+
+                function taiThongKe(lamMoi) {
+                    var p = gridDataFilter(), id = ++lan;
+                    p.TuNgay = ngayGui(p.TuNgay); p.DenNgay = ngayGui(p.DenNgay);
+                    $.extend(p, locCay(), { IsTruyCap: isTruyCap, LamMoi: !!lamMoi });
+                    if (req) req.abort();
+                    if (!cay.length) tin('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...');
+                    req = $.ajax({ url: URL, type: "POST", data: p }).done(function (r) {
+                        if (id !== lan) return;
+                        if (!r || !r.IsSuccess) { baoLoi(r && r.Message); return; }
+                        veCay(r.Data.Cay || []);
+                        veThongKe(r.Data);
+                    }).fail(function (_, st) {
+                        if (id === lan && st !== "abort") baoLoi();
+                    });
+                    return req;
+                }
+
+                /* Bộ lọc đổi: đang chọn nút trên cây thì bảng đọc từ dữ liệu nhớ tạm → chờ thống kê làm mới xong */
+                function taiLai(lamMoi) {
+                    var r = taiThongKe(lamMoi);
+                    if (chon && lamMoi) r.always(function (a, st) { if (st !== "abort") grid().dataSource.page(1); });
+                    else grid().dataSource.page(1);
+                }
+
+                function tin(html, loi) { $q("[data-nk-tin]").toggleClass("d-none", !html).toggleClass("text-danger", !!loi).toggleClass("text-muted", !loi).html(html || ""); }
+                function baoLoi(msg) {
+                    cay = []; chuKyCay = null; veCay([]);
+                    $q("[data-nk-so]").text("—"); $q("[data-nk-ghichu]").html("&nbsp;"); $q("[data-nk-top]").empty();
+                    tin('<i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>' + nkEnc(msg || "Không thống kê được dữ liệu."), true);
+                }
+
+                /* ---------- Cây ---------- */
+                function tenNguoi(n) { return n.HoTen || n.UserName || "Không rõ người dùng"; }
+                function cong(a, n) {
+                    a.soLuot += n.SoLuot; a.soLoi += n.SoLoi; a.soNguoi++;
+                    if (n.LanCuoi && (!a.lanCuoi || n.LanCuoi > a.lanCuoi)) a.lanCuoi = n.LanCuoi;
+                }
+                function nutMoi(o) { return $.extend({ soLuot: 0, soLoi: 0, soNguoi: 0, lanCuoi: null, con: {} }, o); }
+                function xep(a, b) { return (a.rieng ? 1 : 0) - (b.rieng ? 1 : 0) || b.soLuot - a.soLuot || a.ten.localeCompare(b.ten, "vi"); }
+
+                function dungCay() {
+                    var q = norm($q("[data-nk-tim]").val());
+                    var goc = nutMoi({ khoa: "all", kieu: "all", ten: "Tất cả người dùng" });
+                    cay.forEach(function (n) {
+                        var kDv = n.KhoaDonVi, coTk = kDv !== "khong-tai-khoan";
+                        cong(goc, n);
+                        var dv = goc.con[kDv] || (goc.con[kDv] = nutMoi({ khoa: kDv, kieu: kDv === "chua-co" || !coTk ? "rieng" : "donvi", rieng: kDv === "chua-co" || !coTk, ten: n.DonVi, donVi: kDv }));
+                        cong(dv, n);
+                        var cha = dv;
+                        if (coTk) {
+                            var kPb = n.KhoaPhongBan;
+                            cha = dv.con[kPb] || (dv.con[kPb] = nutMoi({ khoa: kDv + "|" + kPb, kieu: kPb === "chua-co" ? "rieng" : "phongban", rieng: kPb === "chua-co", ten: n.PhongBan, donVi: kDv, phongBan: kPb }));
+                            cong(cha, n);
+                        }
+                        var ng = cha.con["u:" + n.KhoaNguoiDung] = nutMoi({
+                            khoa: cha.khoa + "|u:" + n.KhoaNguoiDung, kieu: "nguoi", ten: tenNguoi(n), phu: n.HoTen && n.UserName ? n.UserName : "", trangThai: n.TrangThai,
+                            donVi: kDv, phongBan: coTk ? n.KhoaPhongBan : "", nguoi: n.KhoaNguoiDung
+                        });
+                        cong(ng, n);
+                    });
+                    function ra(n, sau, chaKhop) {
+                        var khop = chaKhop || !q || norm(n.ten + " " + (n.phu || "")).indexOf(q) >= 0;
+                        var con = Object.keys(n.con).map(function (k) { return n.con[k]; }).sort(xep)
+                            .map(function (c) { return ra(c, sau + 1, khop && sau > 0); }).filter(Boolean);
+                        if (sau > 0 && !khop && !con.length) return null;
+                        var moSan = sau === 0 ? true : mo[n.khoa] !== undefined ? mo[n.khoa] : sau === 1;
+                        return {
+                            khoa: n.khoa, kieu: n.kieu, ten: n.ten, phu: n.phu || "", trangThai: n.trangThai || "", donVi: n.donVi || "", phongBan: n.phongBan || "", nguoi: n.nguoi || "",
+                            soLuot: n.soLuot, soLoi: n.soLoi, soNguoi: n.soNguoi, lanCuoi: n.lanCuoi, items: con, expanded: !!con.length && (q ? true : moSan)
+                        };
+                    }
+                    return [ra(goc, 0, false)];
+                }
+
+                function mauNut(e) {
+                    var n = e.item, k = KIEU[n.kieu] || KIEU.all;
+                    var ghi = n.kieu === "nguoi" ? n.phu : so(n.soNguoi) + " người";
+                    var tip = n.ten + " – " + so(n.soLuot) + " " + donVi + (n.soLoi ? ", " + so(n.soLoi) + " lỗi" : "") + (n.lanCuoi ? ", gần nhất " + ngayGio(n.lanCuoi) : "");
+                    return '<span class="d-flex align-items-start w-100" data-tree-node="' + k.attr + '" title="' + nkEnc(tip) + '">' +
+                        '<i class="' + k.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + k.tone + '" aria-hidden="true"></i>' +
+                        '<span data-tree-name><span class="d-block text-body ' + k.ten + '">' + nkEnc(n.ten) + '</span>' +
+                        '<span class="d-flex flex-wrap align-items-center mt-1">' +
+                        '<span class="badge badge-pill badge-light border text-primary mr-1">' + so(n.soLuot) + '</span>' +
+                        (n.soLoi ? '<span class="badge badge-pill badge-danger mr-1">' + so(n.soLoi) + '</span>' : '') +
+                        (n.trangThai ? '<span class="badge badge-pill badge-secondary mr-1">' + nkEnc(n.trangThai) + '</span>' : '') +
+                        (ghi ? '<small class="text-muted ml-1">' + nkEnc(ghi) + '</small>' : '') +
+                        '</span></span></span>';
+                }
+
+                /* Chỉ dựng lại khi số liệu cây đổi: bấm nút không làm mất vị trí cuộn và tiêu điểm bàn phím */
+                function veCay(duLieu) {
+                    var ck = JSON.stringify(duLieu);
+                    if (ck !== chuKyCay) { chuKyCay = ck; cay = duLieu; dungLai(); }
+                    tin(cay.length ? "" : "Không có dữ liệu phù hợp bộ lọc");
+                    danhDau();
+                }
+
+                function dungLai() {
+                    var $tv = $q("[data-nk-cay]"), tv = $tv.data("kendoTreeView"), cuon = $tv.parent().scrollTop();
+                    var ds = new kendo.data.HierarchicalDataSource({ data: cay.length ? dungCay() : [], schema: { model: { id: "khoa", children: "items" } } });
+                    if (!tv) {
+                        $tv.kendoTreeView({
+                            dataSource: ds, dataTextField: "ten", template: mauNut,
+                            select: function (e) {
+                                var n = this.dataItem(e.node);
+                                e.preventDefault();
+                                if (n) setTimeout(function () { chonNut(n.kieu === "all" ? null : n); }, 0);
+                            },
+                            expand: function (e) { var n = this.dataItem(e.node); if (n) mo[n.khoa] = true; },
+                            collapse: function (e) { var n = this.dataItem(e.node); if (n) mo[n.khoa] = false; }
+                        });
+                    } else {
+                        tv.setDataSource(ds);
+                    }
+                    $tv.parent().scrollTop(cuon);
+                }
+
+                function danhDau() {
+                    var tv = $q("[data-nk-cay]").data("kendoTreeView");
+                    if (tv) {
+                        var nut = tv.dataSource.get(chon ? chon.khoa : "all");
+                        tv.select(nut ? tv.findByUid(nut.uid) : $());
+                    }
+                    $q("[data-nk-bo]").toggleClass("d-none", !chon);
+                    $q("small[data-nk-chon]").text(chon ? "Đang lọc: " + chon.nhan : "Bấm một nút để lọc bảng");
+                    $q("span[data-nk-chon]").text(chon ? "Đang lọc: " + chon.nhan : "Lọc theo đơn vị, phòng ban, người dùng");
+                }
+
+                function chonNut(n) {
+                    if (!n) {
+                        if (!chon) return;
+                        chon = null;
+                    } else {
+                        var dv = n.kieu === "rieng" && !n.phongBan && !n.nguoi ? n : null, dau = cay.filter(function (x) { return x.KhoaDonVi === n.donVi; })[0];
+                        var pb = n.phongBan ? cay.filter(function (x) { return x.KhoaDonVi === n.donVi && x.KhoaPhongBan === n.phongBan; })[0] : null;
+                        var nhan = [dv ? dv.ten : dau ? dau.DonVi : "", pb ? pb.PhongBan : "", n.nguoi ? n.ten : ""].filter(Boolean).join(" › ");
+                        chon = { khoa: n.khoa, donVi: n.donVi, phongBan: n.phongBan, nguoi: n.nguoi, nhan: nhan };
+                        mo[n.khoa] = true;
+                    }
+                    danhDau();
+                    taiLai(false);
+                    if (chon && chon.nguoi && laDienThoai()) $("#" + luoi)[0].scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+
+                function chonNguoi(khoa) {
+                    var n = cay.filter(function (x) { return x.KhoaNguoiDung.toLowerCase() === String(khoa).toLowerCase(); })[0];
+                    if (!n) { if (window.toastr) toastr.info("Cây chưa có người dùng này, hãy bấm Tìm kiếm để thống kê lại."); return; }
+                    var coTk = n.KhoaDonVi !== "khong-tai-khoan", cha = n.KhoaDonVi + (coTk ? "|" + n.KhoaPhongBan : "");
+                    if (chon && chon.nguoi && chon.nguoi.toLowerCase() === n.KhoaNguoiDung.toLowerCase()) return;
+                    mo[n.KhoaDonVi] = true; mo[cha] = true;
+                    $q("[data-nk-tim]").val("");
+                    dungLai();
+                    chonNut({ khoa: cha + "|u:" + n.KhoaNguoiDung, kieu: "nguoi", ten: tenNguoi(n), donVi: n.KhoaDonVi, phongBan: coTk ? n.KhoaPhongBan : "", nguoi: n.KhoaNguoiDung });
+                    var tv = $q("[data-nk-cay]").data("kendoTreeView"), $nut = tv && tv.select();
+                    if ($nut && $nut.length && !laDienThoai()) {
+                        var khung = $q("[data-nk-cay]").parent();
+                        khung.scrollTop(khung.scrollTop() + $nut.offset().top - khung.offset().top - khung.height() / 2);
+                    }
+                }
+
+                function thuMo(thu, luu) {
+                    $q("[data-nk-cot]").attr("data-fixed-col", thu ? "rail" : "tree");
+                    $q("[data-nk-mo]").toggleClass("d-none", thu);
+                    $q("[data-nk-ray]").toggleClass("d-none", !thu).toggleClass("d-flex", thu);
+                    if (luu) try { localStorage.setItem(khoaLuu, thu ? "thu" : "mo"); } catch (e) { }
+                    setTimeout(doiCo, 60);
+                }
+
+                /* Bề cao lưới do _Layout (CommonGridLayout) tính → cây cao bằng lưới; điện thoại: cây nằm trên, tự cuộn */
+                function canCay() {
+                    var cao = laDienThoai() ? 520 : Math.max(320, $("#" + luoi).outerHeight() || 560);
+                    $q("[data-nk-cot] > .card").css("max-height", cao + "px");
+                }
+
+                function doiCo() {
+                    canCay();
+                    if (grid()) grid().resize(true);
+                    var c = $q("[data-nk-bieudo]").data("kendoChart");
+                    if (c) c.resize(true);
+                }
+
+                /* ---------- Thống kê ---------- */
+                function dat(ten, giaTri, ghiChu, goiY) {
+                    $q('[data-nk-so="' + ten + '"]').text(giaTri == null ? "—" : giaTri);
+                    $q('[data-nk-ghichu="' + ten + '"]').text(ghiChu).attr("title", goiY || ghiChu);
+                }
+
+                function veThongKe(d) {
+                    var ngoai = "Ngoài khoảng ngày đang lọc";
+                    dat("tong", so(d.TongLuot), kendo.toString(d.SoNgay ? d.TongLuot / d.SoNgay : 0, "n1") + " / ngày", d.LanCuoi ? "Gần nhất " + ngayGio(d.LanCuoi) : "");
+                    dat("nguoidung", so(d.SoNguoiDung), "/ " + so(d.SoTaiKhoan) + " tài khoản", so(d.SoTaiKhoan) + " tài khoản đang kích hoạt; người dùng trong nhật ký gồm cả tài khoản đã khoá, đã xoá");
+                    dat("homnay", d.HomNay == null ? null : so(d.HomNay), d.HomNay == null ? ngoai : (isTruyCap ? "Lượt đăng nhập" : "Lượt thao tác"));
+                    dat("7ngay", d.BayNgay == null ? null : so(d.BayNgay), d.BayNgay == null ? "Khoảng lọc chưa đủ 7 ngày" : kendo.toString(d.BayNgay / 7, "n1") + " / ngày");
+                    dat("loi", so(d.SoLoi), d.TongLuot ? kendo.toString(d.SoLoi * 100 / d.TongLuot, "n1") + "% tổng lượt" : "Mức ERROR");
+                    dat("ip", so(d.SoIp), "Địa chỉ khác nhau");
+                    $q('[data-nk-nhanh="loi"]').attr("aria-pressed", $("#drlDieuKien").data("kendoDropDownList").value() === "ERROR" ? "true" : "false");
+                    $q("[data-nk-canhbao]").toggleClass("d-none", !d.BiGioiHan)
+                        .text(d.BiGioiHan ? "Bộ lọc có " + so(d.TongDong) + " dòng; cây, số liệu thống kê và lọc theo cây chỉ tính " + so(d.SoDongDaDoc) + " dòng đầu. Hãy thu hẹp khoảng ngày." : "");
+                    veBieuDo(d);
+                    veTop("nguoidung", d.TopNguoiDung, true);
+                    veTop("chucnang", d.TopChucNang);
+                    veTop("ip", d.TopIp);
+                }
+
+                function veBieuDo(d) {
+                    var $c = $q("[data-nk-bieudo]");
+                    var tu = $("#dpTuNgay").val(), den = $("#dpDenNgay").val();
+                    $q("[data-nk-tenbieudo]").text("Số lượt theo " + (d.KieuNhom === "thang" ? "tháng" : d.KieuNhom === "tuan" ? "tuần" : "ngày") + (tu && den ? " (" + tu + " – " + den + ")" : ""));
+                    bieuDo = d;
+                    daVe = $c.is(":visible");
+                    if (!daVe) return; /* khối đang thu: vẽ khi mở lại */
+                    var ds = (d.TheoNgay || []).map(function (x) { return { Nhan: x.Nhan, Thuong: x.SoLuot - x.SoLoi, Loi: x.SoLoi, Tong: x.SoLuot, Nguoi: x.SoNguoi }; });
+                    var chu = mau("--text-color-header", "#5D6680"), luoiMau = mau("--border-color-grid", "#EDF0F6");
+                    var buoc = Math.max(1, Math.ceil(ds.length / (laDienThoai() ? 6 : 12)));
+                    $c.kendoChart({
+                        chartArea: { background: "transparent", height: 230 }, plotArea: { background: "transparent" },
+                        transitions: false,
+                        dataSource: { data: ds },
+                        legend: { position: "top", labels: { font: "12px inherit", color: chu } },
+                        seriesDefaults: { type: "column", stack: true, gap: 0.6, overlay: { gradient: "none" }, border: { width: 0 } },
+                        series: [
+                            { field: "Thuong", name: "Bình thường", color: mau("--primary-color", "#486DCF") },
+                            { field: "Loi", name: "Lỗi", color: mau("--color-danger", "#C14141") }
+                        ],
+                        categoryAxis: { field: "Nhan", labels: { step: buoc, color: chu, font: "11px inherit" }, majorGridLines: { visible: false }, majorTicks: { visible: false }, line: { color: luoiMau } },
+                        valueAxis: { labels: { format: "n0", color: chu, font: "11px inherit" }, majorGridLines: { color: luoiMau }, line: { visible: false }, minorUnit: 1, min: 0 },
+                        tooltip: { visible: true, template: "#= dataItem.Nhan #: #= kendo.toString(dataItem.Tong, 'n0') # lượt, #= dataItem.Loi # lỗi, #= dataItem.Nguoi # người" }
+                    });
+                }
+
+                function veTop(ten, ds, laNguoi) {
+                    var $t = $q('[data-nk-top="' + ten + '"]');
+                    if (!$t.length) return;
+                    if (!ds || !ds.length) { $t.html('<small class="text-muted">Không có dữ liệu</small>'); return; }
+                    var max = ds[0].SoLuot || 1;
+                    $t.html(ds.map(function (x) {
+                        var nhan = laNguoi ? '<a href="javascript:void(0)" data-nk-nguoi="' + nkEnc(x.Khoa) + '" class="text-truncate" title="Lọc theo người dùng này">' + nkEnc(x.Ten) + '</a>'
+                            : '<span class="text-truncate" title="' + nkEnc(x.Ten) + '">' + nkEnc(x.Ten) + '</span>';
+                        return '<div class="mb-2"><div class="d-flex justify-content-between small"><span class="d-flex overflow-hidden mr-2">' + nhan + '</span>' +
+                            '<span class="text-nowrap"><b>' + so(x.SoLuot) + '</b>' + (x.SoLoi ? ' <span class="text-danger">(' + so(x.SoLoi) + ' lỗi)</span>' : '') + '</span></div>' +
+                            '<div class="progress" data-size="sm"><div class="progress-bar bg-primary" style="width:' + Math.max(2, Math.round(x.SoLuot * 100 / max)) + '%"></div></div></div>';
+                    }).join(""));
+                }
+
+                /* ---------- Sự kiện ---------- */
+                var hen = null;
+                $b.on("input", "[data-nk-tim]", function () { clearTimeout(hen); hen = setTimeout(function () { dungLai(); danhDau(); }, 160); })
+                    .on("click", "[data-nk-bo]", function () { chonNut(null); })
+                    .on("click", "[data-nk-nguoi]", function (e) { e.preventDefault(); chonNguoi(this.getAttribute("data-nk-nguoi")); })
+                    .on("click", "[data-nk-thu]", function () { thuMo($q("[data-nk-cot]").attr("data-fixed-col") === "tree", true); })
+                    .on("click", "[data-nk-nhanhcay]", function () {
+                        var moHet = this.getAttribute("data-nk-nhanhcay") === "mo";
+                        cay.forEach(function (n) { mo[n.KhoaDonVi] = moHet; mo[n.KhoaDonVi + "|" + n.KhoaPhongBan] = moHet; });
+                        $(this).attr("data-nk-nhanhcay", moHet ? "dong" : "mo").find("i").toggleClass("fa-expand-alt", !moHet).toggleClass("fa-compress-alt", moHet);
+                        dungLai(); danhDau();
+                    })
+                    .on("click", "[data-nk-nhanh]", function () { locNhanh(this.getAttribute("data-nk-nhanh")); })
+                    .on("shown.bs.collapse", function () { if (bieuDo && !daVe) veBieuDo(bieuDo); doiCo(); });
+                /* Đổi giao diện: vẽ lại theo màu mới (chờ tệp CSS tải xong) */
+                $(document).on("themechange", function () { setTimeout(function () { if (bieuDo) veBieuDo(bieuDo); }, 600); });
+                $(window).on("resize.nhatky" + ma, function () { clearTimeout(hen); hen = setTimeout(doiCo, 200); });
+
+                if (window.ResizeObserver) new ResizeObserver(canCay).observe($("#" + luoi)[0]);
+
+                var thu = laDienThoai();
+                try { if (!thu) thu = localStorage.getItem(khoaLuu) === "thu"; } catch (e) { }
+                thuMo(thu, false);
+
+                return { locCay: locCay, taiLai: taiLai, taiThongKe: taiThongKe };
+            }
+
+            /* Lọc nhanh từ thẻ thống kê: dùng chính bộ lọc đầu trang nên áp dụng cho cả hai bảng */
+            function locNhanh(loai) {
+                if (loai === "loi") {
+                    var ddl = $("#drlDieuKien").data("kendoDropDownList");
+                    ddl.value(ddl.value() === "ERROR" ? "" : "ERROR");
+                } else {
+                    var nay = new Date(); nay.setHours(0, 0, 0, 0);
+                    var tu = new Date(nay);
+                    if (loai === "7ngay") tu.setDate(tu.getDate() - 6);
+                    /* Chuyển bộ lọc thời gian về "Từ ngày - đến ngày" */
+                    $("#drlDieuKienLoc").data("kendoDropDownList").value("4");
+                    $.each(["drlNam", "drlQuy", "drlThang"], function (_, id) { $("#" + id).closest(".k-widget").hide(); $("." + id).hide(); });
+                    dpTuNgay.enable(); dpDenNgay.enable();
+                    dpTuNgay.value(tu); dpDenNgay.value(nay);
+                }
+                taiLaiDuLieu();
+            }
+
+            return {
+                thaotac: taoBang("thaotac", "grid_DSLogThaoTac", false),
+                truycap: taoBang("truycap", "grid_DSLog", true)
+            };
+        })(jQuery);
+
+        $(document).ready(function () {
+            $("#TextSearch").on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); taiLaiDuLieu(); } });
+            nkBang.thaotac.taiThongKe();
+            nkBang.truycap.taiThongKe();
+        });
+    </script>
+}

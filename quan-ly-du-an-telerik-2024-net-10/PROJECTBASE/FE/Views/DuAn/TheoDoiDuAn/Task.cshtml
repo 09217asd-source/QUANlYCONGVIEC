@@ -1,0 +1,208 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@*
+    THEO CÔNG VIỆC – thẻ dự án theo trạng thái
+    - Chỉ dùng lớp Bootstrap + kiểu dùng chung (hn-shared.css, hinova.bootstrap.css):
+        • Thanh tab trạng thái: ul.nav.nav-pills.nav-fill (giống trang Danh sách dự án)
+        • Cuộn trong section.content: hn-fit-content.js
+    - Không còn <style> riêng; màu, cỡ chữ, khoảng cách lấy từ :root.
+*@
+
+@{
+    // Tab trạng thái: mã TrangThaiDuAnId (1 Đang lập hồ sơ · 2 Đang thực hiện · 3 Bảo hành · 4 Duy trì
+    // · 5 Quá hạn · 6 Kết thúc · 7 Chưa xác định) – khóa "key" trùng với kết quả GetProjectCardCounts
+    var tabs = new[]
+    {
+        new { Id = "",  Key = "all",     Icon = "fas fa-layer-group",          Text = "Tất cả",          Title = "Tất cả dự án" },
+        new { Id = "2", Key = "doing",   Icon = "fas fa-spinner",              Text = "Đang thực hiện",  Title = "Dự án đang thực hiện" },
+        new { Id = "1", Key = "hoso",    Icon = "fas fa-file-signature",       Text = "Chưa thực hiện",  Title = "Dự án chưa thực hiện" },
+        new { Id = "3", Key = "baohanh", Icon = "fas fa-shield-alt",           Text = "Bảo hành",        Title = "Dự án đang bảo hành" },
+        new { Id = "4", Key = "duytri",  Icon = "fas fa-sync-alt",             Text = "Duy trì",         Title = "Dự án đang duy trì" },
+        new { Id = "5", Key = "quahan",  Icon = "fas fa-exclamation-triangle", Text = "Quá hạn",         Title = "Dự án quá hạn" },
+        new { Id = "6", Key = "done",    Icon = "fas fa-check-circle",         Text = "Hoàn thành",      Title = "Dự án đã hoàn thành" },
+        new { Id = "7", Key = "unknown", Icon = "fas fa-question-circle",      Text = "Chưa xác định",   Title = "Chưa xác định thời gian" }
+    };
+    var defaultStatusId = "2";
+}
+
+<!-- Tiêu đề + Thêm mới + Tìm kiếm -->
+<header class="card card-body border-0 shadow-sm d-flex flex-column flex-md-row align-items-md-center mb-3">
+    <div class="mr-md-3 mb-3 mb-md-0">
+        <h1 class="h4 font-weight-bold mb-1">Dự án theo trạng thái</h1>
+        <p class="small text-muted mb-0">Theo dõi công việc của từng dự án, nhóm theo trạng thái thực hiện.</p>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center ml-md-auto">
+       
+
+        <div class="input-group flex-nowrap w-auto mb-2 mb-sm-0" role="search">
+            <div class="input-group-prepend">
+                <label class="input-group-text bg-white mb-0" for="pcTextSearch">
+                    <i class="fas fa-search text-primary" aria-hidden="true"></i>
+                </label>
+            </div>
+            <input id="pcTextSearch" type="search" class="form-control" placeholder="Tìm dự án…" aria-label="Tìm dự án" autocomplete="off" />
+            <div class="input-group-append">
+                <button type="button" class="btn btn-outline-secondary d-none" data-search-clear title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</header>
+
+<!-- Tab trạng thái -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header bg-transparent border-0 p-2">
+        <ul class="nav nav-pills nav-fill flex-nowrap mt-0 mb-0" id="pcTabs" role="tablist" aria-label="Trạng thái dự án">
+            @foreach (var tab in tabs)
+            {
+                var isActive = tab.Id == defaultStatusId;
+                <li class="nav-item" role="presentation">
+                    <button type="button"
+                            class="nav-link text-nowrap @(isActive ? "active" : "")"
+                            role="tab"
+                            aria-selected="@(isActive ? "true" : "false")"
+                            aria-controls="containerproject"
+                            title="@tab.Title"
+                            data-status-id="@tab.Id"
+                            data-key="@tab.Key">
+                        <i class="@tab.Icon mr-2" aria-hidden="true"></i>@tab.Text<span class="badge badge-pill ml-2" data-badge="@tab.Key">—</span>
+                    </button>
+                </li>
+            }
+        </ul>
+    </div>
+</div>
+
+<!-- Thẻ dự án (partial GetProjectCardDto) -->
+<div id="containerproject" class="w-100" role="tabpanel" aria-live="polite" aria-busy="false"></div>
+
+<script>
+    // ===== Trạng thái hiện tại =====
+    var __pc = {
+        trangThaiDuAnId: @defaultStatusId,
+        textSearch: ""
+    };
+
+    function pc_loadingHtml() {
+        return (
+            '<div class="card border-0 shadow-sm">' +
+            '<div class="card-body d-flex align-items-center justify-content-center text-muted py-5">' +
+            '<span class="spinner-border spinner-border-sm text-primary mr-2" aria-hidden="true"></span>' +
+            "<span>Đang tải dự án…</span>" +
+            "</div>" +
+            "</div>"
+        );
+    }
+
+    function pc_errorHtml() {
+        return (
+            '<div class="alert alert-danger d-flex align-items-center mb-0" role="alert">' +
+            '<i class="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>' +
+            "<span>Không thể tải dự án. Vui lòng thử lại sau.</span>" +
+            "</div>"
+        );
+    }
+
+    var pc_request = null;
+    function pc_load() {
+        var $container = $("#containerproject");
+        if (pc_request) pc_request.abort();
+
+        $container.attr("aria-busy", "true").html(pc_loadingHtml());
+
+        pc_request = $.ajax({
+            url: '@Url.Action("GetProjectCardDto", "QuanLyDuAn")',
+            type: "GET",
+            data: {
+                TrangThaiDuAnId: __pc.trangThaiDuAnId,
+                TextSearch: __pc.textSearch
+            },
+            success: function (html) {
+                $container.html(html);
+            },
+            error: function (xhr, status) {
+                if (status === "abort") return;
+                $container.html(pc_errorHtml());
+            },
+            complete: function () {
+                pc_request = null;
+                $container.attr("aria-busy", "false");
+                if (window.HnFitContent) HnFitContent.refresh();
+            }
+        });
+    }
+
+    // Số trên tab: luôn hiện (kể cả 0) để người dùng thấy đủ trạng thái
+    function pc_setBadge(key, n) {
+        var val = parseInt(n || 0, 10) || 0;
+        $("[data-badge='" + key + "']").text(kendo.toString(val, "n0"));
+    }
+
+    function pc_refreshBadges() {
+        $("#pcTabs [data-badge]").text("…");
+        $.ajax({
+            url: '@Url.Action("GetProjectCardCounts", "QuanLyDuAn")',
+            type: "GET",
+            dataType: "json",
+            data: { TextSearch: __pc.textSearch },
+            success: function (res) {
+                if (!res) return;
+                ["all", "doing", "hoso", "baohanh", "duytri", "quahan", "done", "unknown"].forEach(function (key) {
+                    pc_setBadge(key, res[key]);
+                });
+            },
+            error: function () {
+                $("#pcTabs [data-badge]").text("—");
+            }
+        });
+    }
+
+    function pc_bindTabs() {
+        $(document)
+            .off("click.pcTabs", "#pcTabs [data-status-id]")
+            .on("click.pcTabs", "#pcTabs [data-status-id]", function () {
+                $("#pcTabs .nav-link").removeClass("active").attr("aria-selected", "false");
+                $(this).addClass("active").attr("aria-selected", "true");
+
+                var statusId = $(this).attr("data-status-id");
+                __pc.trangThaiDuAnId = statusId ? parseInt(statusId, 10) : null;
+
+                pc_load();
+            });
+    }
+
+    function pc_bindSearch() {
+        var t = null;
+        function apply() {
+            var text = ($("#pcTextSearch").val() || "").trim();
+            $("[data-search-clear]").toggleClass("d-none", !text);
+            if (text === __pc.textSearch) return;
+            __pc.textSearch = text;
+            pc_refreshBadges();
+            pc_load();
+        }
+
+        $(document)
+            .off("input.pcSearch", "#pcTextSearch")
+            .on("input.pcSearch", "#pcTextSearch", function () {
+                clearTimeout(t);
+                t = setTimeout(apply, 300);
+            });
+
+        $(document)
+            .off("click.pcSearchClear", "[data-search-clear]")
+            .on("click.pcSearchClear", "[data-search-clear]", function () {
+                $("#pcTextSearch").val("").trigger("focus");
+                apply();
+            });
+    }
+
+    $(function () {
+        pc_bindTabs();
+        pc_bindSearch();
+        pc_refreshBadges();
+        pc_load();
+    });
+</script>

@@ -1,0 +1,1356 @@
+@using Microsoft.Extensions.Configuration
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@inject IConfiguration Configuration
+@{
+	ViewBag.FullWidth = true;
+	var userId = (ViewBag.UserId ?? "").ToString();
+	var userme = (ViewBag.userme ?? "").ToString();
+	var hostBE = FE.Helpers.Common.TepTrinhDuyet(Context.Request) ?? "";
+	var defaultNoImageUrl = Url.Content("~/theme/dist/img/default-avatar.png");
+}
+<style>
+	/* Cột Thao tác dính mép phải, luôn hiện khi cuộn ngang (30/11/2026) */
+	#gridData .wm-cot-thaotac{position:sticky !important;right:0 !important;z-index:3;background-color:var(--bg-color-white,#fff);box-shadow:-8px 0 10px -8px rgba(15,23,42,.18);text-align:center !important;white-space:nowrap}
+	#gridData th.wm-cot-thaotac{z-index:4;background-color:var(--grid-header-bg,#f8f9fb)}
+	#gridData tr.k-alt td.wm-cot-thaotac{background-color:var(--grid-alt-bg,#fafbfc)}
+	#gridData tr.k-state-selected td.wm-cot-thaotac,#gridData tr.k-selected td.wm-cot-thaotac{background-color:var(--grid-selected-bg,#eef2ff)}
+	#gridData tr:hover td.wm-cot-thaotac{background-color:var(--grid-hover-bg,#f3f6fb)}
+	#gridData .wm-cot-thaotac .btn-group{opacity:1 !important;visibility:visible !important;display:inline-flex !important}
+	/* 01/12/2026: nút thao tác cách mép phải bảng 13px (chuẩn giao diện: cách phải ≥ 13px) */
+	#gridData td.wm-cot-thaotac, #gridData th.wm-cot-thaotac{padding-right:13px !important}
+	/* 01/12/2026: cột rộng đủ 3 nút (140px) + canh phải — nút cuối luôn cách mép 13px, không tràn ra ngoài */
+	#gridData td.wm-cot-thaotac{text-align:right !important;padding-left:6px !important}
+</style>
+
+
+
+<script>
+	function isLocalNetworkHost(hostname) {
+		hostname = (hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+		if (!hostname) return false;
+		if (hostname === "localhost" || hostname === "::1" || hostname.endsWith(".local")) return true;
+		if (/^127\./.test(hostname) || /^10\./.test(hostname) || /^192\.168\./.test(hostname)) return true;
+		var match = /^172\.(\d{1,3})\./.exec(hostname);
+		return !!(match && Number(match[1]) >= 16 && Number(match[1]) <= 31);
+	}
+	function normalizeSecureUrl(value) {
+		value = (value || "").toString().trim();
+		if (!value || window.location.protocol !== "https:" || !/^http:\/\//i.test(value)) return value;
+		try {
+			var url = new URL(value, window.location.origin);
+			if (isLocalNetworkHost(url.hostname)) return "";
+			url.protocol = "https:";
+			return url.toString().replace(/\/$/, "");
+		} catch (e) {
+			return "";
+		}
+
+	}
+	window.__RawHostBE = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(hostBE));
+	window.__HostBE = normalizeSecureUrl(window.__RawHostBE);
+	window.__HostBEBlocked = !!window.__RawHostBE && !window.__HostBE;
+	window.__NoImg = new URL(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(defaultNoImageUrl)), window.location.origin).toString();
+	window.__myId = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(userId));
+	window.__meUser = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(userme));
+	window.__isThem = @(Model.IsThem.ToString().ToLower());
+	window.__isThongKe = @(Model.IsThongKe.ToString().ToLower());
+	window.__isXem = @(Model.IsXem.ToString().ToLower());
+	window.__isCapNhat = @(Model.IsCapNhat.ToString().ToLower());
+	window.__isXoa = @(Model.IsXoa.ToString().ToLower());
+	window.__statusStorageKey = "workFilter:status";
+window.__currentStatusTab = "all";
+	// Deep link từ Header: ưu tiên Việc đến, không dùng tab lưu trước đó.
+	window.__headerWorkTab = new URLSearchParams(window.location.search).get("workTab");
+	window.__headerAssignedEntry = ["assigned", "choduyet", "dangxuly"].indexOf(window.__headerWorkTab) >= 0;
+window.__filterIsLanhDao = null;
+window.__filterIsXacNhan = null;
+	window.__warningWorkId = null;
+	window.__gridReloadTimer = null;
+	window.__statisticTimer = null;
+	window.__statisticLastSignature = null;
+	window.__statisticLastLoadedAt = 0;
+	window.__statisticInFlightSignature = null;
+	window.__statisticCacheTtl = 8000;
+	window.__statisticXhr = null;
+	window.__myTaskStatisticXhr = null;
+	window.__assignedTaskStatisticXhr = null;
+	window.__completedStatisticXhr = null;
+	window.__processingStatisticXhr = null;
+	window.__processingCompletedStatisticXhr = null;
+	window.__statusStatisticRequestId = 0;
+	window.__defaultStatusTabSelected = false;
+	window.__statusStatisticsLoaded = false;
+	window.__gridInitialDataReady = false;
+	window.__applyingProcessingFilter = false;
+	window.__allGridRowsSnapshot = [];
+	window.__gridProgressTimer = null;
+	window.__workViewMode = ["grid","gantt"].indexOf(localStorage.getItem("workView:mode")) >= 0 ? localStorage.getItem("workView:mode") : "grid";
+	window.__gridPageSizeBeforeGantt = null;
+	window.__quickFilterLoaded = false;
+	window.__advancedFilterLoaded = false;
+	window.__statNguoiThucHienId = null;
+	window.__statNguoiThucHienName = "";
+	window.__incomingPersonId = null;
+	window.__incomingPersonName = "";
+	window.__pendingPeopleSnapshot = [];
+	window.__workloadPeopleSnapshot = [];
+	window.__treeDuAnId = null;
+	window.__myPhongBanId = @Html.Raw(System.Text.Json.JsonSerializer.Serialize((ViewBag.PhongBanId ?? "").ToString()));
+</script>
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 101 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-1.js" asp-append-version="true"></script>
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 238 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-2.js" asp-append-version="true"></script>
+
+<script>
+	/* Mở / đóng khu vực phụ (Bảng điều hành, Theo dõi kết quả). show: true/false; bỏ trống = đảo trạng thái */
+	function wmToggleSection(id, show) {
+		var $section = $("#" + id);
+		if (!$section.length) return false;
+		if (show === undefined) show = $section.hasClass("d-none");
+		$section.toggleClass("d-none", !show).attr("aria-hidden", show ? "false" : "true");
+		$('#wmSidebarNav a[href="#' + id + '"]').attr("aria-expanded", show ? "true" : "false")
+			.find("[data-section-state]").text(show ? "Đóng" : "Mở");
+		if (show && id === "wmPersonInsight") {
+			if (typeof window.schedulePhanViecDashboard === "function") window.schedulePhanViecDashboard(0);
+			requestAnimationFrame(function () {
+				if (typeof window.resizePhanViecDashboardCharts === "function") window.resizePhanViecDashboardCharts();
+			});
+		}
+		if (show) {
+			var el = $section.get(0);
+			requestAnimationFrame(function () {
+				el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+			});
+		}
+		return show;
+	}
+	window.wmToggleSection = wmToggleSection;
+	window.__workFocusMode = false;
+	function toggleWorkFocusMode() {
+		window.__workFocusMode = !window.__workFocusMode;
+		$("#wmRefinedView").attr("data-focus-mode", window.__workFocusMode ? "" : null);
+		$("body").attr("data-work-focus", window.__workFocusMode ? "" : null);
+		var grid = $("#gridData").data("kendoGrid");
+		setTimeout(function () { if (grid) grid.resize(true); }, 180);
+	}
+	function setPersonInsightVisibility(isHidden, persist) {
+		if ($("#wmRefinedView").length) { $("#wmRefinedView").removeAttr("data-insight-collapsed"); $("#wmPersonInsight").attr("aria-hidden", "false"); return; }
+		var $view = $("#wmRefinedView");
+		var $panel = $("#wmPersonInsight");
+		var $button = $("#wmPersonInsightToggle");
+		$view.attr("data-insight-collapsed", isHidden ? "" : null);
+		$panel.attr("aria-hidden", isHidden ? "true" : "false");
+		$button.attr("aria-expanded", isHidden ? "false" : "true");
+		$button.attr("title", isHidden ? "Hiện vùng thống kê" : "Ẩn vùng thống kê").attr("aria-label", isHidden ? "Hiện vùng thống kê" : "Ẩn vùng thống kê");
+		$button.find("i").attr("class", "fas fa-chart-pie");
+		$button.find("span").text(isHidden ? "Hiện thống kê" : "Ẩn thống kê");
+		if (persist !== false) {
+			try { localStorage.setItem("wm:person-insight-hidden", isHidden ? "1" : "0"); } catch (e) { }
+		}
+		if (!isHidden) {
+			setTimeout(syncPersonInsightHeight, 40);
+		}
+		setTimeout(function () {
+			var grid = $("#gridData").data("kendoGrid");
+			if (grid) grid.resize(true);
+			if (!isHidden && typeof window.resizePhanViecDashboardCharts === "function") window.resizePhanViecDashboardCharts();
+		}, 340);
+	}
+	function togglePersonInsight() {
+		setPersonInsightVisibility(!$("#wmRefinedView").is("[data-insight-collapsed]"), true);
+	}
+	function restorePersonInsightVisibility() {
+		var isHidden = false;
+		try { isHidden = localStorage.getItem("wm:person-insight-hidden") === "1"; } catch (e) { }
+		setPersonInsightVisibility(isHidden, false);
+	}
+	$(document).off("keydown.wmQuickAdd").on("keydown.wmQuickAdd", function (e) {
+		if (!(e.ctrlKey || e.metaKey) || (e.key || "").toLowerCase() !== "n") return;
+		var tagName = (e.target.tagName || "").toLowerCase();
+		if (tagName === "input" || tagName === "textarea" || tagName === "select" || $(e.target).is("[contenteditable='true']")) return;
+		if (!window.__isThem) return;
+		e.preventDefault();
+		themThongTin();
+	});
+</script>
+
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 1645 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<link rel="stylesheet" href="~/js/views/phanviec/pv-3.css" asp-append-version="true" />
+
+<div id="wmRefinedView" class="container-fluid px-0 pb-4" data-theme="material" data-fit-self>
+	@* ============ THANH ĐẦU TRANG ============ *@
+	<div id="wmTopbar" class="card mb-3">
+		<div class="card-body pb-2">
+			<div class="d-flex flex-wrap align-items-center">
+				<div class="mr-auto mb-2 pr-3">
+					<h1 class="h4 font-weight-bold mb-1">Công việc</h1>
+					<div id="wmDateRangeInfo" class="btn-group btn-group-sm" role="group" title="Khoảng thời gian lọc">
+						<button type="button" class="btn btn-light border" title="Giảm Từ ngày 1 tháng" aria-label="Giảm Từ ngày 1 tháng" onclick="event.stopPropagation();shiftWorkDateRange(-1);"><i class="fas fa-chevron-left"></i></button>
+						<button type="button" id="wmDateNavValue" class="btn btn-light border font-weight-bold" title="Bấm để chỉnh khoảng thời gian" aria-controls="workFilterPanel" aria-expanded="false" onclick="openDateRangeFilter();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDateRangeFilter();}">
+							<i class="far fa-calendar-alt text-primary mr-1"></i>
+							<span id="wmTopbarFromDate">@(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).ToString("dd/MM/yyyy"))</span>
+							<span class="text-muted mx-1">→</span>
+							<span id="wmTopbarToDate">@(DateTime.Now.ToString("dd/MM/yyyy"))</span>
+						</button>
+						<button type="button" class="btn btn-light border" title="Tăng Đến ngày 1 tháng" aria-label="Tăng Đến ngày 1 tháng" onclick="event.stopPropagation();shiftWorkDateRange(1);"><i class="fas fa-chevron-right"></i></button>
+					</div>
+				</div>
+				<div class="d-flex flex-wrap align-items-center justify-content-end">
+					@* Đã chuyển: "Theo dự án" → Quản lý dự án, tab "Dự án của tôi"; "Việc cá nhân" → Trang chủ › Thống kê › Hiệu suất của tôi *@
+					<div id="wmQuickSearch" class="input-group flex-nowrap w-auto flex-grow-1 mb-2">
+						<div class="input-group-prepend">
+							<button type="button" id="btnQuickSearchToggle" class="btn btn-light border" title="Mở tìm kiếm" onclick="toggleQuickSearch();"><i class="fas fa-search text-primary"></i></button>
+						</div>
+						<input id="TextSearch" type="text" class="form-control" placeholder="Tên việc, dự án hoặc nhân sự..." autocomplete="off">
+						<div class="input-group-append">
+							<button type="button" class="btn btn-light border text-body" title="Tìm kiếm" onclick="executeQuickSearch();"><i class="fas fa-search"></i></button>
+							<button type="button" class="btn btn-light border" title="Xóa tìm kiếm" onclick="clearQuickSearch();"><i class="fas fa-times"></i></button>
+						</div>
+					</div>
+				</div>
+			</div>
+			<ul id="mainTabs" class="nav nav-pills nav-fill flex-nowrap overflow-auto mt-1" role="tablist">
+				@* 01/12/2026: tab gom 3 nhóm (kiểu Base Wework / AMIS / ClickUp "My work"): CỦA TÔI · TÔI QUẢN LÝ · KẾT QUẢ — hàng lọc nhanh bên dưới kế thừa tab đang chọn *@
+				<li class="wm-tabnhom" role="presentation" title="Việc giao cho tôi và việc tôi thực hiện"><i class="fas fa-user" aria-hidden="true"></i><span>Của tôi</span></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="assigned" role="tab" aria-selected="false"><i class="fas fa-user-tag mr-1"></i><span>Việc đến</span><span id="assignedWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="mytasks" role="tab" aria-selected="false"><i class="fas fa-user-check mr-1"></i><span>Cá nhân</span><span id="myWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				<li class="wm-tabnhom" role="presentation" title="Việc của nhân viên / việc tôi kiểm tra, AssignTo"><i class="fas fa-sitemap" aria-hidden="true"></i><span>Tôi quản lý</span></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="choduyet" role="tab" aria-selected="false"><i id="pendingApprovalIcon" class="far fa-clock fa-fw mr-1" aria-hidden="true"></i><span>Chờ xác nhận</span><span id="pendingApprovalCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="dangxuly" role="tab" aria-selected="false"><i class="fas fa-spinner mr-1"></i><span>Theo dõi</span><span id="processingWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				@* 01/12/2026: việc chưa có người thực hiện (chưa xác định đối tượng) — tách khỏi các tab trên *@
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="chuaxacdinh" role="tab" aria-selected="false" title="Việc chưa có người thực hiện — bấm vào việc để phân công"><i class="fas fa-user-slash mr-1"></i><span>Chưa xác định</span><span id="unassignedWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				<li class="wm-tabnhom" role="presentation" title="Việc đã xong và tra cứu mọi trạng thái theo thời gian"><i class="fas fa-archive" aria-hidden="true"></i><span>Kết quả</span></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block" data-status-key="hoanthanh" role="tab" aria-selected="false"><i class="fas fa-check-circle mr-1"></i><span>Hoàn thành</span><span id="completedWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+				<li class="nav-item"><button type="button" class="nav-link btn-block active" data-status-key="all" role="tab" aria-selected="true"><i class="fas fa-layer-group mr-1"></i><span>Tra cứu</span><span id="allWorkCount" class="badge badge-pill badge-light ml-2">0</span></button></li>
+			</ul>
+			@* 01/12/2026: LỌC NHANH kế thừa tab đang chọn (Quá hạn · Hôm nay · 7 ngày tới · Không có hạn · Tôi giao) + bộ lọc đã lưu — sb-qlcv-locnhanh.js *@
+			<div id="wmLocNhanh" class="wm-locnhanh" role="toolbar" aria-label="Lọc nhanh trong tab đang chọn"></div>
+		</div>
+	</div>
+
+	@* ============ TỔNG QUAN: NGƯỜI CHỜ XÁC NHẬN + KHỐI LƯỢNG ============ *@
+	<div id="wmOverviewCard" class="card mb-3">
+		<div class="card-header d-flex align-items-center" title="Nhấn để thu gọn / mở rộng vùng tổng quan">
+			<span id="wmDashboardToolbarTitle" class="d-flex align-items-center mr-auto" role="button" tabindex="0" aria-controls="wmPeopleSection">
+				<span class="img-size-32 rounded bg-primary text-white d-inline-flex align-items-center justify-content-center flex-shrink-0 mr-3"><i class="fas fa-chart-bar" aria-hidden="true"></i></span>
+				<span class="d-flex flex-column pr-3"><b id="wmDashboardGroupTitle" class="text-primary">Tổng hợp tra cứu công việc</b><small id="wmDashboardGroupSub" class="text-muted">Người chờ xác nhận &amp; khối lượng theo người</small></span>
+			</span>
+			<div class="card-tools">
+				<button type="button" id="wmPeopleSectionToggle" class="btn btn-tool" aria-controls="wmPeopleSection" aria-expanded="true" title="Thu gọn vùng tổng quan" aria-label="Thu gọn vùng tổng quan"><i class="fas fa-chevron-up" aria-hidden="true"></i></button>
+			</div>
+		</div>
+		<div id="wmPeopleSection" class="card-body">
+			<div class="row">
+				@* Ai đang chờ xác nhận *@
+				<div class="col-12 col-xl-4 mb-3 mb-xl-0">
+					<section class="card h-100 mb-0 border shadow-none">
+						<div class="card-header d-flex align-items-center bg-transparent">
+							<span class="img-size-32 rounded bg-warning text-white d-inline-flex align-items-center justify-content-center flex-shrink-0 mr-3"><i class="fas fa-user-clock" aria-hidden="true"></i></span>
+							<div class="mr-auto">
+								<h6 class="font-weight-bold mb-0">Ai đang chờ xác nhận?</h6>
+								<small class="text-muted">Bấm vào một người để lọc công việc chờ xác nhận</small>
+							</div>
+							<button type="button" class="btn btn-tool" title="Thống kê lại toàn bộ công việc chờ xác nhận" aria-label="Thống kê lại" onclick="refreshAllPendingFromPeopleTitle()"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+						</div>
+						<div class="card-body pb-1">
+							<div id="pendingPeopleList" class="row mx-n1"><span class="col text-muted small">Đang tổng hợp...</span></div>
+						</div>
+					</section>
+				</div>
+				@* Việc đến - nhóm theo NguoiThucHienId *@
+				<div class="col-12 col-xl-4 mb-3 mb-xl-0">
+					<section class="card h-100 mb-0 border shadow-none">
+						<div class="card-header d-flex align-items-center bg-transparent">
+							<span class="img-size-32 rounded bg-primary text-white d-inline-flex align-items-center justify-content-center flex-shrink-0 mr-3"><i class="fas fa-inbox" aria-hidden="true"></i></span>
+							<div class="mr-auto">
+								<h6 class="font-weight-bold mb-0">Việc chuyển đến tôi</h6>
+								<small class="text-muted"><strong id="wmIncomingTotal">—</strong> việc chưa hoàn thành · <strong id="wmIncomingPeople">—</strong> nhóm người chuyển</small>
+							</div>
+							<button type="button" class="btn btn-tool text-muted" title="Bỏ lọc người, xem tất cả việc đến" onclick="wmFilterIncomingPerson(null,'')"><i class="fas fa-sync-alt"></i></button>
+						</div>
+						<div class="card-body py-2">
+							<div class="small text-muted mb-1">Bấm người thực hiện để lọc · Toàn bộ thời gian</div>
+							<div id="wmIncomingSelected" class="d-none small text-primary font-weight-bold mb-1" role="status"></div>
+							<div id="wmIncomingSenderList" class="row mx-n1 overflow-auto" style="max-height:250px"><span class="col small text-muted">Đang tổng hợp...</span></div>
+						</div>
+					</section>
+				</div>
+				@* Khối lượng theo người *@
+				<div class="col-12 col-xl-4">
+					<section class="card h-100 mb-0 border shadow-none">
+						<div class="card-header d-flex align-items-center bg-transparent">
+							<span class="img-size-32 rounded bg-info text-white d-inline-flex align-items-center justify-content-center flex-shrink-0 mr-3"><i class="fas fa-users" aria-hidden="true"></i></span>
+							<div class="mr-auto">
+								<h6 class="font-weight-bold mb-0">Khối lượng theo người</h6>
+								<small class="text-muted"><strong id="workloadPeopleCount">0</strong> người · <strong id="workloadWorkCount">0</strong> công việc</small>
+							</div>
+							<button type="button" class="btn btn-tool" title="Bỏ lọc người và thống kê lại khối lượng công việc" aria-label="Thống kê lại" onclick="refreshAllWorkloadPeople()"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+								<div class="btn-group btn-group-sm ml-1" aria-label="Thao tác công việc">
+									<div class="dropdown">
+										<button type="button" class="btn btn-tool" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Thêm thao tác"><i class="fas fa-ellipsis-h"></i></button>
+										<div class="dropdown-menu dropdown-menu-right">
+											@* Điều hướng không gian làm việc (chuyển từ cột trái wmSidebar vào đây) *@
+											<h6 class="dropdown-header">Không gian làm việc</h6>
+											<div id="wmSidebarNav" role="group" aria-label="Điều hướng không gian làm việc">
+												<a href="#wmTasksSection" class="dropdown-item active" aria-current="location"><i class="fas fa-tasks fa-fw mr-2 text-primary" aria-hidden="true"></i><span>Công việc</span></a>
+												<a class="dropdown-item d-flex align-items-center" id="wmPersonInsightToggle" href="#wmPersonInsight" aria-expanded="false"><i class="fas fa-chart-pie fa-fw mr-2 text-primary" aria-hidden="true"></i><span class="mr-3">Bảng điều hành</span><small class="text-muted ml-auto" data-section-state>Mở</small></a>
+												<a id="wmInsightTab-alerts" class="dropdown-item pl-5" href="#wmInsightPanel-alerts" aria-controls="wmInsightPanel-alerts"><i class="fas fa-exclamation-triangle fa-fw mr-2 text-danger" aria-hidden="true"></i><span>Cảnh báo &amp; chờ duyệt</span></a>
+												<a id="wmInsightTab-people" class="dropdown-item pl-5" href="#wmInsightPanel-people" aria-controls="wmInsightPanel-people"><i class="fas fa-users fa-fw mr-2 text-info" aria-hidden="true"></i><span>Nhân sự &amp; phòng ban</span></a>
+												<a id="wmInsightTab-projects" class="dropdown-item pl-5" href="#wmInsightPanel-projects" aria-controls="wmInsightPanel-projects"><i class="fas fa-project-diagram fa-fw mr-2 text-success" aria-hidden="true"></i><span>Dự án</span></a>
+												<a id="wmInsightTab-timeline" class="dropdown-item pl-5" href="#wmInsightPanel-timeline" aria-controls="wmInsightPanel-timeline"><i class="fas fa-chart-line fa-fw mr-2 text-primary" aria-hidden="true"></i><span>Diễn biến theo ngày</span></a>
+												<a class="dropdown-item d-flex align-items-center" id="wmReminderDrawerToggle" href="/DashBoardCongViec/Index" onclick="event.stopImmediatePropagation();" aria-expanded="false"><i class="fas fa-trophy fa-fw mr-2 text-warning" aria-hidden="true"></i><span class="mr-3">Theo dõi kết quả</span><small class="text-muted ml-auto" data-section-state>Mở</small></a>
+											</div>
+										</div>
+									</div>
+									@if (Model.IsXoa)
+									{
+										<button type="button" id="btnXoaThongTin" class="btn btn-tool text-danger" style="display:none" onclick="xoaThongTin()" data-permission="delete" title="Xóa công việc đã chọn"><i class="fas fa-trash-alt"></i></button>
+									}
+								</div>
+							</div>
+						<div class="card-body pb-1">
+							<div id="workloadPeopleList" class="row flex-wrap align-items-stretch mx-n1"><span class="col text-muted small">Đang tổng hợp...</span></div>
+						</div>
+					</section>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	@* ============ BỐ CỤC CHÍNH: CỘT TRÁI + NỘI DUNG ============ *@
+	<div id="wmMainLayout" class="row flex-lg-nowrap">
+		@* ---------- CỘT TRÁI: CÂY THỐNG KÊ DỰ ÁN / NGƯỜI THỰC HIỆN ---------- *@
+		<aside id="wmSidebarCol" class="col-12 col-lg-auto mb-3" data-fixed-col="tree" data-bo hidden aria-label="Cây thống kê theo dự án và người thực hiện">
+			<div id="wmSidebar" class="card mb-0 d-flex flex-column overflow-hidden" data-panel>
+				@* Gọn (30/11/2026): 2 hàng — [biểu tượng · tiêu đề · chú thích màu · thu gọn] và [tìm | Dự án | Người | bỏ lọc | thống kê lại].
+				   Dòng "Lọc: …" chỉ hiện khi đang lọc. Giữ nguyên id/thuộc tính JS dùng (data-tree-mode, #wmTreeNote, #wmTreeClear…). *@
+				<div id="wmTreeHead" class="card-header bg-transparent flex-shrink-0">
+					<div class="wm-th-dong">
+						<span class="wm-th-ico" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+						<h2 class="h6 mb-0 text-body text-truncate" id="wmTreeTitle">Dự án, người thực hiện</h2>
+						<button type="button" id="wmSidebarToggle" class="btn btn-sm btn-light border flex-shrink-0" aria-controls="wmSidebarCol" aria-expanded="true" title="Thu gọn cây" aria-label="Thu gọn cây"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+					</div>
+					<small class="d-block text-muted text-truncate wm-th-note" id="wmTreeNote" role="status"></small>
+					<div class="wm-th-cong">
+						<div class="input-group input-group-sm flex-grow-1">
+							<div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search fa-fw text-muted" aria-hidden="true"></i></span></div>
+							<input type="search" id="wmTreeSearch" class="form-control border-left-0" placeholder="Tìm dự án, người..." autocomplete="off" aria-label="Tìm trong cây">
+						</div>
+						<div class="wm-th-kieu" role="group" aria-label="Kiểu cây">
+							<button type="button" class="btn btn-sm btn-light border active text-primary" data-tree-mode="project" aria-pressed="true" onclick="setWorkTreeMode('project')" title="Cây theo Dự án › Người"><i class="fas fa-project-diagram fa-fw" aria-hidden="true"></i><span>Dự án</span></button>
+							<button type="button" class="btn btn-sm btn-light border" data-tree-mode="person" aria-pressed="false" onclick="setWorkTreeMode('person')" title="Cây theo Người › Dự án"><i class="fas fa-user fa-fw" aria-hidden="true"></i><span>Người</span></button>
+						</div>
+						<button type="button" id="wmTreeClear" class="btn btn-sm btn-light border d-none" onclick="selectWorkTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times fa-fw text-danger" aria-hidden="true"></i></button>
+						@* 06/12/2026: bỏ nút «Thống kê lại» — cây tự thống kê lại khi đổi lọc *@
+					</div>
+				</div>
+				<div id="wmTreeBody" class="card-body flex-grow-1 overflow-auto px-2 py-2">
+					<div id="wmSidebarPerson" class="text-center border-bottom pb-3 mb-2" hidden>
+						<span class="img-size-50 d-inline-flex align-items-center justify-content-center rounded-circle bg-primary text-white font-weight-bold elevation-2 mb-2 overflow-hidden">
+							<img id="wmSidebarAvatarImage" class="w-100 h-100" alt="Ảnh đại diện" hidden><span id="wmSidebarAvatarFallback"></span>
+						</span>
+						<strong id="wmSidebarPersonName" class="d-block text-truncate"></strong>
+						<small id="wmSidebarPersonMeta" class="d-block text-muted text-truncate" hidden></small><small id="wmSidebarPeriod" class="d-block text-muted"></small>
+					</div>
+					<div id="wmTreeMsg" class="small text-muted p-2" role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+					<div id="wmTreeView" data-tree-lines></div>
+				</div>
+				@* Dạng thu gọn (rail) *@
+				<div id="wmTreeRail" class="card-body d-none flex-lg-column align-items-center p-2">
+					<button type="button" id="wmTreeRailOpen" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" aria-controls="wmSidebarCol" aria-expanded="false" title="Mở cây" aria-label="Mở cây"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+					<span class="mb-lg-2 mr-2 mr-lg-0" data-card-icon="sm" title="Dự án / người thực hiện" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+					<span id="wmTreeRailBadge" class="badge badge-pill badge-primary d-none" title="Đang lọc theo cây"><i class="fas fa-filter" aria-hidden="true"></i></span>
+				</div>
+			</div>
+		</aside>
+
+		<div id="wmMainContent" class="col-12 col-lg overflow-hidden">
+			@* ---------- BỘ LỌC ---------- *@
+			<div id="workFilterPanel" class="collapse">
+				<div class="card card-outline card-primary mb-3">
+					<div class="card-header">
+						<h3 class="card-title font-weight-bold"><i class="fas fa-filter text-primary mr-2"></i>Tìm kiếm và lọc công việc</h3>
+						<div class="card-tools"><button type="button" class="btn btn-tool" data-toggle="collapse" data-target="#workFilterPanel" aria-label="Đóng bộ lọc"><i class="fas fa-times"></i></button></div>
+					</div>
+					<div class="card-body pb-0">
+						<div class="row">
+							<div class="col-sm-6 col-xl-3">
+								<div class="form-group">
+									<label for="FilterTuNgay"><i class="far fa-calendar-alt text-primary mr-1"></i>Từ ngày</label>
+									@(Html.Kendo().DatePicker()
+										.Name("FilterTuNgay")
+										.Format("dd/MM/yyyy")
+										.Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1))
+										.Events(e => e.Change("onDateRangeChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-xl-3">
+								<div class="form-group">
+									<label for="FilterDenNgay"><i class="far fa-calendar-check text-primary mr-1"></i>Đến ngày</label>
+									@(Html.Kendo().DatePicker()
+										.Name("FilterDenNgay")
+										.Format("dd/MM/yyyy")
+										.Value(DateTime.Now)
+										.Events(e => e.Change("onDateRangeChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-xl-3">
+								<div class="form-group">
+									<label for="PhongBanId">Phòng ban</label>
+									@(Html.Kendo().DropDownList()
+										.Name("PhongBanId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả phòng ban --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetListPhongBanFromDateCV", "PhongBan").Data("FilterPhongBanData"))))
+										.Events(e => {
+											e.DataBound("onPhongBanDataBoundNew");
+											e.Change("onPhongBanChange");
+										}))
+								</div>
+							</div>
+							<div class="col-sm-6 col-xl-3">
+								<div class="form-group">
+									<label for="FilterNguoiThucHienId">Người thực hiện</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterNguoiThucHienId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả người thực hiện --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetListTaiKhoanFromDateCV", "TaiKhoan").Data("FilterNguoiThucHienData"))))
+										.Events(e => {
+											e.DataBound("onNguoiThucHienDataBound");
+											e.Change("onNguoiThucHienRangeChange");
+										}))
+								</div>
+							</div>
+						</div>
+						<hr class="mt-0">
+						<div class="row">
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterTrangThaiId">Trạng thái</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterTrangThaiId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả trạng thái --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetComboBoxTrangThaiFromDate", "QuanLyCongViec").Data("FilterTrangThaiData"))))
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterDuAnId">Dự án</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterDuAnId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả dự án --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetAllComboBoxByCurrentUser", "QuanLyDuAn"))))
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterGiaiDoanId">Giai đoạn</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterGiaiDoanId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả giai đoạn --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetAllComboBox", "GiaiDoanDuAn"))))
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterCongViecTrongGiaiDoanId">Công việc giai đoạn</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterCongViecTrongGiaiDoanId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả công việc --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetAllComboBoxByGiaiDoan", "CongViecTrongGiaiDoan").Data("congViecGiaiDoanData"))))
+										.CascadeFrom("FilterGiaiDoanId")
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterNguoiKiemTraId">Người kiểm tra</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterNguoiKiemTraId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả người kiểm tra --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetList_Combobox", "TaiKhoan"))))
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+							<div class="col-sm-6 col-lg-4 col-xl-2">
+								<div class="form-group">
+									<label for="FilterAssignToId">Đang giao cho</label>
+									@(Html.Kendo().DropDownList()
+										.Name("FilterAssignToId")
+										.DataTextField("Text")
+										.DataValueField("Value")
+										.OptionLabel("-- Tất cả người được giao --")
+										.Filter(FilterType.Contains)
+										.AutoBind(false)
+										.DataSource(s => s.Custom()
+											.Transport(t => t.Read(r => r.Action("GetList_Combobox", "TaiKhoan"))))
+										.Events(e => e.Change("onSimpleFilterChange")))
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			@* ---------- DANH SÁCH CÔNG VIỆC ---------- *@
+			<section id="wmTasksSection" class="card mb-3">
+				<div class="card-header d-flex flex-wrap align-items-center">
+					@* 06/12/2026: bỏ chữ «Chế độ hiển thị» — chỗ này hiện số việc của tab; Xuất Excel + Danh sách/Gantt gom vào menu ⋯ *@
+					<div class="d-flex align-items-center mr-auto py-1">
+						<i class="fas fa-tasks text-primary mr-2 wm-mat" aria-hidden="true"></i>
+						<strong id="wmDsTieuDe">Danh sách công việc</strong>
+					</div>
+					<div class="card-tools d-flex align-items-center">
+						@* 01/12/2026: ẩn / hiện cột trái (cây dự án · người thực hiện) — ẩn là ẩn hẳn, bảng dùng toàn bộ chiều rộng *@
+						@* 12/12/2026: «＋ Giao việc mới» (popup sb-giaoviec-moi.js) — chỉ hiện khi có thẩm quyền lãnh đạo / quản lý *@
+						<button type="button" class="btn btn-sm btn-light border text-primary font-weight-bold d-inline-flex align-items-center" data-sb-giaoviec-moi hidden title="Giao việc cho người khác theo kế hoạch đã duyệt (tự xác nhận)"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Giao việc mới</button>
+						@* 12/12/2026: «Tạo việc từ tệp» (sb-cv-tutep.js) — biên bản / kế hoạch / bảng phân công → tách việc → giao hàng loạt; cùng thẩm quyền Giao việc mới *@
+						<button type="button" class="btn btn-sm btn-light border text-primary font-weight-bold d-inline-flex align-items-center" data-sb-cv-tutep hidden title="Tải biên bản họp, kế hoạch, bảng phân công → tách thành công việc và giao hàng loạt"><i class="fas fa-file-import mr-1" aria-hidden="true"></i>Tạo việc từ tệp</button>
+						<button type="button" id="wmCotTraiNut" class="btn btn-sm btn-light border text-body d-none d-lg-inline-flex align-items-center" aria-controls="wmSidebarCol" aria-pressed="true" title="Ẩn cột trái (cây dự án / người thực hiện)" aria-label="Ẩn hoặc hiện cột trái"><i class="fas fa-columns" aria-hidden="true"></i></button>
+						<button type="button" class="btn btn-sm btn-light border text-body" data-toggle="collapse" data-target="#workFilterPanel" aria-expanded="false" title="Tìm kiếm và bộ lọc" aria-label="Tìm kiếm và bộ lọc"><i class="fas fa-filter"></i></button>
+						<div class="dropdown">
+							<button type="button" class="btn btn-sm btn-light border text-body" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Thêm: kiểu hiển thị, xuất Excel" aria-label="Thêm thao tác danh sách"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button>
+							<div id="wmViewSwitch" class="dropdown-menu dropdown-menu-right" role="tablist" aria-label="Chọn kiểu hiển thị công việc">
+								<h6 class="dropdown-header">Kiểu hiển thị</h6>
+								<button type="button" id="wmViewGridButton" class="dropdown-item active" role="tab" onclick="switchWorkView('grid')" aria-selected="true" aria-pressed="true" title="Quản lý và xử lý danh sách công việc"><i class="fas fa-list fa-fw mr-2" aria-hidden="true"></i>Danh sách</button>
+								<button type="button" id="wmViewGanttButton" class="dropdown-item" role="tab" onclick="switchWorkView('gantt')" aria-selected="false" aria-pressed="false" title="Đánh giá tiến độ công việc dài ngày"><i class="fas fa-stream fa-fw mr-2" aria-hidden="true"></i>Gantt</button>
+								@if (Model.IsThongKe)
+								{
+									<div class="dropdown-divider"></div>
+									<button type="button" class="dropdown-item" onclick="ExportExcel()" title="Xuất danh sách đang xem ra Excel"><i class="fas fa-file-excel fa-fw mr-2 text-success" aria-hidden="true"></i>Xuất Excel</button>
+								}
+							</div>
+						</div>
+					</div>
+				</div>
+				<div id="wmGridArea" class="card-body p-0 overflow-hidden rounded-bottom">
+					@* 06/12/2026: THAO TÁC HÀNG LOẠT — hiện khi tick chọn việc (sb-qlcv-dongxl.js, phần «hàng loạt»); máy chủ kiểm quyền từng việc *@
+					<div id="wmLoat" class="wm-loat" role="toolbar" aria-label="Thao tác với các việc đã chọn" hidden></div>
+					<div id="wmGridProgress" class="d-none px-3 py-2 border-bottom" aria-hidden="true">
+						<div class="d-flex align-items-center small text-muted mb-1">
+							<i class="fas fa-circle-notch fa-spin text-primary mr-2"></i><span>Đang tải công việc</span>
+							<span id="wmGridProgressPercent" class="ml-auto font-weight-bold text-primary">0%</span>
+						</div>
+						<div class="progress progress-xxs mb-0"><div id="wmGridProgressBar" class="progress-bar bg-primary" style="width:0%"></div></div>
+					</div>
+					<div id="wmGridView" aria-hidden="false">
+		<script id="templatecv" type="text/x-kendo-template">
+			@* 02/12/2026: mở rộng dòng = KHUNG XỬ LÝ TẠI CHỖ (sb-qlcv-dongxl.js vẽ khi detailInit) — thay bảng việc con chỉ-xem lồng bên trong *@
+			<div class="qx-o" data-id="#=Id#"></div>
+		</script>
+		<script>
+			function isWorkCreatedToday(ngayTao) {
+				if (!ngayTao) return false;
+				var today = new Date();
+				var workDate = null;
+				if (ngayTao instanceof Date) workDate = ngayTao;
+				else {
+					var value = String(ngayTao).trim();
+					var dotNetDate = /\/Date\((-?\d+)/.exec(value);
+					var vietnamDate = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(value);
+					if (dotNetDate) workDate = new Date(parseInt(dotNetDate[1], 10));
+					else if (vietnamDate) workDate = new Date(+vietnamDate[3], +vietnamDate[2] - 1, +vietnamDate[1]);
+					else workDate = new Date(value);
+				}
+				return workDate && !isNaN(workDate.getTime()) && workDate.getFullYear() === today.getFullYear() && workDate.getMonth() === today.getMonth() && workDate.getDate() === today.getDate();
+			}
+			function parseWorkDeadline(value) {
+				if (!value) return null;
+				if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+				var date = kendo.parseDate(value);
+				if (!date && typeof value === "string") {
+					var match = /\/Date\((\d+)\)\//.exec(value);
+					if (match) date = new Date(Number(match[1]));
+				}
+				return date && !isNaN(date.getTime()) ? date : null;
+			}
+			function getWorkDeadlineWarning(trangThaiId, duKienDenNgay, thucTeDenNgay) {
+				if (Number(trangThaiId) === 6) return null;
+				var today = new Date();
+				today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+				var dates = [parseWorkDeadline(duKienDenNgay), parseWorkDeadline(thucTeDenNgay)];
+				var minDiff = null;
+				for (var i = 0; i < dates.length; i++) {
+					if (!dates[i]) continue;
+					var deadline = new Date(dates[i].getFullYear(), dates[i].getMonth(), dates[i].getDate());
+					var diff = Math.round((deadline.getTime() - today.getTime()) / 86400000);
+					if (minDiff === null || diff < minDiff) minDiff = diff;
+				}
+				if (minDiff === null || minDiff > 1) return null;
+				if (minDiff < 0) return { css: "overdue", icon: "fa-exclamation-triangle", text: "TRỄ HẠN", title: "Công việc chưa hoàn thành và đã trễ hạn" };
+				if (minDiff === 0) return { css: "today", icon: "fa-clock", text: "HÔM NAY", title: "Công việc chưa hoàn thành và hết hạn hôm nay" };
+				return { css: "tomorrow", icon: "fa-hourglass-half", text: "CÒN 1 NGÀY", title: "Công việc chưa hoàn thành và sẽ hết hạn vào ngày mai" };
+			}
+		</script>
+		@(Html.Kendo().Grid<MODELS.DUAN.QUANLYCONGVIEC.Dtos.MODELQuanLyCongViecPhanViec>()
+				.Name("gridData")
+				.AutoBind(false)
+				.Scrollable(s=>s.Height("auto"))
+				.Columns(columns=>{
+					/* cột Thao tác đã chuyển về cuối, ghim mép phải (30/11/2026) */
+
+					columns.Select().HtmlAttributes(new{@style="text-align: center !important;"}).HeaderHtmlAttributes(new { @style = "text-align: center !important;" })
+						//.Lockable(true).Locked()
+						.Width(41);
+					columns.Bound(x=>x.Avatar).Title(" ").Width(45)
+					.HtmlAttributes(new { @class = "text-center align-middle" }).ClientTemplate(@"# var av=Avatar;var un=NguoiThucHienUser||NguoiThucHien||'';var letter=firstLetterSafe(un);var hasAv=av!=null&&String(av).trim()!=='';var img=hasAv?joinUrl(window.__HostBE,av):'';# # if(hasAv){ #<img data-grid-avatar class='img-circle img-size-32 rounded-circle' src='#=img#' title='Xem tóm tắt công việc' aria-label='Xem tóm tắt công việc' style='cursor:pointer' onclick='openWorkSummary(event,""#=Id#"")' onerror='this.onerror=null;this.src=window.__NoImg;'># }else{ #<span data-grid-avatar-initial class='img-size-32 rounded-circle d-inline-flex align-items-center justify-content-center bg-light border text-muted font-weight-bold' role='button' tabindex='0' title='Xem tóm tắt công việc' aria-label='Xem tóm tắt công việc' style='cursor:pointer' onclick='openWorkSummary(event,""#=Id#"")' onkeydown='if(event.key===""Enter""||event.key==="" ""){openWorkSummary(event,""#=Id#"")}' >#=letter#</span># } #");
+					columns.Bound(x => x.CountFiles)
+					//.Lockable(true).Locked()
+					.Hidden(true);
+
+					columns.Bound(x => x.ThucTeDenNgay)
+				//.Lockable(true).Locked()
+				.Hidden(true);
+					columns.Bound(x => x.TenCongViec)
+						.Title("<i class='fas fa-tasks text-muted mr-1'></i>Tên công việc")
+						.Encoded(false)
+						.Width(285)
+						.HtmlAttributes(new { @class = "align-middle wm-c-ten" })
+						//.Lockable(true).Locked()
+						.ClientTemplate(
+							"<div class='d-flex align-items-center' style='min-width:0'>" +
+								"#= window.RenderTaskBadges ? RenderTaskBadges(data, { cho: 'dau' }) : '' #" +
+								"# var peopleConflict = wmWorkPeopleConflict(data); var peopleWarning = peopleConflict || (wmWorkMissingReviewer(data) ? 'Chưa có Người kiểm tra' : ''); #" +
+								"# if (peopleWarning) { #" +
+									"<span class='badge badge-pill # if (peopleConflict) { #badge-danger# } else { #badge-warning# } # mr-1 flex-shrink-0' role='img' title='#= kendo.htmlEncode(peopleWarning) #' aria-label='#= kendo.htmlEncode(peopleWarning) #'><i class='fas fa-user-slash' aria-hidden='true'></i></span>" +
+								"# } #" +
+								"# var deadlineWarning = getWorkDeadlineWarning(TrangThaiId, DuKienDenNgay, ThucTeDenNgay); #" +
+								"# if (deadlineWarning) { #" +
+									"<span class='badge # if (deadlineWarning.css === 'overdue') { #badge-danger# } else if (deadlineWarning.css === 'today') { #badge-warning# } else { #badge-info# } # mr-1 flex-shrink-0' role='img' title='#=deadlineWarning.title#' aria-label='#=deadlineWarning.title#'><i class='fas #=deadlineWarning.icon#' aria-hidden='true'></i></span>" +
+								"# } #" +
+								"# if (!IsXacNhan && isWorkCreatedToday(NgayTao)) { #" +
+									"<span class='badge badge-success mr-1 flex-shrink-0' title='Công việc mới tạo hôm nay, chưa xác nhận'><i class='fas fa-bolt mr-1'></i>NEW</span>" +
+								"# } #" +
+								"<a role='button' tabindex='0' class='text-truncate font-weight-bold # if (!IsXacNhan) { #text-warning# } else { #text-body# } #' " +
+									"title='#= kendo.htmlEncode(TenCongViec || \"\") #' " +
+									"onclick='openWorkSummary(event,\"#=Id#\")'>" +
+									"#= kendo.htmlEncode(TenCongViec || '') #" +
+								"</a>" +
+								"# if (CountFiles && CountFiles > 0) { #" +
+									"<button type='button' class='btn btn-xs btn-light border ml-auto flex-shrink-0' data-file-indicator " +
+										"title='Xem #= CountFiles # tệp đính kèm' " +
+										"onclick='event.stopPropagation();xemThongTinNew(\"#=Id#\")'>" +
+										"<i class='fas fa-paperclip text-primary mr-1'></i>" +
+										"<span>#= CountFiles #</span>" +
+									"</button>" +
+									/* 06/12/2026 — «thấy tệp ở đâu chia sẻ được ở đó»: chia sẻ tệp của việc vào Hồ sơ dùng chung của người khác (site.js sbChiaSeTepCv) */
+									"<button type='button' class='btn btn-xs btn-light border ml-1 flex-shrink-0' data-file-share title='Chia sẻ tệp đính kèm cho người khác (vào Hồ sơ dùng chung)' aria-label='Chia sẻ tệp' " +
+										"onclick='event.stopPropagation();sbChiaSeTepCv(\"#=Id#\",{ten:(this.closest(\"tr\").querySelector(\".wm-c-ten a\")||{}).title})'>" +
+										"<i class='fas fa-share-alt text-primary'></i>" +
+									"</button>" +
+								"# } #" +
+							"</div>"
+						);
+					columns.Bound(x=>x.NguoiThucHien).Title("<i class='fas fa-user-check text-muted mr-1'></i>Người thực hiện").Width(165).HtmlAttributes(new{@class="align-middle"});
+					columns.Bound(x=>x.NguoiKiemTra).Title("<i class='fas fa-user-shield text-muted mr-1'></i>Người kiểm tra").Width(153).HtmlAttributes(new{@class="align-middle"});
+					@* 01/12/2026: Người duyệt hoàn thành — chỉ hiện với việc đã hoàn thành. Chữ nghiêng mờ = suy ra từ người cập nhật cuối (việc cũ, trước khi có nhật ký duyệt 30/11/2026) *@
+					columns.Bound(x=>x.NguoiDuyetHT).Title("<i class='fas fa-user-check text-muted mr-1'></i>Người duyệt HT").Width(160).Sortable(false).HtmlAttributes(new{@class="align-middle"}).ClientTemplate("# if (data.TrangThaiId === 6 && data.NguoiDuyetHT) { # # if (data.IsDuyetHTSuyRa) { #<span class='text-muted font-italic' title='Suy ra từ người cập nhật cuối — việc hoàn thành trước khi có nhật ký duyệt'>#: data.NguoiDuyetHT #</span># } else { #<span title='Người duyệt hoàn thành'><i class='fas fa-check-circle text-success mr-1'></i>#: data.NguoiDuyetHT #</span># } # # } #");
+					columns.Bound(x=>x.AssignName).Title("<i class='fas fa-user-tag text-muted mr-1'></i>Assign To").Width(154).HtmlAttributes(new{@class="align-middle"});
+					//columns.Bound("NgayTao").Title("<i class='far fa-calendar-plus text-muted mr-1'></i>Ngày tạo").Width(134).HtmlAttributes(new{@class="text-nowrap align-middle"}).ClientTemplate("<span class='# if (wmCreatedAfterPlannedStart(data)) { #text-warning font-weight-bold# } #' # if (wmCreatedAfterPlannedStart(data)) { #title='Ngày tạo sau thời điểm dự kiến bắt đầu'# } #>#: wmFormatGridDate(data.NgayTao) #</span>");
+					//columns.Bound("NgaySua").Title("<i class='far fa-calendar-check text-muted mr-1'></i>Ngày sửa").Width(134).HtmlAttributes(new{@class="text-nowrap align-middle"}).ClientTemplate("#: wmFormatGridDate(data.NgaySua) #");
+					columns.Bound(x=>x.DuKienTuNgay).Title("<i class='far fa-calendar-alt text-muted mr-1'></i>Bắt đầu").Width(134).ClientTemplate("<span class='# if (wmCreatedAfterPlannedStart(data)) { #text-warning font-weight-bold# } #' # if (wmCreatedAfterPlannedStart(data)) { #title='Ngày tạo sau thời điểm dự kiến bắt đầu'# } #>#: wmFormatGridDate(data.DuKienTuNgay) #</span>").HtmlAttributes(new{@class="wm-c-han text-nowrap align-middle"});
+					columns.Bound(x=>x.DuKienDenNgay).Title("<i class='far fa-calendar-check text-muted mr-1'></i>Dự kiến xong").Width(134).ClientTemplate("#: wmFormatGridDate(data.DuKienDenNgay) #").HtmlAttributes(new{@class="wm-c-han text-nowrap align-middle"});
+					//columns.Bound(x=>x.SoGioCong).Title("<i class='far fa-clock text-muted mr-1'></i>Giờ công").Width(113).Format("{0:n2}").HtmlAttributes(new{@class="text-right text-nowrap align-middle"});
+					columns.Bound(x=>x.SoGioCongThucHienTrongNgay).Title("<i class='far fa-clock text-muted mr-1'></i>Giờ công trong ngày").Width(113).Format("{0:n2}").HtmlAttributes(new { @class = "text-right text-nowrap align-middle" });
+					columns.Bound(x=>x.TongSoGioCong).Title("<i class='far fa-clock text-muted mr-1'></i>Tổng số giờ công").Width(113).Format("{0:n2}").HtmlAttributes(new { @class = "text-right text-nowrap align-middle" });
+
+					columns.Bound(x=>x.TinhTrangCV).Title("<i class='fas fa-flag text-muted mr-1'></i>Trạng thái").Encoded(false).Width(135).HtmlAttributes(new{@class="wm-c-tt text-nowrap align-middle"}).ClientTemplateId("ClientTinhTrangCVTemplate");
+					columns.Bound(x=>x.Priority).Title("<i class='fas fa-signal text-muted mr-1'></i>Độ khó · Điểm").Encoded(false).Width(130).HtmlAttributes(new{@class="wm-c-ut text-nowrap align-middle"}).ClientTemplate("#= window.RenderTaskBadges ? RenderTaskBadges(data, { cho: 'cuoi' }) : '' ## if(ReturnCount>0){ #<span class='badge badge-secondary ml-1' title='Số lần trả về'><i class='fas fa-undo-alt mr-1'></i>#=ReturnCount#</span># } #");
+					columns.Bound(x=>x.DuAn).Title("<i class='fas fa-briefcase text-muted mr-1'></i>Dự án").Encoded(false).Width(220).HtmlAttributes(new{@class="align-middle"}).ClientTemplate("<button type='button' class='btn btn-link btn-sm p-0 text-left text-truncate d-block mw-100' data-duan-id='#= kendo.htmlEncode(DuAnId || \"\") #' title='#= kendo.htmlEncode(DuAn || \"\") #' onclick='wmOpenDuAnThamGiaById(this)'>#= kendo.htmlEncode(DuAn || '') #</button>");
+					columns.Bound(x=>x.GiaiDoan).Title("<i class='fas fa-stream text-muted mr-1'></i>Việc đang làm").Encoded(false).Width(145).HtmlAttributes(new{@class="align-middle"}).ClientTemplate("<div class='text-truncate' title='#= kendo.htmlEncode(GiaiDoan || \"\") #'>#= kendo.htmlEncode(GiaiDoan || '') #</div>");
+					columns.Bound(x=>x.ActionHtml).Title("<i class='fas fa-bolt text-muted mr-1'></i>Xử lý").Width(225).Encoded(false).HtmlAttributes(new{@class="align-middle"});
+					columns.Bound(x=>x.TongThoiGianThucHien).Title("<i class='far fa-clock text-muted mr-1'></i>Giờ công/Dự kiến").Encoded(false).Width(160).HtmlAttributes(new{@class="text-right text-nowrap align-middle"}).ClientTemplate("# var th=TongThoiGianThucHien;var dk=GioCongDuKien; # # if(th!=null){ # # if(dk!=null&&th>dk){ #<strong class='text-danger'>#=kendo.toString(th,'n2')#</strong># }else{ ##=kendo.toString(th,'n2')## } # # }else{ #-# } # / # if(dk!=null){ ##=kendo.toString(dk,'n2')## }else{ #-# } #");
+					columns.Bound(x=>x.TienDo).Title("<i class='fas fa-chart-line text-muted mr-1'></i>Tiến độ").Encoded(false).Width(134).HtmlAttributes(new{@class="wm-c-td text-nowrap align-middle"}).ClientTemplate("# var percent=Math.max(0,Math.min(100,Number(TienDo)||0)); #<div class='d-flex align-items-center'><div class='progress progress-xs flex-grow-1 mb-0 mr-2'><div class='progress-bar # if(percent>=100){ #bg-success# }else{ #bg-primary# } #' style='width:#=percent#%'></div></div><small class='font-weight-bold'>#=kendo.toString(percent,'n0')#%</small># if(BlockedFlag){ #<i class='fas fa-exclamation-triangle text-danger ml-1' title='Đang bị chặn'></i># } #</div>");
+					columns.Bound(x=>x.GhiChu).Title("<i class='fas fa-comment-alt text-secondary mr-1'></i>Báo cáo nhanh").Width(300).Encoded(false).HtmlAttributes(new{@class="align-middle"}).ClientTemplate("<div class='small' style='min-width:0'># if (TrangThaiId == 6) { #<span class='d-block text-truncate text-success' title='Kết quả: #= kendo.htmlEncode(KetQuaCongViec || \"Chưa có\") #'><strong>Kết quả:</strong> #= KetQuaCongViec ? kendo.htmlEncode(KetQuaCongViec) : 'Chưa có' #</span># } ## if (GhiChu) { #<span class='d-block text-truncate text-muted' title='#= kendo.htmlEncode(GhiChu) #'>#= kendo.htmlEncode(GhiChu) #</span># } ## if (TrangThaiId != 6 && !GhiChu) { #<span class='text-muted'>—</span># } #</div>");
+					columns.Bound(x=>x.SoCongViecCon).Title("<i class='fas fa-sitemap text-muted mr-1'></i>Việc con / NSTH").Encoded(false).Width(130).HtmlAttributes(new{@class="text-nowrap align-middle"}).ClientTemplate("<span class='badge badge-light border mr-1' title='Công việc con'><i class='fas fa-sitemap text-info mr-1'></i>#=SoCongViecCon||0#</span><span class='badge badge-light border' title='Nhân sự thực hiện'><i class='fas fa-users text-info mr-1'></i>#=TongNSTH||0#</span>");
+				
+					/* Thao tác: luôn ở mép phải màn hình, không bị cuộn khuất (CSS .wm-cot-thaotac) */
+					columns.Bound("").Title("Thao tác").Width(140).ClientTemplate(
+						"# var statusStyle = wmGridStatusStyle(data); var actionIcon = statusStyle.icon; var actionTitle = 'Báo cáo kết quả công việc'; " +
+						"if (IsLanhDao && !IsXacNhan) { actionIcon = 'fas fa-check'; actionTitle = 'Duyệt công việc'; } " +
+						"else if (TrangThaiId == 4) { actionIcon = 'fas fa-user-check'; actionTitle = 'Chờ duyệt hoàn thành'; } " +
+						"else if (TrangThaiId == 6) { actionIcon = 'fas fa-check-circle'; actionTitle = 'Xem công việc hoàn thành'; } #" +
+						"<div class='btn-group btn-group-sm'>" +
+						"<button type='button' class='btn btn-#=statusStyle.tone#' data-permission='update' title='#: actionTitle # — #: statusStyle.label #' aria-label='#: actionTitle # — #: statusStyle.label #' onclick='suaThongTinNew(\"#=Id#\")'><i class='#=actionIcon#'></i></button>" +
+						"<button type='button' class='btn btn-outline-secondary' data-sb-vitri='VIEC' data-id='#=Id#' data-ten='#: TenCongViec #' title='Xem vị trí công việc trên bản đồ' aria-label='Xem vị trí công việc trên bản đồ'><i class='fas fa-map-marker-alt'></i></button>" +
+						"# if (wmCanDeleteWork(data)) { #<button type='button' class='btn btn-outline-danger' title='Xóa công việc chưa hoàn thành và không có việc con' aria-label='Xóa công việc chưa hoàn thành và không có việc con' onclick='event.stopPropagation();xoaThongTinNew(\"#=Id#\")'><i class='fas fa-trash-alt'></i></button># } #</div>")
+						//.Lockable(true).Locked()
+						.HtmlAttributes(new { @class = "wm-cot-thaotac" }).HeaderHtmlAttributes(new { @class = "wm-cot-thaotac" });
+				}).Resizable(x=>x.Columns(true)).Reorderable(x=>x.Columns(true)).ColumnMenu().PersistSelection().ClientDetailTemplateId("templatecv").DataSource(ds=>ds.Ajax().Model(m=>m.Id(p=>p.Id)).Read(r=>r.Action("GetListPhanViec","QuanLyCongViec").Data("gridDataFilter")).PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT).Events(e=>e.Error("onGridError_Combined"))).Events(e=>{e.DataBinding("onGridDataBinding_Combined");e.DataBound("onGridDataBound_Combined");e.Change("onGridChange");}).Pageable(p=>p.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES)).NoRecords(n=>n.Template("<div class='d-flex justify-content-center text-muted py-5'><div class='text-center'><i class='far fa-folder-open fa-2x d-block mb-2 text-primary'></i><span>Chưa có công việc phù hợp</span></div></div>")))
+		<script id="ClientTinhTrangCVTemplate" type="text/x-kendo-template"># var statusStyle = wmGridStatusStyle(data); #<span class="badge badge-pill badge-#=statusStyle.tone#"><i class="#=statusStyle.icon# mr-1"></i>#: statusStyle.label #</span></script>
+					</div>
+					<div id="wmGanttView" class="d-none" aria-hidden="true">
+						<div id="workGanttBody"></div>
+					</div>
+				</div>
+			</section>
+
+			@* ---------- BẢNG ĐIỀU HÀNH ---------- *@
+			<section id="wmPersonInsight" class="card mb-3 d-none" aria-hidden="true" data-toggle-section>
+				<div class="card-header d-flex align-items-start">
+					<div class="mr-auto" style="min-width:0">
+						<h3 id="wmPersonInsightName" class="card-title float-none h5 font-weight-bold text-primary mb-0">Bảng điều hành</h3>
+						<div id="wmPersonInsightMode" class="text-muted small">Toàn bộ dữ liệu theo khoảng thời gian</div>
+					</div>
+					<div class="card-tools">
+						<button type="button" class="btn btn-tool" onclick="closePersonInsight()" title="Bỏ lọc cá nhân và quay về Tất cả" aria-label="Bỏ lọc cá nhân và quay về Tất cả"><i class="fas fa-layer-group"></i></button>
+						<button type="button" class="btn btn-tool" onclick="wmToggleSection('wmPersonInsight', false)" title="Đóng Bảng điều hành" aria-label="Đóng Bảng điều hành"><i class="fas fa-times"></i></button>
+					</div>
+				</div>
+				<div class="card-body overlay-wrapper">
+					<div id="wmPersonInsightReminder" class="alert alert-light border d-flex align-items-center py-2 mb-3" aria-live="polite"><i class="fas fa-user-clock mr-2"></i><span class="text-truncate">Đang tổng hợp thông tin...</span></div>
+					<div class="row">
+						<div class="col-sm-6 col-xl-3">
+							<div class="info-box"><span class="info-box-icon bg-primary elevation-1"><i class="fas fa-tasks"></i></span><div class="info-box-content"><span class="info-box-text">Công việc</span><span id="wmDbTotalWorks" class="info-box-number">0</span></div></div>
+						</div>
+						<div class="col-sm-6 col-xl-3">
+							<div class="info-box"><span class="info-box-icon bg-warning elevation-1"><i class="far fa-clock"></i></span><div class="info-box-content"><span class="info-box-text">Giờ công</span><span id="wmDbTotalHours" class="info-box-number">0</span></div></div>
+						</div>
+						<div class="col-sm-6 col-xl-3">
+							<div class="info-box"><span class="info-box-icon bg-success elevation-1"><i class="fas fa-users"></i></span><div class="info-box-content"><span class="info-box-text">Nhân sự</span><span id="wmDbTotalPeople" class="info-box-number">0</span></div></div>
+						</div>
+						<div class="col-sm-6 col-xl-3">
+							<div class="info-box"><span class="info-box-icon bg-info elevation-1"><i class="fas fa-project-diagram"></i></span><div class="info-box-content"><span class="info-box-text">Dự án</span><span id="wmDbTotalProjects" class="info-box-number">0</span></div></div>
+						</div>
+					</div>
+
+					<div id="wmDashboardLoading" class="overlay d-none" aria-hidden="true">
+						<div class="text-center" role="status" aria-live="polite">
+							<i class="fas fa-2x fa-circle-notch fa-spin text-primary mb-2"></i>
+							<strong class="d-block">Đang rà soát phân công trong phòng</strong>
+							<small class="text-muted">Đang tìm nhân sự chưa có công việc trong khoảng thời gian đã chọn...</small>
+						</div>
+					</div>
+
+					<div id="wmInsightPanel-alerts" role="region" aria-labelledby="wmInsightTab-alerts" tabindex="0">
+						<div class="row" aria-label="Cảnh báo công việc">
+							<div class="col-xl-6">
+								<div class="card card-outline card-danger mb-3">
+									<div class="card-header">
+										<h3 class="card-title text-danger font-weight-bold"><i class="fas fa-exclamation-triangle mr-2"></i>Quá hạn hoặc hết hạn hôm nay, chưa duyệt</h3>
+										<div class="card-tools"><span id="wmOverdueWarningCount" class="badge badge-danger">0</span></div>
+									</div>
+									<div id="wmOverdueWarningList" class="list-group list-group-flush"><div class="list-group-item text-muted small">Đang tổng hợp cảnh báo...</div></div>
+								</div>
+							</div>
+							<div class="col-xl-6">
+								<div class="card card-outline card-warning mb-3">
+									<div class="card-header">
+										<h3 class="card-title text-warning font-weight-bold"><i class="far fa-clock mr-2"></i>Công việc mới tạo chờ duyệt</h3>
+										<div class="card-tools"><span id="wmNewPendingWarningCount" class="badge badge-warning">0</span></div>
+									</div>
+									<div id="wmNewPendingWarningList" class="list-group list-group-flush"><div class="list-group-item text-muted small">Đang tổng hợp cảnh báo...</div></div>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<div id="wmInsightPanel-people" role="region" aria-labelledby="wmInsightTab-people" tabindex="0" hidden>
+						<div class="row">
+							<div class="col-xl-6">
+								<section class="card mb-3">
+									<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">Tổng hợp giờ công</h3><small class="d-block text-muted">Tổng giờ / hoàn thành / chưa hoàn thành</small></div><i class="fas fa-chart-pie text-success"></i></div>
+									<div class="card-body overflow-auto"><div id="wmChartAllPeopleSummary"></div></div>
+								</section>
+							</div>
+							<div class="col-xl-6">
+								<section class="card mb-3">
+									<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">So sánh giữa các phòng</h3><small class="d-block text-muted">Phòng của tôi được đánh dấu ★</small></div><i class="fas fa-chart-pie text-warning"></i></div>
+									<div class="card-body overflow-auto"><div id="wmChartDepartments"></div></div>
+								</section>
+							</div>
+							<div class="col-12">
+								<section class="card mb-3">
+									<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">So sánh toàn bộ nhân sự</h3><small class="d-block text-muted">Tổng giờ / hoàn thành / chưa hoàn thành</small></div><i class="fas fa-users text-primary"></i></div>
+									<div class="card-body overflow-auto"><div id="wmChartAllPeople"></div></div>
+								</section>
+							</div>
+							<div class="col-12">
+								<section class="card mb-3">
+									<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">Nhân sự trong phòng tôi</h3><small id="wmMyDepartmentCaption" class="d-block text-muted">So sánh giờ công trong phòng</small></div><i class="fas fa-user-friends text-info"></i></div>
+									<div class="card-body overflow-auto"><div id="wmChartMyDepartmentPeople"></div></div>
+								</section>
+							</div>
+						</div>
+					</div>
+
+					<div id="wmInsightPanel-projects" role="region" aria-labelledby="wmInsightTab-projects" tabindex="0" hidden>
+						<div id="wmProjectActivitySummary" class="row" aria-live="polite">
+							<div class="col-md-6">
+								<div class="info-box"><span class="info-box-icon bg-success elevation-1"><i class="fas fa-stopwatch"></i></span><div class="info-box-content"><span class="info-box-text">Nhiều giờ công nhất</span><strong id="wmTopHoursProject" class="info-box-number text-truncate">Đang tổng hợp...</strong><small id="wmTopHoursProjectMeta" class="text-muted">—</small></div></div>
+							</div>
+							<div class="col-md-6">
+								<div class="info-box"><span class="info-box-icon bg-warning elevation-1"><i class="fas fa-hourglass-half"></i></span><div class="info-box-content"><span class="info-box-text">Lâu nhất không phát sinh</span><strong id="wmStaleProject" class="info-box-number text-truncate">Đang rà soát...</strong><small id="wmStaleProjectMeta" class="text-muted">—</small></div></div>
+							</div>
+						</div>
+						<section class="card mb-3">
+							<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">Giờ công theo dự án</h3><small class="d-block text-muted">Số dự án và khối lượng thực hiện</small></div><i class="fas fa-project-diagram text-success"></i></div>
+							<div class="card-body overflow-auto"><div id="wmChartProjects"></div></div>
+						</section>
+					</div>
+
+					<div id="wmInsightPanel-timeline" role="region" aria-labelledby="wmInsightTab-timeline" tabindex="0" hidden>
+						<section class="card mb-3">
+							<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">Khối lượng theo ngày — toàn bộ</h3><small class="d-block text-muted">Công việc và giờ công của tất cả nhân sự</small></div><i class="fas fa-chart-line text-primary"></i></div>
+							<div class="card-body overflow-auto"><div id="wmChartAllTimeline"></div></div>
+						</section>
+						<section class="card mb-3">
+							<div class="card-header d-flex align-items-start"><div class="mr-auto"><h3 class="card-title float-none font-weight-bold">Khối lượng theo ngày — cá nhân tôi</h3><small class="d-block text-muted">Công việc và giờ công cá nhân</small></div><i class="fas fa-chart-line text-danger"></i></div>
+							<div class="card-body overflow-auto"><div id="wmChartMyTimeline"></div></div>
+						</section>
+					</div>
+				</div>
+			</section>
+
+			@* ---------- THEO DÕI KẾT QUẢ ---------- *@
+			<section id="wmReminderDrawer" class="card mb-3 d-none" aria-labelledby="wmReminderDrawerTitle" aria-hidden="true" tabindex="-1" data-toggle-section>
+				<div class="card-header">
+					<h2 id="wmReminderDrawerTitle" class="card-title font-weight-bold"><i class="far fa-calendar-check text-primary mr-2" aria-hidden="true"></i>Theo dõi kết quả</h2>
+					<div class="card-tools">
+						<button type="button" class="btn btn-tool" onclick="wmToggleSection('wmReminderDrawer', false)" title="Đóng Theo dõi kết quả" aria-label="Đóng Theo dõi kết quả"><i class="fas fa-times"></i></button>
+					</div>
+				</div>
+				<div class="card-body">
+					@* Đã chuyển sang tab riêng "Theo dõi kết quả" (nạp khi bấm) — trước đây partial này nạp ngầm 3 API dù ngăn đang ẩn, làm chậm tab Công việc *@
+					<p class="mb-2 text-muted">Thống kê công việc (giờ công phòng ban, tổng hợp công việc) nằm ở Dashboard công việc để tab Công việc mở nhanh hơn.</p>
+					<a class="btn btn-primary" href="/DashBoardCongViec/Index"><i class="fas fa-trophy mr-1" aria-hidden="true"></i>Mở Dashboard công việc</a>
+				</div>
+			</section>
+		</div>
+	</div>
+</div>
+
+@* ============ TÓM TẮT CÔNG VIỆC (Bootstrap modal) ============ *@
+<div id="wmWorkSummaryLayer" class="modal fade" tabindex="-1" role="dialog" aria-labelledby="wmWorkSummaryTitle" aria-hidden="true" data-theme="material">
+	<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+		<div class="modal-content">
+			<div class="modal-header align-items-center">
+				<div class="d-flex align-items-center" style="min-width:0">
+					<div id="wmWorkSummaryAvatar" class="img-size-50 d-flex align-items-center justify-content-center flex-shrink-0 rounded-circle bg-primary text-white font-weight-bold elevation-1 overflow-hidden mr-3"></div>
+					<div style="min-width:0"><small class="text-uppercase text-muted font-weight-bold">Tóm tắt công việc</small><div id="wmWorkSummaryPerson" class="font-weight-bold text-truncate">—</div></div>
+				</div>
+				<button type="button" class="close" onclick="closeWorkSummary()" aria-label="Đóng cửa sổ"><span aria-hidden="true">&times;</span></button>
+			</div>
+			<div class="modal-body">
+				<h3 id="wmWorkSummaryTitle" class="h5 font-weight-bold text-primary mb-2">—</h3>
+				<div id="wmWorkSummaryStatus" class="badge badge-pill badge-light border mb-3 px-3 py-2">—</div>
+				<div class="row">
+					<div class="col-12 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="fas fa-briefcase text-primary mr-1"></i>Dự án</small><div id="wmWorkSummaryProject">—</div></div></div>
+					<div class="col-sm-6 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="fas fa-stream text-primary mr-1"></i>Việc đang làm</small><div id="wmWorkSummaryPhase">—</div></div></div>
+					<div class="col-sm-6 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="far fa-clock text-primary mr-1"></i>Giờ công / Dự kiến</small><div id="wmWorkSummaryHours" class="font-weight-bold">—</div></div></div>
+					<div class="col-sm-6 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="far fa-calendar-alt text-primary mr-1"></i>Bắt đầu</small><div id="wmWorkSummaryStart">—</div></div></div>
+					<div class="col-sm-6 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="fas fa-sitemap text-primary mr-1"></i>Việc con / Nhân sự</small><div id="wmWorkSummaryTeam">—</div></div></div>
+					<div class="col-12 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="fas fa-bolt text-primary mr-1"></i>Xử lý hiện tại</small><div id="wmWorkSummaryAction">—</div></div></div>
+					<div class="col-12 mb-2"><div class="border rounded p-2 h-100"><small class="d-block text-muted font-weight-bold"><i class="fas fa-comment-alt text-primary mr-1"></i>Báo cáo nhanh</small><div id="wmWorkSummaryReport">Chưa có nội dung báo cáo.</div></div></div>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-light border" onclick="closeWorkSummary()"><i class="fas fa-times mr-1"></i>Đóng</button>
+				<button type="button" class="btn btn-light border" onclick="openSelectedWorkDetail()"><i class="fas fa-eye mr-1"></i>Xem</button>
+				<button type="button" id="wmWorkSummaryDeleteButton" class="btn btn-outline-danger" style="display:none" onclick="deleteSelectedWork()"><i class="fas fa-trash-alt mr-1"></i>Xóa</button>
+				<button type="button" id="wmWorkSummaryEditButton" class="btn btn-primary" onclick="handleSelectedWorkAction()"><i class="fas fa-user-edit mr-1"></i><span>Cập nhật</span></button>
+			</div>
+		</div>
+	</div>
+</div>
+
+
+@if (Model.IsThem)
+{
+	<button type="button" id="sbWorkQuickAddButton" class="btn btn-primary btn-lg rounded-circle shadow back-to-top" onclick="themThongTin()" aria-label="Thêm công việc" title="Thêm công việc (Ctrl + N)"><i class="fas fa-plus"></i></button>
+}
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 2566 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-4.js" asp-append-version="true"></script>
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 3123 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-5.js" asp-append-version="true"></script>
+<script>
+	$(function () {
+		/* Đã bỏ chọn giao diện / giao diện tối: dọn trạng thái cũ còn lưu trên máy */
+		try { localStorage.removeItem("wm:dark"); localStorage.removeItem("wm:theme"); } catch (e) { }
+		$("#wmRefinedView, #wmWorkSummaryLayer").removeClass("dark-mode").attr("data-theme", "material");
+		restorePersonInsightVisibility();
+		if (!window.__isXem) {
+			$('[data-permission="view"]').hide();
+		}
+		if (!window.__isCapNhat) {
+			$('[data-permission="update"]').hide();
+		}
+		if (!window.__isXoa) {
+			$('[data-permission="delete"]').hide();
+		}
+		if (typeof moveProjectTitleToKendoWindow === "function") {
+			moveProjectTitleToKendoWindow();
+		}
+		if (typeof bindClosePopupForKendoDialog === "function") {
+			bindClosePopupForKendoDialog("#popupWindowModal");
+		}
+		var fromHeader = window.__headerAssignedEntry === true;
+		var hasSavedStatusTab = hasStoredStatusTab();
+		var savedStatusTab = fromHeader ? window.__headerWorkTab : getStoredStatusTabKey();
+		window.__defaultStatusTabSelected = fromHeader || hasSavedStatusTab;
+		if (fromHeader) {
+			// Header đếm tất cả việc mở; bỏ khoảng ngày mặc định để khớp phạm vi.
+			["FilterTuNgay", "FilterDenNgay"].forEach(function (id) {
+				var picker = $("#" + id).data("kendoDatePicker");
+				if (picker) picker.value(null);
+			});
+			window.__warningWorkId = null;
+			window.__treeDuAnId = null;
+			window.__statNguoiThucHienId = null;
+			window.__statNguoiThucHienName = "";
+			$("#TextSearch").val("");
+		}
+		applyStatusTab(savedStatusTab, { reloadGrid: false, persist: false });
+		setTimeout(function () {
+			updateTopbarDateRange();
+			syncQuickSearchState(false);
+			bindPersonInsightHeight();
+			// Link cảnh báo mở bảng danh sách; Gantt yêu cầu khoảng ngày nên không dùng ở lần mở này.
+			switchWorkView(fromHeader ? "grid" : window.__workViewMode);
+			scheduleThongKeXuLyCongViec(80);
+			schedulePhanViecDashboard(100);
+		}, 0);
+		$("#workFilterPanel")
+			.on("shown.bs.collapse", function () {
+				setQuickToggleState("workFilterPanel", true);
+				ensureQuickFilterLoaded();
+				ensureAdvancedFilterLoaded();
+				$("#wmDateNavValue").attr("aria-expanded","true");
+				syncQuickSearchState(false);
+			})
+			.on("hidden.bs.collapse", function () {
+				setQuickToggleState("workFilterPanel", false);
+				$("#wmDateNavValue").attr("aria-expanded","false");
+				if (!hasQuickSearchText()) {
+					$("#wmQuickSearch").removeClass("show active");
+				}
+			});
+	});
+</script>
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 3301 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-6.js" asp-append-version="true"></script>
+
+
+
+
+
+
+
+
+
+
+
+<script>
+(function ($) {
+	"use strict";
+	$(function () {
+		var panel = document.getElementById("wmPersonInsight");
+		if (!panel) return;
+		var tabs = Array.prototype.slice.call(document.querySelectorAll("#wmSidebarNav a[aria-controls]"));
+		function activate(tab, focus) {
+			tabs.forEach(function (item) {
+				var active = item === tab;
+				item.classList.toggle("active", active);
+				if (item.parentElement && item.parentElement.classList.contains("nav-item")) item.parentElement.classList.toggle("active", active);
+				if (active) item.setAttribute("aria-current", "location"); else item.removeAttribute("aria-current");
+				document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
+			});
+			var root = document.getElementById("wmRefinedView");
+			if (root) root.removeAttribute("data-insight-collapsed");
+			panel.setAttribute("aria-hidden", "false");
+			if (focus) tab.focus();
+			requestAnimationFrame(function () {
+				$(panel).find("[id^='wmInsightPanel-']:not([hidden]) [id^='wmChart']").each(function () {
+					var chart = $(this).data("kendoChart");
+					if (chart) chart.resize(true);
+				});
+			});
+		}
+		tabs.forEach(function (tab, index) {
+			tab.addEventListener("click", function (event) {
+				event.preventDefault();
+				document.querySelectorAll("#wmSidebarNav a:not([aria-controls])").forEach(function (l) { l.classList.remove("active"); l.removeAttribute("aria-current"); if (l.parentElement) l.parentElement.classList.remove("active"); });
+				wmToggleSection("wmPersonInsight", true);
+				activate(tab, false);
+				var target = document.getElementById(tab.getAttribute("aria-controls"));
+				requestAnimationFrame(function () { target.scrollIntoView({ behavior: "smooth", block: "start" }); });
+			});
+			tab.addEventListener("keydown", function (event) {
+				var next;
+				if (event.key === "ArrowDown") next = (index + 1) % tabs.length;
+				else if (event.key === "ArrowUp") next = (index + tabs.length - 1) % tabs.length;
+				else if (event.key === "Home") next = 0;
+				else if (event.key === "End") next = tabs.length - 1;
+				else return;
+				event.preventDefault();
+				activate(tabs[next], true);
+			});
+		});
+	});
+})(jQuery);
+</script>
+
+<script>
+	$(function () {
+		var grid = $("#gridData").data("kendoGrid");
+		if (!grid || grid.dataSource.transport.__assignedViewRead) return;
+		var transport = grid.dataSource.transport, originalRead = transport.read;
+		transport.__assignedViewRead = true;
+		transport.read = function (options) {
+			var tab = window.__currentStatusTab;
+			return originalRead.call(this, options);   // 01/12/2026: mọi tab lọc ở máy chủ (_Paging_V3), không tải hết rồi lọc ở trình duyệt
+			var params = $.extend({}, options.data, gridDataFilter());
+			var page = Math.max(1, Number(options.data.page) || 1);
+			var size = Math.max(1, Number(options.data.pageSize) || grid.dataSource.pageSize() || 20);
+			var loader = tab === "assigned" ? wmLoadAssignedRows(params) : wmLoadProcessingRows(params);
+			return loader.done(function (rows) {
+				if (window.__currentStatusTab !== tab || (tab==="assigned" && (params.wmIncomingPersonId||null)!==(window.__incomingPersonId||null))) {
+					options.error({ statusText: "abort" }, "abort");
+					return;
+				}
+				/* Số trên tab = đúng số dòng của danh sách vừa tải */
+				$(tab === "assigned" ? "#assignedWorkCount" : "#processingWorkCount").text(rows.length);
+				options.success({ Data: rows.slice((page - 1) * size, page * size), Total: rows.length });
+			}).fail(function (xhr, status) {
+				options.error(xhr || { statusText: status }, status);
+			});
+		};
+	});
+</script>
+
+<script>
+(function ($) {
+    $(function () {
+        var panel = document.getElementById("wmPeopleSection");
+        var button = document.getElementById("wmPeopleSectionToggle");
+        if (!panel || !button) return;
+        $("#wmOverviewCard > .card-header").off("click.wmPeopleToggle keydown.wmPeopleToggle")
+            .on("click.wmPeopleToggle", function (e) {
+                if ($(e.target).closest("#wmPeopleSectionToggle").length) return;
+                button.click();
+            })
+            .on("keydown.wmPeopleToggle", "#wmDashboardToolbarTitle", function (e) {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                button.click();
+            });
+        var KHOA = "wmTongQuan", daLuu = null;
+        try { daLuu = localStorage.getItem(KHOA); } catch (e) { }
+        $(button).off("click.wmPeopleHeight").on("click.wmPeopleHeight", function (e) {
+            var collapsed = !panel.hidden;
+            if (e.originalEvent) { try { localStorage.setItem(KHOA, collapsed ? "0" : "1"); } catch (x) { } }
+            panel.hidden = collapsed;
+            panel.setAttribute("aria-hidden", String(collapsed));
+            button.setAttribute("aria-expanded", String(!collapsed));
+            var label = collapsed ? "Mở rộng vùng tổng quan" : "Thu gọn vùng tổng quan";
+            button.title = label;
+            button.setAttribute("aria-label", label);
+            button.querySelector("i").className = collapsed ? "fas fa-chevron-down" : "fas fa-chevron-up";
+            requestAnimationFrame(function () {
+                $(window).trigger("resize");
+                if (typeof syncPersonInsightHeight === "function") syncPersonInsightHeight();
+                var grid = $("#gridData").data("kendoGrid");
+                if (grid) grid.resize(true);
+                if (!collapsed && typeof window.resizePhanViecDashboardCharts === "function") window.resizePhanViecDashboardCharts();
+            });
+        });
+        // Danh sách công việc là chính: vùng tổng quan thu gọn sẵn, ai đã mở thì lần sau vẫn mở
+        if (daLuu !== "1" && !panel.hidden) $(button).triggerHandler("click");
+    });
+})(jQuery);
+</script>
+
+<script>
+/* Đặt tên nhóm vùng tổng quan theo tab trạng thái đang lọc + số lượng + khoảng ngày */
+(function ($) {
+    var GROUP_NAMES = {
+        choduyet: { title: "Nhóm việc chờ xác nhận", icon: "far fa-clock" },
+        assigned: { title: "Nhóm việc được giao đến", icon: "fas fa-user-tag" },
+        dangxuly: { title: "Nhóm việc đang theo dõi", icon: "fas fa-spinner" },
+        hoanthanh: { title: "Nhóm việc đã hoàn thành", icon: "fas fa-check-circle" },
+        mytasks: { title: "Nhóm việc cá nhân", icon: "fas fa-user-check" },
+        all: { title: "Tổng hợp tra cứu công việc", icon: "fas fa-layer-group" }
+    };
+
+    function cleanText(t) { return (t || "").replace(/\s+/g, " ").trim(); }
+
+    function updateDashboardGroupName() {
+        var titleEl = document.getElementById("wmDashboardGroupTitle");
+        var subEl = document.getElementById("wmDashboardGroupSub");
+        if (!titleEl || !subEl) return;
+
+        var $active = $("#mainTabs button[data-status-key].active").first();
+        var key = $active.attr("data-status-key") || "all";
+        var group = GROUP_NAMES[key] || { title: cleanText($active.find("span:not(.badge)").first().text()) || "Tổng quan công việc", icon: "fas fa-chart-bar" };
+
+        var count = cleanText($active.find(".badge").text()) || "0";
+        var from = cleanText($("#wmTopbarFromDate").text());
+        var to = cleanText($("#wmTopbarToDate").text());
+        var range = from && to ? (from + " – " + to) : (from || to);
+
+        var parts = [count + " công việc"];
+        if (range) parts.push(range);
+        parts.push("người chờ xác nhận & khối lượng theo người");
+
+        if (titleEl.textContent !== group.title) titleEl.textContent = group.title;
+        var sub = parts.join(" · ");
+        if (subEl.textContent !== sub) subEl.textContent = sub;
+
+        var $icon = $("#wmDashboardToolbarTitle i").first();
+        if ($icon.length) $icon.attr("class", group.icon);
+        $("#wmOverviewCard").attr("data-group", key);
+    }
+
+    window.updateDashboardGroupName = updateDashboardGroupName;
+
+    $(function () {
+        updateDashboardGroupName();
+        var schedule = (function () {
+            var t = null;
+            return function () { if (t) return; t = setTimeout(function () { t = null; updateDashboardGroupName(); }, 30); };
+        })();
+        if (window.MutationObserver) {
+            var tabs = document.getElementById("mainTabs");
+            if (tabs) new MutationObserver(schedule).observe(tabs, { attributes: true, attributeFilter: ["class"], subtree: true, childList: true, characterData: true });
+            var range = document.getElementById("wmDateRangeInfo");
+            if (range) new MutationObserver(schedule).observe(range, { subtree: true, childList: true, characterData: true });
+        }
+        $(document).on("click.wmGroupName", "#mainTabs button[data-status-key]", schedule);
+    });
+})(jQuery);
+</script>
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 3584 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-7.js" asp-append-version="true"></script>
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 3700 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-8.js" asp-append-version="true"></script>
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 4017 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-9.js" asp-append-version="true"></script>
+<link rel="stylesheet" href="~/css/sb-qlcv-locnhanh.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/sb-thao-tac-nhanh.css" asp-append-version="true" />
+<script src="~/js/sb-qlcv-locnhanh.js" asp-append-version="true"></script>
+@* 02/12/2026: THAO TÁC NHANH — Ctrl+K thanh lệnh · phím 1 phím (J/K/Enter/V/X/P/D/C) · thanh thao tác hàng loạt *@
+<script src="~/js/sb-qlcv-nhanh.js" asp-append-version="true"></script>
+@* 02/12/2026: ngăn xem nhanh công việc (V / Space · J/K · Enter cập nhật · Esc) *@
+<script src="~/js/sb-qlcv-ngan.js" asp-append-version="true"></script>
+@* 02/12/2026: tạo công việc nhanh (phím N · @người #dự án 4h mai) *@
+<script src="~/js/sb-qlcv-taonhanh.js" asp-append-version="true"></script>
+@* 02/12/2026: xử lý công việc ngay trên dòng (Duyệt việc mới · khung xử lý khi mở rộng dòng / phím E) *@
+<script src="~/js/sb-qlcv-dongxl.js" asp-append-version="true"></script>
+@* 06/12/2026 GĐ3: lọc theo Tỉnh / Chủ đầu tư (CĐT lọc ở máy chủ qua @iChuDauTu sẵn có; 06/12: tỉnh lọc ở máy chủ qua @iTinhThanhId — SQL DOCUMENTS/CongViec/qlcv_loc_tinh_06-12.sql) *@
+<script src="~/js/sb-qlcv-tinh-cdt.js" asp-append-version="true"></script>
+
+@* 02/12/2026 tối ưu tải trang: khối nội tuyến dòng 4086 chuyển ra file tĩnh (trình duyệt lưu đệm) *@<script src="~/js/views/phanviec/pv-10.js" asp-append-version="true"></script>
+
+@* 06/12/2026 — màn hẹp (điện thoại / máy tính bảng dọc): bỏ cây «Dự án / người thực hiện» (chiếm cả màn, lọc dự án đã có ở bộ lọc),
+   bỏ dòng chữ «Chế độ hiển thị» và nút Danh sách/Gantt (Gantt không dùng được trên điện thoại) — chỉ còn danh sách công việc. *@
+<style>
+	/* 06/12/2026 (chủ dự án): BỎ HẲN cây «Dự án / người thực hiện» ở mọi khổ màn — lọc dự án/người dùng hàng lọc nhanh, «Nhóm theo», bộ lọc */
+	html body #wmSidebarCol, html body #wmCotTraiNut { display: none !important; }
+	/* thanh tab trạng thái: mũi tên cuộn nằm NGOÀI hàng tab (trước đây đè lên chữ tab đầu/cuối) + bỏ vệt mờ 2 đầu */
+	html body #wmRefinedView #wmTopbar [data-nav-scroll] { display: flex !important; align-items: center; gap: 6px; }
+	html body #wmRefinedView #wmTopbar [data-nav-scroll] > #mainTabs { flex: 1 1 auto; min-width: 0; -webkit-mask-image: none !important; mask-image: none !important; }
+	html body #wmRefinedView #wmTopbar [data-nav-scroll] > [data-nav-scroll-btn] { position: static !important; transform: none !important; flex: 0 0 32px; width: 32px; height: 32px; margin: 0 !important; padding: 0 !important; }
+	html body #wmRefinedView #wmTopbar [data-nav-scroll]:not([data-can-prev]) > [data-nav-scroll-btn="prev"], html body #wmRefinedView #wmTopbar [data-nav-scroll]:not([data-can-next]) > [data-nav-scroll-btn="next"] { display: none !important; }
+	html body #wmRefinedView #wmTopbar [data-nav-scroll]::before, html body #wmRefinedView #wmTopbar [data-nav-scroll]::after { display: none !important; }
+	@@media (max-width: 767.98px) {
+		html body #wmTasksSection > .card-header > .mr-auto:first-child, html body #wmViewSwitch { display: none !important; }
+		html body #wmTasksSection > .card-header { display: none !important; }   /* Excel không cần trên điện thoại; nút Bộ lọc được chuyển lên hàng lọc (JS dưới) */
+		html body .wm-locnhanh .wm-ln-phai > .wm-ln-nhom { min-width: 0 !important; flex: 1 1 0 !important; }
+		html body .wm-locnhanh .wm-ln-phai > .wm-ln-loc { flex: 0 0 46px !important; width: 46px !important; min-width: 46px !important; height: 41px; margin: 0 !important; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; }
+	}
+</style>
+<script>
+	(function () {
+		// đang ở Gantt (nhớ từ lần trước) mà mở trên điện thoại → về danh sách
+		function veDs() { if (window.innerWidth < 768 && $("#wmViewGanttButton").attr("aria-pressed") === "true" && typeof window.switchWorkView === "function") window.switchWorkView("grid"); }
+		// nút «Tìm kiếm và bộ lọc» lên hàng lọc (Người · Nhóm · Bộ lọc đã lưu) khi màn hẹp, trả về chỗ cũ khi màn rộng
+		var $loc = null, $cho = null;
+		function doiCho() {
+			$loc = $loc || $('#wmTasksSection [data-target="#workFilterPanel"]').first(); if (!$loc.length) return;
+			if (!$cho) $cho = $("<span hidden></span>").insertBefore($loc);
+			var $dich = $(".wm-locnhanh .wm-ln-phai").first();   // cuối hàng Người · Nhóm · Bộ lọc đã lưu (hàng chip lọc nhanh được vẽ lại liên tục nên không đặt ở đó)
+			if (window.innerWidth < 768 && $dich.length) { if (!$loc.parent().is($dich)) $loc.addClass("wm-ln-nut wm-ln-loc").appendTo($dich); }
+			else if ($loc.parent().is($dich)) $loc.removeClass("wm-ln-nut wm-ln-loc").insertAfter($cho);
+		}
+		// 06/12/2026: tab trạng thái đang chọn luôn nằm trong tầm nhìn (HTML để «Tra cứu» active → thanh cuộn tới cuối, sau đó JS chọn «Việc đến»
+		// nhưng không cuộn lại → tab đầu bị che, chỉ thấy số). Tab đầu nhóm thì cuộn về 0.
+		function hienTab() {
+			var ul = document.getElementById("mainTabs"), b = ul && ul.querySelector("button[data-status-key].active"); if (!b || ul.scrollWidth <= ul.clientWidth) return;
+			var li = b.closest("li") || b, prev = li.previousElementSibling, dau = li;
+			if (prev && prev.classList.contains("wm-tabnhom")) dau = prev;   // kèm nhãn nhóm «Của tôi / Tôi quản lý / Kết quả»
+			var trai = dau.offsetLeft - ul.offsetLeft, phai = li.offsetLeft - ul.offsetLeft + li.offsetWidth;
+			if (trai < ul.scrollLeft + 4) ul.scrollLeft = Math.max(0, trai - 8);
+			else if (phai > ul.scrollLeft + ul.clientWidth - 4) ul.scrollLeft = phai - ul.clientWidth + 8;
+		}
+		var henTab = 0, hienTabSau = function () { clearTimeout(henTab); henTab = setTimeout(hienTab, 60); };
+		$(function () {
+			var ul = document.getElementById("mainTabs");
+			if (ul && window.MutationObserver) new MutationObserver(hienTabSau).observe(ul, { subtree: true, attributes: true, attributeFilter: ["class"] });
+			[300, 1200, 2500].forEach(function (t) { setTimeout(hienTab, t); });
+		});
+		$(function () { setTimeout(veDs, 600); setTimeout(doiCho, 300); setTimeout(doiCho, 1500); });
+		var hen = 0; $(window).on("resize.wmLoc", function () { clearTimeout(hen); hen = setTimeout(doiCho, 200); });
+	})();
+</script>
+
+
+@* 06/12/2026 — «DỄ THAO TÁC NHẤT» trên điện thoại (chủ dự án) — CHỈ THÊM, không sửa đoạn có sẵn:
+   - 7 tab trạng thái (Việc đến · Cá nhân · Chờ xác nhận · Theo dõi · Chưa xác định · Hoàn thành · Tra cứu) trước bị giấu trong thanh cuộn ngang
+     (chỉ thấy 2,5 tab) → một ô chọn đủ ngang «Việc đến (5) ▾», nhóm theo Của tôi / Quản lý / …, bấm một lần thấy hết; chọn = bấm tab gốc
+     (giữ nguyên logic tải + đếm của tab). Ô chọn tự cập nhật số đếm / tab đang chọn (MutationObserver).
+   - 7 chip lọc nhanh (Tất cả · Quá hạn · Hôm nay · 7 ngày tới · Không có hạn · Tôi giao · Ưu tiên cao) trước phải vuốt ngang → lưới 4 cột thấy hết.
+   Máy tính (≥768px) không đổi. *@
+<style>
+	.wm-tt-chon-bao { display: none; }
+	@@media (max-width: 767.98px) {
+		html body #wmRefinedView#wmRefinedView #wmTopbar .wm-tt-chon-bao { display: block; position: relative; margin: 0 0 8px; }
+		html body #wmRefinedView#wmRefinedView #wmTopbar #mainTabs#mainTabs { display: none !important; }
+		html body #wmRefinedView#wmRefinedView #wmTopbar .wm-tt-chon { width: 100%; height: 44px; padding: 0 40px 0 14px; font-size: 15px; font-weight: 600; color: var(--primary-color); background-color: var(--bg-card, #fff); border: 1px solid var(--primary-color); border-radius: var(--sb-bo-o, 8px); -webkit-appearance: none; appearance: none; }
+		html body #wmRefinedView#wmRefinedView #wmTopbar .wm-tt-chon-bao > i { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--primary-color); pointer-events: none; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 6px !important; overflow: visible !important; flex-wrap: wrap !important; width: 100% !important; mask-image: none !important; -webkit-mask-image: none !important; padding: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o > .wm-ln-chip { min-width: 0 !important; width: auto !important; max-width: none !important; height: 40px !important; min-height: 40px !important; margin: 0 !important; padding: 0 4px !important; display: flex !important; align-items: center !important; justify-content: center !important; text-align: center !important; gap: 0 !important; font-size: 12.5px !important; line-height: 1.15 !important; white-space: normal !important; overflow: hidden !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o > .wm-ln-chip > i { display: none !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o > .wm-ln-chip > span { white-space: normal !important; overflow-wrap: anywhere; }
+		/* 06/12/2026 (bổ sung) — NGUYÊN TẮC «nút không bao giờ hẹp hơn chữ, không rớt dòng»: lưới 4 cột làm chữ chip gãy đôi («Tất / cả», «Không có / hạn»).
+		   Chip giữ chữ MỘT dòng, rộng theo nội dung, các chip mỗi hàng giãn đều lấp kín hàng (flex-wrap). */
+		html body #wmRefinedView#wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; }
+		html body #wmRefinedView#wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o > .wm-ln-chip { flex: 1 1 auto !important; min-width: max-content !important; padding: 0 10px !important; gap: 6px !important; white-space: nowrap !important; overflow: visible !important; font-size: 13px !important; }
+		html body #wmRefinedView#wmRefinedView#wmRefinedView #wmLocNhanh .wm-ln-o > .wm-ln-chip > span { white-space: nowrap !important; overflow-wrap: normal !important; }
+	}
+</style>
+<script>
+	(function () {
+		function dung() {
+			var ul = document.getElementById("mainTabs"); if (!ul) return false; if (ul.__sbChon) { if (!ul.__sbChon.isConnected) ul.parentNode.insertBefore(ul.__sbChon, ul); return true; }
+			var bao = document.createElement("div"); bao.className = "wm-tt-chon-bao";
+			var sel = document.createElement("select"); sel.className = "wm-tt-chon"; sel.setAttribute("aria-label", "Chọn nhóm công việc");
+			bao.appendChild(sel); var mui = document.createElement("i"); mui.className = "fas fa-chevron-down"; mui.setAttribute("aria-hidden", "true"); bao.appendChild(mui); ul.parentNode.insertBefore(bao, ul); ul.__sbChon = bao;
+			var dangVe = false;
+			function ve() {
+				dangVe = true; sel.innerHTML = ""; var nhom = null;
+				Array.prototype.forEach.call(ul.children, function (li) {
+					if (li.getAttribute("role") === "presentation") { nhom = document.createElement("optgroup"); nhom.label = (li.textContent || "").trim() || "—"; sel.appendChild(nhom); return; }
+					var b = li.querySelector("[data-status-key]"); if (!b || li.offsetParent === null && getComputedStyle(li).display === "none") return;
+					var dem = b.querySelector(".badge"), ten = Array.prototype.map.call(b.querySelectorAll("span:not(.badge)"), function (s) { return s.textContent.trim(); }).join(" ").trim() || b.textContent.trim();
+					var op = document.createElement("option"); op.value = b.getAttribute("data-status-key");
+					op.textContent = ten + (dem && dem.textContent.trim() !== "" ? " (" + dem.textContent.trim() + ")" : "");
+					if (b.classList.contains("active")) op.selected = true;
+					(nhom || sel).appendChild(op);
+				});
+				Array.prototype.forEach.call(sel.querySelectorAll("optgroup"), function (g) { if (!g.children.length) g.remove(); });
+				dangVe = false;
+			}
+			sel.addEventListener("change", function () { var b = ul.querySelector("[data-status-key='" + sel.value + "']"); if (b) b.click(); });
+			var hen = 0; new MutationObserver(function () { if (dangVe) return; clearTimeout(hen); hen = setTimeout(ve, 60); }).observe(ul, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style"] });
+			ve(); return true;
+		}
+		var n = 0, t = setInterval(function () { dung(); if (++n > 40) clearInterval(t); }, 250); dung();   // 10 giây đầu: dựng + gắn lại nếu khung bị vẽ lại
+	})();
+</script>
+
+@* 06/12/2026 — HÀNG LỌC NHANH CÂN ĐỐI ở máy tính / máy tính bảng (≥768px) — chủ dự án: «nút bố trí còn trống, chưa cân đối». CHỈ THÊM:
+   chip lọc giãn đều lấp kín hàng (khung hẹp < 760px: 4 + 3 chip), cụm Nhóm · Bộ lọc đã lưu · Phím tắt luôn đi liền nhau (ô Nhóm giãn lấp chỗ trống),
+   mọi nút cùng cao 41px — hết cảnh «Ưu tiên cao» rớt dòng một mình và nút rải rác. Điện thoại giữ khối «DỄ THAO TÁC NHẤT» phía trên. *@
+<style>
+	@@media (min-width: 768px) {
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh { display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 8px !important; width: 100% !important; container-type: inline-size; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; flex: 1 1 auto !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o > .wm-ln-chip { flex: 1 1 auto !important; justify-content: center !important; height: 41px !important; min-height: 41px !important; max-width: none !important; margin: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o > .wm-ln-chip > span { flex: 0 1 auto !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-phai { display: flex !important; align-items: center !important; gap: 8px !important; flex: 1 1 300px !important; min-width: 0 !important; margin: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-phai > .wm-ln-nhom { flex: 1 1 160px !important; min-width: 140px !important; margin: 0 !important; gap: 8px !important; display: flex !important; align-items: center !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-phai > .wm-ln-nhom > select { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-phai > .dropdown { flex: 0 0 auto !important; margin: 0 !important; padding: 0 !important; width: auto !important; display: flex !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh .wm-ln-nut { flex: 0 0 41px !important; width: 41px !important; min-width: 41px !important; height: 41px !important; margin: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > #wmLnNguoi { display: flex !important; flex: 0 0 auto !important; margin: 0 !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > #wmLnNguoi .wm-lnn-nut { height: 41px !important; min-height: 41px !important; margin: 0 !important; }
+	}
+	@@media (min-width: 768px) { @@container (max-width: 760px) { html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o > .wm-ln-chip { flex: 1 1 calc(25% - 8px) !important; } } }
+	/* 06/12/2026 (bổ sung, phiên Tab Công việc) — ngưỡng 760px chưa đủ: 7 chip cần ~1050px để nằm một hàng; khung 760–1059px (vd 1280 có menu trái) vẫn ra 6 + 1
+	   («Ưu tiên cao» một mình trải đủ hàng). Dưới 1060px → 4 + 3 chia đều; chip không bao giờ hẹp hơn chữ (thiếu chỗ thì tự xuống hàng). */
+	@@media (min-width: 768px) {
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o > .wm-ln-chip { min-width: max-content !important; white-space: nowrap !important; }
+		@@container (max-width: 1059px) { html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh > .wm-ln-o > .wm-ln-chip { flex: 1 1 calc(25% - 8px) !important; } }
+	}
+</style>
+
+@* 06/12/2026 — PHÂN VIỆC TRÊN ĐIỆN THOẠI, đợt 11 (≤767.98px). CHỈ THÊM:
+   - 7 chip lọc nhanh: thay lưới 4 cột (hàng 2 hụt 1 ô, «Không có hạn»/«Ưu tiên cao» rớt 2 dòng) bằng flex 25% tự giãn → 4 + 3 lấp kín hàng, chữ một dòng;
+     chip ẩn theo tab không làm lệch (không đếm nth-child).
+   - Phân trang lưới thẻ: MỘT hàng «◀ Trang [1] / n ▶» canh trái (trước 2 hàng, cao 106px → 59px), ẩn ô «50 mục/trang» trên điện thoại;
+     canh trái để nút «+» nổi (#sbWorkQuickAddButton, góc phải) không đè nút trang. Máy tính không đổi. *@
+<style>
+	@@media (max-width: 767.98px) {
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh .wm-ln-o { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; }
+		html body #wmRefinedView#wmRefinedView #wmLocNhanh#wmLocNhanh .wm-ln-o > .wm-ln-chip { flex: 1 1 calc(25% - 6px) !important; }
+		html body #wmRefinedView#wmRefinedView .k-grid.is-wmc > .k-pager-wrap { flex-wrap: nowrap !important; justify-content: flex-start !important; gap: 6px !important; height: auto !important; min-height: 0 !important; }
+		html body #wmRefinedView#wmRefinedView .k-grid.is-wmc > .k-pager-wrap .k-pager-sizes { display: none !important; }
+		/* khung xử lý trên thẻ (sb-qlcv-dongxl.js, lớp qx-*): «Tệp · Mở» chia đều cả hàng 41px (trước dồn mép phải, nửa trái trống); nhãn bước ≥12px */
+		html body #wmRefinedView .qx-dong1 > .qx-goc { display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px !important; width: 100% !important; flex: 1 1 100% !important; margin: 0 !important; }
+		html body #wmRefinedView .qx-dong1 > .qx-goc > .qx-nho { display: flex !important; align-items: center; justify-content: center; gap: 6px; width: 100% !important; height: 41px !important; min-height: 41px; margin: 0 !important; }
+		html body #wmRefinedView .qx-dong1 > .qx-luong > li { font-size: 12px !important; line-height: 1.2 !important; }
+		/* Khung «Tìm kiếm và lọc» (#workFilterPanel): 1405px → ~850px. Tiêu đề + ✕ một hàng (trước ✕ rớt dòng, đầu 68px);
+		   ẩn «Từ ngày / Đến ngày» (trùng thanh ngày đầu màn — hai chiều đồng bộ FilterTuNgay/FilterDenNgay); ô chọn 41px, nhãn sát ô. */
+		html body #wmRefinedView #workFilterPanel .wm-loc-ngay { display: none !important; }
+		html body #wmRefinedView #workFilterPanel > .card > .card-header { display: flex !important; align-items: center; gap: 8px; padding: 8px 10px !important; }
+		html body #wmRefinedView #workFilterPanel > .card > .card-header > .card-title { flex: 1 1 auto; min-width: 0; margin: 0 !important; float: none !important; }
+		html body #wmRefinedView #workFilterPanel > .card > .card-header > .card-tools { flex: 0 0 auto; margin: 0 !important; float: none !important; position: static !important; }
+		html body #wmRefinedView #workFilterPanel .card-body .row > [class*=col-] { margin-bottom: 8px !important; }
+		html body #wmRefinedView #workFilterPanel .card-body .form-group { margin-bottom: 0 !important; }
+		html body #wmRefinedView #workFilterPanel .card-body .form-group > label { margin-bottom: 4px !important; font-size: 13px; }
+		html body #wmRefinedView #workFilterPanel .card-body hr { margin: 0 0 8px !important; }
+		html body #wmRefinedView #workFilterPanel .card-body .k-dropdown { height: auto !important; }
+		html body #wmRefinedView #workFilterPanel .card-body .k-dropdown > .k-dropdown-wrap { height: 41px !important; min-height: 41px !important; display: flex !important; align-items: center; }
+		html body #wmRefinedView #workFilterPanel .card-body .k-dropdown > .k-dropdown-wrap > .k-input { height: 39px !important; line-height: 39px !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+	}
+	/* MỌI KHỔ: sb-qlcv-locnhanh.css đặt `#gridData :is(td span…) { font-family: inherit !important }` → biểu tượng Kendo trong ô lưới mất phông
+	   (ô «Hạn» khung xử lý hiện «═» lệch dòng). Trả phông icon + căn giữa nút lịch. */
+	html body #wmRefinedView #gridData.k-grid td .k-icon { font-family: 'WebComponentsIcons' !important; }
+	html body #wmRefinedView #gridData .qx-sn .k-picker-wrap { display: flex !important; align-items: center; }
+	html body #wmRefinedView #gridData .qx-sn .k-select { position: static !important; display: flex !important; align-items: center; justify-content: center; height: auto !important; align-self: stretch; }
+	html body #wmRefinedView #gridData .qx-sn .k-select .k-icon { top: 0 !important; }
+</style>
+<script>
+	/* đợt 11: đánh dấu cột «Từ ngày / Đến ngày» của khung lọc để CSS điện thoại ẩn (không dùng :has) — ô vẫn còn, thanh ngày đầu màn vẫn ghi vào */
+	(function () {
+		["FilterTuNgay", "FilterDenNgay"].forEach(function (id) {
+			var o = document.getElementById(id), c = o && o.closest("[class*='col-']");
+			if (c) c.classList.add("wm-loc-ngay");
+		});
+	})();
+</script>

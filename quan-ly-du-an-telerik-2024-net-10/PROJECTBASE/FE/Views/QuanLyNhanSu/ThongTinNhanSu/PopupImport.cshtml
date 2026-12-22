@@ -1,0 +1,520 @@
+﻿<script>
+    var createdAccountsData = [];
+    var isImportSuccess = false;
+
+    $(document).ready(function() {
+        $("#frmImport").find("span.field-validation-valid").hide();
+        //validate
+        var validator = $("#frmImport").kendoValidator().data("kendoValidator");
+
+        $("#frmImport").submit(function(event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                processImportExcel();
+            }
+        });
+
+        // Bắt sự kiện khi cửa sổ popup Kendo bị đóng
+        var win = $("#modalLoading").closest(".k-window-content").data("kendoWindow") || $("#popupWindowModal").data("kendoWindow");
+        if (win) {
+            win.bind("close", function () {
+                if (isImportSuccess) {
+                    reloadMainGrid();
+                }
+            });
+        }
+    });
+
+    function downLoadTemplate() {
+        window.location.href = '@Url.Action("DownloadTemplate", "ThongTinNhanSu")';
+    }
+
+    function onVaiTroDataBound(e) {
+        var raw = this.dataSource.data();
+        if (!raw || !raw.length) return;
+        var removeDiacritics = function (str) {
+            return (str || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+        };
+        var exclude = ["quan tri", "truong phong", "lanh dao", "quan ly", "admin"];
+        var hasExcluded = false;
+        for (var i = 0; i < raw.length; i++) {
+            var unsigned = removeDiacritics(raw[i].Text);
+            if (exclude.some(function (k) { return unsigned.indexOf(k) !== -1; })) {
+                hasExcluded = true;
+                break;
+            }
+        }
+        if (!hasExcluded) { /* 07/12: tài khoản mới mặc định «Nhân viên (cơ bản)» (site.js sbChonVaiTroMacDinh) */ if (window.sbChonVaiTroMacDinh) sbChonVaiTroMacDinh(this); return; }
+
+        var filtered = [];
+        for (var j = 0; j < raw.length; j++) {
+            var unsignedItem = removeDiacritics(raw[j].Text);
+            if (!exclude.some(function (k) { return unsignedItem.indexOf(k) !== -1; })) {
+                filtered.push(raw[j]);
+            }
+        }
+        this.dataSource.data(filtered);
+    }
+
+    function chkTaoTaiKhoan_Change() {
+        var isChecked = $("#chkTaoTaiKhoan").is(":checked");
+        if (isChecked) {
+            $("#divVaiTro").stop(true, true).fadeIn(200);
+            if (window.sbChonVaiTroMacDinh) sbChonVaiTroMacDinh($("#FilterVaiTro").data("kendoDropDownList"));   // 07/12: mặc định quyền cơ bản
+        } else {
+            $("#divVaiTro").stop(true, true).fadeOut(200);
+            var ddlVaiTro = $("#FilterVaiTro").data("kendoDropDownList");
+            if (ddlVaiTro) {
+                ddlVaiTro.value("");
+            }
+        }
+    }
+
+    function processImportExcel() {
+        var donViId = $("#FilterDonVi").data("kendoDropDownList") ? $("#FilterDonVi").data("kendoDropDownList").value() : "";
+        var phongBanId = $("#FilterPhongBan").data("kendoDropDownList") ? $("#FilterPhongBan").data("kendoDropDownList").value() : "";
+        var isTaoTaiKhoan = $("#chkTaoTaiKhoan").is(":checked");
+        var vaiTroId = $("#FilterVaiTro").data("kendoDropDownList") ? $("#FilterVaiTro").data("kendoDropDownList").value() : "";
+
+        if (!donViId) {
+            showErrorNotify("Vui lòng chọn đơn vị!");
+            return;
+        }
+        if (!phongBanId) {
+            showErrorNotify("Vui lòng chọn phòng ban!");
+            return;
+        }
+        if (isTaoTaiKhoan && !vaiTroId) {
+            showErrorNotify("Vui lòng chọn vai trò!");
+            return;
+        }
+
+        var upload = $("#uploadTemplate").data("kendoUpload");
+        var files = upload.getFiles();
+
+        if (!files || files.length === 0) {
+            showErrorNotify("Vui lòng chọn file cần import!");
+            return;
+        }
+
+        showLoadingElement(true, 'modalLoading');
+
+        var formData = new FormData();
+        formData.append("file", files[0].rawFile);
+        formData.append("DonViId", donViId);
+        formData.append("PhongBanId", phongBanId);
+        formData.append("IsTaoTaiKhoan", isTaoTaiKhoan);
+        if (isTaoTaiKhoan && vaiTroId) {
+            formData.append("VaiTroId", vaiTroId);
+        }
+
+        var actionUrl = '@Url.Action("ImportDataExcel", "ThongTinNhanSu")';
+            fetch(actionUrl, {
+                method: 'POST',
+                body: formData
+            })
+            .then(function(response) {
+                // Đọc Header để biết BE trả về JSON hay FILE
+                var contentType = response.headers.get("content-type");
+
+                if (contentType && contentType.indexOf("application/json") !== -1) {
+                    // TRƯỜNG HỢP 1: TRẢ VỀ JSON (Import thành công / Lỗi thường)
+                    return response.json().then(function(data) {
+                        showLoadingElement(false, 'modalLoading');
+                        if (data.IsSuccess) {
+                            isImportSuccess = true;
+                            reloadMainGrid();
+
+                            if (data.IsTaoTaiKhoan && data.Data && data.Data.length > 0) {
+                                showSuccessNotify(data.Message || "Import và tạo tài khoản thành công!");
+                                hienThiDanhSachTaiKhoan(data.Data, data.Message);
+                            } else {
+                                showSuccessNotify(data.Message || "Import dữ liệu thành công!");
+                                closePopUp();
+                            }
+                        } else {
+                            showErrorNotify(data.Message || "Import thất bại!");
+                        }
+                    });
+                }
+                else {
+                    // TRƯỜNG HỢP 2: TRẢ VỀ FILE EXCEL (Có dòng lỗi trong file)
+                    return response.blob().then(function(blob) {
+                        showLoadingElement(false, 'modalLoading');
+                        showErrorNotify("Phát hiện dữ liệu không hợp lệ. Đang tải file chi tiết lỗi...");
+
+                        var url = window.URL.createObjectURL(blob);
+                        var link = document.createElement('a');
+                        link.href = url;
+                        link.download = "ChiTietLoi_Import.xlsx";
+
+                        document.body.appendChild(link);
+                        link.click();
+
+                        // Giải phóng RAM
+                        window.URL.revokeObjectURL(url);
+                        document.body.removeChild(link);
+                    });
+                }
+            })
+            .catch(function(error) {
+                console.error("Fetch error: ", error);
+                showErrorNotify("Lỗi kết nối hoặc xử lý từ máy chủ.");
+                showLoadingElement(false, 'modalLoading');
+            });
+    }
+
+    function hienThiDanhSachTaiKhoan(accounts, message) {
+        if (typeof accounts === "string") {
+            try {
+                accounts = JSON.parse(accounts);
+            } catch (e) {}
+        }
+        createdAccountsData = accounts || [];
+
+        // Ẩn form import và hiện khối kết quả
+        $("#frmImport").hide();
+        $("#wrapKetQuaImport").fadeIn(200);
+
+        // Mở rộng modal để bảng dễ nhìn và đổi tiêu đề cửa sổ
+        $("#modalLoading").closest(".modal-dialog").removeClass("modal-md").addClass("modal-lg");
+        var $kTitle = $("#modalLoading").closest(".k-window").find(".k-window-title");
+        if ($kTitle.length) {
+            $kTitle.text("Danh sách tài khoản vừa tạo");
+        }
+
+        // Cập nhật thông tin thông báo
+        if (message) {
+            $("#txtKetQuaMsg").text(message);
+        } else {
+            $("#txtKetQuaMsg").text("Đã tạo thành công " + createdAccountsData.length + " tài khoản hệ thống!");
+        }
+        $("#txtCountAcc").text(createdAccountsData.length);
+
+        // Đổ dữ liệu vào bảng
+        var tbody = $("#tblResultAccounts tbody");
+        tbody.empty();
+
+        createdAccountsData.forEach(function (item, index) {
+            var maNV = item.MaNV || item.maNV || "";
+            var hoTen = item.HoTen || item.hoTen || "";
+            var userName = item.UserName || item.userName || "";
+            var password = item.Password || item.password || "Abc@@123";
+
+            var tr = $("<tr>");
+            tr.append($("<td class='text-center align-middle font-weight-bold'>").text(index + 1));
+            tr.append($("<td class='align-middle font-weight-bold'>").text(maNV));
+            tr.append($("<td class='align-middle'>").text(hoTen));
+
+            var tdUser = $("<td class='align-middle font-weight-bold text-primary'>");
+            tdUser.append($("<span>").text(userName));
+            var btnCopyUser = $("<button type='button' class='btn btn-xs btn-link p-0 ml-2 text-muted' title='Sao chép tên đăng nhập'>")
+                .html("<i class='fas fa-copy'></i>")
+                .on("click", function() { copyTextToClipboard(userName, $(this)); });
+            tdUser.append(btnCopyUser);
+            tr.append(tdUser);
+
+            var tdPass = $("<td class='align-middle font-weight-bold text-body'>");
+            tdPass.append($("<span>").text(password));
+            var btnCopyPass = $("<button type='button' class='btn btn-xs btn-link p-0 ml-2 text-muted' title='Sao chép mật khẩu'>")
+                .html("<i class='fas fa-copy'></i>")
+                .on("click", function() { copyTextToClipboard(password, $(this)); });
+            tdPass.append(btnCopyPass);
+            tr.append(tdPass);
+
+            var tdAction = $("<td class='text-center align-middle'>");
+            var btnCopyRow = $("<button type='button' class='btn btn-sm btn-outline-secondary py-0 px-2' title='Sao chép tài khoản & mật khẩu'>")
+                .html("<i class='fas fa-copy mr-1'></i> Chép")
+                .on("click", function() {
+                    var rowText = "Họ tên: " + hoTen + " | Username: " + userName + " | Mật khẩu: " + password;
+                    copyTextToClipboard(rowText, $(this));
+                });
+            tdAction.append(btnCopyRow);
+            tr.append(tdAction);
+
+            tbody.append(tr);
+        });
+    }
+
+    function copyTextToClipboard(text, $btn) {
+        if (!text) return;
+        function notifyCopied() {
+            if (typeof showSuccessNotify === "function") showSuccessNotify("Đã sao chép: " + text);
+            if ($btn && $btn.length) {
+                var oldHtml = $btn.html();
+                $btn.html('<i class="fas fa-check text-success mr-1"></i> Xong');
+                setTimeout(function () { $btn.html(oldHtml); }, 1500);
+            }
+        }
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(notifyCopied).catch(function () {
+                fallbackCopy(text);
+            });
+        } else {
+            fallbackCopy(text);
+        }
+        function fallbackCopy(val) {
+            var $temp = $("<input>");
+            $("body").append($temp);
+            $temp.val(val).select();
+            try {
+                document.execCommand("copy");
+                notifyCopied();
+            } catch (e) {
+                if (typeof showErrorNotify === "function") showErrorNotify("Không thể sao chép!");
+            }
+            $temp.remove();
+        }
+    }
+
+    function copyAllAccounts() {
+        if (!createdAccountsData || createdAccountsData.length === 0) {
+            showErrorNotify("Không có dữ liệu tài khoản để sao chép!");
+            return;
+        }
+
+        var tsv = "STT\tMã nhân sự\tHọ và tên\tTên đăng nhập\tMật khẩu khởi tạo\n";
+        createdAccountsData.forEach(function (item, index) {
+            var maNV = item.MaNV || item.maNV || "";
+            var hoTen = item.HoTen || item.hoTen || "";
+            var userName = item.UserName || item.userName || "";
+            var password = item.Password || item.password || "Abc@@123";
+            tsv += (index + 1) + "\t" + maNV + "\t" + hoTen + "\t" + userName + "\t" + password + "\n";
+        });
+
+        copyTextToClipboard(tsv, $("#btnCopyAllAccounts"));
+        if (typeof showSuccessNotify === "function") {
+            showSuccessNotify("Đã sao chép toàn bộ " + createdAccountsData.length + " tài khoản! Bạn có thể dán (Ctrl+V) vào Excel hoặc Email.");
+        }
+    }
+
+    function exportAccountsToExcel() {
+        if (!createdAccountsData || createdAccountsData.length === 0) {
+            showErrorNotify("Không có dữ liệu tài khoản để xuất file!");
+            return;
+        }
+
+        var $tbl = $("#tblResultAccounts").clone();
+        $tbl.find("th:last-child, td:last-child").remove();
+        $tbl.find("button").remove();
+
+        var tableHtml = "<table border='1' style='border-collapse:collapse; font-family:Arial,sans-serif;'>" +
+            $tbl.html() +
+            "</table>";
+
+        var blob = new Blob(["﻿" + tableHtml], { type: "application/vnd.ms-excel;charset=utf-8" });
+        var url = window.URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        var now = new Date();
+        var dateStr = now.getFullYear() + ("0" + (now.getMonth() + 1)).slice(-2) + ("0" + now.getDate()).slice(-2) + "_" + ("0" + now.getHours()).slice(-2) + ("0" + now.getMinutes()).slice(-2);
+        link.download = "DanhSachTaiKhoan_Import_" + dateStr + ".xls";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+    }
+
+    function reloadMainGrid() {
+        if (typeof refreshNhanSuGrid === "function") {
+            refreshNhanSuGrid();
+        } else if (typeof refreshGrid === "function") {
+            refreshGrid();
+        } else {
+            var grid = $("#gridData").data("kendoGrid");
+            if (grid) {
+                grid.clearSelection();
+                if (grid.dataSource.page() === 1) {
+                    grid.dataSource.read();
+                } else {
+                    grid.dataSource.page(1);
+                }
+            }
+        }
+    }
+
+    function closePopUp() {
+        reloadMainGrid();
+        if (typeof hideModal === "function") {
+            hideModal();
+        } else {
+            $('#modal-default').modal('hide');
+            $('#modelContainer').html('');
+        }
+    }
+
+    function FilterDonVi_Change() {
+        $("#FilterPhongBan").data("kendoDropDownList").dataSource.read();
+        $("#FilterPhongBan").data("kendoDropDownList").value("");
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmImport", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+        <div class="modal-header">
+            <h4 class="modal-title">Nhập từ Excel</h4>
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>
+                            Đơn vị <span class="text-danger">(*)</span>
+                        </label>
+                        @(Html.Kendo().DropDownList()
+                        .Name("FilterDonVi")
+                        .OptionLabel("-- Chọn đơn vị --")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .DataSource(source =>
+                        {
+                            source.Read(read =>
+                            {
+                                read.Action("GetList_Combobox", "DonVi");
+                            });
+                        })
+                        .Events(e => e.Change("FilterDonVi_Change"))
+                        .HtmlAttributes(new { @class = "form-control" }))
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>
+                            Phòng ban <span class="text-danger">(*)</span>
+                        </label>
+                        @(Html.Kendo().DropDownList()
+                         .Name("FilterPhongBan")
+                         .OptionLabel("-- Chọn phòng ban --")
+                         .DataTextField("Text")
+                         .DataValueField("Value")
+                         .DataSource(source =>
+                         {
+                             source.Read(read =>
+                             {
+                                 read.Action("GetList_ComboboxWithDonVi", "PhongBan").Data(
+                                     @<text>
+                                     function () {
+                                         return {
+                                             donViId: $("#FilterDonVi").data("kendoDropDownList").value(),
+                                         }
+                                     }
+                                 </text>);
+                             });
+                         })
+                         .HtmlAttributes(new { @class = "form-control" }))
+                    </div>
+                </div>
+            </div>
+            <div class="row align-items-center mb-3">
+                <div class="col-auto">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="chkTaoTaiKhoan" onchange="chkTaoTaiKhoan_Change();">
+                        <label class="form-check-label font-weight-bold" for="chkTaoTaiKhoan" style="cursor: pointer;">
+                            Tạo tài khoản
+                        </label>
+                    </div>
+                    @* 06/12/2026 — lao động thời vụ không đăng nhập hệ thống: không bắt buộc tạo tài khoản *@
+                    <div class="small text-muted mt-1">Không bắt buộc — lao động thời vụ không cần đăng nhập nên không cần tài khoản. Tên đăng nhập trùng sẽ tự thêm số (annv → annv1).</div>
+                </div>
+                <div class="col-md-4" id="divVaiTro" style="display: none;">
+                    <div class="form-group">
+                        <label>
+                            Vai trò <span class="text-danger">(*)</span>
+                        </label>
+                        @(Html.Kendo().DropDownList()
+                        .Name("FilterVaiTro")
+                        .OptionLabel("-- Chọn vai trò --")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .Filter(FilterType.Contains)
+                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "VaiTro"); })))
+                        .Events(e => e.DataBound("onVaiTroDataBound"))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width: 100%;" }))
+                    </div>
+                </div>
+            </div>
+            <div class="form-group row">
+                <label class="col-sm-2">File import</label>
+                <div class="col-sm-10">
+                    @(Html.Kendo().Upload()
+                    .Name("uploadTemplate")
+                    .Multiple(false)
+                    .Messages(m => m.Select("Chọn tệp tin..."))
+                    .Messages(m => m.InvalidFileExtension("Tệp không đúng định dạng"))
+                    .Messages(m => m.InvalidMaxFileSize("Tệp vượt quá kích thước quy định"))
+                    .Messages(m => m.StatusFailed("Đã xảy ra lỗi khi tải lên"))
+                    .Messages(m => m.StatusUploaded("Hoàn thành"))
+                    .Messages(m => m.StatusUploading("Đang tải lên"))
+                    .Messages(m => m.HeaderStatusUploaded("Hoàn thành"))
+                    .Messages(m => m.HeaderStatusUploading("Đang tải lên"))
+                    .Validation(validation => validation.AllowedExtensions(new string[] { ".xls", ".xlsx" }).MaxFileSize(104857600)))
+                    <blockquote>
+                        <small>Bạn chỉ có thể tải lên tệp có định dạng <cite title="Source Title"><b>Excel (xls, xlsx)</b></cite> và kích thước không quá <cite title="Source Title"><b>100MB</b></cite></small>
+                    </blockquote>
+                    @* [06/12/2026] SĐT + CCCD bắt buộc khi nhập file *@
+                    <small class="d-block text-danger"><i class="fas fa-exclamation-circle mr-1" aria-hidden="true"></i>Bắt buộc mỗi dòng: Họ và tên, Giới tính, <b>Số CCCD</b> (12 số, CMND cũ 9 số) và <b>Số điện thoại</b> (10 số, bắt đầu 0). Dòng thiếu/sai được tô đỏ và ghi lý do trong tệp trả về.</small>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-success" onclick="downLoadTemplate()"><i class="fa fa-download" aria-hidden="true"></i> Tải xuống mẫu Excel</button>
+            <button type="submit" id="btnImport" class="btn btn-primary"><i class="fa fa-upload" aria-hidden="true"></i> Import</button>
+        </div>
+    }
+
+    <!-- ================= BƯỚC 2: KẾT QUẢ DANH SÁCH TÀI KHOẢN VỪA KHỞI TẠO ================= -->
+    <div id="wrapKetQuaImport" style="display: none;">
+        <div class="modal-body">
+            <div class="alert alert-success d-flex align-items-center mb-3">
+                <i class="fas fa-user-check fa-2x mr-3 text-success flex-shrink-0"></i>
+                <div class="flex-grow-1">
+                    <div class="font-weight-bold" id="txtKetQuaMsg">Import thành công!</div>
+                    <small class="text-muted d-block mt-1">
+                        Mật khẩu mặc định là <b class="text-danger">Abc@@123</b>. Hệ thống sẽ yêu cầu người dùng đổi mật khẩu ở lần đăng nhập đầu tiên.
+                    </small>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="font-weight-bold text-secondary">
+                    <i class="fas fa-list-ul mr-1"></i> Danh sách tài khoản (<span id="txtCountAcc">0</span>):
+                </span>
+                <div>
+                    <button type="button" class="btn btn-sm btn-outline-primary mr-1" id="btnCopyAllAccounts" onclick="copyAllAccounts();">
+                        <i class="fas fa-copy mr-1"></i> Sao chép tất cả
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-success" id="btnExportExcelAccounts" onclick="exportAccountsToExcel();">
+                        <i class="fas fa-file-excel mr-1"></i> Xuất file Excel
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-responsive border rounded" style="max-height: 350px; overflow-y: auto;">
+                <table class="table table-sm table-striped table-hover mb-0" id="tblResultAccounts">
+                    <thead class="thead-light" style="position: sticky; top: 0; z-index: 2;">
+                        <tr>
+                            <th class="text-center" style="width: 50px;">STT</th>
+                            <th style="width: 140px;">Mã nhân sự</th>
+                            <th>Họ và tên</th>
+                            <th style="width: 180px;">Tên đăng nhập</th>
+                            <th style="width: 140px;">Mật khẩu</th>
+                            <th class="text-center" style="width: 90px;">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-primary" onclick="closePopUp();">
+                <i class="fas fa-check mr-1"></i> Hoàn tất &amp; Đóng
+            </button>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,1779 @@
+﻿@using Newtonsoft.Json
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    Guid.TryParse(Convert.ToString(ViewBag.GiaiDoanId), out Guid giaiDoanId);
+
+    var columnsVitricongviec = ViewBag.columnsVitricongviec as IEnumerable<MODELS.BASE.MODELCombobox>
+        ?? Enumerable.Empty<MODELS.BASE.MODELCombobox>();
+
+    var listGioCongTheoVitriCongviec = ViewBag.listGioCongTheoVitriCongviec as IEnumerable<MODELS.DUAN.QUANLYDUAN.Dtos.MODELGetGioCongDuAn>
+        ?? Enumerable.Empty<MODELS.DUAN.QUANLYDUAN.Dtos.MODELGetGioCongDuAn>();
+
+    var gioCongJson = JsonConvert.SerializeObject(listGioCongTheoVitriCongviec);
+    var loaiCongViecIds = columnsVitricongviec
+        .Select(x => x.Value)
+        .Where(value => Guid.TryParse(value, out _))
+        .ToList();
+    var loaiCongViecIdsJson = JsonConvert.SerializeObject(loaiCongViecIds);
+
+}
+
+@if (ViewBag.ChiPhiCongKhai == true)
+{
+    <section class="content ck-trang">
+        <header class="ck-dau">
+            <h1>Chi phí từng dự án</h1>
+            <p>Theo dõi chi phí so với ngân sách. Trang công khai, chỉ để xem.</p>
+        </header>
+        <div id="ckChiPhi"></div>
+    </section>
+    <script>
+        $(function () { sbChiPhi.congKhai($("#ckChiPhi"), { mo: '@ViewBag.ChiPhiDuAnId', goc: '@Url.Action("ChiPhiCongKhai", "TheoDoiDuAn")'.replace(/\/ChiPhiCongKhai$/i, "") }); });
+    </script>
+    return;
+}
+
+<div id="projectListInitialData"
+     class="d-none"
+     data-hours="@gioCongJson"
+     data-work-types="@loaiCongViecIdsJson"
+     data-can-edit="@Model.IsCapNhat.ToString().ToLowerInvariant()"
+     data-can-delete="@Model.IsXoa.ToString().ToLowerInvariant()"></div>
+
+<script>
+    // ====== DATA CACHE ======
+    window.__GIOCONG__ = window.__GIOCONG__ || {};
+    var initialProjectData = document.getElementById("projectListInitialData");
+    window.__GIOCONG__.gioCongList = JSON.parse(initialProjectData.getAttribute("data-hours") || "[]");
+    window.__GIOCONG__.loaiCongViecIds = JSON.parse(initialProjectData.getAttribute("data-work-types") || "[]");
+
+    function getSoGioCong(duAnId, loaiCongViecId) {
+        const gioCongList = window.__GIOCONG__?.gioCongList || [];
+        let sum = 0;
+        let found = false;
+
+        for (const x of gioCongList) {
+            if (x.Id === duAnId && x.LoaiCongViecId === loaiCongViecId) {
+                sum += x.SoGioCong || 0;
+                found = true;
+            }
+        }
+        return found ? sum : null;
+    }
+
+    function getTongSoGioCong(duAnId) {
+        const loaiCongViecIds = window.__GIOCONG__?.loaiCongViecIds || [];
+        let total = 0;
+        let foundAny = false;
+
+        for (const loaiId of loaiCongViecIds) {
+            const v = getSoGioCong(duAnId, loaiId);
+            if (v !== null && v !== undefined) {
+                total += v;
+                foundAny = true;
+            }
+        }
+        return foundAny ? total : null;
+    }
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function formatGioCongCell(v) {
+        if (v === null || v === undefined) return "<span class='text-muted'>&nbsp;</span>";
+
+        const num = Number(v) || 0;
+        if (num === 0) return "<span class='text-muted'>" + kendo.toString(0, "n2") + "</span>";
+
+        return "<span class='font-weight-bold'>" + kendo.toString(num, "n2") + "</span>";
+    }
+
+    // ====== GRID ======
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+
+        grid.clearSelection();
+        $("#pjListTitle").text(
+            "Danh sách dự án · " +
+                $("[data-project-status='" + $("input[name=btnradio]:checked").attr("id") + "']")
+                    .clone()
+                    .children()
+                    .remove()
+                    .end()
+                    .text()
+                    .trim()
+        );
+        if (!pjApplyLocalGroup(grid)) grid.dataSource.page(1);
+        ThongKeDuAn();
+
+        showLoading(false);
+        scaleUpCheckboxes();
+    }
+
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "QuanLyDuAn")';
+        showModal(url, "lg");
+    }
+
+    function xemThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowViewPopup", "QuanLyDuAn")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "QuanLyDuAn")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    function xoaThongTinNew(id) { sbXoaDuAn(id, { url: '@Url.Action("Delete", "QuanLyDuAn")', kiem: '@Url.Action("KiemTraXoa", "QuanLyDuAn")', xong: sbDocLaiDuAn }); }
+
+    function applyOverQuyThoiGianWarning() {
+        const grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+
+        grid.tbody.find("tr").each(function () {
+            const dataItem = grid.dataItem(this);
+            if (!dataItem) return;
+
+            const tongGio = getTongSoGioCong(dataItem.Id) || 0;
+            const quy = Number(dataItem.QuyThoiGian) || 0;
+
+            const $tenDuAnCell = $(this).find("td[data-project-name]");
+            $tenDuAnCell.removeClass("text-danger");
+
+            if (quy > 0 && tongGio > quy) {
+                $tenDuAnCell.addClass("text-danger");
+            }
+        });
+    }
+
+    function setBadge(key, val) {
+        const $b = $(`[data-badge='${key}']`);
+        if (!$b.length) return;
+
+        const n = Number(val ?? 0) || 0;
+        $b.text(n);
+
+        $b.removeClass("d-none");
+    }
+
+    // API thống kê phải tổng hợp trên toàn bộ tập lọc, trước phân trang.
+    // Bổ sung: DangLapHoSo, BaoHanh, DuyTri, TongChiPhiKeHoach,
+    // TongChiThucTe. Không dùng SoTienThuChi thay chi phí thực tế vì đây là thu/chi.
+    function updateProjectSparkline() {}
+    var pjLastStats = null;
+    function pjValue(obj, name) {
+        if (!obj) return undefined;
+        var camel = name.charAt(0).toLowerCase() + name.slice(1);
+        return obj[name] !== undefined ? obj[name] : obj[camel];
+    }
+    function pjNumber(value) {
+        if (value === null || value === undefined || value === "") return null;
+        var number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    }
+    function pjStatsPayload(response) {
+        if (!response || pjValue(response, "IsSuccess") === false) return {};
+        var payload = pjValue(response, "Data");
+        return payload && !Array.isArray(payload) ? payload : response;
+    }
+    function pjSumKnown(rows, fields) {
+        if (!rows.length) return null;
+        var total = 0;
+        for (var i = 0; i < rows.length; i++) {
+            var number = null;
+            for (var j = 0; j < fields.length; j++) {
+                number = pjNumber(pjValue(rows[i], fields[j]));
+                if (number !== null) break;
+            }
+            // A missing field is unknown, never implicitly zero.
+            if (number === null) return null;
+            total += number;
+        }
+        return total;
+    }
+    // =====================================================================
+    // THỐNG KÊ TAB TRẠNG THÁI – tính theo DỮ LIỆU GRID
+    // ---------------------------------------------------------------------
+    // • Đọc 1 lần toàn bộ dự án (tab "Tất cả", đúng bộ lọc chung) bằng chính action GetList của grid.
+    // • Mỗi tab = một điều kiện trên dữ liệu dòng (pjMatchesStatus); số trên tab và dòng grid khi bấm
+    //   tab dùng CÙNG điều kiện → luôn khớp nhau.
+    //   Mã trạng thái theo danh mục (DA.TrangThaiDuAnId – cùng mã API GetThongKeTrangThaiDuAn):
+    //     1 Đang lập hồ sơ · 2 Đang thực hiện · 3 Bảo hành · 4 Duy trì · 5 Quá hạn · 6 Kết thúc · 7 Chưa xác định
+    //   TRẠNG THÁI HIỆU LỰC của mỗi dự án (pjEffectiveStatus) – mỗi dự án thuộc đúng 1 tab:
+    //     • Có TrangThaiDuAnId (1..7)  → dùng mã đó.
+    //     • Chưa gán (NULL)            → suy ra theo thứ tự:
+    //         IsActived = 0                         → 6 Kết thúc
+    //         GiaiDoan có "bảo hành"                → 3 Bảo hành
+    //         GiaiDoan / LoaiHD có "duy trì"        → 4 Duy trì
+    //         GiaiDoan = lập/chuẩn bị/... hồ sơ     → 1 Đang lập hồ sơ
+    //         ThoiGianKetThuc < hôm nay             → 5 Quá hạn
+    //         còn lại                               → 2 Đang thực hiện
+    //   Cột "Trạng thái" của grid hiển thị CHÍNH trạng thái hiệu lực này → tab và grid luôn khớp,
+    //   tổng các tab = Tất cả.
+    //   Lọc năm: khoảng [ThoiGianBatDau, ThoiGianKetThuc] giao với năm đã chọn.
+    //   Điều chỉnh quy tắc tại pjMatchesStatus nếu đơn vị định nghĩa khác.
+    // • Lọc năm áp lên mọi tab, tính trên toàn bộ dự án (không chỉ trang đang xem).
+    // =====================================================================
+    var PJ_ALL_ROWS = 100000; // lấy hết bản ghi trong 1 lần đọc
+    var pjRadioKey = {
+        btnradio3: "TatCa",
+        btnradio1: "DangThucHien",
+        btnradio4: "QuaHan",
+        btnradio2: "KetThuc",
+        btnradio5: "DangLapHoSo",
+        btnradio6: "BaoHanh",
+        btnradio7: "DuyTri"
+    };
+    var pjAllKeys = ["TatCa", "DangThucHien", "DangLapHoSo", "BaoHanh", "DuyTri", "QuaHan", "KetThuc"];
+    var pjAllRows = null; // toàn bộ dự án theo bộ lọc chung
+    var pjRowsFilterKey = null;
+    var pjRowsPromise = null;
+    var pjRemoteSource = null; // dataSource gốc (server) của grid
+    var pjStatsRequest = null;
+    var pjChiPhi = null; // tổng chi phí từng dự án, chỉ có khi được xem chi phí
+
+    function applyThongKeBadge() {
+        pjRenderCounts();
+    } // giữ tên cũ cho chỗ khác gọi
+    function pjUpdateLocalBadges() {
+        pjRenderCounts();
+    } // giữ tên cũ
+
+    function pjNormalize(value) {
+        return String(value || "")
+            .normalize("NFD")
+            .replace(/[̀-ͯ]/g, "")
+            .replace(/đ/g, "d")
+            .replace(/Đ/g, "D")
+            .toLowerCase()
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+    function pjHasValue(value) {
+        return value !== null && value !== undefined && String(value).trim() !== "";
+    }
+    function pjDate(value) {
+        if (!pjHasValue(value)) return null;
+        var date = value instanceof Date ? value : kendo.parseDate(value);
+        if (!date || isNaN(date.getTime()) || date.getFullYear() <= 1) return null;
+        return date;
+    }
+    function pjToday() {
+        var d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d;
+    }
+    // Mã trạng thái dự án (DA.TrangThaiDuAnId) theo danh mục – khớp sp_DUAN_ThongKeTrangThaiDuAn / API
+    var PJ_TT = { DangLapHoSo: 1, DangThucHien: 2, BaoHanh: 3, DuyTri: 4, QuaHan: 5, KetThuc: 6, ChuaXacDinh: 7 };
+    var PJ_TT_INFO = {
+        1: { text: "Chưa thực hiện", css: "badge-info" },
+        2: { text: "Đang thực hiện", css: "badge-success" },
+        3: { text: "Bảo hành", css: "badge-warning" },
+        4: { text: "Duy trì", css: "badge-secondary" },
+        5: { text: "Quá hạn", css: "badge-danger" },
+        6: { text: "Kết thúc", css: "badge-dark" },
+        7: { text: "Chưa xác định", css: "badge-light" },
+        8: { text: "Tạm dừng", css: "badge-warning" },
+        9: { text: "Đã huỷ", css: "badge-dark" }
+    };
+
+    function pjIsActive(row) {
+        return row.IsActived === true || row.IsActived === "true" || row.IsActived === 1;
+    }
+    function pjStatusId(row) {
+        return pjNumber(row.TrangThaiDuAnId);
+    }
+
+    // Trạng thái hiệu lực: mã danh mục nếu đã gán, chưa gán thì suy ra từ dữ liệu dự án
+    function pjEffectiveStatus(row) {
+        var sid = pjStatusId(row);
+        if (sid !== null && sid >= 1 && sid <= 9) return sid;
+        if (!pjIsActive(row)) return PJ_TT.KetThuc;
+        var stage = pjNormalize(row.GiaiDoan);
+        if (/bao hanh/.test(stage)) return PJ_TT.BaoHanh;
+        if (/\bduy tri\b/.test(pjNormalize([row.GiaiDoan, row.LoaiHD].filter(Boolean).join(" ")))) return PJ_TT.DuyTri;
+        if (/^(dang )?(lap|chuan bi|xay dung|hoan thien) ho so(?:$|[ \-:])/.test(stage)) return PJ_TT.DangLapHoSo;
+        var end = pjDate(row.ThoiGianKetThuc);
+        if (end && end < pjToday()) return PJ_TT.QuaHan;
+        return PJ_TT.DangThucHien;
+    }
+
+    // Điều kiện của từng tab: Tất cả = mọi dự án, tab khác = đúng trạng thái hiệu lực
+    function pjMatchesStatus(row, key) {
+        if (key === "TatCa") return true;
+        var s = pjEffectiveStatus(row);   // 16/12: Tạm dừng (8) nằm ở tab Đang thực hiện, Đã huỷ (9) nằm ở tab Kết thúc → tổng các tab vẫn = Tất cả
+        return (s === 8 ? PJ_TT.DangThucHien : s === 9 ? PJ_TT.KetThuc : s) === PJ_TT[key];
+    }
+
+    // Ô "Trạng thái" của grid – hiển thị trạng thái hiệu lực (cùng quy tắc với tab)
+    function renderTrangThaiDuAn(row) {
+        var info = PJ_TT_INFO[pjEffectiveStatus(row)] || PJ_TT_INFO[7];
+        return "<span class='badge badge-pill " + info.css + " px-2 py-1 text-nowrap'>" + info.text + "</span>";
+    }
+
+    // Giữ tên cũ (một số chỗ khác có thể gọi)
+    function pjMatchesGroup(row, group) {
+        return pjMatchesStatus(row, group || "TatCa");
+    }
+
+    function pjCurrentKey() {
+        return pjRadioKey[$("input[name='btnradio']:checked").attr("id")] || "TatCa";
+    }
+    function pjCurrentGroup() {
+        // giữ tên cũ: khác "Tất cả" là lọc tại FE
+        var key = pjCurrentKey();
+        return key === "TatCa" ? "" : key;
+    }
+
+    function pjMatchesYear(row) {
+        var year = Number($("#pjYear").val());
+        if (!year) return true;
+        var start = pjDate(row.ThoiGianBatDau),
+            end = pjDate(row.ThoiGianKetThuc);
+        if (!start && !end) return false;
+        if (!start || !end) return (start || end).getFullYear() === year;
+        if (end < start) return false;
+        return start < new Date(year + 1, 0, 1) && end >= new Date(year, 0, 1);
+    }
+
+    function pjRowsOf(key) {
+        return (pjAllRows || []).filter(function (r) {
+            return pjMatchesStatus(r, key) && pjMatchesYear(r, key) && pjMatchesTree(r);
+        });
+    }
+
+    // Bộ lọc chung (không gồm tab/năm) – đổi thì phải đọc lại dữ liệu
+    function pjFilterKey() {
+        var f = gridDataFilter();
+        delete f.TrangThaiId;
+        delete f.NhomTrangThai;
+        delete f.Nam;
+        return JSON.stringify(f);
+    }
+
+    // Đọc toàn bộ dự án ("Tất cả", TrangThaiId = 0) bằng chính action của grid
+    function pjEnsureRows(force) {
+        var key = pjFilterKey();
+        if (!force && pjRowsPromise && pjRowsFilterKey === key) return pjRowsPromise;
+        pjRowsFilterKey = key;
+        pjAllRows = null;
+        $("[data-badge]").text("…");
+        var param = gridDataFilter();
+        param.TrangThaiId = 0;
+        param.NhomTrangThai = null;
+        param.Nam = null;
+        pjRowsPromise = $.ajax({
+            url: '@Url.Action("GetList", "QuanLyDuAn")',
+            type: "POST",
+            dataType: "json",
+            data: $.extend({ page: 1, pageSize: PJ_ALL_ROWS, sort: "", group: "", filter: "" }, param)
+        }).then(function (res) {
+            var rows = pjValue(res, "Data") || [];
+            pjAllRows = Array.isArray(rows) ? rows : [];
+            return pjAllRows;
+        });
+        pjRowsPromise.fail(function (xhr, status) {
+            if (status === "abort") return;
+            pjRowsPromise = null;
+            $("[data-badge]").text("—");
+            $("#pjStatsScope").text("Không tải được số liệu thống kê. Bấm lại tab để thử lại.");
+        });
+        return pjRowsPromise;
+    }
+
+    function pjSetCount(key, count) {
+        $('[data-badge="' + key + '"]')
+            .text(kendo.toString(count, "n0"))
+            .removeClass("d-none");
+    }
+
+    // Cộng các cột tiền trên danh sách; null nếu không dòng nào có giá trị
+    function pjSumCost(rows, fields) {
+        var total = 0,
+            any = false;
+        rows.forEach(function (r) {
+            fields.forEach(function (f) {
+                var n = pjNumber(r[f]);
+                if (n !== null) {
+                    total += n;
+                    any = true;
+                }
+            });
+        });
+        return any ? total : null;
+    }
+
+    // Số tiền trên thẻ KPI: số đầy đủ, phân cách hàng nghìn (đơn vị đồng ghi ở dòng mô tả / tooltip)
+    function pjSetMoney(selector, value) {
+        var $el = $(selector);
+        if (value === null) {
+            $el.text("—").removeAttr("title");
+            return;
+        }
+        $el.text(kendo.toString(value, "n0")).attr("title", kendo.toString(value, "n0") + " đồng");
+    }
+
+    // Vẽ số trên tab + thẻ KPI (có xét lọc năm)
+    function pjRenderCounts() {
+        if (!pjAllRows) return;
+        pjAllKeys.forEach(function (key) {
+            pjSetCount(key, pjRowsOf(key).length);
+        });
+
+        // Chi phí: cộng trên toàn bộ dự án (đúng năm đang lọc), không chỉ trang đang xem
+        var yearSel = $("#pjYear").val();
+        var scopeRows = pjRowsOf("TatCa");
+        // Kế hoạch = ChiPhiHoSo + ChiPhiTrienKhai + ChiPhiCode (các khoản chi phí dự kiến của dự án)
+        // Thực tế  = SoTienThuChi (SQL: tạm ứng + thanh toán tạm ứng + đề nghị thanh toán)
+        var plan = pjSumCost(scopeRows, ["ChiPhiHoSo", "ChiPhiTrienKhai", "ChiPhiCode"]);
+        var actual = pjSumCost(scopeRows, ["SoTienThuChi"]);
+        if (!yearSel && !pjTreeFilter && pjLastStats) {
+            var api = pjStatsPayload(pjLastStats);
+            var apiPlan = pjNumber(pjValue(api, "TongChiPhiKeHoach"));
+            var apiActual = pjNumber(pjValue(api, "TongChiThucTe"));
+            if (apiPlan !== null && apiPlan > 0) plan = apiPlan;
+            if (apiActual !== null && apiActual > 0) actual = apiActual;
+        }
+        // Được xem chi phí: thực tế = nhân công quy đổi từ lương + các khoản chi
+        var daQuyDoi = !!pjChiPhi;
+        if (daQuyDoi) actual = scopeRows.reduce(function (t, r) { return t + (pjChiPhi[r.Id] || 0); }, 0);
+        var scopeText = kendo.toString(scopeRows.length, "n0") + " dự án" + (yearSel ? " năm " + yearSel : "");
+        pjSetMoney("#pjPlan", plan);
+        pjSetMoney("#pjActual", actual);
+        $("#pjPlanScope").text(plan === null ? "Chưa có dữ liệu chi phí kế hoạch" : "Chi phí dự kiến (đồng) · " + scopeText);
+        $("#pjActualScope").text(actual === null ? "Chưa có dữ liệu chi phí thực tế" : (daQuyDoi ? "Nhân công quy đổi và khoản chi (đồng) · " : "Đã tạm ứng / thanh toán (đồng) · ") + scopeText);
+        var ratio = plan !== null && actual !== null && plan > 0 ? (actual / plan) * 100 : null;
+        $("#pjRatio").text(ratio === null ? "—" : kendo.toString(ratio, "n1") + "%");
+        $("#pjCostStatus")
+            .attr("class", "d-block small text-truncate mt-auto pt-1 " + (ratio === null ? "text-muted" : ratio > 100 ? "text-danger" : "text-success"))
+            .text(ratio === null ? "Chưa đủ dữ liệu để tính tỷ lệ" : ratio > 100 ? "Vượt kế hoạch" : "Trong kế hoạch");
+        $("#pjStatsScope").text("Số liệu tính trên toàn bộ " + scopeText + (pjTreeFilter ? " · cây: " + pjTreeFilter.label : "") + " theo bộ lọc hiện tại – khớp với dữ liệu grid của từng tab.");
+        renderPjTree();
+    }
+
+    // Tab khác "Tất cả" hoặc đang lọc năm: grid hiển thị dữ liệu đầy đủ đã lọc tại FE
+    // theo đúng điều kiện của tab. Trả về true nếu grid dùng dữ liệu FE.
+    function pjApplyLocalGroup(grid, forceLocal) {
+        var key = pjCurrentKey();
+        if (!pjRemoteSource) pjRemoteSource = grid.dataSource;
+        if (key === "TatCa" && !$("#pjYear").val() && !pjTreeFilter && !forceLocal) {
+            if (grid.dataSource !== pjRemoteSource) grid.setDataSource(pjRemoteSource);
+            return false;
+        }
+        showLoading(true);
+        pjEnsureRows()
+            .done(function () {
+                grid.setDataSource(
+                    new kendo.data.DataSource({
+                        data: pjRowsOf(key),
+                        schema: { model: pjRemoteSource.options.schema.model },
+                        pageSize: pjRemoteSource.pageSize() || 20,
+                        sort: pjRemoteSource.sort(),
+                        serverPaging: false,
+                        serverSorting: false,
+                        serverFiltering: false
+                    })
+                );
+                pjRenderCounts();
+            })
+            .always(function () {
+                showLoading(false);
+            });
+        return true;
+    }
+
+    // Trạng thái hiển thị bộ lọc năm: đang lọc → viền + chữ màu chính, hiện nút ×; khóa ‹ › ở biên danh sách
+    function pjYearUi() {
+        var $sel = $("#pjYear"),
+            val = $sel.val();
+        var years = $sel
+            .find("option")
+            .map(function () {
+                return Number(this.value) || null;
+            })
+            .get()
+            .filter(Boolean);
+        var min = Math.min.apply(null, years),
+            max = Math.max.apply(null, years),
+            y = Number(val);
+        $sel.toggleClass("border-primary text-primary", !!val);
+        $("[data-year-clear]").toggleClass("d-none", !val);
+        $('[data-year-step="-1"]').prop("disabled", !!val && y <= min);
+        $('[data-year-step="1"]').prop("disabled", !!val && y >= max);
+    }
+
+    function pjChangeYear() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        if (!pjApplyLocalGroup(grid)) grid.dataSource.page(1);
+        pjEnsureRows().done(pjRenderCounts);
+        fitProjectGridHeight();
+    }
+
+    // Gọi sau mỗi lần grid nạp dữ liệu / đổi bộ lọc: chỉ đọc lại khi bộ lọc chung đổi
+    var pjFirstBind = true;
+    function ThongKeDuAn() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if (!pjRemoteSource) pjRemoteSource = grid.dataSource;
+        var changed = pjRowsFilterKey !== pjFilterKey();
+        pjEnsureRows().done(pjRenderCounts);
+
+        // Lần đầu grid đọc server theo TrangThaiId của tab mặc định → chuyển sang lọc FE
+        // để dòng grid khớp đúng điều kiện tab (vd. Đang thực hiện = IsActived).
+        if (pjFirstBind) {
+            pjFirstBind = false;
+            if (pjCurrentKey() !== "TatCa" && grid.dataSource === pjRemoteSource) pjApplyLocalGroup(grid);
+        }
+        if (!changed) return;
+
+        // API cũ chỉ còn dùng cho 2 tổng chi phí (nếu server có tính sẵn)
+        var myList = gridDataFilter();
+        myList.TrangThaiId = 0;
+        myList.NhomTrangThai = null;
+        if (pjStatsRequest) pjStatsRequest.abort();
+        pjStatsRequest = $.ajax({
+            url: '@Url.Action("GetThongKeTrangThaiDuAn", "QuanLyDuAn")',
+            type: "POST",
+            dataType: "json",
+            data: { param: myList },
+            success: function (data) {
+                pjLastStats = data;
+                pjRenderCounts();
+            },
+            error: function () {
+                pjLastStats = null;
+            }
+        });
+    }
+
+    // Grid luôn đọc server ở chế độ "Tất cả" (0); điều kiện từng tab áp tại FE (pjMatchesStatus)
+    // để số trên tab và dòng grid dùng chung một quy tắc.
+    function getTrangThaiIdFromRadio() {
+        return 0;
+    }
+
+    function gridDataFilter() {
+        var loaiDuAn = $("#FilterLoaiDuAn").data("kendoDropDownList")?.value();
+        var giaiDoanId = $("#FilterGiaiDoanId").data("kendoDropDownList")?.value();
+        var chuDauTuId = $("#FilterChuDauTuIdFromList").data("kendoDropDownList")?.value();
+        var nguoiChuTri = $("#FilterNguoiChuTri").data("kendoDropDownList")?.value();
+        var tinhThanhId = $("#FilterTinhThanh").data("kendoDropDownList")?.value();
+
+        const tuNgayPicker = $("#FilterTuNgay").data("kendoDatePicker");
+        const denNgayPicker = $("#FilterDenNgay").data("kendoDatePicker");
+
+        const tuNgay = tuNgayPicker && typeof tuNgayPicker.value === "function" ? tuNgayPicker.value() : null;
+        const denNgay = denNgayPicker && typeof denNgayPicker.value === "function" ? denNgayPicker.value() : null;
+
+        return {
+            LoaiDuAnId: loaiDuAn || null,
+            GiaiDoanId: giaiDoanId || null,
+            ChuDauTuId: chuDauTuId || null,
+            NguoiChuTriId: nguoiChuTri || null,
+            TinhThanhId: tinhThanhId || null,
+            TuNgay: tuNgay instanceof Date ? tuNgay.toISOString() : null,
+            DenNgay: denNgay instanceof Date ? denNgay.toISOString() : null,
+            TextSearch: $("#TextSearch").val(),
+            // Ba nhóm bổ sung được xử lý hoàn toàn tại FE.
+            NhomTrangThai: null,
+            Nam: null, // Năm được lọc trên dữ liệu đã tải tại FE.
+            TrangThaiId: getTrangThaiIdFromRadio()
+        };
+    }
+
+    function resetFilter() {
+        pjTreeFilter = null;
+        $("#FilterLoaiDuAn").data("kendoDropDownList")?.value("");
+        $("#FilterGiaiDoanId").data("kendoDropDownList")?.value("");
+        $("#FilterChuDauTuIdFromList").data("kendoDropDownList")?.value("");
+        $("#FilterNguoiChuTri").data("kendoDropDownList")?.value("");
+        $("#FilterTinhThanh").data("kendoDropDownList")?.value("");
+        $("#FilterTuNgay").data("kendoDatePicker")?.value(null);
+        $("#FilterDenNgay").data("kendoDatePicker")?.value(null);
+
+        $(document)
+            .off("change.bs5toggle", "input[name='btnradio']")
+            .on("change.bs5toggle", "input[name='btnradio']", function () {
+                refreshGrid();
+            });
+
+        refreshGrid();
+        ThongKeDuAn();
+    }
+
+
+    // =====================================================================
+    // CÂY PHÂN NHÓM (bên trái grid) – dựng từ pjAllRows (toàn bộ dự án theo bộ lọc chung)
+    // • 2 cấp tùy chọn: Khách hàng / Giai đoạn / Khu vực / Loại hợp đồng / Trạng thái / Người trực tiếp / Đơn vị ký / Năm...
+    // • Số trên nút = dự án theo tab trạng thái + năm đang chọn; badge đỏ = quá hạn; dòng phụ = tổng giá trị HĐ.
+    // • Chọn nút → grid, tab, thẻ KPI cùng lọc theo nút (pjRowsOf → pjMatchesTree).
+    // • Thêm cách phân nhóm: khai báo trong PJ_TREE_DIMS (fields = tên trường DTO, thử lần lượt).
+    // =====================================================================
+    var PJ_TREE_DIMS = {
+        khachhang: { label: "Khách hàng", icon: "far fa-building", tone: "text-primary", fields: ["ChuDauTu", "TenChuDauTu", "KhachHang"], none: "Chưa có khách hàng" },
+        giaidoan: { label: "Giai đoạn", icon: "fas fa-flag", tone: "text-info", fields: ["GiaiDoan", "TenGiaiDoan"], none: "Chưa có giai đoạn" },
+        khuvuc: { label: "Khu vực", icon: "fas fa-map-marker-alt", tone: "text-danger", fields: ["TinhThanh", "TenTinhThanh", "KhuVuc"], none: "Chưa có khu vực" },
+        loaihd: { label: "Loại hợp đồng", icon: "fas fa-file-contract", tone: "text-warning", fields: ["LoaiHD", "LoaiHopDong"], none: "Chưa có loại hợp đồng" },
+        loaida: { label: "Loại dự án", icon: "fas fa-shapes", tone: "text-info", fields: ["LoaiDuAn", "TenLoaiDuAn"], none: "Chưa có loại dự án" },
+        trangthai: { label: "Trạng thái", icon: "fas fa-traffic-light", tone: "text-success", get: function (r) { return (PJ_TT_INFO[pjEffectiveStatus(r)] || PJ_TT_INFO[7]).text; }, none: "Chưa xác định" },
+        nguoichutri: { label: "Người trực tiếp", icon: "fas fa-user-tie", tone: "text-success", fields: ["NguoiChuTri"], none: "Chưa có người trực tiếp" },
+        donviky: { label: "Đơn vị ký", icon: "fas fa-stamp", tone: "text-secondary", fields: ["DonViKyHD"], none: "Chưa có đơn vị ký" },
+        nam: { label: "Năm bắt đầu", icon: "far fa-calendar-alt", tone: "text-primary", get: function (r) { var d = pjDate(r.ThoiGianBatDau); return d ? String(d.getFullYear()) : ""; }, none: "Chưa có năm", sortDesc: true },
+        quy: { label: "Quý", icon: "far fa-calendar-check", tone: "text-info", fields: ["Quy"], none: "Chưa có quý", sortDesc: true }
+    };
+    var pjTreeDims = ["khachhang", "giaidoan"]; // [cấp 1, cấp 2 | ""]
+    var pjTreeFilter = null;   // { dims: [...], path: [...], label }
+    var pjTreeOpen = {};
+    var pjTreeCollapsed = true;
+    var pjTreeSig = "";
+
+    function pjEncTree(v) { return kendo.htmlEncode(v == null ? "" : String(v)); }
+    function pjDimValue(row, dim) {
+        var d = PJ_TREE_DIMS[dim];
+        if (!d) return "";
+        var v = "";
+        if (d.get) v = d.get(row);
+        else for (var i = 0; i < d.fields.length; i++) { if (pjHasValue(row[d.fields[i]])) { v = row[d.fields[i]]; break; } }
+        v = String(v == null ? "" : v).trim();
+        return v || d.none;
+    }
+    function pjMatchesTree(row) {
+        if (!pjTreeFilter) return true;
+        return pjTreeFilter.path.every(function (x, i) { return pjDimValue(row, pjTreeFilter.dims[i]) === x; });
+    }
+    function pjMoneyShort(n) {
+        n = Number(n) || 0;
+        var a = Math.abs(n);
+        if (a >= 1e9) return kendo.toString(n / 1e9, "n2") + " tỷ";
+        if (a >= 1e6) return kendo.toString(n / 1e6, "n1") + " tr";
+        return kendo.toString(n, "n0") + " đ";
+    }
+
+    // Đổ danh sách cách phân nhóm vào 2 ô chọn (ẩn cách nhóm không có dữ liệu)
+    function pjFillTreeDims() {
+        var rows = pjAllRows || [];
+        var keys = Object.keys(PJ_TREE_DIMS).filter(function (k) {
+            var d = PJ_TREE_DIMS[k];
+            if (d.get || !rows.length) return true;
+            return rows.some(function (r) { return d.fields.some(function (f) { return pjHasValue(r[f]); }); });
+        });
+        if (keys.indexOf(pjTreeDims[0]) < 0) pjTreeDims[0] = keys[0];
+        if (pjTreeDims[1] && (keys.indexOf(pjTreeDims[1]) < 0 || pjTreeDims[1] === pjTreeDims[0])) pjTreeDims[1] = "";
+        var opt = function (k, sel) { return '<option value="' + k + '"' + (sel ? " selected" : "") + '>' + PJ_TREE_DIMS[k].label + '</option>'; };
+        $("#pjTreeDim1").html(keys.map(function (k) { return opt(k, k === pjTreeDims[0]); }).join(""));
+        $("#pjTreeDim2").html('<option value=""' + (!pjTreeDims[1] ? " selected" : "") + '>— Không —</option>' +
+            keys.filter(function (k) { return k !== pjTreeDims[0]; }).map(function (k) { return opt(k, k === pjTreeDims[1]); }).join(""));
+    }
+
+    function pjTreeItems() {
+        var key = pjCurrentKey();
+        var rows = (pjAllRows || []).filter(function (r) { return pjMatchesStatus(r, key) && pjMatchesYear(r); });
+        var dims = pjTreeDims.filter(Boolean);
+        var q = pjNormalize($("#pjTreeSearch").val());
+        var root = { children: {}, count: 0, amount: 0, late: 0 };
+        rows.forEach(function (r) {
+            var node = root, amt = pjNumber(r.GiaTriHD) || 0, late = pjEffectiveStatus(r) === PJ_TT.QuaHan;
+            root.count++; root.amount += amt; if (late) root.late++;
+            dims.forEach(function (dim, i) {
+                var name = pjDimValue(r, dim);
+                if (!node.children[name]) node.children[name] = { name: name, dim: dim, depth: i, children: {}, count: 0, amount: 0, late: 0 };
+                node = node.children[name];
+                node.count++; node.amount += amt; if (late) node.late++;
+            });
+        });
+        function toItems(children, path) {
+            return Object.keys(children).map(function (k) { return children[k]; })
+                .sort(function (a, b) {
+                    var d = PJ_TREE_DIMS[a.dim], na = a.name === d.none ? 1 : 0, nb = b.name === d.none ? 1 : 0;
+                    if (na !== nb) return na - nb;  // "Chưa có ..." xuống cuối
+                    if (d.sortDesc) return b.name.localeCompare(a.name, "vi", { numeric: true });
+                    return b.count - a.count || b.amount - a.amount || a.name.localeCompare(b.name, "vi");
+                })
+                .map(function (n) {
+                    var pth = path.concat([n.name]), kids = toItems(n.children, pth);
+                    if (q && pjNormalize(n.name).indexOf(q) < 0 && !kids.length) return null;
+                    var k = pth.join("|");
+                    return { key: k, text: n.name, nodeKind: n.name === PJ_TREE_DIMS[n.dim].none ? "none" : n.dim, count: n.count, amount: n.amount, late: n.late, path: pth, expanded: !!q || !!pjTreeOpen[k], items: kids };
+                }).filter(Boolean);
+        }
+        return [{ key: "all", text: "Tất cả dự án", nodeKind: "all", count: root.count, amount: root.amount, late: root.late, path: [], expanded: true, items: toItems(root.children, []) }];
+    }
+
+    function pjFindTreeNode(tv, key) {
+        var found = $();
+        tv.wrapper.find(".k-item").each(function () {
+            var d = tv.dataItem(this);
+            if (d && d.key === key) { found = $(this); return false; }
+        });
+        return found;
+    }
+
+    function renderPjTree(force) {
+        if (!pjAllRows || !$("#pjTreeView").length) return;
+        // Chỉ vẽ lại khi dữ liệu / tab / năm / cách nhóm / từ khóa / lọc cây đổi (giữ vị trí cuộn)
+        var sig = [pjAllRows.length, pjRowsFilterKey, pjCurrentKey(), $("#pjYear").val(), pjTreeDims.join(">"), $("#pjTreeSearch").val(), pjTreeFilter ? pjTreeFilter.path.join("|") : ""].join("¦");
+        if (!force && sig === pjTreeSig) return;
+        pjTreeSig = sig;
+        pjFillTreeDims();
+        var $tv = $("#pjTreeView"), tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({ data: pjTreeItems(), schema: { model: { children: "items" } } });
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                template: function (e) {
+                    var it = e.item;
+                    var d = it.nodeKind === "all" ? { icon: "fas fa-layer-group", tone: "text-primary" }
+                        : it.nodeKind === "none" ? { icon: "fas fa-exclamation-circle", tone: "text-danger" }
+                        : PJ_TREE_DIMS[it.nodeKind];
+                    var nameCss = it.nodeKind === "all" || (it.path.length === 1 && pjTreeDims[1]) ? "font-weight-bold" : (it.nodeKind === "none" ? "font-italic text-danger" : "");
+                    return '<span class="d-flex flex-wrap align-items-start w-100" data-tree-node="' + (it.nodeKind === "all" ? "all" : it.nodeKind === "none" ? "none" : (it.path.length === 1 ? "donvi" : "phongban")) + '" title="' + pjEncTree(it.text) + ' – ' + it.count + ' dự án, giá trị HĐ ' + kendo.toString(it.amount, "n0") + ' đ">' +
+                        '<i class="' + d.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + d.tone + '" aria-hidden="true"></i>' +
+                        '<span class="mr-2" data-tree-name><span class="text-body ' + nameCss + '">' + pjEncTree(it.text) + '</span>' +
+                        (it.amount ? '<small class="d-block text-muted">' + pjMoneyShort(it.amount) + '</small>' : '') + '</span>' +
+                        '<span class="d-inline-flex align-items-center" data-tree-count>' +
+                        (it.late ? '<span class="badge badge-pill badge-danger mr-1" title="' + it.late + ' dự án quá hạn">' + it.late + '</span>' : '') +
+                        '<span class="badge badge-pill badge-light border text-primary">' + kendo.toString(it.count, "n0") + '</span></span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var dims = pjTreeDims.filter(Boolean).slice(0, it.path.length);
+                    var node = it.nodeKind === "all" ? null : {
+                        dims: dims, path: it.path.slice(),
+                        label: it.path.map(function (x, i) { return PJ_TREE_DIMS[dims[i]].label + ": " + x; }).join(" › ")
+                    };
+                    setTimeout(function () { selectPjTreeNode(node); }, 0);
+                },
+                expand: function (e) { var it = this.dataItem(e.node); if (it) pjTreeOpen[it.key] = true; },
+                collapse: function (e) { var it = this.dataItem(e.node); if (it) pjTreeOpen[it.key] = false; }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+        tv.select(pjFindTreeNode(tv, pjTreeFilter ? pjTreeFilter.path.join("|") : "all"));
+        var first = ds.data()[0], empty = !first || !first.items.length;
+        $("#pjTreeMsg").toggleClass("d-none", !empty).text(empty ? "Không có dữ liệu phù hợp" : "");
+        $("#pjTreeNote").text(pjTreeFilter ? "Lọc: " + pjTreeFilter.path.join(" › ") : "Bấm một nút để lọc danh sách");
+        $("#pjTreeClear, #pjTreeRailBadge").toggleClass("d-none", !pjTreeFilter);
+    }
+
+    function selectPjTreeNode(node) {
+        pjTreeFilter = node;
+        if (node) for (var i = 1; i < node.path.length; i++) pjTreeOpen[node.path.slice(0, i).join("|")] = true;
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        if (!pjApplyLocalGroup(grid)) { grid.dataSource.page(1); pjRenderCounts(); }
+    }
+
+    function setPjTreeDims(d1, d2) {
+        pjTreeDims = [d1, d2 && d2 !== d1 ? d2 : ""];
+        try { localStorage.setItem("smartbee.pj.tree.dims", pjTreeDims.join(",")); } catch (e) { }
+        pjTreeOpen = {};
+        if (pjTreeFilter) selectPjTreeNode(null); else renderPjTree(true);
+    }
+
+    function applyPjTreeState() {
+        $("#pjTreeFull").toggleClass("d-none", pjTreeCollapsed);
+        $("#pjTreeRail").toggleClass("d-none", !pjTreeCollapsed);
+        $("#pjTreeCol").attr("data-fixed-col", pjTreeCollapsed ? "rail" : "tree");
+        $("#pjTreeCol").toggleClass("d-none", pjTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» đầu tiêu đề danh sách)
+        var nc = document.getElementById("pjNutCay");
+        if (nc) { var st = nc.style; nc.setAttribute("aria-pressed", pjTreeCollapsed ? "false" : "true");
+            if (!pjTreeCollapsed) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); }
+            else ["background", "color", "border-color", "font-weight"].forEach(function (k) { st.removeProperty(k); }); }
+        setTimeout(fitProjectGridHeight, 60);
+        setTimeout(function () { $(window).trigger("resize"); }, 90);   // layout-2.js fit tính lại
+    }
+    function togglePjTree() {
+        pjTreeCollapsed = !pjTreeCollapsed;
+        try { localStorage.setItem("smartbee.pj.tree.collapsed", pjTreeCollapsed ? "1" : "0"); } catch (e) { }
+        applyPjTreeState();
+    }
+
+    $(function () {
+        try {
+            pjTreeCollapsed = true;   // 04/12/2026: LUÔN đóng khi mở trang (không nhớ trạng thái mở)   // 03/12: mặc định thu gọn — bảng lấp đầy
+            var saved = (localStorage.getItem("smartbee.pj.tree.dims") || "").split(",");
+            if (PJ_TREE_DIMS[saved[0]]) pjTreeDims = [saved[0], PJ_TREE_DIMS[saved[1]] ? saved[1] : ""];
+        } catch (e) { }
+        pjFillTreeDims();
+        applyPjTreeState();
+        $("#pjTreeDim1").off("change.pjTree").on("change.pjTree", function () { setPjTreeDims(this.value, pjTreeDims[1]); });
+        $("#pjTreeDim2").off("change.pjTree").on("change.pjTree", function () { setPjTreeDims(pjTreeDims[0], this.value); });
+        $("#pjTreeSearch").off("input.pjTree").on("input.pjTree", function () { clearTimeout(window.pjTreeSearchTimer); window.pjTreeSearchTimer = setTimeout(renderPjTree, 200); });
+    });
+
+    function projectProgress(percent, tooltip) {
+        const value = Number(percent);
+        if (!Number.isFinite(value)) return "<span class='text-muted'>Chưa xác định</span>";
+        const width = Math.min(100, Math.max(0, value));
+        return `<div class="w-100" title="${kendo.htmlEncode(tooltip || "")}"><div class="progress mb-1" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${width}"><b class="progress-bar bg-primary" style="width:${width}%"></b></div><span>${kendo.toString(value, "n0")}%</span></div>`;
+    }
+    function renderTienDoThoiGian(startDate, endDate) {
+        const start = kendo.parseDate(startDate),
+            end = kendo.parseDate(endDate);
+        if (!start || !end || end <= start) return "<span class='text-muted'>Chưa xác định</span>";
+        return projectProgress(Math.min(100, Math.max(0, ((new Date() - start) / (end - start)) * 100)), "Tỷ lệ thời gian đã trôi qua");
+    }
+    function renderTienDo(tongCV, gioHT, tongGio, tile) {
+        return projectProgress(tile ?? 0, `Tổng ${tongCV ?? 0} công việc · Hoàn thành ${gioHT ?? 0} / ${tongGio ?? 0} giờ`);
+    }
+
+    function scaleUpCheckboxes() {}
+    function applyGcTdState() {}
+
+    function fixProjectGridScroll() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        var width = 0;
+        grid.columns.forEach(function (column) {
+            if (!column.hidden) width += parseFloat(column.width) || (column.selectable ? 54 : 160);
+        });
+        // Không áp dụng vào bảng detail lồng bên trong grid.
+        var body = grid.wrapper.children(".k-grid-content");
+        var header = grid.wrapper.children(".k-grid-header").children(".k-grid-header-wrap");
+        var tableWidth = Math.max(width, body.innerWidth() || 0);
+        body.children("table")
+            .add(header.children("table"))
+            .css("width", tableWidth + "px");
+        body.off("scroll.pjColumns").on("scroll.pjColumns", function () {
+            header.scrollLeft(this.scrollLeft);
+        });
+        header.scrollLeft(body.scrollLeft());
+    }
+
+    function applyGridResponsiveColumns() {
+        const grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+
+        const isMobile = window.matchMedia("(max-width: 576px)").matches;
+
+        const hideOnMobile = ["DonViKyHD", "NguoiChuTri", "GiaiDoan", "DieuKienTrienKhai_BatDau", "DieuKienTrienKhai_KetThuc"];
+        const showAll = hideOnMobile;
+
+        if (isMobile) {
+            hideOnMobile.forEach(f => {
+                try {
+                    grid.hideColumn(f);
+                } catch (e) {}
+            });
+        } else {
+            showAll.forEach(f => {
+                try {
+                    grid.showColumn(f);
+                } catch (e) {}
+            });
+        }
+    }
+    function onDataBindingGridDetail() {}
+
+    $(document).ready(function () {
+        if (!$("input[name='btnradio']:checked").length) {
+            $("#btnradio1").prop("checked", true).trigger("change");
+        }
+
+        $(document)
+            .off("change.bs5toggle", "input[name='btnradio']")
+            .on("change.bs5toggle", "input[name='btnradio']", function () {
+                refreshGrid();
+            });
+
+        $("#pjYear")
+            .off("change.pjYear")
+            .on("change.pjYear", function () {
+                pjYearUi();
+                pjChangeYear();
+            });
+        // ‹ › chuyển năm; × bỏ lọc năm
+        $(document)
+            .off("click.pjYearStep")
+            .on("click.pjYearStep", "[data-year-step]", function () {
+                var $sel = $("#pjYear"),
+                    step = Number($(this).attr("data-year-step"));
+                var cur = Number($sel.val()) || new Date().getFullYear() - step; // đang "Tất cả" → bắt đầu từ năm nay
+                var next = String(cur + step);
+                if ($sel.find('option[value="' + next + '"]').length) $sel.val(next).trigger("change");
+            });
+        $(document)
+            .off("click.pjYearClear")
+            .on("click.pjYearClear", "[data-year-clear]", function () {
+                $("#pjYear").val("").trigger("change");
+            });
+        pjYearUi();
+        scaleUpCheckboxes();
+
+        if (!(initialProjectData.getAttribute("data-can-edit") === "true")) $("#gridData [data-project-edit]").hide();
+        if (!(initialProjectData.getAttribute("data-can-delete") === "true")) $("#gridData [data-project-delete]").hide();
+
+        @if (Model.IsCapNhat)
+        {
+                <text>
+                    $("#gridData")
+                        .off("click.gcRow")
+                        .on("click.gcRow", "tbody tr", function (e) {
+                            if (
+                                $(e.target).is("input[type=checkbox]") ||
+                                $(e.target).closest("input[type=checkbox]").length ||
+                                $(e.target).is(".btn") ||
+                                $(e.target.parentElement).is(".btn")
+                            ) {
+                                return;
+                            }
+                            // var dataItem = $("#gridData").data("kendoGrid").dataItem(this);
+                            // suaThongTinNew(dataItem.Id);
+                        });
+                </text>
+        }
+
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.bind("dataBound", function () {
+                ThongKeDuAn();
+                fixProjectGridScroll();
+                updateProjectSparkline();
+                scaleUpCheckboxes();
+                applyGcTdState();
+                applyOverQuyThoiGianWarning();
+            });
+        }
+
+        if (grid) {
+            grid.bind("columnResize", fixProjectGridScroll);
+            grid.bind("columnShow", fixProjectGridScroll);
+            grid.bind("columnHide", fixProjectGridScroll);
+            fixProjectGridScroll();
+        }
+        $(window).off("resize.pjColumns").on("resize.pjColumns", kendo.throttle(fixProjectGridScroll, 150));
+        // apply 1 lần khi load
+        setTimeout(function () {
+            applyGcTdState();
+            applyOverQuyThoiGianWarning();
+
+            ThongKeDuAn();
+        }, 50);
+
+        $(window).on("resize", kendo.throttle(applyGridResponsiveColumns, 200));
+    });
+    var __filterTimer = null;
+
+    function onGridFilter(e) {
+        // Kendo sẽ bắn event này sau khi filter value thay đổi
+        // Mình debounce lại để tránh spam request
+        clearTimeout(__filterTimer);
+        __filterTimer = setTimeout(function () {
+            var grid = $("#gridData").data("kendoGrid");
+            if (!grid) return;
+
+            // Với Row filter, Kendo thường đã set dataSource.filter rồi,
+            // mình chỉ cần ép refresh về page 1 để thấy kết quả ngay
+            grid.dataSource.page(1);
+        }, 250);
+    }
+
+    // Bonus: nếu anh muốn lọc ngay theo từng phím gõ (keyup) thay vì đợi change/enter
+    $(document).on("keyup", "#gridData .k-filter-row input", function () {
+        clearTimeout(__filterTimer);
+        __filterTimer = setTimeout(
+            function () {
+                var grid = $("#gridData").data("kendoGrid");
+                if (!grid) return;
+
+                // Trigger "change" để Kendo áp filter row
+                $(this).trigger("change");
+                grid.dataSource.page(1);
+            }.bind(this),
+            250
+        );
+    });
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) $("#btnXoaThongTin").css("display", "block");
+        else $("#btnXoaThongTin").css("display", "none");
+    }
+
+    function fitProjectGridHeight() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid || !grid.wrapper.is(":visible")) return;
+        var top = grid.wrapper[0].getBoundingClientRect().top;
+        // 03/12/2026: fit (layout-2.js) đang bật → để fit đặt chiều cao (lấp đầy màn hình), không ép tối thiểu 560px
+        if (!document.documentElement.hasAttribute("data-fit-content")) grid.wrapper.outerHeight(Math.max(560, window.innerHeight - Math.max(0, top) - 31));
+        grid.resize(true);
+        fixProjectGridScroll();
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#pjTreeFull, #pjTreeRail").css("max-height", lg ? $("#pjListCard").outerHeight() + "px" : "");
+    }
+    $(function () {
+        fitProjectGridHeight();
+        $(window).off("resize.pjFill").on("resize.pjFill", fitProjectGridHeight);
+        $("#divFilter").off(".pjFill").on("shown.bs.collapse.pjFill hidden.bs.collapse.pjFill", fitProjectGridHeight);
+        $("[data-project-status]")
+            .off("click.projectStatus")
+            .on("click.projectStatus", function () {
+                var id = $(this).attr("data-project-status");
+                $("#" + id)
+                    .prop("checked", true)
+                    .trigger("change");
+                $("[data-project-status]").removeClass("active").attr("aria-selected", "false");
+                $(this).addClass("active").attr("aria-selected", "true");
+            });
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid)
+            grid.bind("dataBound", function () {
+                if (!(initialProjectData.getAttribute("data-can-edit") === "true")) grid.tbody.find("[data-project-edit]").hide();
+                if (!(initialProjectData.getAttribute("data-can-delete") === "true")) grid.tbody.find("[data-project-delete]").hide();
+                fitProjectGridHeight();
+            });
+    });
+</script>
+
+@if (Model.IsXem)
+{
+    <section class="content">
+        <div class="container-fluid px-0">
+            <!-- Tiêu đề trang + Thêm mới + Lọc năm (chỉ lớp Bootstrap) -->
+            <header class="card card-body border-0 shadow-sm d-flex flex-column flex-md-row align-items-md-center mb-3" style="padding:10px 16px !important">   @* 03/12: gọn — nhường chiều cao cho bảng *@
+                <div class="mr-md-3 mb-3 mb-md-0">
+                    <h1 class="h4 font-weight-bold mb-1">Theo dõi dự án</h1>
+                    <p class="small text-muted mb-0">Tổng quan tình hình thực hiện và tiến độ các dự án.</p>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center ml-md-auto">
+                    @if (Model.IsThem)
+                    {
+                        <button type="button" class="btn btn-primary text-nowrap mr-2 mb-2 mb-sm-0" onclick="themThongTin()">
+                            <i class="fas fa-plus mr-1" aria-hidden="true"></i>Thêm mới
+                        </button>
+                    }
+
+                    <!-- Lọc năm: [Năm] [‹] [chọn năm] [›] – ‹ › chuyển nhanh năm trước / năm sau -->
+                    <div class="input-group flex-nowrap w-auto mb-2 mb-sm-0" id="tdLocNam" role="group" aria-label="Lọc theo năm"
+                         title="Lọc dự án có thời gian thực hiện (Start → Stop) nằm trong năm đã chọn">
+                        <div class="input-group-prepend">
+                            <label class="input-group-text bg-white font-weight-bold mb-0" for="pjYear">
+                                <i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Năm
+                            </label>
+                            <button type="button" class="btn btn-outline-secondary" data-year-step="-1" title="Năm trước" aria-label="Năm trước">
+                                <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <select class="custom-select w-auto font-weight-bold text-center" id="pjYear" aria-label="Năm thống kê">
+                            <option value="">Tất cả các năm</option>
+                            @for (var year = DateTime.Today.Year + 1; year >= DateTime.Today.Year - 10; year--)
+                            {
+                                <option value="@year">@year</option>
+                            }
+                    </select>
+                    <div class="input-group-append">
+                        <button type="button" class="btn btn-outline-secondary" data-year-step="1" title="Năm sau" aria-label="Năm sau">
+                            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary d-none" data-year-clear title="Bỏ lọc năm" aria-label="Bỏ lọc năm">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+        <ul class="nav nav-pills nav-fill mb-3 px-2 sb-tabthem" id="lnTab_theoDoi" role="tablist" aria-label="Nội dung theo dõi dự án">
+            <li class="nav-item" role="presentation"><a class="nav-link active" href="#danh-sach" data-td-tab="danh-sach" role="tab" aria-selected="true"><i class="fas fa-list-ul mr-2" aria-hidden="true"></i>Danh sách</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#so-do" data-td-tab="so-do" role="tab" aria-selected="false"><i class="fas fa-sitemap mr-2" aria-hidden="true"></i>Sơ đồ</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#ban-do" data-td-tab="ban-do" role="tab" aria-selected="false"><i class="fas fa-map-marked-alt mr-2" aria-hidden="true"></i>Bản đồ</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#quy-trinh" data-td-tab="quy-trinh" role="tab" aria-selected="false"><i class="fas fa-project-diagram mr-2" aria-hidden="true"></i>Quy trình</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#ho-so" data-td-tab="ho-so" role="tab" aria-selected="false"><i class="fas fa-folder-open mr-2" aria-hidden="true"></i>Hồ sơ dự án</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#ho-so-mau" data-td-tab="ho-so-mau" role="tab" aria-selected="false"><i class="fas fa-copy mr-2" aria-hidden="true"></i>Hồ sơ mẫu</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#tep" data-td-tab="tep" role="tab" aria-selected="false"><i class="fas fa-paperclip mr-2" aria-hidden="true"></i>Tệp</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#chi-phi" data-td-tab="chi-phi" role="tab" aria-selected="false"><i class="fas fa-coins mr-2" aria-hidden="true"></i>Chi phí</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#phuong-an" data-td-tab="phuong-an" role="tab" aria-selected="false"><i class="fas fa-file-signature mr-2" aria-hidden="true"></i>Phương án hợp đồng</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#so-theo-doi" data-td-tab="so-theo-doi" role="tab" aria-selected="false"><i class="fas fa-table mr-2" aria-hidden="true"></i>Sổ theo dõi</a></li>
+            @* 04/12/2026: theo dõi TỨC THÌ ai đang chấm công ở dự án nào (mới nhất trước) + người đăng ký làm việc — chỉ ceo / người được CEO phân công (sb-chamnhanh.js theoDoi) *@
+            <li class="nav-item" role="presentation" id="tdTabChamCong" style="display:none"><a class="nav-link" href="#cham-cong" data-td-tab="cham-cong" role="tab" aria-selected="false"><i class="fas fa-qrcode mr-2" aria-hidden="true"></i>Chấm công</a></li>
+        </ul>
+        <div id="tdKhoi" class="d-none"></div>
+        <div id="tdDanhSach">
+        <p class="small text-muted" id="pjStatsScope" role="status" style="margin-bottom:4px !important;line-height:1.3">Đang tải thống kê dự án…</p>
+        <!-- Thẻ thống kê: alert-* (màu) + data-kpi (kiểu thẻ KPI dùng chung trong hn-shared.css) -->
+        <section class="row align-items-stretch mx-n1 mb-1" aria-label="Thống kê dự án">
+            <div class="col-12 col-sm-6 col-xl-3 px-1 mb-2">
+                <article class="alert alert-success h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="text-success flex-shrink-0" style="font-size:13px"><i class="fas fa-folder-open fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-success text-truncate mb-0" style="font-size:13px;line-height:1.3" title="Dự án đang thực hiện">Dự án đang thực hiện</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Số dự án có trạng thái Đang thực hiện</small>
+                    </span>
+                    <strong class="font-weight-bold text-success text-nowrap flex-shrink-0" style="font-size:17px;line-height:1" data-badge="DangThucHien">—</strong>
+                </article>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3 px-1 mb-2">
+                <article class="alert alert-primary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="text-primary flex-shrink-0" style="font-size:13px"><i class="fas fa-file-invoice-dollar fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-primary text-truncate mb-0" style="font-size:13px;line-height:1.3" title="Tổng chi phí kế hoạch">Tổng chi phí kế hoạch</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" id="pjPlanScope">Đang tải thống kê</small>
+                    </span>
+                    <strong class="font-weight-bold text-primary text-nowrap flex-shrink-0" style="font-size:17px;line-height:1" id="pjPlan">—</strong>
+                </article>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3 px-1 mb-2">
+                <article class="alert alert-warning h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="text-warning flex-shrink-0" style="font-size:13px"><i class="fas fa-wallet fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-warning text-truncate mb-0" style="font-size:13px;line-height:1.3" title="Tổng chi thực tế">Tổng chi thực tế</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" id="pjActualScope">Đang tải thống kê</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning text-nowrap flex-shrink-0" style="font-size:17px;line-height:1" id="pjActual">—</strong>
+                </article>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3 px-1 mb-2">
+                <article class="alert alert-info h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="text-info flex-shrink-0" style="font-size:13px"><i class="fas fa-bullseye fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <h2 class="d-block font-weight-bold text-info text-truncate mb-0" style="font-size:13px;line-height:1.3" title="Tỷ lệ thực hiện chi phí">Tỷ lệ thực hiện chi phí</h2>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" id="pjCostStatus">Chưa đủ dữ liệu</small>
+                    </span>
+                    <strong class="font-weight-bold text-info text-nowrap flex-shrink-0" style="font-size:17px;line-height:1" id="pjRatio">—</strong>
+                </article>
+            </div>
+        </section>
+        <div id="accordion">
+            <div class="card" style="margin-bottom:12px !important">
+                <div class="card-header bg-transparent p-1">
+                    <div class="row no-gutters">
+                        <div class="col-12">
+                            <div class="form-group mb-0">
+                                <ul class="nav nav-pills nav-fill flex-nowrap mb-0" role="tablist" aria-label="Trạng thái dự án">
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio3" autocomplete="off" tabindex="-1" aria-hidden="true">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio3" role="tab" aria-selected="false">
+                                            <i class="fas fa-layer-group mr-2" aria-hidden="true"></i>Tất cả<span class="badge badge-pill ml-2" data-badge="TatCa">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio1" autocomplete="off" tabindex="-1" aria-hidden="true" checked>
+                                        <button type="button" class="nav-link active text-nowrap" data-project-status="btnradio1" role="tab" aria-selected="true">
+                                            <i class="fas fa-spinner mr-2" aria-hidden="true"></i>Đang thực hiện<span class="badge badge-pill ml-2" data-badge="DangThucHien">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio5" autocomplete="off" tabindex="-1" aria-hidden="true" data-group="DangLapHoSo">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio5" role="tab" aria-selected="false">
+                                            <i class="fas fa-file-signature mr-2" aria-hidden="true"></i>Chưa thực hiện<span class="badge badge-pill ml-2" data-badge="DangLapHoSo">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio6" autocomplete="off" tabindex="-1" aria-hidden="true" data-group="BaoHanh">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio6" role="tab" aria-selected="false">
+                                            <i class="fas fa-shield-alt mr-2" aria-hidden="true"></i>Bảo hành<span class="badge badge-pill ml-2" data-badge="BaoHanh">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio7" autocomplete="off" tabindex="-1" aria-hidden="true" data-group="DuyTri">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio7" role="tab" aria-selected="false">
+                                            <i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>Duy trì<span class="badge badge-pill ml-2" data-badge="DuyTri">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio4" autocomplete="off" tabindex="-1" aria-hidden="true">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio4" role="tab" aria-selected="false">
+                                            <i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Quá hạn<span class="badge badge-pill ml-2" data-badge="QuaHan">—</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <input type="radio" class="sr-only" name="btnradio" id="btnradio2" autocomplete="off" tabindex="-1" aria-hidden="true">
+                                        <button type="button" class="nav-link text-nowrap" data-project-status="btnradio2" role="tab" aria-selected="false">
+                                            <i class="fas fa-check-circle mr-2" aria-hidden="true"></i>Hoàn thành<span class="badge badge-pill ml-2" data-badge="KetThuc">—</span>
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <div id="divFilter" class="collapse" data-parent="#accordion">
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                @(Html.Kendo().DropDownList().Name("FilterChuDauTuIdFromList")
+                                                                .DataTextField("Text").DataValueField("Value")
+                                                                .OptionLabel("-- Tất cả chủ đầu tư --")
+                                                                .Filter(FilterType.Contains).Height(314)
+                                                                .DataSource(source => source.Custom()
+                                                                .Transport(t => t.Read(r => r.Action("GetAllForComboboxChuDauTu", "TaiKhoan")))
+                                                                )
+                                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                                )
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                @(Html.Kendo().DropDownList().Name("FilterGiaiDoanId")
+                                                                .DataTextField("Text").DataValueField("Value")
+                                                                .OptionLabel("-- Tất cả giai đoạn --")
+                                                                .Filter(FilterType.Contains).Height(314)
+                                                                .DataSource(source => source.Custom()
+                                                                .Transport(t => t.Read(r => r.Action("GetAllComboBox", "GiaiDoanDuAn")))
+                                                                )
+                                                                .Value((ViewBag.GiaiDoanId ?? "").ToString())
+                                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                                )
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                @(Html.Kendo().DropDownList().Name("FilterLoaiDuAn")
+                                                                .OptionLabel("-- Tất cả loại dự án --")
+                                                                .Filter(FilterType.Contains).Height(314)
+                                                                .DataTextField("Text").DataValueField("Value")
+                                                                .DataSource(source => source.Custom()
+                                                                .Transport(t => t.Read(r => r.Action("GetList_Combobox", "LoaiDuAn")))
+                                                                )
+                                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                                )
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                @(Html.Kendo().DropDownList().Name("FilterNguoiChuTri")
+                                                                .DataTextField("Text").DataValueField("Value")
+                                                                .Filter(FilterType.Contains).Height(314)
+                                                                .OptionLabel("-- Tất cả người chủ trì --")
+                                                                .DataSource(source => source.Custom()
+                                                                .Transport(t => t.Read(r => r.Action("GetAllForComboboxNguoiChuTri", "TaiKhoan")))
+                                                                )
+                                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                                )
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                @(Html.Kendo().DropDownList().Name("FilterTinhThanh")
+                                                                .DataTextField("Text").DataValueField("Value")
+                                                                .Filter(FilterType.Contains)
+                                                                .OptionLabel("-- Tất cả tỉnh thành --")
+                                                                .DataSource(source => source.Custom()
+                                                                .Transport(t => t.Read(r => r.Action("GetList_Combobox", "TinhThanh")))
+                                                                )
+                                                                .HtmlAttributes(new { @class = "form-control w-100" })
+                                                                )
+                            </div>
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                <div class="form-group">
+                                    @(Html.Kendo().DatePicker().Name("FilterTuNgay")
+                                                                        .Format("dd/MM/yyyy")
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100", @placeholder = "Từ ngày" })
+                                                                        )
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                <div class="form-group">
+                                    @(Html.Kendo().DatePicker().Name("FilterDenNgay")
+                                                                        .Format("dd/MM/yyyy")
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100", @placeholder = "Đến ngày" })
+                                                                        )
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                <div class="input-group">
+                                    <input id="TextSearch" type="text" class="form-control" placeholder="Tìm kiếm..." onchange="refreshGrid()">
+                                    <div class="input-group-append">
+                                        <button onclick="refreshGrid()" class="btn btn-outline-primary" type="button">
+                                            <i class="fas fa-search fa-fw" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-sm-6 col-lg-3 mb-3">
+                                <button type="button" class="btn btn-outline-secondary" onclick="resetFilter()">
+                                    <i class="fa fa-undo"></i> Đặt lại
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div> @* end card *@
+        </div>
+
+        @* ===== Vùng làm việc: cây phân nhóm | danh sách ===== *@
+        <div class="row flex-lg-nowrap mb-3">
+
+            @* ----- Cột trái: cây phân nhóm (khách hàng / giai đoạn / khu vực / loại hợp đồng ...) ----- *@
+            <aside id="pjTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0" data-fixed-col="tree" aria-label="Cây phân nhóm dự án">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="pjTreeFull">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Phân nhóm dự án</h2>
+                                <small class="text-muted text-truncate d-block" id="pjTreeNote">Bấm một nút để lọc danh sách</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2 d-none" id="pjTreeClear" onclick="selectPjTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times text-danger" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="togglePjTree()" title="Thu gọn cây" aria-label="Thu gọn cây" aria-controls="pjTreeCol" aria-expanded="true"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        @* Chọn cách phân nhóm: cấp 1 → cấp 2 *@
+                        <div class="form-row mt-2">
+                            <div class="col-6">
+                                <label class="small font-weight-bold text-muted mb-1" for="pjTreeDim1">Nhóm theo</label>
+                                <select id="pjTreeDim1" class="custom-select custom-select-sm" aria-label="Phân nhóm cấp 1"></select>
+                            </div>
+                            <div class="col-6">
+                                <label class="small font-weight-bold text-muted mb-1" for="pjTreeDim2">Rồi theo</label>
+                                <select id="pjTreeDim2" class="custom-select custom-select-sm" aria-label="Phân nhóm cấp 2"></select>
+                            </div>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="pjTreeSearch" class="form-control border-left-0" placeholder="Tìm trong cây..." autocomplete="off" aria-label="Tìm trong cây" />
+                        </div>
+                        <small class="d-flex flex-wrap align-items-center text-muted mt-2"><span class="mr-3 mb-1"><span class="badge badge-pill badge-light border text-primary mr-1">n</span>số dự án</span><span class="mb-1"><span class="badge badge-pill badge-danger mr-1">n</span>quá hạn</span></small>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2">
+                        <div id="pjTreeMsg" class="small text-muted p-2" role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+                        <div id="pjTreeView" data-tree-lines></div>
+                    </div>
+                </div>
+                <div class="card h-100 mb-0 d-none" data-panel id="pjTreeRail">
+                    <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                        <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="togglePjTree()" title="Mở cây" aria-label="Mở cây" aria-controls="pjTreeCol" aria-expanded="false"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="togglePjTree()" title="Phân nhóm dự án" aria-label="Phân nhóm dự án"><span data-card-icon="sm"><i class="fas fa-sitemap" aria-hidden="true"></i></span></button>
+                        <span class="badge badge-pill badge-primary d-none" id="pjTreeRailBadge" title="Đang lọc theo cây"><i class="fas fa-filter" aria-hidden="true"></i></span>
+                    </div>
+                </div>
+            </aside>
+
+            @* ----- Cột phải: danh sách ----- *@
+            @* 04/12/2026: «Nhóm theo» trên lưới danh sách dự án (dùng cách phân nhóm của cây bên trái) *@<script src="~/js/sb-pj-nhomluoi.js" asp-append-version="true"></script>
+            <div class="col-12 col-lg overflow-hidden">
+                <section class="card border shadow-sm h-100 mb-0" id="pjListCard">
+                    <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between py-2">
+                        @* 03/12: nút ẩn/hiện cột cây ở ĐẦU TRÁI (phía cột nó điều khiển) — như QuanLyTamUng *@
+                        <button type="button" class="btn btn-sm btn-light border mr-2 mb-1" id="pjNutCay" onclick="togglePjTree()" aria-controls="pjTreeCol" aria-pressed="false" title="Ẩn / hiện cột Phân nhóm dự án" style="white-space:nowrap"><i class="fas fa-sitemap mr-1" aria-hidden="true"></i>Cây</button>
+                        <h2 class="h6 font-weight-bold d-inline-flex align-items-center mb-1 mr-3">
+                            <i class="fas fa-list-ul fa-fw mr-2" aria-hidden="true"></i><span id="pjListTitle">Danh sách dự án đang thực hiện</span>
+                        </h2>
+                        <div class="d-flex flex-wrap align-items-center ml-md-auto">
+                            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center mr-2 mb-1" data-toggle="collapse" href="#divFilter" role="button" aria-controls="divFilter" aria-expanded="false">
+                                <i class="fas fa-filter fa-fw mr-2" aria-hidden="true"></i>Bộ lọc
+                            </a>
+                            <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center mr-2 mb-1" onclick="$('#gridData').data('kendoGrid').saveAsExcel()">
+                                <i class="fas fa-file-excel fa-fw text-success mr-2" aria-hidden="true"></i>Xuất Excel
+                            </button>
+                        </div>
+                    </div>
+                    @(Html.Kendo().Grid<MODELS.DUAN.QUANLYDUAN.Dtos.MODELQuanLyDuAn>()
+                                        .Name("gridData")
+                                        .Excel(excel => excel.FileName("Danh-sach-du-an.xlsx").AllPages(true).Filterable(true))
+                                        .HtmlAttributes(new { @class = "w-100 border-0" })
+                                        .Height(600)
+                                        .Scrollable()
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select().HtmlAttributes(new { @class = "text-center" }).Width(54);
+
+                                            columns.Bound("")
+                                            .Title("Chức năng")
+                                            .ClientTemplate(
+                                            "<a class='btn btn-sm btn-outline-info mr-1' title='Xem' aria-label='Xem' onclick='xemThongTinNew(\"#=Id#\")'><i class='fa fa-eye'></i></a>" +
+                                            "<a data-project-edit class='btn btn-sm btn-outline-primary mr-1' title='Cập nhật' aria-label='Cập nhật' onclick='suaThongTinNew(\"#=Id#\")'><i class='fas fa-wrench'></i></a>" +
+                                            "<button type='button' class='btn btn-sm btn-outline-primary' title='Thao tác khác' aria-label='Thao tác khác' aria-haspopup='menu' data-td-them='#=Id#'><i class='fas fa-ellipsis-h'></i></button>"
+                                            )
+                                            .Width(150)
+                                            .HtmlAttributes(new { @class = "text-center text-nowrap align-middle" });
+
+                                            columns.Bound(c => c.MaDuAn)
+                                            .Title("Mã dự án")
+                                            .ClientTemplate("<a class='text-decoration-none' onclick='loadProjectTabStrip(\"#=Id#\")'>#: MaDuAn || \"Chưa có mã\" #</a># if (SoTienThuChi > 0) { # <i class='fas fa-file-invoice-dollar text-primary ml-1' title='Đã có thu chi' aria-label='Đã có thu chi'></i># } #")
+                                            .Width(180)
+                                            .HtmlAttributes(new { @class = "text-left text-nowrap align-middle" });
+
+                                            columns.Bound(c => c.LoaiHD).Title("Loại HĐ").Width(153).HtmlAttributes(new { @class = "text-center text-wrap" });
+                                            columns.Bound(c => c.TinhThanh).Title("Tỉnh/Thành phố").Width(134).HtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.ChuDauTu)
+                                            .Title("Chủ đầu tư")
+                                            .ClientTemplate(
+                                            "# " +
+                                            "var end = ThoiGianKetThuc ? kendo.parseDate(ThoiGianKetThuc) : null;" +
+                                            "var isDefault = end && kendo.toString(end,'dd/MM/yyyy') === '01/01/0001';" +
+                                            "var isNullEnd = (!ThoiGianKetThuc) || isDefault;" +
+                                            "var isOverdue = end && !isNullEnd && end < new Date();" +
+                                            "var cls = isOverdue ? 'text-danger' : (isNullEnd ? 'text-muted' : '');" +
+                                            "#" +
+                                            "<a class='#= cls #' onclick='xemThongTinNew(\"#=Id#\")'>#= ChuDauTu #</a>"
+                                            )
+                                            .Width(191)
+                                            .HtmlAttributes(new { @class = "text-left text-wrap" });
+
+                                            columns.Bound(c => c.TenDuAn)
+                                            .Title("Dự án")
+                                            .Width(268)
+                                            .HtmlAttributes(new { @class = "text-left text-wrap align-middle", data_project_name = "" });
+
+                                            foreach (var item in columnsVitricongviec)
+                                            {
+                                                if (!Guid.TryParse(item.Value, out var loaiId))
+                                                {
+                                                    continue;
+                                                }
+
+                                                columns.Bound("")
+                                                .Title(item.Text)
+                                                .Width(110)
+                                                .HeaderHtmlAttributes(new { @class = "text-center" })
+                                                .HtmlAttributes(new { @class = "text-right align-middle" })
+                                                .ClientTemplate($"#= formatGioCongCell(getSoGioCong(Id, '{loaiId}')) #");
+                                            }
+
+                                            columns.Bound("")
+                                            .Title("Tổng")
+                                            .Width(110)
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .HtmlAttributes(new { @class = "text-right align-middle" })
+                                            .ClientTemplate("#= formatGioCongCell(getTongSoGioCong(Id)) #");
+
+                                            columns.Bound(c => c.ThoiGianBatDau).Title("Start").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!ThoiGianBatDau || kendo.toString(kendo.parseDate(ThoiGianBatDau),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span>Cập nhật sau</span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(ThoiGianBatDau), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.ThoiGianKetThuc).Title("Stop").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!ThoiGianKetThuc || kendo.toString(kendo.parseDate(ThoiGianKetThuc),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span>Cập nhật sau</span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(ThoiGianKetThuc), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.DonViKyHD).Title("Đơn vị ký").Width(131).HtmlAttributes(new { @class = "text-center text-left" });
+                                            columns.Bound(c => c.SoHopDong).Title("Số HĐ").Width(94).HtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.KyNgay).Title("Ngày HĐ").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!KyNgay || kendo.toString(kendo.parseDate(KyNgay),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span>Cập nhật sau</span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(KyNgay), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.GiaTriHD).Title("Giá trị HĐ")
+                                            .ClientTemplate(
+                                            "# if (GiaTriHD > 0) { #" +
+                                            "<span>#= kendo.toString(GiaTriHD, 'n2') # </span>" +
+                                            "# } else if(GiaTriHD) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(GiaTriHD, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(131)
+                                            .HeaderHtmlAttributes(new { @class = "text-right" });
+
+                                            columns.Bound(c => c.ConLaiThuChi).Title("Còn lại thu/chi")
+                                            .ClientTemplate(
+                                            "# if (ConLaiThuChi > 0) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(ConLaiThuChi, 'n2') # </span>" +
+                                            "# } else if(ConLaiThuChi) { #" +
+                                            "<span>#= kendo.toString(ConLaiThuChi, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(131)
+                                            .HeaderHtmlAttributes(new { @class = "text-right" });
+
+                                            columns.Bound(c => c.TongDuToan).Title("Tổng Dự toán")
+                                            .ClientTemplate(
+                                            "# if (TongDuToan > 0) { #" +
+                                            "<span>#= kendo.toString(TongDuToan, 'n2') # </span>" +
+                                            "# } else if(TongDuToan) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(TongDuToan, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(131)
+                                            .HeaderHtmlAttributes(new { @class = "text-right" });
+
+                                            columns.Bound(c => c.SoTienThuChi).Title("Số tiền đã thu/chi")
+                                            .ClientTemplate(
+                                            "# if (SoTienThuChi > 0) { #" +
+                                            "<span>#= kendo.toString(SoTienThuChi, 'n2') # </span>" +
+                                            "# } else if(SoTienThuChi) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(SoTienThuChi, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(131)
+                                            .HeaderHtmlAttributes(new { @class = "text-right" });
+
+                                            columns.Bound(c => c.NgayThu).Title("Ngày Thu").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!NgayThu || kendo.toString(kendo.parseDate(NgayThu),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(NgayThu), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.Quy).Title("Quý")
+                                            .ClientTemplate(
+                                            "# if (Quy && Quy > 0) { #" +
+                                            "<span>#= kendo.toString(Quy, 'n2') # </span>" +
+                                            "# } else if(Quy) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(Quy, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(72)
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.DieuKienTrienKhai_BatDau).Title("Hiệu lực HĐ").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!DieuKienTrienKhai_BatDau || kendo.toString(kendo.parseDate(DieuKienTrienKhai_BatDau),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(DieuKienTrienKhai_BatDau), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.DieuKienTrienKhai_KetThuc).Title("Deadline").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!DieuKienTrienKhai_KetThuc || kendo.toString(kendo.parseDate(DieuKienTrienKhai_KetThuc),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(DieuKienTrienKhai_KetThuc), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.NgayBatDau).Title("Start thực tế").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!NgayBatDau || kendo.toString(kendo.parseDate(NgayBatDau),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(NgayBatDau), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.NgayBanGiao).Title("Stop thực tế").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!NgayBanGiao || kendo.toString(kendo.parseDate(NgayBanGiao),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(NgayBanGiao), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.NguoiChuTri).Title("Người trực tiếp").Width(131).HtmlAttributes(new { @class = "text-center text-left" });
+
+                                            columns.Bound(c => c.VATHoaDon).Title("VAT")
+                                            .ClientTemplate(
+                                            "# if (VATHoaDon && VATHoaDon > 0) { #" +
+                                            "<span>#= kendo.toString(VATHoaDon, 'n2') # % </span>" +
+                                            "# } else if(VATHoaDon) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(VATHoaDon, 'n2') # %</span>" +
+                                            "# } #"
+                                            )
+                                            .Width(72)
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.DoanhThuHoaDon).Title("Doanh thu")
+                                            .ClientTemplate(
+                                            "# if (DoanhThuHoaDon && DoanhThuHoaDon > 0) { #" +
+                                            "<span>#= kendo.toString(DoanhThuHoaDon, 'n2') # </span>" +
+                                            "# } else if(DoanhThuHoaDon) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(DoanhThuHoaDon, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(72)
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.SoHopDong).Title("Số hóa đơn").Width(94).HtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.NgayHoaDon).Title("Ngày hóa đơn").Width(153).HtmlAttributes(new { @class = "text-center" })
+                                            .ClientTemplate(
+                                            "# if (!NgayHoaDon || kendo.toString(kendo.parseDate(NgayHoaDon),'dd/MM/yyyy')=='01/01/0001') { #" +
+                                            "<span></span>" +
+                                            "# } else { #" +
+                                            "#= kendo.toString(kendo.parseDate(NgayHoaDon), 'dd/MM/yyyy') #" +
+                                            "# } #"
+                                            );
+
+                                            columns.Bound(c => c.QuyHoaDon).Title("Quý")
+                                            .ClientTemplate(
+                                            "# if (QuyHoaDon && QuyHoaDon > 0) { #" +
+                                            "<span>#= kendo.toString(QuyHoaDon, 'n2') # </span>" +
+                                            "# } else if(QuyHoaDon) { #" +
+                                            "<span class='text-danger'>#= kendo.toString(QuyHoaDon, 'n2') # </span>" +
+                                            "# } #"
+                                            )
+                                            .Width(72)
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.GiaiDoan).Title("Giai đoạn").Width(227).HtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound("").Title("Tiến độ thời gian")
+                                            .ClientTemplate("#= renderTienDoThoiGian(ThoiGianBatDau, ThoiGianKetThuc) #")
+                                            .Width(227).HtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound("").Title("Tỷ lệ hoàn thành")
+                                            .ClientTemplate("#= renderTienDo(TongCV, TongGioCongHoanThanh, TongGioCong, TyLeHoanThanh) #")
+                                            .Width(227).HtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.IsActived).Title("Trạng thái")
+                                                                                                // Trạng thái hiệu lực (TrangThaiDuAnId, chưa gán thì suy từ IsActived / giai đoạn / hạn) – cùng quy tắc với tab
+                                            .ClientTemplate("#= renderTrangThaiDuAn(data) #")
+                                            .Width(227).HtmlAttributes(new { @class = "text-center" });
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .Pageable()
+                                        .ClientDetailTemplateId("templatecv")
+                                        .PersistSelection()
+                                        .DataSource(dataSource => dataSource
+                                        .Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "QuanLyDuAn").Data("gridDataFilter"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e.Error("xoFunc.onErrorGrid"))
+                                        )
+                                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Filter("onGridFilter").DataBound("onGridDataBound").Change("onGridChange"))
+                                        .Pageable(pager => pager.Refresh(true).Input(false).Numeric(true).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .NoRecords(n => n.Template("Không có dữ liệu"))
+                                        )
+                </section>
+            </div>
+        </div>
+        </div>
+    </div>
+</section>
+<script>
+    // Quy trình, hồ sơ, phương án của một dự án: mở popup
+    var TD_GOC = '@Url.Action("QuyTrinh", "TheoDoiDuAn")'.replace(/\/QuyTrinh$/i, ""), tdSua = @(Model.IsCapNhat ? "true" : "false"), tdChiPhi = @(ViewBag.XemChiPhi == true ? "true" : "false");
+    function tdDong(id) {
+        var g = $("#gridData").data("kendoGrid"), x = g && g.dataSource.data().find(function (y) { return y.Id === id; });
+        return x || (pjAllRows || []).find(function (y) { return y.Id === id; }) || {};
+    }
+    function moQuyTrinh(id, dong, daLuu) {
+        var x = dong || tdDong(id);
+        sbMoKhoi("Quy trình" + (x.TenDuAn ? ": " + x.TenDuAn : ""), function ($o) { sbQuyTrinh($o, { duAnId: id, sua: tdSua, ten: x.TenDuAn || "", ma: x.MaDuAn || "", url: TD_GOC + "/QuyTrinh", daLuu: daLuu }); });
+    }
+    function moHoSo(id, dong, daLuu) {
+        var x = dong || tdDong(id);
+        sbMoKhoi("Hồ sơ" + (x.TenDuAn ? ": " + x.TenDuAn : ""), function ($o) { sbHoSo($o, { duAnId: id, goc: TD_GOC, ten: x.TenDuAn || "", daLuu: daLuu }); });
+    }
+    function moChiPhi(id, dong) {
+        var x = dong || tdDong(id);
+        sbMoKhoi("Chi phí" + (x.TenDuAn ? ": " + x.TenDuAn : ""), function ($o) { sbChiPhi.motDuAn($o, { goc: TD_GOC, duAnId: id }); });
+    }
+    function tdSoDo(id, ve) {
+        return { goc: TD_GOC, duAnId: id, xemViec: @(ViewBag.XemViec == true ? "true" : "false"), ve: ve, lam: function (l, i, d) {
+            if (l === "quytrinh") moQuyTrinh(i, d); else if (l === "hoso") moHoSo(i, d); else if (l === "chiphi") moChiPhi(i, d);
+        } };
+    }
+    function moSoDo(id) {
+        var x = tdDong(id);
+        sbMoKhoi("Sơ đồ theo dõi" + (x.TenDuAn ? ": " + x.TenDuAn : ""), function ($o) { sbSoDo.motDuAn($o, tdSoDo(id)); });
+    }
+    function moPhuongAn(id) {
+        var x = tdDong(id);
+        sbMoKhoi("Phương án hợp đồng" + (x.TenDuAn ? ": " + x.TenDuAn : ""), function ($o) { sbPhuongAn.motDuAn($o, TD_GOC + "/PhuongAn", id, tdSua); });
+    }
+    $(function () {
+        var KHOI = {
+            "so-do": function ($o, id) {
+                function mot(i) { history.replaceState(null, "", "#so-do=" + i); sbSoDo.motDuAn($o, tdSoDo(i, function () { history.replaceState(null, "", "#so-do"); sbSoDo.tong($o, { goc: TD_GOC, chon: mot }); })); }
+                id ? mot(id) : sbSoDo.tong($o, { goc: TD_GOC, chon: mot });
+            },
+            "ban-do": function ($o, id) { sbBanDoChuDauTu($o, { goc: TD_GOC, sua: tdSua, google: true, duAn: id, moDuAn: xemThongTinNew }); },
+            "quy-trinh": function ($o) { sbQuyTrinhTongHop($o, { goc: TD_GOC, sua: tdSua, mo: moQuyTrinh }); },
+            "ho-so": function ($o) { sbHoSoTongHop($o, { goc: TD_GOC, mo: moHoSo }); },
+            "ho-so-mau": function ($o) { sbHoSoMau($o, { goc: TD_GOC }); },
+            "tep": function ($o, id) { sbTepDuAn($o, { goc: TD_GOC, chon: id, doi: function (i) { history.replaceState(null, "", "#tep=" + i); } }); },
+            "chi-phi": function ($o) { tdChiPhi ? sbChiPhi.tongHop($o, { goc: TD_GOC, mo: moChiPhi, congKhai: TD_GOC + "/ChiPhiCongKhai" }) : sbChiPhi.congKhai($o, { goc: TD_GOC }); },
+            "phuong-an": function ($o) { sbPhuongAnHopDong($o, { url: TD_GOC + "/PhuongAn", goc: TD_GOC, sua: tdSua, urlKeHoach: '@Url.Action("Index", "KeHoachChiPhi")' }); },
+            "cham-cong": function ($o) { if (window.SBChamNhanh) SBChamNhanh.theoDoi($o[0]); },
+            "so-theo-doi": function ($o) { sbSoTheoDoi($o, { url: TD_GOC + "/SoTheoDoi", trang: ["VIEC", "HOPDONG", "HSTHU", "TONGTHU", "THUCHI", "TYLE", "BCTUAN", "KIEMTHANG"], mo: "HOPDONG", ten: "SoTheoDoiDuAn" }); }
+        };
+        function moTab(t, id) {
+            var ds = !KHOI[t];
+            $("#lnTab_theoDoi [data-td-tab]").each(function () { var on = this.getAttribute("data-td-tab") === (ds ? "danh-sach" : t); $(this).toggleClass("active", on).attr("aria-selected", on); });
+            $("#tdDanhSach, #tdLocNam").toggleClass("d-none", !ds);
+            $("#tdKhoi").toggleClass("d-none", ds).empty();
+            if (ds) return fitProjectGridHeight();
+            KHOI[t]($("<div>").appendTo("#tdKhoi"), id);
+        }
+        $("#lnTab_theoDoi").on("click", "[data-td-tab]", function (e) { e.preventDefault(); e.stopPropagation(); var t = this.getAttribute("data-td-tab"); history.replaceState(null, "", "#" + t); moTab(t); });
+        // Thao tác khác của một dự án gom vào một trình đơn
+        $("#gridData").on("click", "[data-td-them]", function (e) {
+            e.preventDefault(); e.stopPropagation(); var id = this.getAttribute("data-td-them"), xoa = initialProjectData.getAttribute("data-can-delete") === "true";
+            sbMenu(this, [["sitemap", "Sơ đồ theo dõi", function () { moSoDo(id); }], ["project-diagram", "Quy trình", function () { moQuyTrinh(id); }], ["folder-open", "Hồ sơ", function () { moHoSo(id); }], ["paperclip", "Tệp", null, { a: "data-sb-tep='DUAN' data-id='" + id + "'" }], ["coins", "Chi phí", function () { moChiPhi(id); }], ["file-signature", "Phương án hợp đồng", function () { moPhuongAn(id); }], ["map-marker-alt", "Vị trí chủ đầu tư", function () { history.replaceState(null, "", "#ban-do=" + id); moTab("ban-do", id); }], "-", ["comment-dots", "Nhắn tin", null, { a: "data-sb-nhan='DUAN' data-id='" + id + "'" }], ["link", "Lấy link chi phí công khai", null, { a: "data-ck-link='" + id + "'" }]].concat(xoa ? ["-", ["trash", "Xóa dự án", function () { xoaThongTinNew(id); }, { xoa: true }]] : []));
+        });
+        var h = location.hash.replace("#", "").split("=");
+        if (KHOI[h[0]]) moTab(h[0], h[1]);
+        if (window.SBChamNhanh && SBChamNhanh.coQuyen) SBChamNhanh.coQuyen().then(function (co) { if (co) $("#tdTabChamCong").show(); });
+        if (tdChiPhi) sbChiPhi.tai(TD_GOC).done(function (x) { pjChiPhi = {}; x.DuAn.forEach(function (y) { pjChiPhi[y.DuAnId] = y.TongChiPhi; }); pjRenderCounts(); });
+    });
+</script>
+}
+<script id="templatecv" type="text/x-kendo-template">
+    @(Html.Kendo().Grid<MODELS.DUAN.QUANLYCONGVIEC.Dtos.MODELCongViecFromDuAn>()
+                .Name("gridMainDetail_#=Id#")
+                .Columns(columns =>
+                {
+
+                        columns.Bound(c => c.STT)
+                                .Title("STT")
+                                .Width(60)
+                                .HtmlAttributes(new { @class = "text-center" });
+                        columns.Bound(c => c.NgayBatDau)
+                                .Title("Ngày bắt đầu").HtmlAttributes(new { @class = "text-center text-wrap" }).Format("{0: dd/MM/yyyy}").Width(154)
+                                .HtmlAttributes(new { @class = "text-center" });
+
+                        columns.Bound(c => c.NguoiThucHien).Title("Người thực hiện")
+                                .Width(153)
+                                .HeaderHtmlAttributes(new { @class = "text-wrap" });
+                        columns.Bound(c => c.TenCongViec)
+                                .Title("Tên việc")
+                                .Width(227)
+                                .HeaderHtmlAttributes(new { @class = "text-left" })
+                                .HtmlAttributes(new { @class = "text-left text-wrap" });
+                        columns.Bound(c => c.TinhTrangCV)
+                                .Title("Tình trạng").Encoded(false)
+                                .Width(131).HeaderHtmlAttributes(new { @class = "text-center text-wrap" })
+                                .HtmlAttributes(new { @class = "text-right text-wrap" });
+
+                        columns.Bound(c => c.SoCongViecCon).Title("Số việc chi tiết")
+                                .Width(94)
+                                .HeaderHtmlAttributes(new { @class = "text-wrap" })
+                                .HtmlAttributes(new { @class = "text-left" });
+                        columns.Bound(c => c.TongThoiGianThucHien).Title("Số giờ công")
+                                .HeaderHtmlAttributes(new { @class = "text-left text-wrap" });
+                })
+                .Sortable(sort => sort.Enabled(false))
+                .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Read(read => read.Action("GetListPhanViecDuAn", "QuanLyCongViec", new
+                        {
+                                DuAnId = "#=Id#"
+                        }))
+                )
+                .Events(events => events.DataBinding("onDataBindingGridDetail"))
+                .Sortable()
+                .ToClientTemplate()
+        )
+</script>
+
+@* 06/12: số đếm trên tab ĐANG CHỌN — theme.css tô chữ trắng (thiết kế cho tab nền màu), nhưng tab giờ kiểu gạch chân nền trắng → số vô hình. Tô màu chính trên nền nhạt. *@
+<style>
+    html body #idpagebodywrapper ul.nav.nav-tabs > li.nav-item > .nav-link.active > span[data-tab-number],
+    html body #idpagebodywrapper .nav .nav-link.active > .badge.badge-pill { color: var(--primary-color) !important; background: var(--primary-color-soft, #eef2fb) !important; border-color: color-mix(in srgb, var(--primary-color) 35%, transparent) !important; }
+</style>

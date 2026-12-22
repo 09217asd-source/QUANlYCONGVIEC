@@ -1,0 +1,466 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+}
+
+<script>
+    $(document).ready(function () {
+        @if (Model.IsXem)
+        {
+                    <text>
+                        // Attach only ONCE to the grid wrapper
+                        $("#gridData").on("click", "tbody tr", function (e) {
+                            if ($(e.target).closest("input, button, a, .btn, .k-checkbox-label").length) {
+                                return; // don't trigger row click
+                            }
+                            var dataItem = $("#gridData").data("kendoGrid").dataItem(this);
+                            if (dataItem) xemThongTin(dataItem.Id);
+                        });
+                    </text>
+        }
+        $("#divFilter").on("shown.bs.collapse hidden.bs.collapse", function (e) {
+            if (e.target !== this) return;
+            requestAnimationFrame(resizeTaiSanGrid);
+        });
+        $(window).off("resize.taiSanDangQuanLy").on("resize.taiSanDangQuanLy", resizeTaiSanGrid);
+    });
+
+    function resizeTaiSanGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid || !grid.wrapper.is(":visible")) return;
+        var available = window.innerHeight - grid.wrapper[0].getBoundingClientRect().top - 16;
+        grid.wrapper.height(Math.max(320, available));
+        grid.resize(true);
+    }
+
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g && typeof g.selectedKeyNames === "function" ? g.selectedKeyNames() : [];
+    }
+
+    function gridDataFilter() {
+        function value(id) { var w = $(id).data("kendoDropDownList"); return w ? w.value() : ""; }
+        var filter = {
+            XacNhanId: value("#FilterXacNhanId"),
+            ChungLoaiTaiSanId: value("#FilterChungLoaiTaiSanId"),
+            LoaiTaiSanId: value("#FilterLoaiTaiSanId"),
+            TextSearch: $("#TextSearch").val()
+        }
+        return filter;
+    }
+
+    function FilterChungLoaiTaiSanId_onChange() {
+        var loai = $("#FilterLoaiTaiSanId").data("kendoDropDownList");
+        loai.value("");
+        loai.dataSource.read().then(refreshGrid, refreshGrid);
+    }
+
+    function FilterXacNhanId_onChange() {
+        updateTaiSanFilterState();
+        refreshGrid();
+    }
+
+    function updateTaiSanFilterState() {
+        var widget = $("#FilterXacNhanId").data("kendoDropDownList");
+        if (!widget) return;
+        var state = widget.value();
+        $("#btnXacNhan").toggleClass("d-none", state !== "False");
+        $("[data-ts-xacnhan]").each(function () {
+            $(this).attr("aria-pressed", $(this).attr("data-ts-xacnhan") === state ? "true" : "false");
+        });
+    }
+
+    function filterXacNhan(value) {
+        var widget = $("#FilterXacNhanId").data("kendoDropDownList");
+        if (!widget) return;
+        widget.value(value);
+        FilterXacNhanId_onChange();
+    }
+
+    function resetTaiSanFilter() {
+        $("#FilterChungLoaiTaiSanId").data("kendoDropDownList").value("");
+        $("#FilterXacNhanId").data("kendoDropDownList").value("");
+        updateTaiSanFilterState();
+        $("#TextSearch").val("");
+        FilterChungLoaiTaiSanId_onChange();
+    }
+
+    function onTaiSanGridBound(e) {
+        var grid = e.sender, rows = grid.dataSource.view(), confirmed = 0;
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i].IsXacNhan === true) confirmed++;
+        }
+        $("#tsKpiTotal").text(kendo.toString(grid.dataSource.total(), "n0"));
+        $("#tsKpiConfirmed").text(kendo.toString(rows.length === 0 ? 0 : confirmed, "n0"));
+        $("#tsKpiPending").text(kendo.toString(rows.length - confirmed, "n0"));
+        updateTaiSanFilterState();
+        onTaiSanGridChange();
+        requestAnimationFrame(resizeTaiSanGrid);
+        showLoading(false);
+    }
+
+    function onTaiSanGridChange() {
+        $("#tsSelectedCount").text(getListIdSelected().length);
+    }
+</script>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="d-flex align-items-center flex-wrap">
+        @if (Model.IsCapNhat)
+        {
+                    <div id="btnXacNhan" class="d-none mr-2 mb-1">
+                        <button type="button" class="btn btn-success btn-sm" onclick="xacNhanTaiSan()"><i class="fas fa-check-circle mr-1"></i> Xác nhận tiếp nhận</button>
+                    </div>
+        }
+        <div class="mr-2 mb-1">
+            <button type="button" class="btn btn-outline-success btn-sm" onclick="xuatExcel()"><i class="fas fa-file-excel mr-1"></i> Xuất Excel</button>
+        </div>
+    @if (Model.IsCapNhat)
+    {
+                <div class="mr-2 mb-1">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="showPopupChuyenGiaoTaiSan()"><i class="fas fa-exchange-alt mr-1"></i> Chuyển giao</button>
+                </div>
+    }
+    </div>
+</script>
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    @{
+                if (Model.IsXem)
+                {
+                            <button type="button" class="btn btn-info btn-sm btn-xem" onclick="xemThongTin('#=Id#')" title="Xem hồ sơ" aria-label="Xem hồ sơ"><i class="fas fa-eye"></i></button>
+                            <button type="button" class="btn btn-light border btn-sm ml-1" onclick="moViTriTaiSan('#=Id#')" title="Vị trí tài sản" aria-label="Vị trí tài sản"><i class="fas fa-map-marker-alt"></i></button>
+                }
+    }
+</script>
+
+@*type="text/x-kendo-template"*@
+<script id="GridBarcodeTemplate" type="text/x-kendo-template">
+    # if (BarCode != null && BarCode != "") { #
+        <img class="img-fluid" src="@(beAddress)#: BarCode #" alt="Mã vạch tài sản" width="220" height="40" loading="lazy" />
+    # } #
+</script>
+
+<section class="content">
+
+
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title"><i class="fas fa-boxes mr-2"></i> Tài sản tôi đang giữ</h1>
+        </div>
+    </div>
+
+    @* 06/12 — «Tài sản của tôi» (sb-ts-quanly.js, chế độ toi): đã nhận / xác nhận định kỳ / báo hỏng-mất; người được giao quản lý (vd trưởng phòng)
+       bàn giao cho nhân viên, thu hồi khi nghỉ việc. Mọi tài khoản đều thấy (SP chỉ trả tài sản của chính mình). Lời nhắc chuông mở #cua-toi. *@
+    <div id="cua-toi" class="mb-3"></div>
+    <link rel="stylesheet" href="~/css/sb-ts-quanly.css" asp-append-version="true" />
+    <script src="~/js/sb-ts-quanly.js" asp-append-version="true"></script>
+    <script>$(function () { if (window.SBTSQL) SBTSQL.mo(document.getElementById("cua-toi"), { toi: true }); });</script>
+
+    @if (Model.IsXem)
+    {
+        @* Vị trí tài sản đang giữ: nhắc khai báo nơi đặt, bản đồ để ghim/cập nhật *@
+        <div class="tsvt-vitri-nhac d-none" id="tsViTriNhac" role="status"><i class="fas fa-map-marker-alt" aria-hidden="true"></i><span id="tsViTriNhacChu"></span><button type="button" class="btn btn-sm btn-primary" onclick="moViTriTaiSan()"><i class="fas fa-map-pin mr-1" aria-hidden="true"></i>Cập nhật vị trí</button></div>
+        <div class="card mb-3 d-none" id="vi-tri">
+            <div class="card-header bg-transparent py-2 d-flex align-items-center justify-content-between flex-wrap">
+                <div><h2 class="h6 text-primary font-weight-bold mb-1"><i class="fas fa-map-marked-alt mr-2" aria-hidden="true"></i>Vị trí tài sản tôi đang giữ</h2><small class="text-muted">Chọn tài sản, ghim trên bản đồ, lấy vị trí hiện tại hoặc nhập địa chỉ rồi bấm Lưu vị trí</small></div>
+                <button type="button" class="btn btn-sm btn-light border" onclick="dongViTriTaiSan()"><i class="fas fa-times mr-1" aria-hidden="true"></i>Đóng</button>
+            </div>
+            <div class="card-body" id="tsViTriBanDo"></div>
+        </div>
+        @* 06/12: phần «danh sách cũ» (lưới IsXacNhan, lọc chủng loại, Chuyển giao) trùng chức năng «Tài sản của tôi» ở trên
+           → thu vào mục gập, mặc định đóng (giữ nguyên code cũ, bấm mở khi cần). *@
+        <details class="tsq-cu" id="tsCu">
+            <summary><i class="fas fa-history" aria-hidden="true"></i><span>Danh sách theo cách cũ</span><small>Xác nhận một lần · lọc chủng loại · chuyển giao</small></summary>
+        <div class="row mb-2">
+            <div class="col-12 col-md-4 mb-2">
+                <button type="button" class="alert alert-primary text-left w-100 h-100 mb-0" data-kpi="sm" data-ts-xacnhan="" aria-pressed="true" onclick="filterXacNhan('')">
+                    <div class="d-flex align-items-start justify-content-between"><h2 class="h6 font-weight-bold text-primary mb-1">Tổng hồ sơ tài sản</h2><span class="bg-primary text-white rounded-lg p-2 ml-2"><i class="fas fa-boxes fa-fw"></i></span></div>
+                    <strong id="tsKpiTotal" class="h3 text-primary font-weight-bold mb-0">—</strong><small class="text-muted">Theo bộ lọc · tất cả trang</small>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 mb-2">
+                <button type="button" class="alert alert-success text-left w-100 h-100 mb-0" data-kpi="sm" data-ts-xacnhan="True" aria-pressed="false" onclick="filterXacNhan('True')">
+                    <div class="d-flex align-items-start justify-content-between"><h2 class="h6 font-weight-bold text-success mb-1">Đã xác nhận</h2><span class="bg-success text-white rounded-lg p-2 ml-2"><i class="fas fa-check-circle fa-fw"></i></span></div>
+                    <strong id="tsKpiConfirmed" class="h3 text-success font-weight-bold mb-0">—</strong><small class="text-muted">Trang hiện tại · bấm để lọc</small>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 mb-2">
+                <button type="button" class="alert alert-warning text-left w-100 h-100 mb-0" data-kpi="sm" data-ts-xacnhan="False" aria-pressed="false" onclick="filterXacNhan('False')">
+                    <div class="d-flex align-items-start justify-content-between"><h2 class="h6 font-weight-bold text-warning mb-1">Chờ xác nhận</h2><span class="bg-warning rounded-lg p-2 ml-2"><i class="fas fa-clock fa-fw"></i></span></div>
+                    <strong id="tsKpiPending" class="h3 text-warning font-weight-bold mb-0">—</strong><small class="text-muted">Trang hiện tại · bấm để lọc</small>
+                </button>
+            </div>
+        </div>
+        <div id="accordion">
+            <div class="card mb-0">
+                <div class="card-header bg-primary d-flex align-items-center flex-wrap">
+                    <button type="button" id="btnToggleTaiSanFilter" class="btn btn-link flex-grow-1 text-left" data-toggle="collapse" data-target="#divFilter" aria-controls="divFilter" aria-expanded="true">
+                        <span class="d-flex align-items-center">
+                            <span class="rounded-lg mr-2"><i class="fas fa-filter fa-fw"></i></span>
+                            <span class="flex-grow-1"><strong class="d-block">Lọc danh sách</strong><small class="d-block">Tìm kiếm và phân loại tài sản được giao</small></span>
+                            <i class="fas fa-chevron-down ml-2" aria-hidden="true"></i>
+                        </span>
+                    </button>
+                    <button type="button" class="btn btn-light btn-sm ml-2" onclick="resetTaiSanFilter()" title="Đặt lại bộ lọc"><i class="fas fa-undo mr-1"></i> Đặt lại</button>
+                </div>
+                <div id="divFilter" class="collapse show">
+                    <div class="card-body">
+                        <div class="form-row align-items-end">
+                            <div class="form-group col-12 col-sm-6 col-lg-3 mb-2 mb-lg-0">
+                                <label for="FilterChungLoaiTaiSanId">Chủng loại tài sản</label>
+                                @(Html.Kendo().DropDownList().Name("FilterChungLoaiTaiSanId")
+                                                            .DataTextField("Text")
+                                                            .DataValueField("Value")
+                                                            .Height(314)
+                                                            .OptionLabel("Chủng loại tài sản (tất cả)")
+                                                            .Filter(FilterType.Contains)
+                                                            .DataSource(source => source
+                                                            .Custom()
+                                                            .Transport(transport => transport
+                                                            .Read(read =>
+                                                            {
+                                                                read.Action("GetList_Combobox", "ChungLoaiTaiSan");
+                                                            })))
+                                                            .Events(e => e.Change("FilterChungLoaiTaiSanId_onChange"))
+                                                            .HtmlAttributes(new { @class = "w-100" })
+                                                            )
+                            </div>
+                            <div class="form-group col-12 col-sm-6 col-lg-3 mb-2 mb-lg-0">
+                                <label for="FilterLoaiTaiSanId">Loại tài sản</label>
+                                @(Html.Kendo().DropDownList().Name("FilterLoaiTaiSanId")
+                                                            .DataTextField("Text")
+                                                            .DataValueField("Value")
+                                                            .Height(314)
+                                                            .OptionLabel("Loại tài sản (tất cả)")
+                                                            .Filter(FilterType.Contains)
+                                                            .DataSource(source => source
+                                                            .Custom()
+                                                            .Transport(transport => transport
+                                                            .Read(read =>
+                                                            {
+                                                                read.Action("GetList_Combobox", "LoaiTaiSan").Data(@<text>
+                                                                                                                        function(){
+                                                                                                                        return{
+                                                                                                                        ChungLoaiTaiSanId: $("#FilterChungLoaiTaiSanId").data("kendoDropDownList").value()
+                                                                                                                        }
+                                                                                                                        }
+                                                                                                                    </text>);
+                                                            })))
+                                                            .Events(e => e.Change("refreshGrid"))
+                                                            .HtmlAttributes(new { @class = "w-100" })
+                                                            )
+                            </div>
+                            <div class="form-group col-12 col-sm-6 col-lg-3 mb-2 mb-lg-0">
+                                <label for="FilterXacNhanId">Trạng thái xác nhận</label>
+                                @(Html.Kendo().DropDownList().Name("FilterXacNhanId")
+                                                            .DataTextField("Text")
+                                                            .DataValueField("Value")
+                                                            .Height(314)
+                                                            .OptionLabel("-- Trạng thái xác nhận (tất cả) --")
+                                                            .BindTo(new List<SelectListItem>()
+                                                            {
+                                                        new SelectListItem(){Text ="Đã xác nhận", Value="True"},
+                                                        new SelectListItem(){Text ="Chưa xác nhận", Value="False"},
+                                                            })
+                                                            .Filter(FilterType.Contains)
+                                                            .Events(e => e.Change("FilterXacNhanId_onChange"))
+                                                            .HtmlAttributes(new { @class = "w-100" })
+                                                            )
+                            </div>
+                            <div class="form-group col-12 col-sm-6 col-lg-3 mb-0">
+                                <label for="TextSearch">Tìm kiếm</label>
+                                <div class="input-group">
+                                    <input id="TextSearch" type="text" class="form-control" placeholder="Tìm mã, tên tài sản..." aria-label="Tìm tài sản" onchange="refreshGrid()" onkeydown="if(event.key === 'Enter'){event.preventDefault();refreshGrid();}">
+                                    <div class="input-group-append"><button type="button" class="btn btn-primary" onclick="refreshGrid()" aria-label="Tìm kiếm"><i class="fas fa-search"></i></button></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="overflow-hidden mb-3">
+            <div class="card mb-0" data-panel>
+                <div class="card-header bg-transparent py-2">
+                    <div class="d-flex align-items-center justify-content-between flex-wrap">
+                        <div><h2 class="h6 text-primary font-weight-bold mb-1"><i class="fas fa-list mr-2"></i> Danh sách tài sản được giao</h2><small class="text-muted">Đã chọn <span id="tsSelectedCount">0</span> hồ sơ</small></div>
+                    </div>
+                </div>
+                <div class="card-body p-0 overflow-hidden">
+                    @(Html.Kendo().Grid<MODELS.QUANLYTAISAN.THONGTINTAISAN.Dtos.MODELThongTinTaiSan>()
+                                    .Name("gridData")
+                                    .HtmlAttributes(new { @class = "table table-hover" })
+                                    .Columns(columns =>
+                                    {
+                                        if (Model.IsCapNhat) { columns.Select().HtmlAttributes(new { @class = "text-center" }).Width(48); }
+                                        columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(72).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" });
+                                        columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Xem").Width(64).Sortable(false).Filterable(false).HtmlAttributes(new { @class = "text-center" });
+                                        columns.Bound(c => c.MaTaiSan).Title("Mã tài sản").HtmlAttributes(new { @class = "text-center text-primary font-weight-bold" }).Width(140);
+                                        columns.Bound(c => c.TenTaiSan).Title("Tên tài sản").HtmlAttributes(new { @class = "font-weight-bold" }).Width(220);
+                                        columns.Bound(c => c.IsXacNhan).Title("Xác nhận").ClientTemplate(
+                                    "# if(IsXacNhan) { #" + //Trạng thái đang hoạt động
+                                    "<span class='badge badge-success'><i class='fas fa-check mr-1'></i>Đã xác nhận</span>" +
+                                    "# } else { #" +  //Trạng thái không hoạt động (màu đỏ)
+                                    "<span class='badge badge-warning'><i class='fas fa-clock mr-1'></i>Chưa xác nhận</span>" +
+                                    "# } #").Width(170).HtmlAttributes(new { @class = "text-center" });
+                                        columns.Bound(c => c.BarCode).Title("Barcode").ClientTemplateId("GridBarcodeTemplate")
+                                    .HtmlAttributes(new { @class = "text-center" }).Width(240);
+                                        columns.Bound(c => c.ChungLoaiTaiSan).Title("Chủng loại tài sản").Width(180);
+                                        columns.Bound(c => c.LoaiTaiSan).Title("Loại tài sản").Width(180);
+                                        columns.Bound(c => c.SoLuong).Title("Số lượng").Width(95).Format("{0:n0}").HtmlAttributes(new { @class = "text-right" });
+                                        columns.Bound(c => c.DonViTinh).Title("Đơn vị tính").Width(105);
+                                        columns.Bound(c => c.NamSanXuat).Title("Năm sản xuất").Width(130).HtmlAttributes(new { @class = "text-center" });
+                                    })
+                                    .Sortable()
+                                    .ToolBar(toolbar =>
+                                    {
+                                        toolbar.ClientTemplateId("GridToolbarTemplate");
+                                    })
+                                    .Resizable(x => x.Columns(true))
+                                    .EnableCustomBinding(true)
+                                    .PersistSelection()
+                                    .Scrollable()
+                                    .DataSource(dataSource => dataSource
+                                    .Ajax()
+                                    .Model(model => model.Id(p => p.Id))
+                                    .Read(read => read.Action("GetList", "TaiSanDangQuanLy").Data("gridDataFilter"))
+                                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                    .Events(e => e.Error("xoFunc.onErrorGrid"))
+                                    )
+                                    .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onTaiSanGridBound").Change("onTaiSanGridChange"); })
+                                    .Pageable(pager => pager
+                                    .Refresh(true).Input(true).Numeric(false)
+                                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                    .NoRecords(n => n.Template("Không có dữ liệu"))
+                                    .Excel(excel =>
+                                    excel.FileName("DanhSachThongTinTaiSan.xlsx")
+                                    .Filterable(true) // Thêm lọc trên các cột excel
+                                    .AllPages(true) // Xuất tất cả các trang
+                                    )
+                                    )
+            </div>
+        </div>
+    </div>
+        </details>
+        }
+</section>
+
+<script>
+    // Vị trí tài sản đang giữ (sbBanDoTaiSan trong site.js, chỉ tài sản của mình)
+    var tsViTriBan = null;
+    function moViTriTaiSan(id) {
+        $("#vi-tri").removeClass("d-none");
+        if (!tsViTriBan) tsViTriBan = sbBanDoTaiSan($("#tsViTriBanDo"), { goc: "/TaiSanDangQuanLy", sua: true, chiCuaToi: true, moHoSo: function (x) { xemThongTin(x); }, chon: id });
+        else { tsViTriBan.hien(); if (id) tsViTriBan.chon(id); }
+        if (location.hash !== "#vi-tri") history.replaceState(null, "", "#vi-tri");
+        $("#vi-tri")[0].scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    function dongViTriTaiSan() { $("#vi-tri").addClass("d-none"); history.replaceState(null, "", location.pathname + location.search); }
+    function demViTriTaiSan(moi) {
+        if (!window.sbViTriTaiSan) return;
+        sbViTriTaiSan("/TaiSanDangQuanLy", moi).then(function (l) {
+            var n = l.filter(function (x) { return !x.CoViTri && !x.NgungDung; }).length, nhac = l.filter(function (x) { return x.DangNhac; }).length;
+            $("#tsViTriNhacChu").html(n ? "Bạn đang giữ <b>" + n + "</b> tài sản chưa khai báo vị trí" + (nhac ? " (" + nhac + " tài sản đang được nhắc)" : "") + ". Hãy cập nhật để công ty biết tài sản đang ở đâu." : "");
+            $("#tsViTriNhac").toggleClass("d-none", !n);
+        });
+    }
+    $(function () { demViTriTaiSan(); if (location.hash === "#vi-tri") moViTriTaiSan(); $(document).on("ts:vitri", function () { demViTriTaiSan(true); }); });
+    // 06/12: lưới cũ nằm trong mục gập #tsCu — mở ra thì vẽ lại cho đúng kích thước
+    $(function () { $("#tsCu").on("toggle", function () { if (!this.open) return; kendo.resize($(this)); var g = $("#gridData").data("kendoGrid"); if (g) g.resize(true); }); });
+
+    //Xem thông tin.
+    function xemThongTin(id) {
+        var url = '@Url.Action("ShowViewPopup", "TaiSanDangQuanLy")' + "?id=" + id;
+
+        showModal(url, "full");
+    }
+
+    //Xuất excel
+    function xuatExcel() {
+        var gridExcel = $("#gridData").data("kendoGrid")
+        gridExcel.saveAsExcel();
+    }
+
+    // clear grid
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        grid.dataSource.page(1);
+        onTaiSanGridChange();
+    }
+
+    function xacNhanTaiSan() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XacNhan = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("XacNhanTaiSan", "TaiSanDangQuanLy")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Xác nhận tài sản thành công");
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }, complete: function () { showLoading(false); }
+            });
+        }
+        return xoFunc.confirmDialogYesNo("Bạn có muốn xác nhận những tài sản này không?", titleConfirm, XacNhan);
+    }
+
+    function xacNhanTaiSanNew(id) {
+        var XacNhan = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("XacNhanTaiSan", "TaiSanDangQuanLy")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: [id]
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Xác nhận tài sản thành công");
+                        closePopUp();
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }, complete: function () { showLoading(false); }
+            });
+        }
+        return xoFunc.confirmDialogYesNo("Bạn có muốn xác nhận tài sản này không?", titleConfirm, XacNhan);
+    }
+
+    function showPopupChuyenGiaoTaiSan() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        const query = itemSelectedIds.map(id => `TaiSanIds=${encodeURIComponent(id)}`).join("&");
+        var url = '@Url.Action("ShowChuyenGiaoPopupPopup", "TaiSanDangQuanLy")' + "?" + query;
+
+        showModal(url, "md");
+    }
+</script>

@@ -1,0 +1,521 @@
+﻿@using Microsoft.Extensions.Configuration
+@using Kendo.Mvc.UI
+@model MODELS.DUAN.QUANLYDUAN.Dtos.MODELQuanLyDuAn
+
+@{
+    var duAnId = (ViewBag.DuAnId ?? "").ToString();
+    var giaiDoanId = (ViewBag.GiaiDoanId ?? "").ToString();
+}
+
+@* Giao diện kế thừa Bootstrap 4, root.css và hinova.bootstrap.css từ _Layout. *@
+<input type="hidden" id="DuAnId" value="@duAnId" />
+<input type="hidden" id="GiaiDoanId" value="@giaiDoanId" />
+<div class="modal-content" id="modalLoading">
+    <div class="modal-header align-items-center">
+        <div class="d-flex align-items-center">
+            <span class="bg-light text-primary rounded p-3 mr-3" aria-hidden="true"><i class="far fa-file-excel"></i></span>
+            <div><h2 class="h5 font-weight-bold text-body mb-1">Nhập kế hoạch từ Excel</h2><p class="small text-muted mb-0">Chọn tệp, ghép cột và kiểm tra dữ liệu trước khi nhập.</p></div>
+        </div>
+    </div>
+    <div id="importPage" class="modal-body" aria-busy="false">
+        <div class="row">
+            <aside class="col-12 col-lg-3 mb-3 mb-lg-0">
+                <div class="card h-100 mb-0">
+                    <div class="card-header"><h3 class="h6 font-weight-bold text-body mb-0"><i class="fas fa-columns text-primary mr-2" aria-hidden="true"></i>Ghép cột dữ liệu</h3></div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-2">Ba trường bắt buộc</p>
+                        <div class="d-flex flex-wrap mb-3"><span class="badge badge-light text-danger mr-1 mb-2">TenCongViec</span><span class="badge badge-light text-danger mr-1 mb-2">NhomCongViec</span><span class="badge badge-light text-danger mb-2">TenCongViecCon</span></div>
+                        <ol class="small text-muted pl-3 mb-0">
+                            <li class="mb-2">Chọn tệp Excel và nhấn <strong>Đọc và kiểm tra</strong>.</li>
+                            <li class="mb-2">Chọn trường tương ứng ngay dưới tiêu đề từng cột trong bảng xem trước.</li>
+                            <li class="mb-2">Mỗi trường chỉ được ghép với một cột Excel.</li>
+                            <li>Kiểm tra đủ các trường bắt buộc rồi nhấn <strong>Nhập dữ liệu</strong>.</li>
+                        </ol>
+                        <p class="small text-muted border-top pt-3 mt-3 mb-0"><i class="far fa-lightbulb text-primary mr-1" aria-hidden="true"></i>Cách ghép cột được ghi nhớ cho những tệp cùng mẫu.</p>
+                        <span id="dbgDuAn" class="d-none"></span><span id="dbgGd" class="d-none"></span>
+                    </div>
+                </div>
+            </aside>
+            <section class="col-12 col-lg-9">
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="row align-items-end">
+                            <div class="col-12 col-xl mb-2"><label class="small text-muted font-weight-bold mb-2" for="excelFile">Tệp kế hoạch (.xlsx, .xls)</label><input id="excelFile" type="file" class="form-control-file" accept=".xlsx,.xls" /></div>
+                            <div class="col-12 col-xl-auto mb-2"><button class="btn btn-primary text-nowrap" id="btnPreview" type="button"><i class="fas fa-search mr-1" aria-hidden="true"></i>Đọc và kiểm tra</button></div>
+                        </div>
+                        <div id="tplInfo" class="d-none"></div>
+                        <div id="loadTrack" class="small text-muted mt-3" style="display:none;" role="status" aria-live="polite">
+                            <div class="font-weight-bold mb-2" id="loadText">Đang đọc…</div>
+                            <div class="progress"><div id="loadBar" class="progress-bar" role="progressbar" aria-label="Tiến độ đọc dữ liệu" style="width:0%"></div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card mb-0">
+                    <div class="card-header"><h3 class="h6 font-weight-bold text-body mb-1"><i class="fas fa-table text-primary mr-2" aria-hidden="true"></i>Xem trước dữ liệu</h3><p class="small text-muted mb-0">Ghép các cột Excel với trường dữ liệu tương ứng.</p></div>
+                    <div class="card-body p-3">
+                        <div id="previewGrid" class="w-100"><div class="text-center text-muted small py-5"><i class="far fa-file-excel d-block text-primary mb-2" aria-hidden="true"></i>Chọn tệp để xem trước dữ liệu.</div></div>
+                        <div id="resultBox" class="mt-3" aria-live="polite"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+    <div class="modal-footer d-flex flex-wrap justify-content-between">
+        <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-left mr-1" aria-hidden="true"></i>Đóng</button>
+        <button class="btn btn-outline-secondary" id="btnClearMap" type="button" disabled><i class="fas fa-undo mr-1" aria-hidden="true"></i>Xóa ghép cột đã lưu</button>
+        <button class="btn btn-primary" id="btnImport" type="button" disabled><i class="fas fa-file-import mr-1" aria-hidden="true"></i>Nhập dữ liệu</button>
+    </div>
+</div>
+<script>
+
+    (function(){
+
+        // ========= CONFIG =========
+        var REQUIRED = ["TenCongViec","NhomCongViec","TenCongViecCon"];
+        var BATCH_SIZE = 300;
+
+        // ========= STATE =========
+        var st = {
+            tempKey: null,
+            templateKey: null,
+            excelHeaders: [],
+            visibleHeaders: [],
+            targetFields: [],
+            suggestedMapping: {},
+            mapping: {},
+            allRows: []
+        };
+
+        // ========= HELPERS =========
+        function setBusy(isBusy, text){
+            kendo.ui.progress($("#importPage"), isBusy);
+            if(isBusy){
+                $("#importPage").attr("aria-busy", "true");
+                if(text){
+                    $("#resultBox").html('<div class="small text-muted font-weight-bold">'+kendo.htmlEncode(text)+'</div>');
+                }
+                $("#btnPreview").prop("disabled", true);
+                $("#btnImport").prop("disabled", true);
+                $("#btnClearMap").prop("disabled", true);
+            }else{
+                $("#importPage").attr("aria-busy", "false");
+                $("#btnPreview").prop("disabled", false);
+                $("#btnImport").prop("disabled", !canImport());
+                $("#btnClearMap").prop("disabled", !(st && st.templateKey));
+            }
+        }
+
+        function forceUnlock(){
+            try{
+                $("#importPage").attr("aria-busy", "false");
+                $("#importPage").find(".k-loading-mask,.k-loading-image,.k-loading-color").remove();
+                kendo.ui.progress($("#importPage"), false);
+            }catch(e){}
+        }
+
+        function normalizeHeader(h){
+            return (h || "").toString().trim().toLowerCase();
+        }
+        function isOrderColumn(h){
+            var n = normalizeHeader(h);
+            return ["stt","tt","no","#","số thứ tự"].indexOf(n) >= 0;
+        }
+
+           function toGuidOrNull(v){
+      v = (v || "").toString().trim();
+      return v.length ? v : null;
+    }
+
+        function cacheKey(templateKey){
+            return "Map:DUAN_QUANLYCONGVIEC_BASIC:" + templateKey;
+        }
+        function loadCache(templateKey){
+            try{
+                var s = localStorage.getItem(cacheKey(templateKey));
+                return s ? JSON.parse(s) : null;
+            }catch(e){ return null; }
+        }
+        function saveCache(templateKey, mapping){
+            try{ localStorage.setItem(cacheKey(templateKey), JSON.stringify(mapping||{})); }catch(e){}
+        }
+        function clearCache(templateKey){
+            try{ localStorage.removeItem(cacheKey(templateKey)); }catch(e){}
+        }
+
+        function usedTargets(){
+            var used = {};
+            for(var h in (st.mapping||{})){
+                var f = st.mapping[h];
+                if(f) used[f.toLowerCase()] = true;
+            }
+            return used;
+        }
+
+            function canImport(){
+        if(!st.tempKey) return false;
+
+        var used = usedTargets();
+        var okMap = REQUIRED.every(function(x){ return used[x.toLowerCase()]; });
+
+        var duAn = ($("#DuAnId").val() || "").trim();
+
+        // ❌ không check GiaiDoanId nữa
+        return okMap && duAn.length > 0 && (st.allRows||[]).length > 0;
+    }
+
+        function showError(msg){
+            $("#resultBox").html('<div class="alert alert-danger">'+kendo.htmlEncode(msg||"Có lỗi")+'</div>');
+        }
+        function showInfo(msg){
+            $("#resultBox").html('<div class="alert alert-info">'+kendo.htmlEncode(msg||"")+'</div>');
+        }
+
+        function headerMapperOptions(header){
+            var used = usedTargets();
+            var current = (st.mapping[header] || "").toLowerCase();
+
+            var data = [{ Text: "— Chọn field đích —", Value: "" }];
+
+            (st.targetFields || [])
+                .filter(function(f){
+                    var k = (f || "").toLowerCase();
+                    if(k === current) return true;
+                    return !used[k];
+                })
+                .forEach(function(f){
+                    var req = REQUIRED.indexOf(f) >= 0 ? " (bắt buộc)" : "";
+                    data.push({ Text: f + req, Value: f });
+                });
+
+            return data;
+        }
+
+        function initHeaderMappers(){
+            $("#previewGrid").find("select[data-map-header]").each(function(){
+                var $sel = $(this);
+                if ($sel.data("kendoDropDownList")) return;
+
+                var header = $sel.attr("data-header") || "";
+                $sel.kendoDropDownList({
+                    dataTextField: "Text",
+                    dataValueField: "Value",
+                    dataSource: headerMapperOptions(header),
+                    value: st.mapping[header] || "",
+                    change: function(){
+                        st.mapping[header] = this.value();
+                        saveCache(st.templateKey, st.mapping);
+                        refreshHeaderMappers();
+                    }
+                });
+            });
+
+            refreshHeaderMappers();
+        }
+
+        function refreshHeaderMappers(){
+            $("#previewGrid").find("select[data-map-header]").each(function(){
+                var dd = $(this).data("kendoDropDownList");
+                if(!dd) return;
+
+                var header = $(this).attr("data-header") || "";
+                var val = st.mapping[header] || "";
+
+                dd.dataSource.data(headerMapperOptions(header));
+                dd.value(val);
+            });
+
+            $("#btnClearMap").prop("disabled", !(st && st.templateKey));
+            $("#btnImport").prop("disabled", !canImport());
+        }
+
+        function onGridDataBoundImport(){
+            var grid = $('#previewGrid').data('kendoGrid');
+            if (!grid || !grid.wrapper.is(':visible')) return;
+            var height = Math.max(420, Math.min(720, window.innerHeight - 240));
+            grid.wrapper.outerHeight(height);
+            grid.resize(true);
+        }
+
+        function renderGrid(rows){
+            rows = rows || [];
+
+            var visibleHeaders = st.visibleHeaders && st.visibleHeaders.length
+                ? st.visibleHeaders
+                : (st.excelHeaders || []).filter(function(h){ return !isOrderColumn(h); });
+
+            var cols = visibleHeaders.map(function(h, i){
+                return {
+                    field: "C" + i,
+                    title: h,
+                    width: 220,
+                    sortable: false,
+                    headerTemplate:
+                        '<div class="text-left" title="' + kendo.htmlEncode(h) + '">' +
+                            '<div class="font-weight-bold text-body mb-2 text-truncate">' + kendo.htmlEncode(h) + '</div>' +
+                            '<div class="w-100"><select class="w-100" data-map-header data-header="' + kendo.htmlEncode(h) + '"></select></div>' +
+                        '</div>'
+                };
+            });
+
+            var data = rows.map(function(r){
+                var o = {};
+                visibleHeaders.forEach(function(h, i){
+                    o["C" + i] = r[h];
+                });
+                return o;
+            });
+
+            var old = $("#previewGrid").data("kendoGrid");
+            if(old){ old.destroy(); $("#previewGrid").empty(); }
+
+            $("#previewGrid").kendoGrid({
+                dataSource: { data: data, pageSize: 50 },
+                pageable: true,
+                sortable: false,
+                scrollable: true,
+                height: 520,
+                columns: cols,
+                dataBound: function(){
+                    initHeaderMappers();
+                    onGridDataBoundImport();
+                }
+            });
+        }
+
+        function chunkArray(arr, size){
+            var out = [];
+            for (var i = 0; i < arr.length; i += size){
+                out.push(arr.slice(i, i + size));
+            }
+            return out;
+        }
+
+        // chỉ giữ visible headers, tránh gửi key lạ
+        function pickVisibleFields(row){
+            var o = {};
+            (st.visibleHeaders || []).forEach(function(h){
+                var val = row ? row[h] : null;
+                if(val !== null && val !== undefined && (""+val).trim() !== ""){
+                    o[h] = val;
+                }
+            });
+            return o;
+        }
+
+        function buildRowsToSend(){
+            var src = st.allRows || [];
+            var kept = [];
+            for (var i = 0; i < src.length; i++){
+                kept.push(pickVisibleFields(src[i] || {}));
+            }
+            return kept;
+        }
+
+        // ========= WINDOW INIT (giữ như anh đang dùng) =========
+        $(document).ready(function () {
+            $("#dbgDuAn").text($("#DuAnId").val() || "");
+            $("#dbgGd").text($("#GiaiDoanId").val() || "");
+
+            $("#popupWindowModal").kendoWindow({
+                title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TenDuAn ?? "Nhập kế hoạch từ Excel")),
+                width: "90%",
+                height: "90%",
+                modal: true,
+                draggable: true,
+                resizable: true,
+                resize: onGridDataBoundImport,
+                activate: onGridDataBoundImport,
+                actions: ["Minimize", "Maximize", "Close"],
+                close: function () { closePopUp(); }
+            });
+
+            var win = $("#popupWindowModal").data("kendoWindow");
+            if (win) {
+                win.setOptions({ title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.TenDuAn ?? "Nhập kế hoạch từ Excel")), actions: ["Minimize", "Maximize", "Close"] });
+                win.unbind("close");
+                win.bind("close", function(){ closePopUp(); });
+            }
+        });
+
+        var importGridResizeTimer = null;
+        $(window).off('resize.importPreview').on('resize.importPreview', function () {
+            clearTimeout(importGridResizeTimer);
+            importGridResizeTimer = setTimeout(onGridDataBoundImport, 100);
+        });
+
+        // ========= EVENTS =========
+        $("#btnPreview").click(function(){
+            var f = $("#excelFile")[0].files[0];
+            if(!f){ alert("Chọn file Excel."); return; }
+
+            var url = '@Url.Action("Preview", "KeHoach")';
+            var previewRows = 999999999; // đọc hết (nhưng server vẫn cache ALL)
+
+            var fd = new FormData();
+            fd.append("file", f);
+            fd.append("previewRows", previewRows);
+
+            $.ajax({
+                url: url,
+                type: "POST",
+                data: fd,
+                processData: false,
+                contentType: false,
+                beforeSend: function(){ setBusy(true, "Đang đọc Excel và tải toàn bộ dòng preview…"); },
+                complete: function(){ setBusy(false); },
+                success: function(res){
+                    st.tempKey = res.tempKey || res.TempKey;
+                    st.templateKey = res.templateKey || res.TemplateKey;
+
+                    st.excelHeaders = res.excelHeaders || res.ExcelHeaders || [];
+                    st.targetFields = res.targetFields || res.TargetFields || [];
+                    st.suggestedMapping = res.suggestedMapping || res.SuggestedMapping || {};
+
+                    // rows preview trả về (đang là ALL do previewRows lớn)
+                    var rows = res.rows || res.Rows || [];
+                    st.allRows = rows;
+
+                    // remove STT/TT
+                    st.visibleHeaders = (st.excelHeaders || []).filter(function(h){ return !isOrderColumn(h); });
+
+                    // load cached mapping theo templateKey (ưu tiên cache)
+                    var cachedMap = loadCache(st.templateKey);
+                    st.mapping = cachedMap ? cachedMap : $.extend({}, st.suggestedMapping);
+
+                    renderGrid(st.allRows);
+
+                    $("#tplInfo").html('Mẫu nhận diện: <b>' + kendo.htmlEncode(st.templateKey || "") + '</b>');
+                    $("#resultBox").html("");
+
+                    // enable buttons theo điều kiện
+                    $("#btnClearMap").prop("disabled", !st.templateKey);
+                    $("#btnImport").prop("disabled", !canImport());
+
+                    // cảnh báo nếu thiếu id
+                    var duAn = ($("#DuAnId").val()||"").trim();
+                    var gd = ($("#GiaiDoanId").val()||"").trim();
+                    if(!duAn){
+                        showInfo("Chưa xác định được dự án. Hãy đóng cửa sổ và chọn lại dự án trước khi nhập.");
+                    }
+                },
+                error: function(xhr){
+                    forceUnlock();
+                    var msg = xhr.responseText || "Lỗi preview.";
+                    showError(msg);
+                    alert(msg);
+                }
+            });
+        });
+
+        $("#btnImport").click(function(){
+
+            if(!canImport()){
+                showError("Vui lòng chọn dự án, đọc dữ liệu và ghép đủ các trường bắt buộc trước khi nhập.");
+                return;
+            }
+
+            var rowsToSend = buildRowsToSend();
+            if(!rowsToSend.length){
+                showError("Không có dữ liệu để import.");
+                return;
+            }
+
+            var batches = chunkArray(rowsToSend, BATCH_SIZE);
+            var totalOk = 0, totalFail = 0;
+            var allErrors = [];
+
+            function renderProgress(bi){
+                $("#resultBox").html(
+                    '<div class="alert alert-info">' +
+                    'Tổng import: <b>' + rowsToSend.length + '</b> dòng. ' +
+                    'Batch: <b>' + (bi+1) + '/' + batches.length + '</b>.' +
+                    '</div>'
+                );
+            }
+
+            function sendBatch(batchIndex){
+                if(batchIndex >= batches.length){
+                    var html = '<div class="alert alert-success">' +
+                               'Import xong: <b>' + totalOk + '</b> OK, <b>' + totalFail + '</b> lỗi.' +
+                               '</div>';
+
+                    if(allErrors.length){
+                        html += '<div class="mt-2"><b>Lỗi (tối đa 30):</b></div><ul class="mt-2">';
+                        allErrors.slice(0,30).forEach(function(e){
+                            var row = e.row || e.Row || e.rowNumber || e.RowNumber;
+                            var msg = e.error || e.Error || e.message || e.Message || "Lỗi";
+                            html += '<li>Dòng ' + row + ': ' + kendo.htmlEncode(msg) + '</li>';
+                        });
+                        if(allErrors.length > 30) html += '<li>... (còn ' + (allErrors.length-30) + ' lỗi)</li>';
+                        html += '</ul>';
+                    }
+
+                    $("#resultBox").html(html);
+                    setBusy(false);
+                    return;
+                }
+
+                renderProgress(batchIndex);
+
+                var payload = {
+                    TempKey: st.tempKey,
+                    TemplateKey: st.templateKey,
+                    Mapping: st.mapping,
+
+                    // ✅ gửi null nếu rỗng => tránh lỗi Guid?
+                    DuAnId: toGuidOrNull($("#DuAnId").val()),
+                    GiaiDoanId: toGuidOrNull($("#GiaiDoanId").val()),
+
+                    StartDataRowIndex: 2,
+                    Headers: st.visibleHeaders,
+                    Rows: batches[batchIndex]
+                };
+
+                $.ajax({
+                    url: '@Url.Action("ImportExcel", "KeHoach")',
+                    type: "POST",
+                    data: JSON.stringify(payload),
+                    contentType: "application/json; charset=utf-8",
+                    dataType: "json",
+                    timeout: 600000,
+                    success: function(rs){
+                        var ok = rs.ok || rs.Ok || 0;
+                        var fail = rs.fail || rs.Fail || 0;
+                        var results = rs.errors || rs.Errors || rs.results || rs.Results || [];
+
+                        totalOk += ok;
+                        totalFail += fail;
+                        if(results && results.length) allErrors = allErrors.concat(results);
+
+                        sendBatch(batchIndex + 1);
+                    },
+                    error: function(xhr){
+                        forceUnlock();
+                        setBusy(false);
+                        var msg = xhr.responseText || ("Lỗi import ở batch " + (batchIndex+1));
+                        showError(msg);
+                        alert(msg);
+                    }
+                });
+            }
+
+            setBusy(true, "Đang import dữ liệu theo batch…");
+            sendBatch(0);
+        });
+
+        $("#btnClearMap").click(function(){
+            if(!st.templateKey) return;
+            clearCache(st.templateKey);
+            st.mapping = $.extend({}, st.suggestedMapping);
+            refreshHeaderMappers();
+            showInfo("Đã xóa ghép cột đã lưu và khôi phục gợi ý ban đầu.");
+        });
+
+        window.closePopUp = function(){
+            if (typeof refreshGrid === "function") refreshGrid();
+            if (typeof hideModal === "function") hideModal();
+        };
+
+    })();
+
+</script>

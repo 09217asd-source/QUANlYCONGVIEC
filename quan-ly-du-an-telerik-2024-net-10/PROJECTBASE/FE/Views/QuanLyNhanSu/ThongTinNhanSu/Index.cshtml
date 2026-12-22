@@ -1,0 +1,2973 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    var soLuongNut = 0;
+    soLuongNut += Model.IsXem ? 1 : 0;
+    soLuongNut += Model.IsCapNhat ? 1 : 0;
+    soLuongNut += Model.IsXoa ? 1 : 0;
+}
+
+@* =====================================================================
+   QUẢN LÝ NHÂN SỰ TỔNG HỢP
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-kpi, data-panel, data-card-icon, data-avatar); không <style>; bố cục hr-* nằm ở theme.css mục 5m.
+   - Cỡ chữ: tiêu đề trang 13pt · tiêu đề khối 11–13pt · nội dung 10pt.
+   - JS bám id và thuộc tính data-* (data-filter, data-view, data-open-id, data-row-menu, data-hr-focus-hide).
+   ===================================================================== *@
+<section class="content">
+    <div class="container-fluid pt-2 pb-0">
+
+        @* ===== Tiêu đề + công cụ ===== *@
+        <div class="hr-head" data-hr-focus-hide>
+            <div class="hr-head__title">
+                <h1>Nhân sự</h1>
+                <p>Hồ sơ, hợp đồng, lương và quá trình phát triển</p>
+            </div>
+
+            <div class="hr-head__tools">
+                <button type="button" id="hrFocusToggle" class="btn btn-light border d-none d-lg-inline-flex" onclick="toggleHrFocusMode()"
+                        title="Chế độ tập trung (Ctrl + Shift + F)" aria-label="Chế độ tập trung" aria-pressed="false">
+                    <i class="fas fa-expand" aria-hidden="true"></i>
+                </button>
+                <a class="btn btn-light border" href="/ThongTinNhanSu/TongQuanNhanSu#dashboard" title="Thống kê, đánh giá & cảnh báo nhân sự"><i class="fas fa-chart-pie" aria-hidden="true"></i><span>Thống kê &amp; cảnh báo</span></a>
+                @* 07/12/2026: link sâu → Tổng quan nhân sự theo tháng (sb-tongquan-ns.js), cùng quyền Thông tin nhân sự *@
+                <a class="btn btn-light border" href="@Url.Action("TongQuanNhanSu", "ThongTinNhanSu")" title="Tổng quan nhân sự theo tháng: cơ cấu, giờ công, KPI, chi phí — toàn công ty hoặc từng phòng ban"><i class="fas fa-users" aria-hidden="true"></i><span>Tổng quan theo tháng</span></a>
+                <div class="dropdown">
+                    <button type="button" class="btn btn-light border dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fas fa-ellipsis-h" aria-hidden="true"></i><span>Tiện ích</span>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-right shadow">
+                        <button type="button" class="dropdown-item" onclick="nangBacLuongAll()"><i class="fas fa-level-up-alt fa-fw text-success mr-2" aria-hidden="true"></i>Nâng bậc định kỳ</button>
+                        <button type="button" class="dropdown-item" onclick="xuatExcel()"><i class="fas fa-file-excel fa-fw text-success mr-2" aria-hidden="true"></i>Xuất Excel</button>
+                        @if (Model.IsThem)
+                        {
+                            <button type="button" class="dropdown-item" onclick="importData()"><i class="fas fa-file-upload fa-fw text-primary mr-2" aria-hidden="true"></i>Import nhân sự</button>
+                            @* 12/12/2026 đa đơn vị cách B (B2): một người làm ở nhiều đơn vị — tra CCCD toàn hệ thống, gửi đề nghị gắn (sb-nsdonvi.js) *@
+                            <button type="button" class="dropdown-item" onclick="SBNsDonVi.moGan()"><i class="fas fa-user-tag fa-fw text-primary mr-2" aria-hidden="true"></i>Gắn người từ đơn vị khác</button>
+                        }
+                        <button type="button" class="dropdown-item" onclick="SBNsDonVi.moDuyet()"><i class="fas fa-clipboard-check fa-fw text-primary mr-2" aria-hidden="true"></i>Đề nghị gắn nhân sự</button>
+                        @* 12/12/2026 đa đơn vị B3b: lương người làm thêm ở đơn vị phụ — data-url màn lương để sbAnKhongQuyen ẩn khi không có quyền lương (BE vẫn kiểm) *@
+                        <a class="dropdown-item" role="button" tabindex="0" data-url="/Payroll" onclick="SBNsDonVi.moLuong();return false;"><i class="fas fa-calculator fa-fw text-primary mr-2" aria-hidden="true"></i>Lương đơn vị phụ</a>
+                        @if (Model.IsXoa)
+                        {
+                            <div class="dropdown-divider"></div>
+                            <button type="button" class="dropdown-item text-danger d-none" id="btnXoaThongTin" onclick="xoaThongTin()"><i class="fas fa-trash fa-fw mr-2" aria-hidden="true"></i>Xóa đã chọn</button>
+                        }
+                    </div>
+                </div>
+                @if (Model.IsThem)
+                {
+                    <button type="button" class="btn btn-primary" onclick="themThongTin()" title="Thêm nhân sự (Ctrl + N)"><i class="fas fa-plus" aria-hidden="true"></i><span>Thêm nhân sự</span></button>
+                }
+            </div>
+        </div>
+
+        @if (Model.IsXem)
+        {
+            @* ===== Thẻ thống kê (thẻ KPI dùng chung – bấm để lọc nhanh; aria-pressed = đang lọc) ===== *@
+            @* [02/12/2026] Thẻ KPI thống kê chuyển sang Dashboard nhân sự — ở đây chỉ còn chip lọc nhanh có số đếm (#hrChips) *@
+
+            @* ===== Phân hệ: thanh tab dùng chung (tự có mũi tên ‹ › khi tràn) ===== *@
+            <ul class="nav nav-pills nav-fill flex-nowrap mt-0 mb-3" role="tablist" aria-label="Phân hệ nhân sự" data-hr-focus-hide>
+                @* 03/12/2026: tab «Quản lý nhanh» (10.000+ người, sửa nhanh ~70 trường, kiểm tra tổ chức) — tab đầu, mở mặc định *@
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="nhanh" onclick="switchNhanSuView('nhanh', this)" aria-selected="false"><i class="fas fa-bolt mr-2" aria-hidden="true"></i>Quản lý nhanh</button></li>
+                @* 07/12/2026: đề xuất «Hồ sơ của tôi» (cá nhân tự cập nhật trường cần duyệt) — chỉ người có quyền Cập nhật; hiện khi có đề xuất chờ *@
+                @if (Model.IsCapNhat)
+                {
+                    <li class="nav-item" id="hrTabTuSua" style="display:none"><button type="button" class="nav-link text-nowrap" onclick="hrMoDuyetTuSua()" title="Nhân sự tự cập nhật hồ sơ — chờ duyệt"><i class="fas fa-user-check mr-2" aria-hidden="true"></i>Tự cập nhật chờ duyệt<span id="hrTuSuaSo" class="badge badge-pill badge-danger ml-2">0</span></button></li>
+                    <script>
+                        function hrMoDuyetTuSua() { window.SBHoSoCuaToi.moDuyet({ sau: hrHienTuSua }); }
+                        function hrHienTuSua(n) { $("#hrTuSuaSo").text(n); $("#hrTabTuSua").toggle(n > 0); }
+                        $(function () {
+                            function dem() { window.SBHoSoCuaToi.demDuyet().then(hrHienTuSua, function () { }); }
+                            if (window.SBHoSoCuaToi) dem(); else $.ajax({ url: "/js/sb-hoso-cuatoi.js?v=1515hs5", dataType: "script", cache: true }).done(dem);
+                        });
+                    </script>
+                }
+                @* 04/12/2026: Chấm công thời vụ — người VỪA CHẤM CÔNG + người ĐĂNG KÝ LÀM VIỆC qua mã chung; chỉ ceo / người được CEO phân công thấy (sb-chamnhanh.js theoDoi) *@
+                <li class="nav-item" id="hrTabChamCong" style="display:none"><button type="button" class="nav-link text-nowrap" data-view="chamcong" onclick="switchNhanSuView('chamcong', this)" aria-selected="false"><i class="fas fa-qrcode mr-2" aria-hidden="true"></i>Chấm công thời vụ</button></li>
+                @* 03/12/2026: tab «Cập nhật phòng ban» — xếp / chuyển phòng ban hàng loạt, kéo thả, hoàn tác *@
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="phongban" onclick="switchNhanSuView('phongban', this)" aria-selected="false"><i class="fas fa-sitemap mr-2" aria-hidden="true"></i>Cập nhật phòng ban</button></li>
+                @* 14/12/2026: tab «Telegram» — cho phép gửi thông báo qua Telegram (chỉ admin; mặc định chưa ai được phép) + sửa SĐT / nick + thống kê ai được gửi *@
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="telegram" onclick="switchNhanSuView('telegram', this)" aria-selected="false"><i class="fab fa-telegram-plane mr-2" aria-hidden="true"></i>Telegram</button></li>
+                @* 11/12/2026: rà soát mã nhân sự ↔ mã chấm công + đổi mã theo quy cách (máy chấm công giữ mã cũ) — chỉ người có quyền Sửa *@
+                @if (Model.IsCapNhat)
+                {
+                    <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="machamcong" onclick="switchNhanSuView('machamcong', this)" aria-selected="false"><i class="fas fa-fingerprint mr-2" aria-hidden="true"></i>Mã NS ↔ chấm công</button></li>
+                }
+                @* 03/12/2026: quản lý 3 nhóm — nhân lực theo dự án (thời vụ) + biến động / cảnh báo *@
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="duan" onclick="switchNhanSuView('duan', this)" aria-selected="false"><i class="fas fa-project-diagram mr-2" aria-hidden="true"></i>Nhân lực dự án</button></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="biendong" onclick="switchNhanSuView('biendong', this)" aria-selected="false"><i class="fas fa-chart-line mr-2" aria-hidden="true"></i>Biến động</button></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="list" onclick="switchNhanSuView('list', this)" aria-selected="false"><i class="far fa-address-card mr-2" aria-hidden="true"></i>Hồ sơ nhân sự</button></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="calendar" onclick="switchNhanSuView('calendar', this)" aria-selected="false"><i class="far fa-calendar-alt mr-2" aria-hidden="true"></i>Lịch<span id="hrCalendarTabBadge" class="badge badge-pill ml-2 d-none">0</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="timeline" onclick="switchNhanSuView('timeline', this)" aria-selected="false"><i class="fas fa-stream mr-2" aria-hidden="true"></i>Mốc thời gian<span id="hrTimelineTabBadge" class="badge badge-pill ml-2 d-none">0</span></button></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="duesoon" onclick="switchNhanSuView('duesoon', this)" aria-selected="false"><i class="fas fa-bell mr-2" aria-hidden="true"></i>Đến hạn<span id="hrDueSoonTabBadge" class="badge badge-pill badge-danger ml-2 d-none">0</span></button></li>
+                <li class="nav-item"><a class="nav-link text-nowrap" href="/ThongTinNhanSu/TongQuanNhanSu#dashboard" title="Cơ cấu theo trình độ — xem ở Dashboard nhân sự"><i class="fas fa-user-graduate mr-2" aria-hidden="true"></i>Trình độ <i class="fas fa-external-link-alt small ml-1" aria-hidden="true"></i></a></li>
+                <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="recruitment" onclick="switchNhanSuView('recruitment', this)" aria-selected="false"><i class="fas fa-user-plus mr-2" aria-hidden="true"></i>Tuyển dụng<span id="hrRecruitmentTabBadge" class="badge badge-pill ml-2 d-none">0</span></button></li>
+                <li class="nav-item"><a class="nav-link text-nowrap" href="/ThongTinNhanSu/TongQuanNhanSu#dashboard" title="Bản đồ nơi ở nhân sự — xem ở Dashboard nhân sự"><i class="fas fa-map-marked-alt mr-2" aria-hidden="true"></i>Bản đồ <i class="fas fa-external-link-alt small ml-1" aria-hidden="true"></i></a></li>
+                @* [02/12/2026] Người duyệt lương — CHỈ tài khoản ceo thấy (máy chủ cũng chỉ cho ceo sửa: sp_HR_LUONG_TrinhDuyet ND_* / CH_LUU) *@
+                @if (FE.Helpers.Common.CeoHoacCo(User.Identity?.Name, "thongtinnhansu_nguoiduyetluongcontroller"))
+                {
+                    <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-view="nguoiduyet" onclick="switchNhanSuView('nguoiduyet', this)" aria-selected="false"><i class="fas fa-user-check mr-2" aria-hidden="true"></i>Người duyệt lương</button></li>
+                }
+            </ul>
+
+            @* ===== Vùng làm việc: cây đơn vị (trái) + danh sách (giữa) + cơ cấu (phải) ===== *@
+            <div class="mb-3" id="hrWorkspace">
+                @* ----- Cột trái: cây Đơn vị / Phòng ban (lọc lưới, có số liệu). Thu gọn = dải icon ----- *@
+                <aside id="hrTreeCol" aria-label="Cây đơn vị, phòng ban" data-fixed-col="tree" data-hr-focus-hide>
+                    @* Dạng đầy đủ *@
+                    <div class="card h-100 mb-0" data-panel id="hrTreeFull">
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <h2 class="hr-h2 flex-grow-1 text-truncate">Đơn vị, phòng ban</h2>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleHrTree()" title="Ẩn cây đơn vị (chỉ còn nút trên thanh tìm kiếm)" aria-label="Ẩn cây đơn vị" aria-controls="hrTreeCol" aria-expanded="true">
+                                <i class="fas fa-angle-double-left" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="px-2 pt-2">
+                            <div class="input-group input-group-sm">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input type="search" id="hrTreeSearch" class="form-control border-left-0" placeholder="Tìm đơn vị, phòng ban..." autocomplete="off" aria-label="Tìm đơn vị, phòng ban" />
+                            </div>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-2 py-2" id="hrTreeBody">
+                            <p class="small text-muted text-center py-4 mb-0" id="hrTreeMsg"><i class="fas fa-circle-notch fa-spin text-primary mr-1" aria-hidden="true"></i>Đang thống kê...</p>
+                            @* Cây Kendo TreeView: Tất cả → Đơn vị → Phòng ban (đường nối cây: hn-shared.css mục 3i) *@
+                            <div id="hrTreeView" data-tree-lines aria-label="Cây đơn vị, phòng ban"></div>
+
+                            @* Cây lọc theo NHÓM ĐỐI TƯỢNG TRẢ LƯƠNG (chính thức/thử việc = Lương CB; CTV/ngày/khoán...) *@
+                            <hr class="my-2" />
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <span class="small font-weight-bold text-muted text-truncate"><i class="fas fa-coins text-warning mr-1" aria-hidden="true"></i>Nhóm đối tượng trả lương</span>
+                                <button type="button" class="btn btn-sm btn-link px-1 d-none" id="hrNhomClear" onclick="selectHrNhomTraLuong(null,null)" title="Bỏ lọc nhóm trả lương"><i class="fas fa-times" aria-hidden="true"></i></button>
+                            </div>
+                            <div id="hrNhomTraLuongTree" data-tree-lines aria-label="Cây nhóm đối tượng trả lương"></div>
+                        </div>
+                        <div class="card-footer bg-transparent d-flex align-items-center justify-content-between px-2 py-2">
+                            <small class="text-muted text-truncate" id="hrTreeNote">—</small>
+                            <button type="button" class="btn btn-sm btn-link px-1 d-none" id="hrTreeClear" onclick="selectHrTreeNode(null)"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ lọc</button>
+                        </div>
+                    </div>
+                    @* Dạng thu gọn (dải icon) *@
+                    <div class="card h-100 mb-0 d-none" data-panel id="hrTreeRail">
+                        <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 d-none d-lg-inline-flex" onclick="toggleHrTree()" title="Ẩn / hiện cây đơn vị, phòng ban" aria-label="Ẩn / hiện cây đơn vị" aria-controls="hrTreeCol" aria-expanded="false">
+                                <i class="fas fa-angle-double-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="btn btn-link hr-rail__main" onclick="toggleHrTree()" title="Đơn vị / Phòng ban">
+                                <i class="fas fa-sitemap" aria-hidden="true"></i><span id="hrTreeRailText">Tất cả đơn vị</span><i class="fas fa-chevron-down" aria-hidden="true"></i>
+                            </button>
+                            <span class="badge badge-pill badge-primary mb-lg-2 d-none" id="hrTreeRailBadge" title="Đang lọc theo cây">1</span>
+                            <button type="button" class="btn btn-sm btn-light border text-danger d-none" id="hrTreeRailClear" onclick="selectHrTreeNode(null)" title="Bỏ lọc đơn vị / phòng ban" aria-label="Bỏ lọc đơn vị"><i class="fas fa-times" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                </aside>
+
+                <div id="hrMainCol">
+                    <div class="card h-100 mb-0" id="hrListCard" data-panel>
+                        @* Đầu thẻ gọn 2 tầng để dành tối đa chiều cao cho lưới:
+                           tầng 1 = tiêu đề + tìm kiếm + thao tác; tầng 2 = bộ lọc nhanh (cỡ nhỏ, một hàng) *@
+                        <div class="card-header bg-transparent">
+                        <div class="hr-bar" role="search" aria-label="Tìm và lọc nhân sự">
+                            @* [02/12] cây thu gọn = ẩn hẳn cột, chỉ còn nút này *@
+                            <div class="hr-bar__act" id="hrTreeMo">   @* 03/12: như QuanLyTamUng — nút luôn hiện ở đầu thanh, sáng khi cây đang mở / đang lọc *@
+                                <button type="button" class="btn" onclick="toggleHrTree()" title="Mở cây đơn vị / phòng ban" aria-label="Mở cây đơn vị" aria-controls="hrTreeCol" aria-expanded="false"><i class="fas fa-sitemap" aria-hidden="true"></i><span id="hrTreeMoText">Đơn vị</span></button>
+                                <button type="button" class="btn d-none" id="hrTreeMoClear" onclick="selectHrTreeNode(null)" title="Bỏ lọc đơn vị / phòng ban" aria-label="Bỏ lọc đơn vị"><i class="fas fa-times" aria-hidden="true"></i></button>
+                            </div>
+                            <label class="hr-search">
+                                <i class="fas fa-search" aria-hidden="true"></i>
+                                <input id="TextSearch" type="search" placeholder="Tìm mã, họ tên, CCCD..." autocomplete="off" aria-label="Tìm nhân sự" />
+                            </label>
+                            @* 04/12/2026: lọc nhanh theo DỰ ÁN (số người theo bộ lọc hiện tại) — thời vụ không phòng ban xếp theo dự án *@
+                            <div class="hr-duan" title="Lọc nhân sự theo dự án tham gia"><input id="FilterDuAnId" aria-label="Lọc theo dự án" /></div>
+                            <span class="hr-count" title="Số nhân sự theo bộ lọc"><b id="hrResultCount">0</b> nhân sự</span>
+                            <div class="hr-bar__act">
+                                <button type="button" class="btn" data-toggle="collapse" data-target="#divFilter" aria-expanded="false" aria-controls="divFilter" title="Lọc nâng cao"><i class="fas fa-sliders-h" aria-hidden="true"></i><span>Bộ lọc</span></button>
+                                <button type="button" class="btn" onclick="resetFilter()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                <button type="button" class="btn" onclick="refreshNhanSuGrid()" title="Làm mới" aria-label="Làm mới"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                <button type="button" class="btn d-none" id="hrFocusExit" onclick="toggleHrFocusMode()" title="Thoát chế độ tập trung"><i class="fas fa-compress" aria-hidden="true"></i><span>Thoát tập trung</span></button>
+                                @if (Model.IsThem)
+                                {
+                                    <button type="button" class="btn btn-primary hr-add" onclick="themThongTin()"><i class="fas fa-plus" aria-hidden="true"></i><span>Thêm</span></button>
+                                }
+                            </div>
+                        </div>
+                        @* [02/12/2026] LỌC NHANH dạng chip có số đếm (sp_HR_NhanSu_ThongKe): Đang làm / Đã nghỉ · loại nhân viên · Trả lương · cảnh báo → Dashboard *@
+                        <div class="hr-chips" id="hrChips" role="toolbar" aria-label="Lọc nhanh nhân sự"></div>
+                        <div class="d-none">
+                            <input type="checkbox" id="FilterNghiViecSwitch" onchange="onChangeTrangThaiLamViec()" /><span id="FilterNghiViecText"></span>
+                            <input type="checkbox" id="FilterLoaiNhanVienChinhThucSwitch" onchange="onChangeLoaiNhanVienChinhThuc()" /><span id="FilterLoaiNhanVienChinhThucText"></span>
+                        </div>
+                        <div id="divFilter" class="collapse w-100">
+                            <div class="form-row hr-filter">
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                    <label class="hr-lb">Đơn vị</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterDonViId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả đơn vị")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "DonVi"))))
+                                                                        .Events(e => e.Change("onFilterDonViChange")))
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Phòng ban</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterPhongBanId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả phòng ban")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_ComboboxGroupDonVi", "PhongBan").Data("filterPhongBanByDonVi"))))
+                                                                        .Events(e => e.Change("refreshNhanSuGrid")))
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb" for="FilterLoaiNhanVienId">Loại nhân viên</label>
+                                <input id="FilterLoaiNhanVienId" />
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb" for="FilterTrangThaiTraLuong">Trạng thái trả lương</label>
+                                <input id="FilterTrangThaiTraLuong" />
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Quốc tịch</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterQuocTichId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Value(9.ToString())
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả quốc tịch")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "QuocTich"))))
+                                                                        .Events(e => e.Change("refreshNhanSuGrid")))
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Trình độ</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterTrinhDoHocVanId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả trình độ")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .BindTo(SYS_CONFIG.TRINHDOHOCVAN)
+                                                                        .Events(e => e.Change("refreshNhanSuGrid")))
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Dân tộc</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterDanTocId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả dân tộc")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "DanToc"))))
+                                                                        .Events(e => e.Change("refreshNhanSuGrid")))
+                                </div>
+                                <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Tôn giáo</label>
+                                    @(Html.Kendo().DropDownList().Name("FilterTonGiaoId")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Height(314)
+                                                                        .OptionLabel("Tất cả tôn giáo")
+                                                                        .Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "TonGiao"))))
+                                                                        .Events(e => e.Change("refreshNhanSuGrid")))
+                                </div>
+                                <div class="form-group col-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Ký HĐ từ ngày</label>
+                                    @(Html.Kendo().DatePicker().Name("FilterTuNgayKyHD")
+                                                                        .Format("dd/MM/yyyy")
+                                                                        .HtmlAttributes(new { @placeholder = "Từ ngày" }))
+                                </div>
+                                <div class="form-group col-6 col-xl-3 mb-2">
+                                <label class="hr-lb">Ký HĐ đến ngày</label>
+                                    @(Html.Kendo().DatePicker().Name("FilterDenNgayKyHD")
+                                                                        .Format("dd/MM/yyyy")
+                                                                        .Value(DateTime.Now)
+                                                                        .HtmlAttributes(new { @placeholder = "Đến ngày" }))
+                                </div>
+                                <div class="form-group col-12 col-xl-3 mb-2 hr-filter__go">
+                                    <button type="button" class="btn btn-primary" onclick="refreshNhanSuGrid()"><i class="fas fa-filter mr-2" aria-hidden="true"></i>Áp dụng</button>
+                                </div>
+                                </div>
+                                </div>
+                                </div>
+
+                    @* Lớp phủ đang tải (AdminLTE .card > .overlay) + thanh tiến độ *@
+                    <div id="hrLoading" class="overlay d-none" role="status" aria-live="polite">
+                        <div class="bg-white border rounded-lg shadow p-3 w-75">
+                            <div class="d-flex justify-content-between small text-muted mb-2"><span>Đang tải dữ liệu nhân sự</span><strong id="hrLoadingPercent" class="text-primary">0%</strong></div>
+                            <div class="progress progress-sm mb-0"><div id="hrLoadingBar" class="progress-bar bg-primary" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div></div>
+                        </div>
+                    </div>
+
+                    @* Danh sách *@
+                    @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.THONGTINNHANSU.Dtos.MODELThongTinNhanSuDs>()
+                                        .Name("gridData")
+                                        .HtmlAttributes(new { @class = "flex-grow-1" })
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select()
+                                            .Width(46)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound("")
+                                            .ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                                            .Title("STT")
+                                            .Width(56)
+                                            .Filterable(false)
+                                            .Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.MaNhanSu)
+                                            .Title("Mã NV")
+                                            .ClientTemplate("#= renderMaNhanSu(data) #")
+                                            .Width(110)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.HoTen)
+                                            .Title("Họ và tên")
+                                            .ClientTemplate("#= renderNhanSu(data) #")
+                                            .Width(230)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.TenLoaiNhanVien)
+                                            .Title("Nhóm NS")
+                                            .ClientTemplate("#= renderLoaiNhanVienBadge(data) #")
+                                            .Width(140)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            @* 04/12/2026: phòng ban; người KHÔNG thuộc phòng ban hiện «Thời vụ · dự án» (đang làm) / «Đã nghỉ · dự án» *@
+                                            columns.Bound(c => c.PhongBanHienThi)
+                                            .Title("Phòng ban / Dự án")
+                                            .ClientTemplate("#= renderPhongBanDuAn(data) #")
+                                            .Width(210)
+                                            .Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.VTVL)
+                                            .Title("Vị trí việc làm")
+                                            .ClientTemplate("#= renderViTri(VTVL) #")
+                                            .Width(190)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.TenTrangThaiLamViec)
+                                            .Title("Trạng thái")
+                                            .ClientTemplate("#= renderTrangThaiLamViecBadge(TenTrangThaiLamViec) #")
+                                            .Width(130)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.LoaiHopDong)
+                                            .Title("Hợp đồng")
+                                            .ClientTemplate("#= renderHopDongChip(LoaiHopDong) #")
+                                            .Width(165)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.NgayKyHopDong)
+                                            .Title("Ngày ký")
+                                            .Format("{0:dd/MM/yyyy}")
+                                            .Width(110)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.MucLuong)
+                                            .Title("Trả lương")
+                                            .ClientTemplate("#= renderTrangThaiTraLuongBadge(data) #")
+                                            .Width(140)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.SoDienThoai)
+                                            .Title("Điện thoại")
+                                            .ClientTemplate("#= renderLienHe(SoDienThoai, 'fa-phone-alt') #")
+                                            .Width(135)
+                                            .HtmlAttributes(new { @class = "text-left text-nowrap" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.Email)
+                                            .Title("Email")
+                                            .ClientTemplate("#= renderLienHe(Email, 'fa-envelope') #")
+                                            .Width(220)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            @* 06/12: vị trí nhà (Google Maps) — sửa ngay trên dòng (nsVtO/sbVtTaiCho, ViTriLuuMuc loai NHANSU); chỉ người có quyền sửa Nhân sự *@
+                                            columns.Bound("")
+                                            .Title("Vị trí nhà")
+                                            .ClientTemplate("#= nsVtO(data) #")
+                                            .Hidden(!Model.IsCapNhat)
+                                            .Width(190)
+                                            .Filterable(false)
+                                            .Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+
+                                            columns.Bound(c => c.CCCD)
+                                            .Title("CCCD")
+                                            .Width(132)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.NgaySinh)
+                                            .Title("Ngày sinh")
+                                            .Format("{0:dd/MM/yyyy}")
+                                            .Width(110)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+
+                                            columns.Bound(c => c.GioiTinh)
+                                            .Title("Giới tính")
+                                            .Width(90)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+
+                                            columns.Bound(c => c.PhuCap)
+                                            .Title("Phụ cấp")
+                                            .Width(120)
+                                            .HtmlAttributes(new { @class = "text-right" })
+                                            .HeaderHtmlAttributes(new { @class = "text-right" });
+
+                                            @* [02/12] cột Thao tác chuyển về CUỐI và ghim mép phải màn hình (CSS .hr-col-act: position sticky right 0) *@
+                                            columns.Bound("")
+                                            .ClientTemplateId("GridButtonTemplate")
+                                            .Title("Thao tác")
+                                            .Hidden(soLuongNut <= 0)
+                                            .Width((soLuongNut + (Model.IsXem || Model.IsCapNhat ? 1 : 0)) * 36 + 26)
+                                            .Filterable(false)
+                                            .Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-center hr-col-act" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center hr-col-act" });
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .Scrollable()
+                                        .EnableCustomBinding(true)
+                                        .PersistSelection()
+                                        .DataSource(dataSource => dataSource
+                                        .Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "ThongTinNhanSu").Data("gridDataFilter"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e
+                                        .RequestStart("onNhanSuRequestStart")
+                                        .RequestEnd("onNhanSuRequestEnd")
+                                        .Error("onNhanSuGridError")
+                                        )
+                                        )
+                                        .Events(e => e
+                                        .DataBinding("onNhanSuDataBinding")
+                                        .Change("onNhanSuGridChange")
+                                        .DataBound("onNhanSuDataBound")
+                                        )
+                                        .Pageable(x => x
+                                        .Refresh(true)
+                                        .PageSizes(new[] { 20, 50, 100 })
+                                        .ButtonCount(5)
+                                        .Messages(m =>
+                                        {
+                                            m.Display("{0} - {1} / {2} dòng");
+                                            m.Empty("Không có dữ liệu");
+                                            m.ItemsPerPage("dòng / trang");
+                                            m.Refresh("Làm mới");
+                                        })
+                                        )
+                                        .NoRecords(n => n.Template("<div class='text-center text-muted py-5'><i class='far fa-folder-open mr-1'></i>Không có dữ liệu phù hợp</div>"))
+                                        .Excel(excel => excel
+                                        .FileName("DanhSachThongTinNhanSu.xlsx")
+                                        .Filterable(true)
+                                        .AllPages(true)
+                                        )
+                                        )
+
+                    @* Bản đồ nơi ở *@
+                    @if (FE.Helpers.Common.CeoHoacCo(User.Identity?.Name, "thongtinnhansu_nguoiduyetluongcontroller"))
+                    {
+                        <div id="hrViewNguoiDuyet" class="card-body d-none"><div id="ndlKhung" data-tre="1"></div></div>
+                    }
+                    <div id="hrViewNhanh" class="card-body p-0 d-none"><div id="nsnKhung"></div></div>
+                    <div id="hrViewPhongBan" class="card-body p-0 d-none"><div id="npbKhung"></div></div>
+                    <div id="hrViewTelegram" class="card-body p-0 d-none"><div id="nstgKhung"></div></div>
+                    <div id="hrViewMaChamCong" class="card-body p-0 d-none"><div id="nmcKhung"></div></div>
+                    <div id="hrViewDuAn" class="card-body p-0 d-none"><div id="s3DuAnKhung"></div></div>
+                    <div id="hrViewBienDong" class="card-body p-0 d-none"><div id="s3BienDongKhung"></div></div>
+                    <div id="hrViewChamCong" class="card-body p-2 d-none"><div id="hrChamCongKhung"></div></div>
+
+                    @* Lịch *@
+                    <div id="hrViewCalendar" class="card-body border-top d-none">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                            <div class="mr-3 mb-2">
+                                <h3 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0"><span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="far fa-calendar-alt"></i></span>Lịch nhân sự</h3>
+                                <small class="text-muted">Ngày sinh và ngày ký hợp đồng của dữ liệu đang tải</small>
+                            </div>
+                        </div>
+                        <div id="hrCalendarBody"></div>
+                    </div>
+
+                        @* Mốc thời gian *@
+                        <div id="hrViewTimeline" class="card-body border-top d-none">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                                <div class="mr-3 mb-2">
+                                    <h3 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0"><span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-stream"></i></span>Mốc thời gian nhân sự</h3>
+                                    <small class="text-muted">Chọn tháng để xem sinh nhật và mốc hợp đồng</small>
+                                </div>
+                                <div class="d-flex align-items-center mb-2">
+                                    <button type="button" class="btn btn-light border mr-2" onclick="resetNhanSuTimelineMonth()"><i class="fas fa-th mr-2" aria-hidden="true"></i>Tất cả tháng</button>
+                                    <div class="btn-group" role="group" aria-label="Chọn năm">
+                                        <button type="button" class="btn btn-light border" onclick="changeNhanSuTimelineYear(-1)" title="Năm trước" aria-label="Năm trước"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+                                        <span id="hrTimelineYearText" class="btn btn-light border font-weight-bold" aria-live="polite"></span>
+                                        <button type="button" class="btn btn-light border" onclick="changeNhanSuTimelineYear(1)" title="Năm sau" aria-label="Năm sau"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="small text-muted mb-2">Các tháng năm <strong id="hrTimelineYearLabel" class="text-body"></strong> · số trên nhãn là số nhân sự có sinh nhật hoặc mốc hợp đồng trong tháng</p>
+                            <div id="hrTimelineMonthGrid" class="row mx-n1"></div>
+                            <div id="hrTimelineDetailPanel" class="border rounded-lg bg-light p-3 mt-2 mb-3 d-none">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div>
+                                        <h4 id="hrTimelineDetailTitle" class="h6 font-weight-bold text-body mb-0"></h4>
+                                        <small class="text-muted">Danh sách mốc nhân sự của tháng đã chọn</small>
+                                    </div>
+                                    <span id="hrTimelineDetailCount" class="badge badge-pill badge-primary px-3 py-2">0</span>
+                                </div>
+                            </div>
+                            <div id="hrTimelineBody"></div>
+                        </div>
+
+                        @* Đến hạn: hết hợp đồng, đến kỳ xem xét nâng lương *@
+                        <div id="hrViewDueSoon" class="card-body border-top d-none">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                                <div class="mr-3 mb-2">
+                                    <h3 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0"><span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-bell"></i></span>Nhân sự đến hạn</h3>
+                                    <small class="text-muted">Hết hạn hợp đồng và đến kỳ xem xét nâng lương — theo bộ lọc đang chọn</small>
+                                </div>
+                                <div class="d-flex align-items-center mb-2">
+                                    <label class="small text-muted mr-2 mb-0" for="hrDueSoonRange">Ngưỡng cảnh báo</label>
+                                    <select id="hrDueSoonRange" class="custom-select custom-select-sm" style="width:auto" onchange="renderNhanSuDueSoon()">
+                                        <option value="30">Trong 30 ngày</option>
+                                        <option value="60" selected>Trong 60 ngày</option>
+                                        <option value="90">Trong 90 ngày</option>
+                                    </select>
+                                    <button type="button" class="btn btn-light border ml-2" onclick="renderNhanSuDueSoon(true)" title="Tải lại" aria-label="Tải lại"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
+                            <div class="ln-kpi ln-kpi--4 mb-3" id="hrDueSoonKpi" aria-live="polite"></div>
+                            <div id="hrDueSoonBody"></div>
+                        </div>
+
+
+                        @* Tuyển dụng: Năm → Tháng → Ngày *@
+                        <div id="hrViewRecruitment" class="card-body border-top d-none">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                                <div class="mr-3 mb-2">
+                                    <h3 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0"><span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-user-plus"></i></span>Lịch tuyển dụng</h3>
+                                    <small class="text-muted">Điều hướng theo Năm → Tháng → Ngày</small>
+                                </div>
+                                <button type="button" class="btn btn-light border mb-2" onclick="resetRecruitmentExplorer()" title="Quay về lịch năm"><i class="far fa-calendar-alt mr-2" aria-hidden="true"></i>Tất cả năm</button>
+                            </div>
+
+                            <div class="border rounded-lg p-3 mb-3">
+                                <h4 class="h6 font-weight-bold text-body mb-0"><i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Lịch theo năm</h4>
+                                <small class="d-block text-muted mb-3">Năm có tuyển dụng được đánh dấu và hiển thị số nhân sự</small>
+                                <div id="hrRecruitYears" class="row mx-n1"></div>
+                            </div>
+
+                            <div id="hrRecruitMonthPanel" class="border rounded-lg p-3 mb-3 d-none">
+                                <div class="d-flex align-items-center justify-content-between mb-3">
+                                    <h4 id="hrRecruitMonthTitle" class="h6 font-weight-bold text-body mb-0"></h4>
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="backToRecruitmentYears()"><i class="fas fa-chevron-left mr-1" aria-hidden="true"></i>Năm</button>
+                                </div>
+                                <div id="hrRecruitMonthGrid" class="row mx-n1"></div>
+                            </div>
+
+                            <div id="hrRecruitDayPanel" class="border rounded-lg p-3 d-none">
+                                <div class="d-flex align-items-center justify-content-between mb-3">
+                                    <div>
+                                        <h4 id="hrRecruitDayTitle" class="h6 font-weight-bold text-body mb-0"></h4>
+                                        <small id="hrRecruitDaySubtitle" class="text-muted"></small>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="backToRecruitmentMonths()"><i class="fas fa-chevron-left mr-1" aria-hidden="true"></i>Tháng</button>
+                                </div>
+                                <div id="hrRecruitDayGrid"></div>
+                                <div id="hrRecruitDayDetail" class="mt-3"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @* ===== Cột phải: cơ cấu nhân sự – kéo đầy chiều cao bằng cột danh sách ===== *@
+                @* [02/12/2026] «Cơ cấu nhân sự» chuyển sang Dashboard nhân sự *@
+            </div>
+
+            @* ===== Thông tin tham khảo (details.card) – 3 bảng giãn bằng nhau (flex-grow-1 + h-100) ===== *@
+            @* [02/12/2026] «Thông tin tham khảo & theo dõi» (phân loại · hợp đồng · vị trí) chuyển sang Dashboard nhân sự *@
+                }
+    </div>
+</section>
+
+@* Nút thao tác trên dòng: nút nằm trực tiếp trong ô (kiểu nút lưới của hinova mục 11);
+   "Thao tác khác" mở dropdown-menu (JS chuyển menu ra body để không bị khung lưới cắt). *@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    <div class="hr-act" role="group" aria-label="Thao tác">
+    @if (Model.IsXem)
+    {
+                        <button type="button" class="btn hr-act__b" onclick="event.stopPropagation(); xemThongTin('#=Id#')" title="Xem hồ sơ" aria-label="Xem hồ sơ"><i class="fas fa-eye"></i></button>
+    }
+    @if (Model.IsCapNhat)
+    {
+                        <button type="button" class="btn hr-act__b" onclick="event.stopPropagation(); suaThongTin('#=Id#')" title="Cập nhật" aria-label="Cập nhật"><i class="fas fa-pen"></i></button>
+    }
+    @if (Model.IsXoa)
+    {
+                        <button type="button" class="btn hr-act__b is-xoa" onclick="event.stopPropagation(); xoaThongTin_btn('#=Id#')" title="Xóa" aria-label="Xóa"><i class="fas fa-trash"></i></button>
+    }
+    @if (Model.IsXem || Model.IsCapNhat)
+    {
+                        <button type="button" class="btn hr-act__b" data-row-menu onclick="event.stopPropagation(); toggleHrRowActions(this);" title="Thao tác khác" aria-label="Thao tác khác" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-h"></i></button>
+                        <div class="dropdown-menu shadow">
+                                @if (Model.IsXem)
+                                {
+                                                    <button type="button" class="dropdown-item" onclick="event.stopPropagation(); closeHrRowActions(); openQuaTrinhLuong('#=Id#')"><i class="fas fa-history fa-fw text-primary mr-2"></i>Quá trình lương</button>
+                                }
+                                @if (Model.IsCapNhat)
+                                {
+                                                    <button type="button" class="dropdown-item" onclick="event.stopPropagation(); closeHrRowActions(); openPopupBacLuong('#=Id#')"><i class="fas fa-wallet fa-fw text-primary mr-2"></i>Bậc lương</button>
+                                }
+                        </div>
+    }
+    </div>
+</script>
+
+<script>
+    /* =========================================================
+       STATE
+       ========================================================= */
+    var hrLoadTimer = null;
+    var hrLoadSafetyTimer = null;
+    var hrLoadValue = 0;
+    var hrCurrentView = "list";
+    // [03/12] mở mặc định tab «Quản lý nhanh»; #list, #calendar… trên địa chỉ thì mở đúng tab đó
+    $(function () {
+        var h = (location.hash || "").replace("#", "").replace(/-chuagan$/, "");   // [11/12] #machamcong-chuagan (chuông mã máy chưa gắn) → tab Mã NS ↔ chấm công + tự mở hộp gán
+        var nut = h && $('[data-view="' + h + '"]').length ? $('[data-view="' + h + '"]')[0] : $('[data-view="nhanh"]')[0];
+        if (nut) setTimeout(function () { switchNhanSuView(nut.getAttribute("data-view"), nut); }, 0);
+    });
+    var hrCalendarDate = new Date();
+    var hrTimelineSelectedMonth = null;
+    var hrRecruitSelectedYear = null;
+    var hrRecruitSelectedMonth = null;
+    var hrRecruitSelectedDay = null;
+    var hrSideStorageKey = "smartbee.hrm.side.collapsed";
+    // Bảng màu nhóm = lớp text-* của Bootstrap/AdminLTE; màu thật lấy từ :root qua hinova.
+    var hrPalette = ["text-primary", "text-purple", "text-warning", "text-success", "text-danger", "text-info"];
+    var hrSideCollapsed = false;
+    var hrFocusMode = false;
+    // Cây đơn vị / phòng ban
+    var hrTreeStorageKey = "smartbee.hrm.tree.collapsed";
+    var hrTreeCollapsed = false;
+    var hrTreeFilter = null;          // { type: "donvi" | "phongban" | "nhom" | "duan", donViId, phongBanId, nhom, duAnId, label }
+    var hrTreeKhongPB = null;         // 04/12: { nhom: [...TheoNhomKhongPB], duan: [...TheoDuAnKhongPB] } — người không thuộc phòng ban (Thời vụ / Đã nghỉ) theo dự án
+    var hrTreeOpen = {};              // đơn vị đang mở trong cây
+    var hrTreeData = null;            // [{ id, name, count, children: [{ id, name, count }] }]
+    var hrTreeTotal = 0;
+    var hrTreeRequest = null;
+    var hrTreeKey = "";
+    // Tên trường trong MODELThongTinNhanSu (thử lần lượt; sửa tại đây nếu DTO dùng tên khác)
+    var hrTreeFields = {
+        donViId: ["DonViId", "IdDonVi"],
+        donViName: ["TenDonVi", "DonVi"],
+        phongBanId: ["PhongBanId", "IdPhongBan"],
+        phongBanName: ["TenPhongBan", "PhongBan"]
+    };
+
+    // Đọc màu đã tính của một lớp text-* (để vẽ SVG theo đúng màu root).
+    function hrClassColor(cls) {
+        var probe = document.createElement("span");
+        probe.className = cls + " d-none";
+        document.body.appendChild(probe);
+        var color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+    }
+
+    /* =========================================================
+       INIT
+       ========================================================= */
+    $(function() {
+        initNhanSuFilters();
+        bindNhanSuGridRowClick();
+        initHrSidePanel();
+        initHrTree();
+        initHrKeyboardShortcuts();
+        initHrTouchActions();
+        resizeNhanSuGrid();
+
+        $(window).off("resize.nhansu").on("resize.nhansu", function() {
+            window.clearTimeout(window.hrResizeTimer);
+            window.hrResizeTimer = window.setTimeout(function() {
+                initHrSidePanel();
+                resizeNhanSuGrid();
+            }, 100);
+        });
+
+        $("#divFilter").off(".nhansu").on("shown.bs.collapse.nhansu hidden.bs.collapse.nhansu", resizeNhanSuGrid);
+
+        $(document).off("keydown.nhansu.search").on("keydown.nhansu.search", "#TextSearch", function(e) {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                refreshNhanSuGrid();
+            }
+        });
+
+        $(document)
+            .off("click.nhansu.altview", "[data-open-id]")
+            .on("click.nhansu.altview", "[data-open-id]", function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var id = $(this).attr("data-open-id");
+                if (id) xemThongTin(id);
+            });
+
+        if (window.hrGridSideObserver) window.hrGridSideObserver.disconnect();
+        // Đầu thẻ danh sách (có thanh lọc) đổi chiều cao khi xuống dòng → đo lại lưới
+        var side = document.querySelector("#hrListCard > .card-header");
+        var frame = 0;
+        function scheduleHrGridHeight() {
+            window.cancelAnimationFrame(frame);
+            frame = window.requestAnimationFrame(resizeNhanSuGrid);
+        }
+        if (side && window.ResizeObserver) {
+            window.hrGridSideObserver = new ResizeObserver(scheduleHrGridHeight);
+            window.hrGridSideObserver.observe(side);
+        }
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleHrGridHeight);
+
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) renderHrReferenceDashboard(grid.dataSource.view());
+    });
+
+    /* =========================================================
+       FILTERS
+       ========================================================= */
+    function initNhanSuFilters() {
+        // Đồng bộ đúng danh sách loại nhân viên ở hồ sơ (_tabThongTinChung): đủ 8 loại gồm trả lương theo ngày (7) và khoán theo tháng (8).
+        var loaiNhanVienData = [
+            { Text: "Chính thức", Value: "1" },
+            { Text: "Thử việc", Value: "2" },
+            { Text: "Cộng tác viên", Value: "3" },
+            { Text: "Tập sự", Value: "4" },
+            { Text: "Thực tập tại Công ty", Value: "5" },
+            { Text: "Không trả lương", Value: "6" },
+            { Text: "Trả lương theo ngày", Value: "7" },
+            { Text: "Trả lương khoán theo tháng", Value: "8" },
+            { Text: "Thời vụ (số hoá…)", Value: "9" }
+        ];
+
+        var trangThaiLuongData = [
+            { Text: "Trả lương", Value: "1" },
+            { Text: "Không trả lương", Value: "2" }
+        ];
+
+        if (!$("#FilterLoaiNhanVienId").data("kendoDropDownList")) {
+            $("#FilterLoaiNhanVienId").kendoDropDownList({
+                dataTextField: "Text",
+                dataValueField: "Value",
+                optionLabel: "Tất cả loại nhân viên",
+                valuePrimitive: true,
+                dataSource: loaiNhanVienData,
+                change: function() {
+                    // Chọn 1 loại cụ thể thì bỏ lọc nhóm trả lương (tránh chồng lọc)
+                    if (this.value()) {
+                        window.hrNhomTraLuongCsv = "";
+                        $("#hrNhomClear").addClass("d-none");
+                        var tv = $("#hrNhomTraLuongTree").data("kendoTreeView");
+                        if (tv) tv.select($());
+                    }
+                    syncNhanSuFilterState();
+                    refreshNhanSuGrid();
+                }
+            });
+        }
+
+        if (!$("#FilterTrangThaiTraLuong").data("kendoDropDownList")) {
+            $("#FilterTrangThaiTraLuong").kendoDropDownList({
+                dataTextField: "Text",
+                dataValueField: "Value",
+                optionLabel: "Tất cả trạng thái lương",
+                valuePrimitive: true,
+                dataSource: trangThaiLuongData,
+                change: function() {
+                    syncNhanSuFilterState();
+                    refreshNhanSuGrid();
+                }
+            });
+        }
+
+        buildHrNhomTraLuongTree();
+        syncNhanSuFilterState();
+    }
+
+    /* =========================================================
+       CÂY NHÓM ĐỐI TƯỢNG TRẢ LƯƠNG
+       - Lá = từng loại nhân viên (lọc 1 giá trị LoaiNhanVienId)
+       - Nhóm cha = nhiều loại (gửi CSV LoaiNhanVienIds tới SP)
+       ========================================================= */
+    function buildHrNhomTraLuongTree() {
+        var el = $("#hrNhomTraLuongTree");
+        if (!el.length || el.data("kendoTreeView")) return;
+        var data = [
+            { text: "Lương cơ bản (Hệ số × LTTV)", ids: "1,2", expanded: true, items: [
+                { text: "Chính thức", ids: "1" },
+                { text: "Thử việc", ids: "2" }
+            ]},
+            { text: "Khoán / CTV / Thời vụ / Theo ngày", ids: "3,7,8,9", items: [
+                { text: "Cộng tác viên", ids: "3" },
+                { text: "Trả lương khoán theo tháng", ids: "8" },
+                { text: "Trả lương theo ngày", ids: "7" },
+                { text: "Thời vụ (số hoá…)", ids: "9" }
+            ]},
+            { text: "Khác (tập sự, thực tập)", ids: "4,5", items: [
+                { text: "Tập sự", ids: "4" },
+                { text: "Thực tập tại Công ty", ids: "5" }
+            ]},
+            { text: "Không trả lương", ids: "6" }
+        ];
+        el.kendoTreeView({
+            dataSource: data,
+            dataTextField: "text",
+            select: function (e) {
+                var node = this.dataItem(e.node);
+                if (node && node.ids) {
+                    selectHrNhomTraLuong(String(node.ids), node.text);
+                }
+            }
+        });
+    }
+
+    function selectHrNhomTraLuong(ids, label) {
+        window.hrNhomTraLuongCsv = ids || "";
+        // Nhóm trả lương và dropdown "Loại nhân viên" loại trừ nhau để tránh chồng lọc
+        if (ids) {
+            var ddl = $("#FilterLoaiNhanVienId").data("kendoDropDownList");
+            if (ddl) ddl.value("");
+            $("#hrNhomClear").removeClass("d-none").attr("title", "Bỏ lọc: " + (label || ""));
+        } else {
+            $("#hrNhomClear").addClass("d-none");
+            var tv = $("#hrNhomTraLuongTree").data("kendoTreeView");
+            if (tv) { var sel = tv.select(); if (sel && sel.length) tv.select($()); }
+        }
+        if (typeof syncNhanSuFilterState === "function") syncNhanSuFilterState();
+        refreshNhanSuGrid();
+    }
+
+    function bindNhanSuGridRowClick() {
+        @if (Model.IsCapNhat)
+        {
+                    <text>
+                    $("#gridData").off("click.rowEdit").on("click.rowEdit", "tbody tr", function (e) {
+                        if ($(e.target).closest("input, button, a, .dropdown, .dropdown-menu, .k-checkbox, .k-button, [data-row-menu], [data-open-id]").length) return;
+                        var grid = $("#gridData").data("kendoGrid");
+                        if (!grid) return;
+                        var dataItem = grid.dataItem(this);
+                        if (dataItem && dataItem.Id) suaThongTin(dataItem.Id);
+                    });
+                    </text>
+        }
+    }
+
+    function getListIdSelected() {
+        var grid = $("#gridData").getKendoGrid();
+        return grid ? grid.selectedKeyNames() : [];
+    }
+
+    function ddlValue(selector) {
+        var ddl = $(selector).data("kendoDropDownList");
+        return ddl ? ddl.value() : "";
+    }
+
+    function dateValue(selector) {
+        var picker = $(selector).data("kendoDatePicker");
+        var value = picker ? picker.value() : null;
+        return value ? value.toJSON() : null;
+    }
+
+    function getTrangThaiLamViecFilter() {
+        return $("#FilterNghiViecSwitch").is(":checked") ? 2 : 1;
+    }
+
+    function filterPhongBanByDonVi() {
+        return {
+            DonViId: ddlValue("#FilterDonViId") || null
+        };
+    }
+
+    function onFilterDonViChange() {
+        var ddlPhongBan = $("#FilterPhongBanId").data("kendoDropDownList");
+        if (ddlPhongBan) {
+            ddlPhongBan.dataSource.read();
+            ddlPhongBan.value("");
+        }
+        refreshNhanSuGrid();
+    }
+
+    function gridDataFilter() {
+        // Cây đơn vị / phòng ban (cột trái) ưu tiên hơn ô lọc nâng cao
+        var tree = hrTreeFilter || {};
+        return {
+            DonViId: tree.donViId || ddlValue("#FilterDonViId"),
+            PhongBanId: tree.nhom ? null : (tree.phongBanId || ddlValue("#FilterPhongBanId")),   // 04/12: nút Thời vụ / Đã nghỉ = KHÔNG phòng ban
+            // 04/12/2026: nút cây «Thời vụ / Đã nghỉ (không phòng ban)» và dự án con
+            NhomKhongPB: tree.nhom || null,
+            DuAnId: tree.duAnId || ddlValue("#FilterDuAnId") || null,
+            QuocTichId: ddlValue("#FilterQuocTichId"),
+            DanTocId: ddlValue("#FilterDanTocId"),
+            TonGiaoId: ddlValue("#FilterTonGiaoId"),
+            TrinhDoHocVanId: ddlValue("#FilterTrinhDoHocVanId"),
+            LoaiNhanVienId: ddlValue("#FilterLoaiNhanVienId"),
+            LoaiNhanVienIds: window.hrNhomTraLuongCsv || "",
+            TrangThaiLamViec: getTrangThaiLamViecFilter(),
+            TrangThaiTraLuong: ddlValue("#FilterTrangThaiTraLuong"),
+            TuNgayKyHD: dateValue("#FilterTuNgayKyHD"),
+            DenNgayKyHD: dateValue("#FilterDenNgayKyHD"),
+            TextSearch: $.trim($("#TextSearch").val())
+        };
+    }
+
+    function onChangeTrangThaiLamViec() {
+        syncNhanSuFilterState();
+        refreshNhanSuGrid();
+    }
+
+    function onChangeLoaiNhanVienChinhThuc() {
+        var ddl = $("#FilterLoaiNhanVienId").data("kendoDropDownList");
+        if (!ddl) return;
+
+        ddl.value($("#FilterLoaiNhanVienChinhThucSwitch").is(":checked") ? "1" : "");
+        syncNhanSuFilterState();
+        refreshNhanSuGrid();
+    }
+
+    function syncNhanSuFilterState() {
+        var isNghiViec = $("#FilterNghiViecSwitch").is(":checked");
+        var loaiNhanVien = ddlValue("#FilterLoaiNhanVienId");
+        var trangThaiLuong = ddlValue("#FilterTrangThaiTraLuong");
+        var $working = $('[data-filter="working"]');
+
+        $("#FilterNghiViecText").text(isNghiViec ? "Nghỉ việc" : "Đang làm");
+        $("#hrWorkingLabel").text(isNghiViec ? "Đã nghỉ" : "Đang làm");
+        // Đang làm: alert-success / Đã nghỉ: alert-danger (lớp Bootstrap)
+        // Màu thẻ KPI theo biến thể alert-* (tiêu đề, số, ô icon tự đổi theo)
+        $working.toggleClass("alert-success", !isNghiViec).toggleClass("alert-danger", isNghiViec);
+        $working.find(".rounded-lg").first().toggleClass("bg-success", !isNghiViec).toggleClass("bg-danger", isNghiViec);
+        $working.find(".h6, .h3").toggleClass("text-success", !isNghiViec).toggleClass("text-danger", isNghiViec);
+
+        $("#FilterLoaiNhanVienChinhThucSwitch").prop("checked", loaiNhanVien === "1");
+        $("#FilterLoaiNhanVienChinhThucText").text(loaiNhanVien === "1" ? "Nhân viên chính thức" : "Mọi loại nhân viên");
+
+        $("[data-filter]").attr("aria-pressed", "false");
+        $working.attr("aria-pressed", "true");
+        if (loaiNhanVien === "1") $('[data-filter="official"]').attr("aria-pressed", "true");
+        if (trangThaiLuong === "1") $('[data-filter="salary"]').attr("aria-pressed", "true");
+    }
+
+    function applyDashboardFilter(type) {
+        if (type === "result") {
+            var ddlLoaiReset = $("#FilterLoaiNhanVienId").data("kendoDropDownList");
+            var ddlLuongReset = $("#FilterTrangThaiTraLuong").data("kendoDropDownList");
+
+            $("#TextSearch").val("");
+            $("#FilterNghiViecSwitch").prop("checked", false);
+
+            if (ddlLoaiReset) ddlLoaiReset.value("");
+            if (ddlLuongReset) ddlLuongReset.value("");
+        }
+
+        if (type === "working") {
+            $("#FilterNghiViecSwitch").prop("checked", !$("#FilterNghiViecSwitch").is(":checked"));
+        }
+
+        if (type === "official") {
+            var ddlLoai = $("#FilterLoaiNhanVienId").data("kendoDropDownList");
+            if (ddlLoai) ddlLoai.value(ddlLoai.value() === "1" ? "" : "1");
+        }
+
+        if (type === "salary") {
+            var ddlLuong = $("#FilterTrangThaiTraLuong").data("kendoDropDownList");
+            if (ddlLuong) ddlLuong.value(ddlLuong.value() === "1" ? "" : "1");
+        }
+
+        syncNhanSuFilterState();
+        refreshNhanSuGrid();
+    }
+
+    function clearSearchNhanSu() {
+        if (!$("#TextSearch").val()) return;
+        $("#TextSearch").val("");
+        refreshNhanSuGrid();
+    }
+
+    function resetFilter() {
+        ["#FilterDonViId", "#FilterPhongBanId", "#FilterQuocTichId", "#FilterDanTocId", "#FilterTonGiaoId", "#FilterTrinhDoHocVanId", "#FilterLoaiNhanVienId", "#FilterTrangThaiTraLuong", "#FilterDuAnId"].forEach(function(selector) {
+            var ddl = $(selector).data("kendoDropDownList");
+            if (ddl) ddl.value("");
+        });
+
+        var ddlPhongBan = $("#FilterPhongBanId").data("kendoDropDownList");
+        if (ddlPhongBan) ddlPhongBan.dataSource.read();
+
+        var tuNgay = $("#FilterTuNgayKyHD").data("kendoDatePicker");
+        var denNgay = $("#FilterDenNgayKyHD").data("kendoDatePicker");
+
+        if (tuNgay) tuNgay.value(null);
+        if (denNgay) denNgay.value(new Date());
+
+        $("#FilterNghiViecSwitch").prop("checked", false);
+        $("#TextSearch").val("");
+        hrTreeFilter = null;
+        selectHrNhomTraLuong(null, null);
+
+        syncNhanSuFilterState();
+        refreshNhanSuGrid();
+    }
+
+    function refreshNhanSuGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+
+        if (window.hrTK && hrTK.xoaCache) hrTK.xoaCache();   // [02/12] Làm mới / đổi lọc / sau lưu → số mới
+        loadHrTree(); // thống kê cây theo bộ lọc hiện tại (bỏ qua chính lọc cây)
+
+        grid.clearSelection();
+
+        if (grid.dataSource.page() === 1) grid.dataSource.read();
+        else grid.dataSource.page(1);
+    }
+
+    /* =========================================================
+       GRID EVENTS
+       ========================================================= */
+    function onNhanSuGridChange() {
+        $("#btnXoaThongTin").toggleClass("d-none", getListIdSelected().length === 0);
+    }
+
+    function resizeNhanSuGrid() {
+        var $grid = $("#gridData");
+        if (!$grid.length || !$grid.is(":visible")) return;
+
+        var grid = $grid.data("kendoGrid");
+        var $card = $("#hrListCard");
+        var desktop = window.matchMedia("(min-width: 992px)").matches;
+
+        var cardTop = $card.offset().top || 0;
+        var chrome = Math.max(0, ($grid.offset().top || cardTop) - cardTop);
+        var available = hrFocusMode
+            ? window.innerHeight - cardTop - 12
+            : Math.max(480, window.innerHeight - cardTop - 24);
+
+        // Lưới lấp đầy phần còn lại của khung nhìn; cột phải (h-100) tự giãn bằng cột danh sách.
+        var pager = 0;
+        var height = Math.max(desktop ? 440 : 380, Math.round(available - chrome - 2 - pager));
+        if (Math.abs($grid.height() - height) > 1) $grid.height(height);
+        if (grid) grid.resize(true);
+
+        // Cây đơn vị (cột trái) không cao hơn khung danh sách → tự cuộn bên trong, hàng không bị giãn
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#hrTreeFull, #hrTreeRail").css("max-height", lg ? $card.outerHeight() + "px" : "");
+    }
+
+    function setNhanSuLoadingPercent(value) {
+        hrLoadValue = Math.max(0, Math.min(100, Number(value) || 0));
+        $("#hrLoadingPercent").text(hrLoadValue + "%");
+        $("#hrLoadingBar").css("width", hrLoadValue + "%").attr("aria-valuenow", hrLoadValue);
+    }
+
+    function startNhanSuLoading() {
+        window.clearInterval(hrLoadTimer);
+        window.clearTimeout(hrLoadSafetyTimer);
+
+        setNhanSuLoadingPercent(6);
+        $("#hrLoading").removeClass("d-none");
+
+        hrLoadTimer = window.setInterval(function() {
+            if (hrLoadValue >= 84) return;
+            if (hrLoadValue < 40) hrLoadValue += 8;
+            else if (hrLoadValue < 65) hrLoadValue += 4;
+            else hrLoadValue += 2;
+            setNhanSuLoadingPercent(Math.min(hrLoadValue, 84));
+        }, 120);
+
+        hrLoadSafetyTimer = window.setTimeout(function() { stopNhanSuLoading(false); }, 15000);
+    }
+
+    function stopNhanSuLoading(success) {
+        window.clearInterval(hrLoadTimer);
+        window.clearTimeout(hrLoadSafetyTimer);
+
+        if (success === false) {
+            $("#hrLoading").addClass("d-none");
+            setNhanSuLoadingPercent(0);
+            return;
+        }
+
+        setNhanSuLoadingPercent(100);
+        window.setTimeout(function() {
+            $("#hrLoading").addClass("d-none");
+            setNhanSuLoadingPercent(0);
+        }, 90);
+    }
+
+    function onNhanSuRequestStart(e) { startNhanSuLoading(); }
+    function onNhanSuRequestEnd(e) { stopNhanSuLoading(true); }
+
+    function onNhanSuGridError(e) {
+        stopNhanSuLoading(false);
+        if (window.xoFunc && typeof xoFunc.onErrorGrid === "function") xoFunc.onErrorGrid.call(this, e);
+    }
+
+    function onNhanSuDataBinding(e) {
+        closeHrRowActions();
+        if (window.xoFunc && typeof xoFunc.onDataBindingGrid === "function") {
+            try { xoFunc.onDataBindingGrid.call(this, e); }
+            catch (ex) { console.warn("onDataBindingGrid:", ex); }
+        }
+    }
+
+    function formatPct(part, whole) {
+        if (!whole) return "0%";
+        return (part * 100 / whole).toFixed(1).replace(".", ",") + "%";
+    }
+
+    function onNhanSuDataBound(e) {
+        try {
+            var grid = e && e.sender ? e.sender : $("#gridData").data("kendoGrid");
+            var total = grid && grid.dataSource ? grid.dataSource.total() : 0;
+            var view = grid && grid.dataSource ? grid.dataSource.view() : [];
+            var official = 0;
+            var salary = 0;
+
+            for (var i = 0; i < view.length; i++) {
+                var item = view[i] || {};
+                if (Number(item.LoaiNhanVienId) === 1) official++;
+                if ([1, 2, 3].indexOf(Number(item.LoaiNhanVienId)) >= 0) salary++;
+            }
+
+            $("#hrTotalCount").text(total || 0);
+            $("#hrWorkingCount").text(total || 0);
+            $("#hrOfficialCount").text(official);
+            $("#hrSalaryCount").text(salary);
+            $("#hrOfficialPct").text(formatPct(official, view.length));
+            $("#hrSalaryPct").text(formatPct(salary, view.length));
+            $("#hrPageCount").text(view.length);
+            $("#hrResultCount").text(total || 0);
+
+            renderHrReferenceDashboard(view);
+            resizeNhanSuGrid();
+            updateNhanSuViewBadges();
+            updateRecruitmentTabBadge();
+
+            if (hrCurrentView === "calendar") renderNhanSuCalendar();
+            if (hrCurrentView === "timeline") renderNhanSuTimeline();
+            if (hrCurrentView === "recruitment") renderRecruitmentView();
+        } catch (ex) {
+            console.error("onNhanSuDataBound:", ex);
+        } finally {
+            if (!$("#hrLoading").hasClass("d-none")) stopNhanSuLoading(true);
+        }
+    }
+
+    /* =========================================================
+       DASHBOARD / REFERENCE
+       ========================================================= */
+    function renderHrReferenceDashboard(rows) {
+        // [02/12] khối Tham khảo / Cơ cấu đã chuyển sang Dashboard nhân sự → không còn chỗ vẽ thì thôi (tiết kiệm ~60ms mỗi lần nạp lưới)
+        if (!document.getElementById("hrGroupLegend") && !document.getElementById("hrGroupDonut") && !document.getElementById("hrRefGroups") && !document.getElementById("hrRefContracts") && !document.getElementById("hrRefPositions")) return;
+        rows = rows || [];
+        var groups = Object.create(null), contracts = Object.create(null), positions = Object.create(null);
+
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i] || {};
+            var name = r.TenLoaiNhanVien || "Chưa phân loại";
+            groups[name] = (groups[name] || 0) + 1;
+            var contract = r.LoaiHopDong || "Chưa cập nhật";
+            contracts[contract] = (contracts[contract] || 0) + 1;
+            var position = r.VTVL || "Chưa cập nhật";
+            positions[position] = (positions[position] || 0) + 1;
+        }
+
+        var keys = Object.keys(groups).sort(function(a, b) { return groups[b] - groups[a]; });
+        var classes = {};
+        var $legend = $("#hrGroupLegend").empty();
+
+        // Biểu đồ vòng SVG: màu lấy từ lớp text-* (theo :root), không dùng style nội tuyến.
+        var radius = 80, circumference = 2 * Math.PI * radius, offset = 0;
+        var svg = '<svg class="d-block w-100" viewBox="0 0 220 220" role="img" aria-label="Cơ cấu nhân sự theo nhóm" xmlns="http://www.w3.org/2000/svg">';
+        svg += '<circle cx="110" cy="110" r="80" fill="none" stroke="' + hrClassColor("text-muted") + '" stroke-opacity=".18" stroke-width="44"/>';
+
+        keys.forEach(function(key, idx) {
+            var count = groups[key];
+            var pct = rows.length ? count * 100 / rows.length : 0;
+            var cls = hrPalette[idx % hrPalette.length];
+            classes[key] = cls;
+
+            var length = rows.length ? count / rows.length * circumference : 0;
+            var gap = length < circumference ? Math.min(3, length * .2) : 0;
+            svg += '<circle cx="110" cy="110" r="80" fill="none" stroke="' + hrClassColor(cls) + '" stroke-width="44" stroke-dasharray="' + Math.max(0, length - gap) + ' ' + (circumference - Math.max(0, length - gap)) + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 110 110)"><title>' + htmlEncode(key) + ': ' + count + '</title></circle>';
+            offset += length;
+
+            $legend.append(
+                $('<div class="list-group-item bg-transparent px-0 py-2 d-flex align-items-center">').append(
+                    $('<i class="fas fa-circle flex-shrink-0 mr-2" aria-hidden="true">').addClass(cls),
+                    $('<span class="flex-grow-1 mr-2">').text(key),
+                    $('<strong class="text-body text-nowrap">').text(count + " ").append($('<small class="text-muted font-weight-normal">').text("(" + pct.toFixed(1).replace(".", ",") + "%)"))
+                )
+            );
+        });
+
+        svg += '<circle class="text-white" cx="110" cy="110" r="57" fill="currentColor"/>';
+        svg += '<text x="110" y="114" text-anchor="middle" font-size="40" font-weight="800" fill="currentColor">' + rows.length + '</text>';
+        svg += '<text x="110" y="140" text-anchor="middle" font-size="15" font-weight="600" fill="currentColor" opacity=".7">Nhân sự</text></svg>';
+        $("#hrGroupDonut").html(svg);
+
+        if (!keys.length) $legend.append($('<div class="list-group-item border-0 px-0 text-muted">').text("Chưa có dữ liệu phù hợp"));
+
+        function fill(id, data, dotClasses) {
+            var $body = $(id).empty();
+            var $table = $body.closest("table");
+            $table.find("tfoot").remove();
+
+            var list = Object.keys(data).sort(function(a, b) { return data[b] - data[a]; });
+            var sum = 0;
+
+            list.forEach(function(key) {
+                sum += data[key];
+                var $name = $('<td class="px-3 py-2">');
+                if (dotClasses && dotClasses[key]) $name.append($('<i class="fas fa-circle fa-xs mr-2" aria-hidden="true">').addClass(dotClasses[key]));
+                $name.append(document.createTextNode(key));
+                $body.append($("<tr>").append($name, $('<td class="text-right font-weight-bold text-body px-3 py-2">').text(data[key])));
+            });
+
+            if (!list.length) {
+                $body.append($("<tr>").append($('<td colspan="2" class="text-center text-muted px-3 py-4">').text("Chưa có dữ liệu")));
+                return;
+            }
+
+            $table.append($("<tfoot>").append($('<tr class="bg-light font-weight-bold text-primary">').append($('<td class="px-3 py-2">').text("Tổng cộng"), $('<td class="text-right px-3 py-2">').text(sum))));
+        }
+
+        fill("#hrRefGroups", groups, classes);
+        fill("#hrRefContracts", contracts);
+        fill("#hrRefPositions", positions);
+    }
+
+    function toggleHrReference() {
+        var ref = document.getElementById("hrReference");
+        if (ref) ref.open = !ref.open;
+    }
+
+    /* =========================================================
+       VIEWS
+       ========================================================= */
+    // [04/12] tab «Chấm công thời vụ»: chỉ ceo / người được CEO phân công (sb-chamnhanh.js nạp defer → chờ trang sẵn sàng); mở thẳng bằng #chamcong
+    $(function () { if (window.SBChamNhanh && SBChamNhanh.coQuyen) SBChamNhanh.coQuyen().then(function (co) { if (!co) return; $("#hrTabChamCong").show(); if (location.hash === "#chamcong") switchNhanSuView("chamcong"); }); });
+    function switchNhanSuView(view, button) {
+        hrCurrentView = (view === "map" || view === "trinhdo") ? "list" : (view || "list"); // 03/12: bản đồ + trình độ đã chuyển sang Dashboard nhân sự
+
+        $("[data-view]").removeClass("active").attr("aria-selected", "false");
+        (button ? $(button) : $('[data-view="' + hrCurrentView + '"]')).addClass("active").attr("aria-selected", "true");
+
+        $("#gridData, #hrViewCalendar, #hrViewTimeline, #hrViewRecruitment, #hrViewDueSoon, #hrViewNguoiDuyet, #hrViewNhanh, #hrViewPhongBan, #hrViewTelegram, #hrViewDuAn, #hrViewBienDong, #hrViewChamCong, #hrViewMaChamCong").addClass("d-none");
+        var hrToanNgang = hrCurrentView === "machamcong" || hrCurrentView === "chamcong" || hrCurrentView === "nguoiduyet" || hrCurrentView === "nhanh" || hrCurrentView === "phongban" || hrCurrentView === "telegram" || hrCurrentView === "duan" || hrCurrentView === "biendong";   // tab có bộ lọc riêng: bỏ cột cây, chiếm hết chiều ngang
+        $("#hrListCard").toggleClass("hr-view-ndl", hrToanNgang);
+        $("#hrWorkspace").toggleClass("hr-full-ndl", hrToanNgang);
+        $("#hrWorkspace").toggleClass("hr-view-nhanh", hrCurrentView === "machamcong" || hrCurrentView === "chamcong" || hrCurrentView === "nhanh" || hrCurrentView === "phongban" || hrCurrentView === "telegram" || hrCurrentView === "duan" || hrCurrentView === "biendong");   // [03/12] ẩn thanh chip / lọc của lưới cũ khi ở Quản lý nhanh
+        try { if (history.replaceState) history.replaceState(null, "", location.pathname + location.search + (hrCurrentView === "nhanh" ? "" : "#" + hrCurrentView)); } catch (e) { }
+        // [04/12] Chấm công thời vụ: theo dõi người vừa chấm + người đăng ký (sb-chamnhanh.js, nạp sẵn trong _Layout)
+        if (hrCurrentView === "chamcong") {
+            $("#hrViewChamCong").removeClass("d-none");
+            if (!$("#hrChamCongKhung").data("daNap") && window.SBChamNhanh) { $("#hrChamCongKhung").data("daNap", 1); SBChamNhanh.theoDoi(document.getElementById("hrChamCongKhung")); }
+            return;
+        }
+        // [03/12] Nhân lực dự án / Biến động (quản lý 3 nhóm): nạp sb-ns-3nhom.js khi mở lần đầu
+        if (hrCurrentView === "duan" || hrCurrentView === "biendong") {
+            var s3La = hrCurrentView === "duan", s3Khung = s3La ? "#s3DuAnKhung" : "#s3BienDongKhung";
+            $(s3La ? "#hrViewDuAn" : "#hrViewBienDong").removeClass("d-none");
+            if (!$(s3Khung).data("daNap")) {
+                $(s3Khung).data("daNap", 1);
+                var s3Gan = function () { window.SBNs3Nhom[s3La ? "mountDuAn" : "mountBienDong"]($(s3Khung), { sua: @(Model.IsCapNhat ? "true" : "false") }); };
+                if (window.SBNs3Nhom) s3Gan(); else $.ajax({ url: "/js/sb-ns-3nhom.js?v=1212tt", dataType: "script", cache: true }).done(s3Gan);
+            }
+            return;
+        }
+        // [11/12] Mã NS ↔ chấm công: nạp sb-ns-machamcong.js khi mở lần đầu
+        if (hrCurrentView === "machamcong") {
+            $("#hrViewMaChamCong").removeClass("d-none");
+            if (!$("#nmcKhung").data("daNap")) {
+                $("#nmcKhung").data("daNap", 1);
+                var nmcGan = function () { window.SBNsMaChamCong.mount($("#nmcKhung"), { sua: @(Model.IsCapNhat ? "true" : "false") }); };
+                if (window.SBNsMaChamCong) nmcGan(); else $.ajax({ url: "/js/sb-ns-machamcong.js?v=1212tt", dataType: "script", cache: true }).done(nmcGan);
+            }
+            return;
+        }
+        // [03/12] Cập nhật phòng ban: nạp sb-ns-phongban.js khi mở lần đầu
+        if (hrCurrentView === "phongban") {
+            $("#hrViewPhongBan").removeClass("d-none");
+            if (!$("#npbKhung").data("daNap")) {
+                $("#npbKhung").data("daNap", 1);
+                var npbGan = function () { window.SBNsPhongBan.mount($("#npbKhung"), { sua: @(Model.IsCapNhat ? "true" : "false"), pb: { them: false, sua: false, xoa: false } }); };   // tab chỉ để điều chuyển nhân sự nhanh; sửa danh mục ở màn Phòng ban
+                if (window.SBNsPhongBan) npbGan(); else $.ajax({ url: "/js/sb-ns-phongban.js?v=1212tt", dataType: "script", cache: true }).done(npbGan);
+            }
+            return;
+        }
+        // [14/12] Telegram: nạp sb-ns-telegram.js khi mở lần đầu
+        if (hrCurrentView === "telegram") {
+            $("#hrViewTelegram").removeClass("d-none");
+            if (!$("#nstgKhung").data("daNap")) {
+                $("#nstgKhung").data("daNap", 1);
+                var nstgGan = function () { window.SBNsTelegram.mount($("#nstgKhung"), { sua: @(Model.IsCapNhat ? "true" : "false") }); };
+                if (window.SBNsTelegram) nstgGan(); else $.ajax({ url: "/js/sb-ns-telegram.js?v=1412tg14", dataType: "script", cache: true }).done(nstgGan);
+            }
+            return;
+        }
+        // [03/12] Quản lý nhanh: nạp sb-ns-nhanh.js khi mở lần đầu
+        if (hrCurrentView === "nhanh") {
+            $("#hrViewNhanh").removeClass("d-none");
+            if (!$("#nsnKhung").data("daNap")) {
+                $("#nsnKhung").data("daNap", 1);
+                var nsnGan = function () { window.SBNsNhanh.mount($("#nsnKhung"), { sua: @(Model.IsCapNhat ? "true" : "false") }); };
+                if (window.SBNsNhanh) nsnGan(); else $.ajax({ url: "/js/sb-ns-nhanh.js?v=1212tt", dataType: "script", cache: true }).done(nsnGan);
+            }
+            return;
+        }   // tab Người duyệt lương: bỏ cột cây đơn vị, chiếm hết chiều ngang
+        // [02/12] Người duyệt lương (chỉ ceo): nạp khi mở lần đầu
+        if (hrCurrentView === "nguoiduyet") {
+            $("#hrViewNguoiDuyet").removeClass("d-none");
+            if (window.sbNguoiDuyetLuong && !$("#ndlKhung").data("daNap")) { $("#ndlKhung").data("daNap", 1); window.sbNguoiDuyetLuong.nap($("#ndlKhung")); }
+            return;
+        }
+
+        if (hrCurrentView === "duesoon") {
+            $("#hrViewDueSoon").removeClass("d-none");
+            renderNhanSuDueSoon();
+            return;
+        }
+
+
+
+
+        if (hrCurrentView === "recruitment") {
+            $("#hrViewRecruitment").removeClass("d-none");
+            renderRecruitmentView();
+            return;
+        }
+
+        if (hrCurrentView === "calendar") {
+            $("#hrViewCalendar").removeClass("d-none");
+            renderNhanSuCalendar();
+            return;
+        }
+
+        if (hrCurrentView === "timeline") {
+            $("#hrViewTimeline").removeClass("d-none");
+            renderNhanSuTimeline();
+            return;
+        }
+
+        $("#gridData").removeClass("d-none");
+        window.setTimeout(resizeNhanSuGrid, 30);
+    }
+
+    function getNhanSuCurrentData() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid || !grid.dataSource) return [];
+        var view = grid.dataSource.view();
+        var result = [];
+        for (var i = 0; i < view.length; i++) result.push(view[i]);
+        return result;
+    }
+
+    function parseNhanSuDate(value) {
+        if (!value) return null;
+        if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+        var date = kendo.parseDate(value);
+        return date && !isNaN(date.getTime()) ? date : null;
+    }
+
+    // ===== Tab "Đến hạn": hết hạn hợp đồng + đến kỳ xem xét nâng lương (theo mốc vào công ty) =====
+    var hrDueSoonRows = null, hrDueSoonReq = null;
+    function hrDaysTo(d) {
+        if (!d) return null;
+        var t = new Date(); t.setHours(0, 0, 0, 0);
+        var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        return Math.round((x - t) / 86400000);
+    }
+    function hrNextAnniv(d) {
+        if (!d) return null;
+        var t = new Date(); t.setHours(0, 0, 0, 0);
+        var a = new Date(t.getFullYear(), d.getMonth(), d.getDate());
+        if (a < t) a = new Date(t.getFullYear() + 1, d.getMonth(), d.getDate());
+        return a;
+    }
+    /* [02/12/2026] THỐNG KÊ Ở MÁY CHỦ (sp_HR_NhanSu_ThongKe qua /ThongTinNhanSu/G3Api/ns-thongke) — thay các chỗ tải TOÀN BỘ hồ sơ (pageSize 100000) */
+    function hrTK(them) {
+        var f = gridDataFilter(), ts = $.extend({ DonViId: f.DonViId || null, PhongBanId: f.PhongBanId || null, LoaiNhanVienId: f.LoaiNhanVienId || null, LoaiNhanVienIds: f.LoaiNhanVienIds || null,
+            TrangThaiLamViec: f.TrangThaiLamViec, TrangThaiTraLuong: f.TrangThaiTraLuong || null, TextSearch: f.TextSearch || null,
+            NhomKhongPB: f.NhomKhongPB || null, DuAnId: f.DuAnId || null }, them || {});
+        // [02/12] dùng chung kết quả cùng điều kiện (cây + chip + đổi trang không gọi lại máy chủ); giữ 60s, xoá khi Làm mới / có thao tác ghi
+        var khoa = JSON.stringify(ts), c = hrTKCache[khoa];
+        if (c && Date.now() - c.t < 60000 && c.p.state() !== "rejected") return c.p;
+        var p = $.ajax({ url: "/ThongTinNhanSu/G3Api/ns-thongke", type: "POST", contentType: "application/json", dataType: "json", global: false, data: JSON.stringify({ ThamSoJson: khoa }) })
+            .then(function (r) { return r && r.IsSuccess ? (r.Data || {}) : $.Deferred().reject((r && r.Message) || "Không thống kê được."); });
+        hrTKCache[khoa] = { t: Date.now(), p: p };
+        return p;
+    }
+    var hrTKCache = {};
+    hrTK.xoaCache = function () { hrTKCache = {}; };
+    // thao tác ghi bất kỳ (lưu/xoá/nhập…) → số liệu có thể đổi
+    $(document).ajaxSend(function (e, x, o) { if (o && /(Them|Sua|Xoa|Luu|Save|Insert|Update|Delete|Create|Import|Upload|DongBo|Ghi|ChuyenTrangThai)/i.test(o.url || "") && !/GetList|Combobox|ns-thongke/i.test(o.url || "")) hrTKCache = {}; });
+    window.hrTK = hrTK;
+    function renderNhanSuDueSoon(lamMoi) {
+        if (lamMoi === true && window.hrTK && hrTK.xoaCache) hrTK.xoaCache();   // [02/12] nút Tải lại
+        var $body = $("#hrDueSoonBody"), range = parseInt($("#hrDueSoonRange").val(), 10) || 60;
+        $body.html("<p class='text-muted py-3'><i class='fas fa-circle-notch fa-spin mr-1' aria-hidden='true'></i>Đang tổng hợp…</p>");
+        $.when(hrTK({ CanhBao: "DENHAN_HD", SoNgay: range, SoDong: 200 }), hrTK({ CanhBao: "DENHAN_LUONG", SoNgay: range, SoDong: 200 }))
+            .then(function (a, b) { hrDueSoonDraw(a || {}, b || {}, range); }, function () {
+                $body.html("<p class='text-danger py-3'><i class='fas fa-exclamation-triangle mr-1' aria-hidden='true'></i>Không tải được dữ liệu nhân sự.</p>"); });
+    }
+    function hrDueSoonDraw(a, b, range) {
+        var items = [], dh = a.DenHan || {};
+        (a.DanhSach || []).forEach(function (x) { var ng = parseNhanSuDate(x.Ngay); items.push({ id: x.Id, ten: x.HoTen || "", ma: x.MaNhanSu || "", loai: "hopdong", hd: x.PhongBan || "", ngay: ng, days: x.SoNgay }); });
+        (b.DanhSach || []).forEach(function (x) { var ng = parseNhanSuDate(x.Ngay), m = /(\d+)/.exec(x.ChiTiet || ""); items.push({ id: x.Id, ten: x.HoTen || "", ma: x.MaNhanSu || "", loai: "luong", hd: x.PhongBan || "", ngay: ng, days: x.SoNgay, nam: m ? +m[1] : 0 }); });
+        var conLai = Math.max(0, (a.TongDanhSach || 0) - (a.DanhSach || []).length) + Math.max(0, (b.TongDanhSach || 0) - (b.DanhSach || []).length);
+        items.sort(function (a, b) { return a.days - b.days; });
+        var hd = { length: (dh.HopDong || 0) + (dh.QuaHan || 0) }, qua = { length: dh.QuaHan || 0 }, luong = { length: dh.Luong || 0 };   // số đếm từ máy chủ
+        var o = function (t, v, g, m) { return "<div class='ln-o" + (m ? " " + m : "") + "'><span>" + t + "</span><strong>" + v + "</strong><small>" + g + "</small></div>"; };
+        $("#hrDueSoonKpi").html(
+            o("Sắp hết hạn HĐ", hd.length - qua.length, "trong " + range + " ngày") +
+            o("Đã quá hạn HĐ", qua.length, "cần gia hạn/chấm dứt", qua.length ? "is-am" : "") +
+            o("Đến kỳ xem xét lương", luong.length, "theo mốc vào công ty") +
+            o("Tổng cần chú ý", hd.length + luong.length, "lượt nhân sự"));
+        $("#hrDueSoonTabBadge").text(hd.length + luong.length).toggleClass("d-none", !(hd.length + luong.length));
+        if (!items.length) { $("#hrDueSoonBody").html("<p class='text-muted py-4 text-center'><i class='fas fa-check-circle text-success mr-1' aria-hidden='true'></i>Không có nhân sự đến hạn trong " + range + " ngày.</p>"); return; }
+        var fmt = function (d) { return kendo.toString(d, "dd/MM/yyyy"); };
+        var chip = function (i) {
+            if (i.loai === "hopdong") {
+                if (i.days < 0) return "<span class='hrds-chip hrds-bad'>Quá hạn " + Math.abs(i.days) + " ngày</span>";
+                return "<span class='hrds-chip " + (i.days <= 30 ? "hrds-warn" : "hrds-info") + "'>Còn " + i.days + " ngày</span>";
+            }
+            return "<span class='hrds-chip hrds-info'>" + i.days + " ngày tới</span>";
+        };
+        var html = items.map(function (i) {
+            var loaiTxt = i.loai === "hopdong" ? ("Hết hạn hợp đồng" + (i.hd ? " · " + i.hd : "")) : ("Đến kỳ xem xét nâng lương" + (i.nam ? " · tròn " + i.nam + " năm" : ""));
+            var ic = i.loai === "hopdong" ? "fa-file-signature" : "fa-money-bill-wave";
+            var tone = i.loai === "hopdong" ? (i.days < 0 ? "is-bad" : "is-warn") : "is-info";
+            return "<button type='button' class='hrds-row' onclick=\"xemThongTin('" + i.id + "')\">" +
+                "<span class='hrds-ic " + tone + "'><i class='fas " + ic + "' aria-hidden='true'></i></span>" +
+                "<span class='hrds-main'><b>" + kendo.htmlEncode(i.ten) + "</b><small>" + kendo.htmlEncode([i.ma, loaiTxt].filter(Boolean).join(" · ")) + "</small></span>" +
+                "<span class='hrds-date'>" + fmt(i.ngay) + "</span>" + chip(i) + "</button>";
+        }).join("");
+        $("#hrDueSoonBody").html("<div class='hrds-list'>" + html + "</div>" + (conLai ? "<p class='small text-muted mt-2 mb-0'>Đang hiện 200 mục gần nhất mỗi loại · còn " + conLai + " mục — thu hẹp bằng bộ lọc / ngưỡng ngày.</p>" : ""));
+    }
+
+    function getNhanSuMonthEvents() {
+        var data = getNhanSuCurrentData();
+        var year = hrCalendarDate.getFullYear();
+        var month = hrCalendarDate.getMonth();
+        var events = [];
+
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i] || {};
+            var birthday = parseNhanSuDate(item.NgaySinh);
+            var contract = parseNhanSuDate(item.NgayKyHopDong);
+
+            if (birthday && birthday.getMonth() === month) {
+                events.push({ date: new Date(year, month, birthday.getDate()), id: item.Id, name: item.HoTen || "", type: "birthday", meta: "Sinh nhật" });
+            }
+
+            if (contract && contract.getFullYear() === year && contract.getMonth() === month) {
+                events.push({ date: contract, id: item.Id, name: item.HoTen || "", type: "contract", meta: "Ký hợp đồng" + (item.LoaiHopDong ? " · " + item.LoaiHopDong : "") });
+            }
+        }
+
+        return events;
+    }
+
+    function getNhanSuRecruitmentEvents() {
+        var data = getNhanSuCurrentData();
+        var year = hrCalendarDate.getFullYear();
+        var month = hrCalendarDate.getMonth();
+        var events = [];
+
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i] || {};
+            var hireDate = parseNhanSuDate(item.NgayVaoCty);
+            if (!hireDate || hireDate.getFullYear() !== year || hireDate.getMonth() !== month) continue;
+
+            events.push({
+                date: hireDate,
+                id: item.Id,
+                name: item.HoTen || "",
+                position: item.VTVL || "",
+                employeeType: item.TenLoaiNhanVien || "",
+                code: item.MaNhanSu || ""
+            });
+        }
+
+        return events;
+    }
+
+    function updateNhanSuViewBadges() {
+        var events = getNhanSuMonthEvents();
+        var people = {};
+        for (var i = 0; i < events.length; i++) {
+            if (events[i].id) people[String(events[i].id)] = true;
+        }
+
+        var count = Object.keys(people).length;
+        var eventCount = events.length;
+        var monthText = "tháng " + (hrCalendarDate.getMonth() + 1) + "/" + hrCalendarDate.getFullYear();
+
+        $("#hrCalendarTabBadge, #hrTimelineTabBadge")
+            .text(count)
+            .toggleClass("d-none", !(count > 0))
+            .attr("title", count > 0 ? (count + " nhân sự · " + eventCount + " sự kiện trong " + monthText) : "Không có sự kiện trong " + monthText);
+
+        var recruitmentEvents = getNhanSuRecruitmentEvents();
+        var recruitmentPeople = {};
+        for (var r = 0; r < recruitmentEvents.length; r++) {
+            if (recruitmentEvents[r].id) recruitmentPeople[String(recruitmentEvents[r].id)] = true;
+        }
+
+        var recruitmentCount = Object.keys(recruitmentPeople).length;
+        $("#hrRecruitmentTabBadge")
+            .text(recruitmentCount)
+            .toggleClass("d-none", !(recruitmentCount > 0))
+            .attr("title", recruitmentCount > 0 ? (recruitmentCount + " nhân sự tuyển trong " + monthText) : "Không có nhân sự tuyển trong " + monthText);
+    }
+
+    function updateRecruitmentTabBadge() {
+        var events = getNhanSuRecruitmentEventsAll();
+        var count = events.length;
+        $("#hrRecruitmentTabBadge")
+            .text(count)
+            .toggleClass("d-none", !(count > 0))
+            .attr("title", count > 0 ? (count + " nhân sự có ngày vào công ty trong dữ liệu đang tải") : "Chưa có mốc tuyển dụng");
+    }
+
+    /* ---------- Calendar ---------- */
+    var hrLich = null;
+    function renderNhanSuCalendar() {
+        updateNhanSuViewBadges();
+        if (hrLich && $("#hrCalendarBody .lv").length) return hrLich.tai();
+        hrLich = sbLich($("#hrCalendarBody"), {
+            ma: "lichNhanSu", tenNhom: "Nhân sự", loai: { SINHNHAT: ["Sinh nhật", "birthday-cake", "--color-purple"], HOPDONG: ["Ký hợp đồng", "file-signature", "--color-info"] },
+            nguon: function (tu, den) {
+                var kq = [], ds = getNhanSuCurrentData(), them = function (loai, d, x, ten, moTa) { if (d >= tu && d <= den) kq.push({ Loai: loai, Ten: ten, Tu: kendo.toString(d, "yyyy-MM-dd"), CaNgay: true, Id: x.Id, MoTa: moTa }); };
+                ds.forEach(function (x) {
+                    var sn = parseNhanSuDate(x.NgaySinh), hd = parseNhanSuDate(x.NgayKyHopDong);
+                    if (sn) for (var y = tu.getFullYear(); y <= den.getFullYear(); y++) them("SINHNHAT", new Date(y, sn.getMonth(), Math.min(sn.getDate(), new Date(y, sn.getMonth() + 1, 0).getDate())), x, x.HoTen || "", [x.TenDonVi, x.TenPhongBan].filter(Boolean).join(", "));
+                    if (hd) them("HOPDONG", new Date(hd.getFullYear(), hd.getMonth(), hd.getDate()), x, x.HoTen || "", x.LoaiHopDong || "");
+                });
+                return kq;
+            },
+            nutChiTiet: function (x) { return [["Xem hồ sơ", function () { xemThongTin(x.Id); }, true]]; }
+        });
+    }
+
+    /* ---------- Timeline ---------- */
+    function getNhanSuTimelineEventsForYear(year) {
+        var data = getNhanSuCurrentData();
+        var events = [];
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i] || {};
+            var birthday = parseNhanSuDate(item.NgaySinh);
+            var contract = parseNhanSuDate(item.NgayKyHopDong);
+
+            if (birthday) {
+                events.push({ date: new Date(year, birthday.getMonth(), birthday.getDate()), id: item.Id, name: item.HoTen || "", type: "birthday", meta: "Sinh nhật" });
+            }
+
+            if (contract && contract.getFullYear() === year) {
+                events.push({ date: contract, id: item.Id, name: item.HoTen || "", type: "contract", meta: "Ký hợp đồng" + (item.LoaiHopDong ? " · " + item.LoaiHopDong : "") });
+            }
+        }
+        return events;
+    }
+
+    function getNhanSuTimelineMonthStats(year) {
+        var events = getNhanSuTimelineEventsForYear(year);
+        var stats = {};
+        for (var m = 0; m < 12; m++) stats[m] = { total: 0, people: {} };
+
+        for (var i = 0; i < events.length; i++) {
+            var month = events[i].date.getMonth();
+            stats[month].total++;
+            if (events[i].id) stats[month].people[String(events[i].id)] = true;
+        }
+        return stats;
+    }
+
+    function selectNhanSuTimelineMonth(month) {
+        hrTimelineSelectedMonth = Number(month);
+        hrCalendarDate = new Date(hrCalendarDate.getFullYear(), hrTimelineSelectedMonth, 1);
+        renderNhanSuTimeline();
+    }
+
+    function resetNhanSuTimelineMonth() {
+        hrTimelineSelectedMonth = null;
+        renderNhanSuTimeline();
+    }
+
+    function changeNhanSuTimelineYear(step) {
+        hrCalendarDate = new Date(hrCalendarDate.getFullYear() + step, 0, 1);
+        hrTimelineSelectedMonth = null;
+        renderNhanSuTimeline();
+    }
+
+    function renderNhanSuTimelineMonths() {
+        var year = hrCalendarDate.getFullYear();
+        var stats = getNhanSuTimelineMonthStats(year);
+        var html = '';
+
+        for (var m = 0; m < 12; m++) {
+            var info = stats[m] || { total: 0, people: {} };
+            var peopleCount = Object.keys(info.people || {}).length;
+            var hasData = peopleCount > 0;
+            var active = hrTimelineSelectedMonth === m;
+            // Chọn: btn-primary · có mốc: btn-outline-primary · không có: btn-light
+            var tile = active ? 'alert-primary' : (hasData ? 'alert-light border border-primary' : 'alert-light border');
+
+            html += '<div class="col-6 col-md-4 col-xl-2 px-1 mb-2">';
+            html += '<button type="button" class="alert ' + tile + ' d-flex flex-column justify-content-start w-100 h-100 text-left rounded-lg p-3 mb-0" onclick="selectNhanSuTimelineMonth(' + m + ')" aria-pressed="' + active + '">';
+            html += '<span class="d-flex align-items-center justify-content-between"><span class="font-weight-bold">Tháng ' + (m + 1) + '</span>';
+            html += '<span class="badge badge-pill ' + (hasData ? 'badge-primary' : 'badge-light') + ' ml-2">' + peopleCount + '</span></span>';
+            html += '<small class="d-block text-muted text-truncate mt-2">' + (hasData ? (peopleCount + ' nhân sự · ' + info.total + ' mốc') : 'Không có mốc') + '</small>';
+            html += '</button></div>';
+        }
+
+        $("#hrTimelineMonthGrid").html(html);
+        $("#hrTimelineYearLabel").text(year);
+        $("#hrTimelineYearText").text("Năm " + year);
+    }
+
+    function renderNhanSuTimeline() {
+        var year = hrCalendarDate.getFullYear();
+        renderNhanSuTimelineMonths();
+        updateNhanSuViewBadges();
+
+        if (hrTimelineSelectedMonth == null) {
+            $("#hrTimelineDetailPanel").addClass("d-none");
+            $("#hrTimelineBody").html('<div class="text-center text-muted border rounded-lg py-5 mt-2"><i class="far fa-calendar-alt mr-1" aria-hidden="true"></i>Chọn một tháng có đánh dấu để xem mốc nhân sự.</div>');
+            return;
+        }
+
+        var events = getNhanSuTimelineEventsForYear(year).filter(function(ev) {
+            return ev.date.getMonth() === hrTimelineSelectedMonth;
+        });
+        events.sort(function(a, b) { return a.date.getTime() - b.date.getTime(); });
+
+        $("#hrTimelineDetailTitle").text("Tháng " + (hrTimelineSelectedMonth + 1) + "/" + year);
+        $("#hrTimelineDetailCount").text(events.length);
+        $("#hrTimelineDetailPanel").removeClass("d-none");
+
+        if (!events.length) {
+            $("#hrTimelineBody").html('<div class="text-center text-muted border rounded-lg py-5"><i class="fas fa-stream mr-1" aria-hidden="true"></i>Không có mốc nhân sự trong tháng này</div>');
+            return;
+        }
+
+        var html = '<div class="list-group">';
+        for (var e = 0; e < events.length; e++) {
+            var ev = events[e];
+            var birthday = ev.type === "birthday";
+            var icon = birthday ? "fa-birthday-cake" : "fa-file-signature";
+            var typeText = birthday ? "Sinh nhật" : "Hợp đồng";
+            var tone = birthday ? "bg-purple" : "badge-info";
+
+            html += '<div class="list-group-item d-flex align-items-center">';
+            html += '<span class="badge ' + tone + ' d-inline-flex align-items-center justify-content-center img-size-32 rounded-lg flex-shrink-0 mr-3"><i class="fas ' + icon + '" aria-hidden="true"></i></span>';
+            html += '<span class="text-center flex-shrink-0 mr-3"><span class="d-block font-weight-bold text-body">' + kendo.toString(ev.date, "dd/MM") + '</span><small class="text-muted">' + kendo.toString(ev.date, "yyyy") + '</small></span>';
+            html += '<span class="flex-grow-1 overflow-hidden mr-2"><span class="d-block font-weight-bold text-body text-truncate">' + htmlEncode(ev.name) + '</span>';
+            html += '<span class="badge badge-pill ' + tone + ' mr-1"><i class="fas ' + icon + ' mr-1" aria-hidden="true"></i>' + htmlEncode(typeText) + '</span>';
+            if (ev.meta && ev.meta !== typeText) html += '<span class="badge badge-pill badge-light">' + htmlEncode(ev.meta) + '</span>';
+            html += '</span>';
+            html += '<button type="button" class="btn btn-sm btn-light border flex-shrink-0" data-open-id="' + htmlEncode(ev.id) + '" title="Xem hồ sơ" aria-label="Xem hồ sơ"><i class="far fa-eye" aria-hidden="true"></i></button>';
+            html += '</div>';
+        }
+        html += '</div>';
+        $("#hrTimelineBody").html(html);
+    }
+
+    // Giữ lại để tương thích (danh sách tuyển dụng theo tháng).
+    function renderNhanSuRecruitmentTimeline() {
+        updateNhanSuViewBadges();
+        renderRecruitmentView();
+    }
+
+    /* ---------- Recruitment ---------- */
+    function getNhanSuRecruitmentEventsAll() {
+        var data = getNhanSuCurrentData();
+        var events = [];
+
+        for (var i = 0; i < data.length; i++) {
+            var item = data[i] || {};
+            var recruitDate = parseNhanSuDate(item.NgayVaoCty);
+            if (!recruitDate) continue;
+
+            events.push({
+                date: recruitDate,
+                id: item.Id,
+                name: item.HoTen || "",
+                code: item.MaNhanSu || "",
+                position: item.VTVL || "",
+                typeName: item.TenLoaiNhanVien || ""
+            });
+        }
+
+        events.sort(function(a, b) { return b.date.getTime() - a.date.getTime(); });
+        return events;
+    }
+
+    function getRecruitmentYearStats() {
+        var events = getNhanSuRecruitmentEventsAll();
+        var stats = {};
+
+        for (var i = 0; i < events.length; i++) {
+            var year = events[i].date.getFullYear();
+            var month = events[i].date.getMonth();
+            var day = events[i].date.getDate();
+
+            if (!stats[year]) stats[year] = { total: 0, months: {} };
+            if (!stats[year].months[month]) stats[year].months[month] = { total: 0, days: {} };
+            if (!stats[year].months[month].days[day]) stats[year].months[month].days[day] = 0;
+
+            stats[year].total++;
+            stats[year].months[month].total++;
+            stats[year].months[month].days[day]++;
+        }
+
+        return stats;
+    }
+
+    function getRecruitmentYearRange(stats) {
+        var years = Object.keys(stats).map(Number).sort(function(a, b) { return a - b; });
+        if (!years.length) return [new Date().getFullYear()];
+
+        var result = [];
+        for (var y = years[0]; y <= years[years.length - 1]; y++) result.push(y);
+        return result.reverse();
+    }
+
+    function getRecruitmentEventsByMonth(year, month) {
+        return getNhanSuRecruitmentEventsAll().filter(function(ev) {
+            return ev.date.getFullYear() === year && ev.date.getMonth() === month;
+        }).sort(function(a, b) { return a.date.getTime() - b.date.getTime(); });
+    }
+
+    function getRecruitmentEventsByDay(year, month, day) {
+        return getNhanSuRecruitmentEventsAll().filter(function(ev) {
+            return ev.date.getFullYear() === year && ev.date.getMonth() === month && ev.date.getDate() === day;
+        });
+    }
+
+    function resetRecruitmentExplorer() {
+        hrRecruitSelectedYear = null;
+        hrRecruitSelectedMonth = null;
+        hrRecruitSelectedDay = null;
+        renderRecruitmentView();
+    }
+
+    function selectRecruitmentYear(year) {
+        hrRecruitSelectedYear = Number(year);
+        hrRecruitSelectedMonth = null;
+        hrRecruitSelectedDay = null;
+        renderRecruitmentView();
+    }
+
+    function selectRecruitmentMonth(year, month) {
+        hrRecruitSelectedYear = Number(year);
+        hrRecruitSelectedMonth = Number(month);
+        hrRecruitSelectedDay = null;
+        renderRecruitmentView();
+    }
+
+    function selectRecruitmentDay(year, month, day) {
+        hrRecruitSelectedYear = Number(year);
+        hrRecruitSelectedMonth = Number(month);
+        hrRecruitSelectedDay = Number(day);
+        renderRecruitmentDays();
+        renderRecruitmentDayDetail();
+    }
+
+    function backToRecruitmentYears() {
+        hrRecruitSelectedYear = null;
+        hrRecruitSelectedMonth = null;
+        hrRecruitSelectedDay = null;
+        renderRecruitmentView();
+    }
+
+    function backToRecruitmentMonths() {
+        hrRecruitSelectedMonth = null;
+        hrRecruitSelectedDay = null;
+        renderRecruitmentView();
+    }
+
+    function renderRecruitmentYears() {
+        var stats = getRecruitmentYearStats();
+        var years = getRecruitmentYearRange(stats);
+        var html = '';
+
+        for (var i = 0; i < years.length; i++) {
+            var year = years[i];
+            var info = stats[year] || { total: 0 };
+            var hasData = info.total > 0;
+            var active = hrRecruitSelectedYear === year;
+            var tile = active ? 'alert-primary' : (hasData ? 'alert-light border border-primary' : 'alert-light border');
+
+            html += '<div class="col-6 col-md-4 col-xl-2 px-1 mb-2">';
+            html += '<button type="button" class="alert ' + tile + ' d-flex flex-column justify-content-start w-100 h-100 text-left rounded-lg p-3 mb-0" onclick="selectRecruitmentYear(' + year + ')" aria-pressed="' + active + '">';
+            html += '<span class="d-flex align-items-center justify-content-between"><span class="h5 font-weight-bold mb-0">' + year + '</span>';
+            if (hasData) html += '<i class="fas fa-circle fa-xs text-primary" aria-hidden="true"></i>';
+            html += '</span><small class="d-block text-muted text-truncate mt-2">' + (hasData ? (info.total + ' nhân sự') : 'Không có tuyển dụng') + '</small>';
+            html += '</button></div>';
+        }
+
+        $("#hrRecruitYears").html(html);
+    }
+
+    function renderRecruitmentMonths() {
+        if (hrRecruitSelectedYear == null) {
+            $("#hrRecruitMonthPanel").addClass("d-none");
+            return;
+        }
+
+        var stats = getRecruitmentYearStats();
+        var yearInfo = stats[hrRecruitSelectedYear] || { total: 0, months: {} };
+        var html = '';
+
+        for (var m = 0; m < 12; m++) {
+            var monthInfo = yearInfo.months[m] || { total: 0, days: {} };
+            var count = monthInfo.total || 0;
+            var hasData = count > 0;
+            var active = hrRecruitSelectedMonth === m;
+            var tile = active ? 'alert-primary' : (hasData ? 'alert-light border border-primary' : 'alert-light border');
+
+            html += '<div class="col-6 col-md-4 col-xl-3 px-1 mb-2">';
+            html += '<button type="button" class="alert ' + tile + ' d-flex flex-column justify-content-start w-100 h-100 text-left rounded-lg p-3 mb-0" onclick="selectRecruitmentMonth(' + hrRecruitSelectedYear + ',' + m + ')" aria-pressed="' + active + '">';
+            html += '<span class="d-flex align-items-center justify-content-between"><span class="font-weight-bold">Tháng ' + (m + 1) + '</span>';
+            html += '<span class="badge badge-pill ' + (hasData ? 'badge-primary' : 'badge-light') + ' ml-2">' + (hasData ? count : 0) + '</span></span>';
+
+            html += sbLichNho(new Date(hrRecruitSelectedYear, m, 1), function (n) { return monthInfo.days[n.getDate()] > 0 ? { lop: "is-danh" } : null; }, { tinh: true, khongThu: true });
+            html += '</button></div>';
+        }
+
+        $("#hrRecruitMonthTitle").text("Các tháng năm " + hrRecruitSelectedYear);
+        $("#hrRecruitMonthGrid").html(html);
+        $("#hrRecruitMonthPanel").removeClass("d-none");
+    }
+
+    function renderRecruitmentDays() {
+        if (hrRecruitSelectedYear == null || hrRecruitSelectedMonth == null) {
+            $("#hrRecruitDayPanel").addClass("d-none");
+            return;
+        }
+
+        var year = hrRecruitSelectedYear;
+        var month = hrRecruitSelectedMonth;
+        var stats = getRecruitmentYearStats();
+        var monthInfo = stats[year] && stats[year].months[month] ? stats[year].months[month] : { total: 0, days: {} };
+        var html = sbLichNho(new Date(year, month, 1), function (n) {
+            var d = n.getDate(), so = monthInfo.days[d] || 0;
+            return { a: 'onclick="selectRecruitmentDay(' + year + ',' + month + ',' + d + ')" aria-label="' + kendo.toString(n, "dd/MM/yyyy") + ', ' + so + ' nhân sự"', lop: hrRecruitSelectedDay === d ? "is-chon" : "", so: so || "" };
+        }, { lon: true });
+
+        $("#hrRecruitDayTitle").text("Tháng " + (month + 1) + "/" + year);
+        $("#hrRecruitDaySubtitle").text(monthInfo.total + " nhân sự tuyển dụng trong tháng");
+        $("#hrRecruitDayGrid").html(html);
+        $("#hrRecruitDayPanel").removeClass("d-none");
+    }
+
+    function renderRecruitmentDayDetail() {
+        if (hrRecruitSelectedYear == null || hrRecruitSelectedMonth == null) {
+            $("#hrRecruitDayDetail").html("");
+            return;
+        }
+
+        if (hrRecruitSelectedDay == null) {
+            $("#hrRecruitDayDetail").html('<div class="text-center text-muted border rounded-lg py-4"><i class="far fa-hand-pointer mr-1" aria-hidden="true"></i>Chọn một ngày để xem nhân sự nhận việc.</div>');
+            return;
+        }
+
+        var events = getRecruitmentEventsByDay(hrRecruitSelectedYear, hrRecruitSelectedMonth, hrRecruitSelectedDay);
+        var html = '<div class="d-flex align-items-center justify-content-between mb-2">';
+        html += '<h5 class="h6 font-weight-bold text-body mb-0">Ngày ' + String(hrRecruitSelectedDay).padStart(2, "0") + '/' + String(hrRecruitSelectedMonth + 1).padStart(2, "0") + '/' + hrRecruitSelectedYear + '</h5>';
+        html += '<span class="badge badge-pill badge-primary px-3 py-2">' + events.length + '</span></div>';
+
+        if (!events.length) {
+            html += '<div class="text-center text-muted border rounded-lg py-4">Không có nhân sự tuyển dụng trong ngày này</div>';
+        } else {
+            html += '<div class="list-group">';
+            for (var i = 0; i < events.length; i++) {
+                var ev = events[i];
+                var meta = [];
+                if (ev.code) meta.push(ev.code);
+                if (ev.position) meta.push(ev.position);
+                if (ev.typeName) meta.push(ev.typeName);
+
+                html += '<div class="list-group-item d-flex align-items-center">';
+                html += '<span class="badge badge-primary d-inline-flex align-items-center justify-content-center img-size-32 rounded-circle font-weight-bold flex-shrink-0 mr-3">' + getInitials(ev.name) + '</span>';
+                html += '<span class="flex-grow-1 overflow-hidden mr-2"><span class="d-block font-weight-bold text-body text-truncate">' + htmlEncode(ev.name) + '</span>';
+                html += '<small class="text-muted">' + htmlEncode(meta.join(" · ") || "Nhận việc") + '</small></span>';
+                html += '<button type="button" class="btn btn-sm btn-light border flex-shrink-0" data-open-id="' + htmlEncode(ev.id) + '" title="Xem hồ sơ" aria-label="Xem hồ sơ"><i class="far fa-eye" aria-hidden="true"></i></button>';
+                html += '</div>';
+            }
+            html += '</div>';
+        }
+        $("#hrRecruitDayDetail").html(html);
+    }
+
+    function renderRecruitmentView() {
+        renderRecruitmentYears();
+        renderRecruitmentMonths();
+        renderRecruitmentDays();
+        renderRecruitmentDayDetail();
+    }
+
+    /* =========================================================
+       ACTIONS
+       ========================================================= */
+    function nangBacLuongAll() {
+        $.ajax({
+            url: "/Luong/NangBacDinhKyAll",
+            type: "POST",
+            contentType: "application/json",
+            data: JSON.stringify({ tuNgayMoi: new Date() }),
+            success: function(res) {
+                kendo.alert(res.message || "Hoàn thành");
+                if (res.success) location.reload();
+            },
+            error: function() {
+                kendo.alert("Không thể thực hiện nâng bậc định kỳ.");
+            }
+        });
+    }
+
+    function openPopupBacLuong(nhanSuId) {
+        showModal('@Url.Action("Popup", "Luong")' + "?nhanSuId=" + nhanSuId, "lg");
+    }
+
+    function openQuaTrinhLuong(nhanSuId) {
+        showModal('@Url.Action("Popup", "QuaTrinhLuong")' + "?nhanSuId=" + nhanSuId, "lg");
+    }
+
+    function xemThongTin(id) {
+        showModal('@Url.Action("ShowViewPopup", "ThongTinNhanSu")' + "?id=" + id, "full");
+    }
+
+    function themThongTin() {
+        showModal('@Url.Action("ShowInsertPopup", "ThongTinNhanSu")', "full");
+    }
+
+    function themThongTinOld() {
+        showModal('@Url.Action("ShowInsertPopupOld", "ThongTinNhanSu")', "lg");
+    }
+
+    function suaThongTin(id) {
+        showModal('@Url.Action("ShowUpdatePopup", "ThongTinNhanSu")' + "?id=" + id, "full");
+    }
+
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length === 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        deleteNhanSu(itemSelectedIds);
+    }
+
+    function xoaThongTin_btn(id) {
+        deleteNhanSu([id]);
+    }
+
+    function deleteNhanSu(itemSelectedIds) {
+        var fnXoa = function() {
+            showLoading(true);
+
+            $.ajax({
+                url: '@Url.Action("Delete", "ThongTinNhanSu")',
+                type: "POST",
+                dataType: "json",
+                data: { listSelectedId: itemSelectedIds },
+                success: function(data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshNhanSuGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function() { showErrorNotify(errorMessage); },
+                complete: function() { showLoading(false); }
+            });
+        };
+
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, fnXoa);
+    }
+
+    function xuatExcel() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) grid.saveAsExcel();
+    }
+
+    function importData() {
+        showModal('@Url.Action("ShowImportPopup", "ThongTinNhanSu")', "md");
+    }
+
+    /* =========================================================
+       CELL RENDERERS
+       ========================================================= */
+    function htmlEncode(value) {
+        return kendo.htmlEncode(value == null ? "" : String(value));
+    }
+
+    function getInitials(value) {
+        var text = $.trim(value || "");
+        if (!text) return "NS";
+        var parts = text.split(/\s+/);
+        var first = parts[0] ? parts[0].charAt(0) : "";
+        var last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : "";
+        return htmlEncode((first + last).toUpperCase());
+    }
+
+    // Tông avatar = nền màu theo root (lớp bg-*); ô tròn 32px dùng chung (data-avatar)
+    var hrAvatarTones = ["hr-ava"];
+
+    function getAvatarStyle(name) {
+        var hash = 0, s = String(name || "");
+        for (var i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+        return hrAvatarTones[hash % hrAvatarTones.length];
+    }
+
+    // Ô trống: chữ nhỏ, xám, nghiêng
+    function renderTrong(text) {
+        return '<span class="small text-muted font-italic">' + htmlEncode(text || "—") + '</span>';
+    }
+
+    function renderNhanSu(dataItem) {
+        var name = dataItem && dataItem.HoTen ? String(dataItem.HoTen).trim() : "";
+        if (!name) return renderTrong("Chưa có họ tên");
+        return '<span class="d-flex align-items-center">' +
+            '<span class="rounded-circle font-weight-bold mr-2 ' + getAvatarStyle(name) + '" data-avatar aria-hidden="true">' + getInitials(name) + '</span>' +
+            '<span class="font-weight-bold text-body text-break">' + htmlEncode(name) + '</span>' +
+            '</span>';
+    }
+
+    // Mã NV: thẻ mã viền nhạt (bấm để xem hồ sơ), dài thì cắt "…"
+    function renderMaNhanSu(dataItem) {
+        var code = dataItem && dataItem.MaNhanSu ? String(dataItem.MaNhanSu).trim() : "";
+        if (!code) return renderTrong();
+        return '<button type="button" class="btn btn-link p-0 mw-100 text-decoration-none" data-open-id="' + htmlEncode(dataItem.Id) + '" title="Xem hồ sơ ' + htmlEncode(code) + '">' +
+            '<span class="d-block text-truncate text-left">' + htmlEncode(code) + '</span></button>';
+    }
+
+    function renderViTri(value) {
+        var text = $.trim(value || "");
+        if (!text) return renderTrong();
+        return '<span class="text-break">' + htmlEncode(text) + '</span>';
+    }
+
+    function renderLienHe(value, icon) {
+        var text = $.trim(value || "");
+        if (!text) return renderTrong();
+        return '<span class="text-break">' + htmlEncode(text) + '</span>';
+    }
+
+    // 04/12/2026: cột «Phòng ban / Dự án» — 1 dòng: tên phòng ban; người KHÔNG thuộc phòng ban: dự án (+n) — trạng thái làm/nghỉ đã có ở cột Trạng thái
+    function renderPhongBanDuAn(d) {
+        if (!d) return renderTrong();
+        if (!d.NhomKhongPB) return d.TenPhongBanHT ? '<span class="hr-pbda" title="' + htmlEncode(d.TenPhongBanHT) + '">' + htmlEncode(d.TenPhongBanHT) + '</span>' : renderTrong();
+        var n = Number(d.SoDuAn) || 0, goc = (d.PhongBanHienThi || "").replace(/ \+\d+$/, "");
+        if (!d.DuAnHienThi) return '<span class="hr-pbda text-muted" title="' + htmlEncode(d.NhomKhongPB) + ' · chưa gắn dự án">' + htmlEncode(d.NhomKhongPB) + ' · chưa gắn dự án</span>';
+        return '<span class="hr-pbda" title="' + htmlEncode(goc) + (n > 1 ? ' (tham gia ' + n + ' dự án)' : '') + '"><i class="fas fa-project-diagram" aria-hidden="true"></i>' +
+            '<span>' + htmlEncode(d.DuAnHienThi) + '</span>' + (n > 1 ? '<b>+' + (n - 1) + '</b>' : '') + '</span>';
+    }
+    // 04/12/2026: ô chọn «Dự án» trên thanh lọc — danh sách + số người lấy từ sp_HR_NhanSu_ThongKe (TheoDuAn)
+    function napHrDuAn(ds) {
+        var $e = $("#FilterDuAnId"); if (!$e.length) return;
+        var data = (ds || []).map(function (x) { return { Value: x.DuAnId, Text: (x.TenDuAn || x.MaDuAn || "Dự án") + " (" + x.So + ")" }; });
+        var w = $e.data("kendoDropDownList");
+        if (!w) {
+            $e.kendoDropDownList({ optionLabel: "Mọi dự án", dataTextField: "Text", dataValueField: "Value", filter: "contains", dataSource: data,
+                popup: { appendTo: "body" }, height: 360,
+                change: function () { refreshNhanSuGrid(); } });
+            return;
+        }
+        var cu = w.value(); w.setDataSource(data); w.value(cu);
+    }
+
+    function renderLoaiNhanVienBadge(dataItem) {
+        var text = typeof dataItem === "string" ? dataItem : (dataItem && dataItem.TenLoaiNhanVien);
+        if (!text) return '<span class="text-muted">—</span>';
+        var loai = dataItem && typeof dataItem === "object" ? Number(dataItem.LoaiNhanVienId) : 0;
+        // Nhóm Lương CB (1,2,4,5) vs nhóm còn lại (3,7,8); 6 = không trả lương
+        var tone = [1, 2, 4, 5].indexOf(loai) >= 0 ? "badge-primary" : [3, 7, 8].indexOf(loai) >= 0 ? "badge-warning" : "badge-light";
+        return '<span class="badge badge-pill ' + tone + '">' + htmlEncode(text) + '</span>';
+    }
+
+    function renderHopDongChip(value) {
+        if (!value) return renderTrong();
+        return '<span class="text-truncate d-block" title="' + htmlEncode(value) + '">' + htmlEncode(value) + '</span>';
+    }
+
+    function renderTrangThaiLamViecBadge(value) {
+        if (!value) return renderTrong();
+        var text = String(value);
+        var lower = text.toLowerCase();
+        var cls = "badge-light";
+        if (lower.indexOf("đang làm") >= 0) cls = "badge-success";
+        else if (lower.indexOf("tạm") >= 0) cls = "badge-warning";
+        else if (lower.indexOf("nghỉ") >= 0) cls = "badge-danger";
+        return '<span class="badge badge-pill text-nowrap ' + cls + '"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>' + htmlEncode(text) + '</span>';
+    }
+
+    function renderTrangThaiTraLuongBadge(dataItem) {
+        var loai = dataItem ? Number(dataItem.LoaiNhanVienId) : 0;
+        if ([1, 2, 3].indexOf(loai) >= 0) return '<span class="badge badge-pill badge-success"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>Trả lương</span>';
+        return '<span class="badge badge-pill badge-light"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>Không trả lương</span>';
+    }
+
+    /* =========================================================
+       UX: side panel, focus mode, row actions, shortcuts
+       ========================================================= */
+    function isHrSideMobile() {
+        return window.matchMedia && window.matchMedia("(max-width: 991.98px)").matches;
+    }
+
+    function applyHrSideState(collapsed, persist) {
+        var $side = $("#hrSidePanel");
+        if (!$side.length) return;
+
+        hrSideCollapsed = !!collapsed;
+        $side.toggleClass("d-none", hrSideCollapsed || hrFocusMode);
+        $(".hr-bar__act [aria-controls='hrSidePanel']").toggleClass("active", !hrSideCollapsed && !hrFocusMode);
+        $("#hrSideToggle").attr("aria-expanded", hrSideCollapsed ? "false" : "true");
+
+        if (persist !== false && !isHrSideMobile()) {
+            try { localStorage.setItem(hrSideStorageKey, hrSideCollapsed ? "1" : "0"); } catch (e) { }
+        }
+
+        window.clearTimeout(window.hrSideResizeTimer);
+        window.hrSideResizeTimer = window.setTimeout(function() {
+            if (hrCurrentView === "list") resizeNhanSuGrid();
+            $(window).trigger("resize");   // 03/12: layout-2.js fit tính lại khi cột cây đổi
+        }, 60);
+    }
+
+    function toggleHrSidePanel() {
+        applyHrSideState(!hrSideCollapsed, true);
+    }
+
+    function initHrSidePanel() {
+        if (!$("#hrWorkspace").length) return;
+        var mobile = isHrSideMobile();
+        if (window.hrSideWasMobile === mobile) return;
+        window.hrSideWasMobile = mobile;
+
+        if (mobile) {
+            applyHrSideState(true, false);
+            return;
+        }
+
+        var collapsed = false;
+        try { collapsed = localStorage.getItem(hrSideStorageKey) === "1"; } catch (e) { }
+        applyHrSideState(collapsed, false);
+    }
+
+    /* =========================================================
+       CÂY ĐƠN VỊ / PHÒNG BAN (cột trái)
+       Thống kê bằng 1 lần đọc GetList (mọi trang) theo bộ lọc hiện tại, trừ lọc đơn vị/phòng ban,
+       để số trên cây luôn khớp với lưới khi chọn nút.
+       ========================================================= */
+    function hrPick(row, names) {
+        for (var i = 0; i < names.length; i++) {
+            var v = row[names[i]];
+            if (v != null && String(v).trim() !== "") return String(v).trim();
+        }
+        return "";
+    }
+
+    function initHrTree() {
+        if (!$("#hrTreeCol").length) return;
+        try { hrTreeCollapsed = localStorage.getItem(hrTreeStorageKey) !== "0"; } catch (e) { }   // 03/12: mặc định thu gọn — bảng rộng, lấp đầy (như QuanLyTamUng)
+        if (isHrSideMobile()) hrTreeCollapsed = true;   // điện thoại: danh sách lên trước, bấm để mở cây
+        applyHrTreeState();
+        var timer;
+        $("#hrTreeSearch").off("input.hrTree").on("input.hrTree", function () {
+            clearTimeout(timer);
+            timer = setTimeout(renderHrTree, 150);
+        });
+        loadHrTree();
+    }
+
+    function applyHrTreeState() {
+        var collapsed = hrTreeCollapsed;
+        $("#hrTreeFull").toggleClass("d-none", collapsed);
+        $("#hrTreeRail").toggleClass("d-none", !collapsed);
+        // Thu gọn: cột chỉ rộng bằng dải icon; đầy đủ: rộng cố định (hn-shared.css [data-fixed-col="tree"])
+        $("#hrTreeCol").attr("data-fixed-col", collapsed ? "rail" : "tree");
+        // [02/12] thu gọn = ẩn hẳn cột (không còn dải icon), mở lại bằng nút #hrTreeMo trên thanh tìm kiếm
+        $("#hrTreeCol").toggleClass("d-none", collapsed);
+        $("#hrTreeMo > .btn:first").toggleClass("active", !collapsed || !!hrTreeFilter).attr("aria-expanded", collapsed ? "false" : "true");   // 03/12: nút luôn hiện, sáng khi cây mở
+        window.clearTimeout(window.hrTreeResizeTimer);
+        window.hrTreeResizeTimer = window.setTimeout(function () {
+            if (hrCurrentView === "list") resizeNhanSuGrid();
+        }, 60);
+    }
+
+    function toggleHrTree() {
+        hrTreeCollapsed = !hrTreeCollapsed;
+        if (!isHrSideMobile()) try { localStorage.setItem(hrTreeStorageKey, hrTreeCollapsed ? "1" : "0"); } catch (e) { }
+        applyHrTreeState();
+    }
+
+    function selectHrTreeNode(node) {
+        hrTreeFilter = node;
+        if (node && node.type !== "donvi" && node.donViId) hrTreeOpen[node.donViId] = true;
+        if (node && node.type === "duan") hrTreeOpen["nb|" + (node.donViId || "") + "|" + node.nhom] = true;
+        if (isHrSideMobile() && !hrTreeCollapsed && (!node || node.type === "phongban" || node.type === "duan")) toggleHrTree();
+        renderHrTree();
+        refreshNhanSuGrid();
+    }
+
+    function loadHrTree() {
+        if (!$("#hrTreeCol").length) return;
+        var filter = gridDataFilter();
+        // Bỏ lọc đơn vị / phòng ban của cây để thống kê đủ mọi nhánh
+        filter.DonViId = ddlValue("#FilterDonViId");
+        filter.PhongBanId = ddlValue("#FilterPhongBanId");
+        filter.NhomKhongPB = null; filter.DuAnId = null;   // 04/12: cây đếm đủ mọi nhánh, không theo nút đang chọn
+        var key = JSON.stringify(filter);
+        if (key === hrTreeKey && hrTreeData) return renderHrTree();
+        hrTreeKey = key;
+
+        if (hrTreeRequest && hrTreeRequest.abort && hrTreeRequest.readyState !== 4) hrTreeRequest.abort();
+        $("#hrTreeNote").text("Đang thống kê...");
+        // [02/12] số trên cây = đếm ở máy chủ theo (đơn vị, phòng ban) — không tải toàn bộ hồ sơ
+        hrTreeRequest = hrTK({ DonViId: filter.DonViId || null, PhongBanId: filter.PhongBanId || null, NhomKhongPB: null, DuAnId: null });
+        var khoaCay = key;
+        hrTreeRequest.then(function (d) {
+                if (khoaCay !== hrTreeKey) return;   // kết quả cũ (đã đổi bộ lọc)
+                var rows = ((d && d.TheoPhongBan) || []).map(function (x) { return { DonViId: x.DonViId, PhongBanId: x.PhongBanId, _so: x.So }; });
+                // 04/12: SP mới trả nhóm không phòng ban theo dự án; SP cũ không có → giữ nút «Chưa có phòng ban» như trước
+                hrTreeKhongPB = d && Array.isArray(d.TheoNhomKhongPB) ? { nhom: d.TheoNhomKhongPB, duan: d.TheoDuAnKhongPB || [] } : null;
+                napHrDuAn(d && d.TheoDuAn);
+                loadHrTreeNames().always(function () {
+                    buildHrTree(rows);
+                    renderHrTree();
+                });
+            }, function (status) {
+                if (status === "abort") return;
+                hrTreeKey = "";
+                $("#hrTreeMsg").removeClass("d-none text-muted").addClass("text-danger").html('<i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>Không thống kê được dữ liệu.');
+                $("#hrTreeNote").text("Lỗi tải dữ liệu");
+            });
+    }
+
+    // Tên đơn vị / phòng ban lấy từ danh mục khi dữ liệu nhân sự chỉ có Id
+    var hrTreeNames = { dv: {}, pb: {}, loaded: false, loading: null };
+    function hrComboItems(res) {
+        var list = Array.isArray(res) ? res : (res && (res.Data || res.data)) || [];
+        var out = [];
+        (function walk(items) {
+            items.forEach(function (x) {
+                if (!x) return;
+                var v = x.Value != null ? x.Value : x.value, t = x.Text != null ? x.Text : x.text;
+                if (v != null && t) out.push({ v: String(v).toLowerCase(), t: String(t) });
+                if (Array.isArray(x.items)) walk(x.items);
+                if (Array.isArray(x.Items)) walk(x.Items);
+            });
+        })(list);
+        return out;
+    }
+    function loadHrTreeNames() {
+        if (hrTreeNames.loaded) return $.Deferred().resolve().promise();
+        if (hrTreeNames.loading) return hrTreeNames.loading;
+        // DÙNG LẠI nguồn combobox của BỘ LỌC (tránh gọi trùng DonVi/PhongBan khi mở trang).
+        // dataSource.fetch(): Kendo chỉ đọc nếu CHƯA đọc; nếu bộ lọc đã/đang đọc thì tái dùng, KHÔNG phát request mới.
+        function napTuCombo(sel, map) {
+            var w = $(sel).data("kendoDropDownList") || $(sel).data("kendoComboBox");
+            if (!w || !w.dataSource) return null;   // không có widget → để fallback tự gọi
+            function fill() { var d = w.dataSource.data(); hrComboItems(d && d.toJSON ? d.toJSON() : d).forEach(function (x) { map[x.v] = x.t; }); }
+            var d0 = w.dataSource.data();
+            if (d0 && d0.length) { fill(); return $.Deferred().resolve().promise(); }
+            // Chưa có dữ liệu: KHÔNG tự đọc (tránh phát request trùng) — chờ bộ lọc tải xong rồi lấy 1 lần.
+            var dfd = $.Deferred();
+            w.dataSource.one("change", function () { fill(); dfd.resolve(); });
+            // [02/12] combobox bộ lọc có thể chưa bao giờ đọc (autoBind) → cây kẹt «Đang thống kê...»: tự fetch (Kendo chỉ đọc 1 lần) + hết 4s vẫn vẽ (tên thiếu sẽ hiện mã)
+            var lv = w.listView, daDoc = lv && (typeof lv.bound === "function" ? lv.bound() : (typeof lv.isBound === "function" && lv.isBound()));
+            if (daDoc) { fill(); dfd.resolve(); return dfd.promise(); }   // đã đọc (kể cả rỗng)
+            try { w.dataSource.fetch(); } catch (e) { }
+            setTimeout(function () { if (dfd.state() === "pending") { fill(); dfd.resolve(); } }, 4000);
+            return dfd.promise();
+        }
+        var reqs = [];
+        var pDV = napTuCombo("#FilterDonViId", hrTreeNames.dv);
+        reqs.push(pDV || $.ajax({ url: '@Url.Action("GetList_Combobox", "DonVi")', type: "POST", dataType: "json" })
+            .done(function (res) { hrComboItems(res).forEach(function (x) { hrTreeNames.dv[x.v] = x.t; }); }));
+        var pPB = napTuCombo("#FilterPhongBanId", hrTreeNames.pb);
+        reqs.push(pPB || $.ajax({ url: '@Url.Action("GetList_ComboboxGroupDonVi", "PhongBan")', type: "POST", dataType: "json", data: { DonViId: null } })
+            .done(function (res) { hrComboItems(res).forEach(function (x) { hrTreeNames.pb[x.v] = x.t; }); }));
+        // Lỗi danh mục không chặn cây: vẫn dựng với tên có trong dữ liệu
+        hrTreeNames.loading = $.when.apply($, reqs.map(function (p) { return $.when(p).then(null, function () { return $.Deferred().resolve(); }); }))
+            .always(function () { hrTreeNames.loaded = true; });
+        return hrTreeNames.loading;
+    }
+
+    function buildHrTree(rows) {
+        var units = Object.create(null), order = [];
+        rows.forEach(function (row) {
+            var dvId = hrPick(row, hrTreeFields.donViId) || "__none__";
+            var dvName = hrPick(row, hrTreeFields.donViName) || hrTreeNames.dv[dvId.toLowerCase()] || (dvId === "__none__" ? "Chưa có đơn vị" : "Đơn vị chưa đặt tên");
+            var pbId = hrPick(row, hrTreeFields.phongBanId) || "__none__";
+            if (pbId === "__none__" && hrTreeKhongPB) {   // 04/12: người không phòng ban → nút «Thời vụ / Đã nghỉ» theo dự án (thêm bên dưới)
+                if (!units[dvId]) { units[dvId] = { id: dvId, name: hrPick(row, hrTreeFields.donViName) || hrTreeNames.dv[dvId.toLowerCase()] || (dvId === "__none__" ? "Chưa có đơn vị" : "Đơn vị chưa đặt tên"), count: 0, map: Object.create(null), children: [] }; order.push(dvId); }
+                units[dvId].count += row._so || 1;
+                return;
+            }
+            var pbName = hrPick(row, hrTreeFields.phongBanName) || hrTreeNames.pb[pbId.toLowerCase()] || (pbId === "__none__" ? "Chưa có phòng ban" : "Phòng ban chưa đặt tên");
+            if (!units[dvId]) { units[dvId] = { id: dvId, name: dvName, count: 0, map: Object.create(null), children: [] }; order.push(dvId); }
+            var unit = units[dvId];
+            var so = row._so || 1;   // dòng tổng hợp từ máy chủ mang số người
+            unit.count += so;
+            if (!unit.map[pbId]) { unit.map[pbId] = { id: pbId, name: pbName, count: 0 }; unit.children.push(unit.map[pbId]); }
+            unit.map[pbId].count += so;
+        });
+        if (hrTreeKhongPB) hrTreeKhongPB.nhom.forEach(function (g) {
+            var dvId = g.DonViId || "__none__", u = units[dvId];
+            if (!u || !g.So) return;
+            var da = hrTreeKhongPB.duan.filter(function (x) { return (x.DonViId || "__none__") === dvId && x.Nhom === g.Nhom; })
+                .map(function (x) { return { id: x.DuAnId, name: x.TenDuAn || x.MaDuAn || "Dự án", ma: x.MaDuAn || "", count: x.So }; })
+                .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "vi"); });
+            if (g.KhongDuAn) da.push({ id: "00000000-0000-0000-0000-000000000000", name: "Chưa gắn dự án", count: g.KhongDuAn });
+            u.children.push({ id: "nb|" + g.Nhom, nhom: g.Nhom, name: g.Nhom === "THOIVU" ? "Thời vụ" : "Đã nghỉ (không phòng ban)", count: g.So, duan: da });
+        });
+        hrTreeData = order.map(function (id) {
+            var u = units[id];
+            // phòng ban trước (nhiều người trước), nhóm «Thời vụ» / «Đã nghỉ» cuối
+            u.children.sort(function (a, b) { return (a.nhom ? 1 : 0) - (b.nhom ? 1 : 0) || (a.nhom === "NGHI" ? 1 : 0) - (b.nhom === "NGHI" ? 1 : 0) || b.count - a.count || a.name.localeCompare(b.name, "vi"); });
+            return u;
+        }).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "vi"); });
+        hrTreeTotal = rows.reduce(function (t, r) { return t + (r._so || 1); }, 0);
+        // Đơn vị đầu tiên mở sẵn
+        if (hrTreeData.length && !Object.keys(hrTreeOpen).length) hrTreeOpen[hrTreeData[0].id] = true;
+    }
+
+    // Dựng dữ liệu cây cho Kendo TreeView: Tất cả đơn vị → Đơn vị → Phòng ban (lọc theo ô tìm)
+    function hrTreeItems() {
+        var q = hrNormalize($("#hrTreeSearch").val());
+        var units = [];
+        (hrTreeData || []).forEach(function (unit) {
+            var unitMatch = !q || hrNormalize(unit.name).indexOf(q) >= 0;
+            var kids = unit.children.filter(function (pb) { return unitMatch || hrNormalize(pb.name).indexOf(q) >= 0 || (pb.duan || []).some(function (d) { return hrNormalize(d.name + " " + (d.ma || "")).indexOf(q) >= 0; }); });
+            if (!unitMatch && !kids.length) return;
+            var dvId = unit.id === "__none__" ? "" : unit.id;
+            units.push({
+                id: "dv|" + dvId,
+                text: unit.name,
+                count: unit.count,
+                type: "donvi",
+                donViId: dvId,
+                icon: "far fa-building",
+                expanded: !!q || !!hrTreeOpen[unit.id],
+                items: kids.map(function (pb) {
+                    if (pb.nhom) {   // 04/12: «Thời vụ» / «Đã nghỉ (không phòng ban)» › dự án
+                        var nbKey = "nb|" + dvId + "|" + pb.nhom, nbLabel = unit.name + " › " + pb.name;
+                        return { id: nbKey, text: pb.name, count: pb.count, type: "nhom", donViId: dvId, nhom: pb.nhom, label: nbLabel,
+                            icon: pb.nhom === "THOIVU" ? "fas fa-user-clock" : "fas fa-user-slash", expanded: !!q || !!hrTreeOpen[nbKey],
+                            items: pb.duan.filter(function (d) { return !q || unitMatch || hrNormalize(pb.name).indexOf(q) >= 0 || hrNormalize(d.name + " " + (d.ma || "")).indexOf(q) >= 0; }).map(function (d) {
+                                return { id: "da|" + dvId + "|" + pb.nhom + "|" + d.id, text: d.name, count: d.count, type: "duan", donViId: dvId, nhom: pb.nhom, duAnId: d.id,
+                                    icon: "fas fa-project-diagram", label: nbLabel + " › " + (d.ma || d.name) };
+                            }) };
+                    }
+                    var pbId = pb.id === "__none__" ? "" : pb.id;
+                    return { id: "pb|" + dvId + "|" + pbId, text: pb.name, count: pb.count, type: "phongban", donViId: dvId, phongBanId: pbId, icon: "fas fa-users", label: unit.name + " › " + pb.name };
+                })
+            });
+        });
+        return [{ id: "all", text: "Tất cả đơn vị", count: hrTreeTotal, type: "all", icon: "fas fa-layer-group", expanded: true, items: units }];
+    }
+
+    function hrTreeSelectedId() {
+        var f = hrTreeFilter;
+        if (!f) return "all";
+        if (f.type === "nhom") return "nb|" + (f.donViId || "") + "|" + f.nhom;
+        if (f.type === "duan") return "da|" + (f.donViId || "") + "|" + f.nhom + "|" + f.duAnId;
+        return f.type === "phongban" ? "pb|" + (f.donViId || "") + "|" + (f.phongBanId || "") : "dv|" + (f.donViId || "");
+    }
+
+    function renderHrTree() {
+        if (!hrTreeData) return;
+        var $tv = $("#hrTreeView");
+        var tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({
+            data: hrTreeItems(),
+            schema: { model: { id: "id", children: "items" } }
+        });
+
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                // Một nút cây: icon + tên + số nhân sự (badge) + tỷ lệ %
+                // Một nút cây: icon màu theo cấp + tên (dài thì xuống dòng) + số nhân sự (badge); rê chuột xem tỷ lệ %
+                template: function (e) {
+                    var it = e.item;
+                    var pct = hrTreeTotal ? Math.round(it.count * 100 / hrTreeTotal) : 0;
+                    var tone = { all: "text-primary", donvi: "text-warning", phongban: "text-info", nhom: it.nhom === "THOIVU" ? "text-warning" : "text-muted", duan: "text-success" }[it.type] || "text-primary";
+                    var name = { all: "font-weight-bold text-body", donvi: "font-weight-bold text-body", phongban: "text-body", nhom: "text-body font-italic", duan: "text-body" }[it.type];
+                    var badge = { all: "badge-primary", donvi: "badge-light border text-primary", phongban: "badge-light border text-body", nhom: "badge-light border text-body", duan: "badge-light border text-body" }[it.type];
+                    return '<span class="d-inline-flex align-items-start mw-100" data-tree-node="' + it.type + '" title="' + htmlEncode(it.text) + ' – ' + it.count + ' nhân sự (' + pct + '%)">' +
+                        '<i class="' + it.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + tone + '" aria-hidden="true"></i>' +
+                        '<span class="text-break mr-2 ' + name + '">' + htmlEncode(it.text) + '</span>' +
+                        '<span class="badge badge-pill flex-shrink-0 ml-auto mt-1 ' + badge + '">' + kendo.toString(it.count, "n0") + '</span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var node = it.type === "all" ? null : {
+                        type: it.type,
+                        donViId: it.donViId || null,
+                        phongBanId: it.type === "phongban" ? it.phongBanId || null : null,
+                        nhom: it.type === "nhom" || it.type === "duan" ? it.nhom : null,   // 04/12
+                        duAnId: it.type === "duan" ? it.duAnId : null,
+                        label: it.label || it.text
+                    };
+                    // Dựng lại cây sau khi Kendo xử lý xong sự kiện chọn
+                    setTimeout(function () { selectHrTreeNode(node); }, 0);
+                },
+                expand: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (it && it.type === "donvi") hrTreeOpen[it.donViId || "__none__"] = true;
+                    if (it && it.type === "nhom") hrTreeOpen[it.id] = true;
+                },
+                collapse: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (it && it.type === "donvi") hrTreeOpen[it.donViId || "__none__"] = false;
+                    if (it && it.type === "nhom") hrTreeOpen[it.id] = false;
+                }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+
+        // Đánh dấu nút đang lọc
+        var node = ds.get(hrTreeSelectedId());
+        if (node) {
+            var $node = tv.findByUid(node.uid);
+            tv.select($node);
+            if ($node.length && $node[0].scrollIntoView) $node[0].scrollIntoView({ block: "nearest" });
+        }
+
+        var empty = ds.data()[0].items.length === 0;
+        $("#hrTreeMsg").toggleClass("d-none", !empty).removeClass("text-danger").addClass("text-muted")
+            .text(empty ? "Không tìm thấy đơn vị / phòng ban phù hợp" : "");
+
+        var units = hrTreeData.length, depts = hrTreeData.reduce(function (s, u) { return s + u.children.filter(function (c) { return !c.nhom; }).length; }, 0);   // 04/12: không đếm nút Thời vụ / Đã nghỉ
+        $("#hrTreeNote").text(hrTreeFilter ? ("Lọc: " + hrTreeFilter.label) : (units + " đơn vị · " + depts + " phòng ban"))
+            .attr("title", hrTreeFilter ? hrTreeFilter.label : "");
+        $("#hrTreeClear, #hrTreeRailClear, #hrTreeRailBadge").toggleClass("d-none", !hrTreeFilter);
+        $("#hrTreeRailText").text(hrTreeFilter ? hrTreeFilter.label : "Tất cả đơn vị");
+        $("#hrTreeMoText").text(hrTreeFilter ? hrTreeFilter.label : "Đơn vị");
+        $("#hrTreeMoClear").toggleClass("d-none", !hrTreeFilter);
+        $("#hrTreeMo > .btn:first").toggleClass("active", !!hrTreeFilter || !hrTreeCollapsed);
+        $("#hrTreeRailBadge").attr("title", hrTreeFilter ? "Đang lọc: " + hrTreeFilter.label : "");
+    }
+
+    function hrNormalize(value) {
+        return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim();
+    }
+
+    function toggleHrFocusMode() {
+        hrFocusMode = !hrFocusMode;
+        var enabled = hrFocusMode;
+
+        // Ẩn khung AdminLTE và các khối phụ của trang bằng lớp Bootstrap d-none / ml-0
+        $(".main-header, .main-sidebar, .main-footer, .control-sidebar").toggleClass("d-none", enabled);
+        $(".content-wrapper").toggleClass("ml-0", enabled);
+        $("[data-hr-focus-hide]").not("#hrSidePanel").toggleClass("d-none", enabled);
+        $("#hrFocusExit").toggleClass("d-none", !enabled);
+        applyHrSideState(hrSideCollapsed, false);
+        if (!enabled) applyHrTreeState();   // [02/12] giữ cây ẩn nếu đang thu gọn
+
+        $("#hrFocusToggle")
+            .attr("aria-pressed", enabled ? "true" : "false")
+            .toggleClass("active", enabled)
+            .attr("title", enabled ? "Thoát chế độ tập trung" : "Chế độ tập trung (Ctrl + Shift + F)")
+            .html(enabled ? '<i class="fas fa-compress" aria-hidden="true"></i>' : '<i class="fas fa-expand" aria-hidden="true"></i>');
+
+        if (enabled && hrCurrentView !== "list") switchNhanSuView("list");
+        window.setTimeout(resizeNhanSuGrid, 120);
+    }
+
+    // Menu "Thao tác khác": dropdown-menu của Bootstrap, chuyển ra body (position-fixed)
+    // để không bị khung cuộn của lưới cắt mất.
+    var hrOpenRowMenu = null;
+    function toggleHrRowActions(button) {
+        var opening = !(hrOpenRowMenu && hrOpenRowMenu.button === button);
+        closeHrRowActions();
+        if (!opening) return;
+
+        var menu = button.nextElementSibling;
+        if (!menu || !menu.classList.contains("dropdown-menu") || !menu.children.length) return;
+
+        document.body.appendChild(menu);
+        menu.classList.add("position-fixed", "show");
+        var rect = button.getBoundingClientRect(), size = menu.getBoundingClientRect();
+        // [02/12] nút ở mép phải → menu mở xuống dưới, canh mép phải nút (thiếu chỗ thì mở lên)
+        var left = Math.max(8, Math.min(rect.right - size.width, window.innerWidth - size.width - 8));
+        var top = rect.bottom + 4 + size.height <= window.innerHeight - 8 ? rect.bottom + 4 : Math.max(8, rect.top - size.height - 4);
+        menu.style.left = left + "px";
+        menu.style.top = top + "px";
+        button.setAttribute("aria-expanded", "true");
+        hrOpenRowMenu = { button: button, menu: menu };
+    }
+
+    function closeHrRowActions() {
+        if (!hrOpenRowMenu) return;
+        var state = hrOpenRowMenu;
+        hrOpenRowMenu = null;
+        state.menu.classList.remove("position-fixed", "show");
+        state.menu.removeAttribute("style");
+        state.button.setAttribute("aria-expanded", "false");
+        if (state.button.isConnected) state.button.insertAdjacentElement("afterend", state.menu);
+        else state.menu.remove();
+    }
+
+    function initHrTouchActions() {
+        $(document).off("click.hrRowActions").on("click.hrRowActions", function(e) {
+            if (!$(e.target).closest("[data-row-menu], .dropdown-menu.position-fixed").length) closeHrRowActions();
+        });
+        // Cuộn lưới / đổi trang: đóng menu đang mở
+        document.addEventListener("scroll", function() { closeHrRowActions(); }, { capture: true, passive: true });
+        $(window).off("resize.hrRowActions").on("resize.hrRowActions", closeHrRowActions);
+    }
+
+    function initHrKeyboardShortcuts() {
+        $(document).off("keydown.hrWorkspace").on("keydown.hrWorkspace", function(e) {
+            var $target = $(e.target);
+            var isTyping = $target.is("input, textarea, select") || $target.attr("contenteditable") === "true";
+
+            if (e.key === "Escape") {
+                closeHrRowActions();
+                if (hrFocusMode) toggleHrFocusMode();
+                return;
+            }
+
+            if (isTyping) return;
+
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "n") {
+                e.preventDefault();
+                @if (Model.IsThem)
+                {
+                            <text>themThongTin();</text>
+                }
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+                e.preventDefault();
+                toggleHrFocusMode();
+            }
+        });
+    }
+</script>
+
+<script>
+    /* Điện thoại: mỗi nhân sự một thẻ GỌN (04/12/2026 — người dùng chê thẻ cũ cao, nút chiếm cả dòng):
+       dòng 1: tên + trạng thái · dòng 2: mã · nhóm NS · dòng 3: phòng ban, hoặc dự án nếu không thuộc phòng ban (Thời vụ / Đã nghỉ)
+       bấm vào thẻ = xem hồ sơ; bên phải: gọi điện (nếu có số) + nút sửa / xoá / thêm (thu nhỏ). */
+    $(function () { sbTheLuoi("#gridData", function (x, $row) {
+        var E = kendo.htmlEncode, chu = function (v) { return $("<i>").html(v == null ? "" : String(v)).text().trim(); }, tt = chu(x.TenTrangThaiLamViec);
+        var nghi = /nghỉ/i.test(tt), n = Number(x.SoDuAn) || 0;
+        var pb = x.NhomKhongPB
+            ? (x.DuAnHienThi ? "<i class='fas fa-project-diagram' aria-hidden='true'></i><span>" + E(x.DuAnHienThi) + "</span>" + (n > 1 ? "<b>+" + (n - 1) + "</b>" : "")
+                             : "<i class='fas fa-user-clock' aria-hidden='true'></i><span class='text-muted'>" + E(x.NhomKhongPB) + " · chưa gắn dự án</span>")
+            : (x.TenPhongBanHT ? "<i class='fas fa-users' aria-hidden='true'></i><span>" + E(x.TenPhongBanHT) + "</span>" : "");
+        var tel = x.SoDienThoai ? "<a class='ns-the__tel' href='tel:" + E(String(x.SoDienThoai).replace(/[^\d+]/g, "")) + "' onclick='event.stopPropagation()' title='Gọi " + E(x.SoDienThoai) + "' aria-label='Gọi điện'><i class='fas fa-phone-alt'></i></a>" : "";
+        // 08/12: dưới mỗi tên hiện tài khoản đăng nhập (nếu có) · SĐT · CCCD — tra nhanh khi chưa biết rõ người
+        var lh = [];
+        if (x.TaiKhoan)    lh.push("<span class='ns-the__tk' title='Tài khoản đăng nhập'><i class='fas fa-user-circle' aria-hidden='true'></i>" + E(x.TaiKhoan) + "</span>");
+        if (x.SoDienThoai) lh.push("<span title='Điện thoại'><i class='fas fa-phone-alt' aria-hidden='true'></i>" + E(x.SoDienThoai) + "</span>");
+        if (x.CCCD)        lh.push("<span title='CCCD/CMND'><i class='far fa-id-card' aria-hidden='true'></i>" + E(x.CCCD) + "</span>");
+        var lhHtml = lh.length ? "<div class='ns-the__lh'>" + lh.join("") + "</div>" : "";
+        return "<div class='ns-the' data-id='" + E(x.Id) + "' role='button' tabindex='0' title='Xem hồ sơ'>" +
+            "<span class='sbt-ava' aria-hidden='true'>" + E(sbChuCai(x.HoTen)) + "</span>" +
+            "<div class='ns-the__giua'><div class='ns-the__ten'><b>" + E(x.HoTen || "") + "</b>" + (nghi ? "<span class='ns-the__tt is-nghi'>Nghỉ</span>" : "") + "</div>" +
+            "<small>" + E([x.MaNhanSu, chu(x.TenLoaiNhanVien), chu(x.VTVL)].filter(Boolean).join(" · ")) + "</small>" +
+            lhHtml +
+            (pb ? "<div class='ns-the__pb'>" + pb + "</div>" : "") + "</div>" +
+            "<div class='ns-the__act'>" + tel + sbNutDong($row) + "</div>" +
+            (NS_VT_SUA ? "<div class='ns-the__vt'>" + nsVtO(x) + "</div>" : "") + "</div>";   // 06/12: vị trí nhà
+    }); });
+    // bấm thẻ (ngoài các nút) = xem hồ sơ
+    $(document).on("click keydown", "#gridData .ns-the", function (e) {
+        if (e.type === "keydown" && e.key !== "Enter") return;
+        if ($(e.target).closest("button, a, .dropdown-menu, .sbvt-cho").length) return;
+        $(this).closest("tr").find("td.hr-col-act button[title='Xem hồ sơ']").first().trigger("click");
+    });
+</script>
+
+@* ===== [02/12/2026] LỌC NHANH DẠNG CHIP + THAO TÁC NHANH (kiểu Base Wework / MISA AMIS / 1Office / ClickUp / Jira) =====
+   Chip có số đếm từ máy chủ (sp_HR_NhanSu_ThongKe — không tải toàn bộ hồ sơ); chip đặt giá trị các ô lọc gốc rồi gọi refreshNhanSuGrid.
+   Tham số URL: ?nghi=1 · ?loai=<id> · ?luong=1 · ?q=<từ khoá> (Dashboard nhân sự mở thẳng danh sách đã lọc).
+   Thao tác nhanh dùng chung (sb-thao-tac-nhanh.js): Ctrl+K thanh lệnh · J/K dòng · Enter mở · V xem · X chọn · C thêm · chọn nhiều → thanh hàng loạt. *@
+<style>
+    /* [02/12] Thanh lọc nhanh thiết kế lại: chip chảy liền, MỖI HÀNG GIÃN ĐỀU kín bề ngang (không chừa khoảng trống); màu theo theme */
+    /* 04/12: thẻ nhân sự GỌN trên điện thoại (.ns-the) — chỉ trong lưới này */
+    #gridData.is-the td.sbt-cell { padding: 10px 12px !important; }
+    #gridData .ns-the { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; cursor: pointer; }
+    #gridData .ns-the .sbt-ava { width: 36px; height: 36px; font-size: 12px; }
+    #gridData .ns-the__giua { min-width: 0; }
+    #gridData .ns-the__ten { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    #gridData .ns-the__ten b { color: var(--text-title-color); font-size: 14.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #gridData .ns-the__tt { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--color-success-text, #1e8e3e); }
+    #gridData .ns-the__tt.is-nghi { color: var(--color-danger-text, #c62828); }
+    #gridData .ns-the__giua > small { display: block; color: var(--font-color); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* 08/12: dòng tài khoản · SĐT · CCCD dưới tên */
+    #gridData .ns-the__lh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 3px; min-width: 0; }
+    #gridData .ns-the__lh > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--font-color, #6b7684); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    #gridData .ns-the__lh > span > i { flex-shrink: 0; font-size: 11px; color: var(--primary-color); opacity: .85; }
+    #gridData .ns-the__lh > span.ns-the__tk { font-weight: 600; color: var(--primary-color-ink, var(--primary-color)); }
+    #gridData .ns-the__lh > span.ns-the__tk > i { opacity: 1; }
+    #gridData .ns-the__pb { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; color: var(--text-color); white-space: nowrap; }
+    #gridData .ns-the__pb > span { overflow: hidden; text-overflow: ellipsis; }
+    #gridData .ns-the__pb > i { flex-shrink: 0; font-size: 11px; color: var(--primary-color); }
+    #gridData .ns-the__pb > b { flex-shrink: 0; font-size: 11px; color: var(--font-color); }
+    #gridData .ns-the__act { display: flex; align-items: center; gap: 2px; }
+    #gridData .ns-the__act :is(.btn, button, a.ns-the__tel) { width: 34px !important; min-width: 34px !important; height: 34px !important; min-height: 34px !important; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center;
+        border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--primary-color); }
+    #gridData .ns-the__act button[title='Xem hồ sơ'] { display: none !important; }   /* bấm thẻ = xem */
+    #gridData .ns-the__act > :not(a):not(button) { display: inline-flex !important; align-items: center; gap: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+    #gridData .ns-the__ten b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    /* điện thoại: chip lọc nhanh 1 hàng cuộn ngang (trước xếp 4–5 hàng, đẩy danh sách xuống cuối màn) */
+    @@media (max-width: 767.98px) {
+        #hrChips { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+        #hrChips::-webkit-scrollbar { display: none; }
+        #hrChips .hr-chip { flex: 0 0 auto !important; }
+        .hr-duan { flex: 1 1 100%; }
+    }
+    #gridData .ns-the__act a.ns-the__tel { color: var(--color-success-text, #1e8e3e); }
+    /* 04/12: cột Phòng ban / Dự án 1 dòng + ô chọn dự án */
+    #gridData .hr-pbda { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
+    #gridData .hr-pbda > span { overflow: hidden; text-overflow: ellipsis; }
+    #gridData .hr-pbda > i { color: var(--color-success-text, #1e8e3e); font-size: 11px; flex-shrink: 0; }
+    #gridData .hr-pbda > b { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--font-color, #6b7684); }
+    .hr-duan { flex: 0 1 260px; min-width: 180px; }
+    .hr-duan .k-dropdown { width: 100%; }
+    .hr-chips { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; width: 100%; margin-top: 10px; }
+    .hr-chips:empty { display: none; }
+    .hr-chips__nhom { display: contents; }
+    .hr-chips__vach { display: none; }
+    html body .hr-chip { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: max-content; height: 34px; padding: 0 8px 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-control, 10px);
+        background: var(--color-white, #fff); color: var(--text-color); font-size: 9.5pt; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; text-decoration: none !important; transition: background .15s, border-color .15s; }
+    html body .hr-chip > span { margin-right: auto; }
+    html body .hr-chip i { width: 14px; font-size: 12px; text-align: center; color: var(--font-color); }
+    html body .hr-chip b { min-width: 24px; padding: 3px 7px; border-radius: 7px; background: var(--grid-alt-bg, var(--primary-color-soft)); color: var(--text-title-color, inherit); font-size: 8.5pt; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+    html body .hr-chip:hover { border-color: var(--primary-color-light, var(--primary-color)); background: var(--primary-color-soft); }
+    html body .hr-chip.is-on { border-color: var(--primary-color); background: var(--primary-color-soft-2); color: var(--primary-color-ink); box-shadow: inset 0 0 0 1px var(--primary-color); }
+    html body .hr-chip.is-on i { color: var(--primary-color-ink); }
+    html body .hr-chip.is-on b { background: var(--primary-color); color: var(--primary-color-contrast, #fff); }
+    html body .hr-chip.is-0 { opacity: .55; }
+    .hr-search { flex: 1 1 260px !important; max-width: none !important; }
+    /* [02/12] Cột Thao tác: ghim mép phải, nút gọn kiểu thanh công cụ */
+    @@media (min-width: 768px) {
+        html body #gridData .k-grid-header th.hr-col-act,
+        html body #gridData .k-grid-content td.hr-col-act { position: sticky !important; right: 0; z-index: 2; background: var(--color-white, #fff); box-shadow: inset 1px 0 0 var(--border-color, #e9edf2), -8px 0 12px -10px rgba(16, 24, 40, .28); }
+        html body #gridData .k-grid-header th.hr-col-act { z-index: 3; }
+        html body #gridData .k-grid-content tr.k-alt > td.hr-col-act { background: var(--grid-alt-bg, #fafbfc); }
+        html body #gridData .k-grid-content tr:hover > td.hr-col-act { background: var(--grid-hover-bg, var(--primary-color-soft)); }
+        html body #gridData .k-grid-content tr.k-state-selected > td.hr-col-act, html body #gridData .k-grid-content tr.qn-con > td.hr-col-act { background: var(--primary-color-soft-2); }
+    }
+    html body #gridData td.hr-col-act { padding: 4px 8px !important; }
+    /* màu theo bộ theme (theme.css :root — đổi theme là đổi theo): icon = --button-primary-ink, hover = --primary-color-soft-2, xoá = --color-danger* */
+    html body .hr-act { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border-color); border-radius: var(--radius-control, 10px); background: var(--primary-color-soft); }
+    html body .hr-act > .btn.hr-act__b { display: inline-flex; align-items: center; justify-content: center; width: 32px !important; min-width: 32px !important; height: 30px !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; color: var(--button-primary-ink, var(--primary-color-ink)) !important; font-size: 13px; }
+    html body .hr-act > .btn.hr-act__b:hover, html body .hr-act > .btn.hr-act__b[aria-expanded="true"] { background: var(--primary-color-soft-2) !important; color: var(--primary-color-ink) !important; }
+    html body .hr-act > .btn.hr-act__b.is-xoa { color: var(--color-danger) !important; }
+    html body .hr-act > .btn.hr-act__b.is-xoa:hover { background: var(--color-danger-bg) !important; color: var(--color-danger-text) !important; }
+    html body .hr-act > .btn.hr-act__b:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+    html body .hr-bar__act > .btn .hr-loc-so { min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--primary-color); color: var(--button-primary-text, #fff); font-size: 11px; line-height: 16px; text-align: center; }
+    #hrListCard.hr-view-ndl > .card-header { display: none; }
+    html body #hrWorkspace.hr-full-ndl > #hrTreeCol { display: none !important; }
+    html body #hrWorkspace.hr-full-ndl { grid-template-columns: minmax(0, 1fr) !important; }
+    html body #hrWorkspace.hr-full-ndl > #hrMainCol { grid-column: 1 !important; }
+    html body #hrWorkspace.hr-view-nhanh :is(.hn-chipbar, #hrChips, .hn-tong) { display: none !important; }
+    html body .hr-chip.is-canh { border-style: dashed; border-color: var(--color-warning, #e0a106); background: var(--color-warning-bg, #fff8e6); color: var(--color-warning-text, #8a5a00); }
+    html body .hr-chip.is-canh i, html body .hr-chip.is-canh b { color: var(--color-warning-text, #8a5a00); } html body .hr-chip.is-canh b { background: var(--color-white, #fff); }
+</style>
+<script>
+    /* 06/12: VỊ TRÍ NHÀ CỦA NHÂN SỰ (Google Maps) — cột «Vị trí nhà» + dòng trên thẻ điện thoại; sửa ngay trên dòng.
+       Nguồn: /QuanLyCongViec/ViTriDanhSach loai NHANSU (chỉ người có quyền sửa Nhân sự / ceo / admin; mọi nhân sự, kể cả thời vụ chưa có tài khoản),
+       lưu: /QuanLyCongViec/ViTriLuuMuc loai NHANSU (RefId = Id hồ sơ → có tài khoản: lưu như «Nhà» của tài khoản; chưa có: dòng HT_VITRI_MACDINH Loai NHANSU).
+       «Chưa có tài khoản» chỉ còn hiện khi SQL vitri_nha_thoivu_06-12.sql chưa chạy. */
+    var nsVt = null, nsVtDang = false, nsVtLoi = false, NS_VT_SUA = @(Model.IsCapNhat ? "true" : "false");
+    function nsVtLink(v) { return "https://www.google.com/maps?q=" + Number(v.LAT).toFixed(6) + "," + Number(v.LON).toFixed(6); }
+    function nsVtHtml(id, ten) {
+        if (!nsVt) return "<span class='text-muted small'>" + (nsVtLoi ? "Không đọc được vị trí" : "…") + "</span>";
+        var E = kendo.htmlEncode, v = nsVt[String(id).toLowerCase()];
+        if (!v) return "<span class='text-muted small' title='Vị trí nhà gắn với tài khoản đăng nhập (tên đăng nhập = mã nhân sự)'>Chưa có tài khoản</span>";
+        var co = v.LAT != null && v.LON != null, u = co ? nsVtLink(v) : "";
+        return (co ? "<a class='ns-vt-n is-co' href='" + u + "' target='_blank' rel='noopener' title='Mở Google Maps" + (v.NguoiSua ? " · cập nhật bởi " + E(v.NguoiSua) : "") + "'><i class='fas fa-map-marker-alt'></i> Google Maps</a>" +
+                "<button type='button' class='ns-vt-n is-icon ns-vt-chep' data-link='" + u + "' title='Sao chép link Google Maps'><i class='far fa-copy'></i></button>" : "") +
+            "<button type='button' class='ns-vt-n ns-vt-sua" + (co ? " is-icon" : "") + "' data-id='" + E(String(id)) + "' data-ten='" + E(ten || "") + "' title='" + (co ? "Sửa vị trí nhà ngay tại đây" : "Thêm vị trí nhà ngay tại đây") + "'>" + (co ? "<i class='fas fa-pen'></i>" : "<i class='fas fa-home'></i> Thêm vị trí") + "</button>";
+    }
+    function nsVtO(r) { if (!NS_VT_SUA || !r) return ""; return "<div class='ns-vt-o sbvt-cho' data-id='" + r.Id + "' data-ten='" + kendo.htmlEncode(r.HoTen || "") + "'>" + nsVtHtml(r.Id, r.HoTen) + "</div>"; }
+    function nsVtVe() {
+        if (!NS_VT_SUA) return;
+        if (!nsVt) {
+            if (nsVtDang) return; nsVtDang = true;
+            $.ajax({ url: "/QuanLyCongViec/ViTriDanhSach", data: { loai: "NHANSU" }, dataType: "json", cache: false, global: false }).done(function (r) {
+                if (!(r && r.IsSuccess)) { nsVtLoi = true; return; }
+                nsVt = {}; ((r.Data && r.Data.DiaDiem) || []).forEach(function (x) { if (x.Loai === "NHANSU") nsVt[String(x.RefId).toLowerCase()] = x; });
+            }).fail(function () { nsVtLoi = true; }).always(function () { nsVtDang = false; nsVt ? nsVtVe() : $("#gridData .ns-vt-o").html(nsVtHtml()); });
+            return;
+        }
+        $("#gridData .ns-vt-o").each(function () { if ($(this).children(".sbvt-sua").length) return; $(this).html(nsVtHtml(this.getAttribute("data-id"), this.getAttribute("data-ten"))); });
+    }
+    $(function () { var g = $("#gridData").data("kendoGrid"); if (g && NS_VT_SUA) { g.bind("dataBound", function () { setTimeout(nsVtVe, 0); }); nsVtVe(); } });
+    $(document).on("click", "#gridData .ns-vt-o", function (e) { if (!$(e.target).closest("a").length) e.stopPropagation(); });
+    $(document).on("click", "#gridData .ns-vt-chep", function (e) {
+        e.preventDefault(); var u = this.getAttribute("data-link");
+        function tay() { window.prompt("Sao chép link Google Maps", u); }
+        navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(u).then(function () { showSuccessNotify("Đã sao chép link Google Maps"); }, tay) : tay();
+    });
+    $(document).on("click", "#gridData .ns-vt-sua", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        sbVtTaiCho(this, { loai: "NHANSU", ten: "nhân sự", bo: function () { return nsVt; }, ve: nsVtVe });
+    });
+    window.sbVtTaiCho = window.sbVtTaiCho || function (nut, cfg) {
+        var $nut = $(nut), $td = $nut.closest(".sbvt-cho, td"), id = String($nut.attr("data-id") || ""), ten = $nut.attr("data-ten") || cfg.ten;
+        var $cu = $td.children(".sbvt-sua");
+        if ($cu.length) { $cu.remove(); return; }
+        $(".sbvt-sua").remove();
+        function link(t) { return "https://www.google.com/maps?q=" + Number(t.lat).toFixed(6) + "," + Number(t.lon).toFixed(6); }
+        var bo = cfg.bo && cfg.bo(), v = bo && bo[id.toLowerCase()], goc = cfg.giaTri ? cfg.giaTri(id) : (v && v.LAT != null ? link({ lat: v.LAT, lon: v.LON }) : "");
+        var toaDo = null, hen, dangLuu = false;
+        var $k = $("<div class='sbvt-sua' role='group'>" +
+            "<div class='sbvt-hang'><input type='text' class='form-control sbvt-o' autocomplete='off' />" +
+            "<button type='button' class='btn btn-light sbvt-dan' title='Dán từ bộ nhớ tạm'><i class='fas fa-paste'></i></button>" +
+            (cfg.banDo ? "<button type='button' class='btn btn-light sbvt-bd' title='Chọn trên bản đồ'><i class='fas fa-map-marked-alt'></i></button>" : "") +
+            (goc && !cfg.khongXoa ? "<button type='button' class='btn btn-light sbvt-xoa' title='Xoá vị trí'><i class='far fa-trash-alt text-danger'></i></button>" : "") +
+            "<button type='button' class='btn btn-light sbvt-huy' title='Huỷ (Esc)'><i class='fas fa-times'></i></button>" +
+            "<button type='button' class='btn btn-primary sbvt-luu' title='Lưu (Enter)'><i class='fas fa-check'></i><span> Lưu</span></button></div>" +
+            "<div class='sbvt-tt'></div></div>");
+        var $o = $k.find(".sbvt-o").attr("placeholder", "Dán link Google Maps hoặc «vĩ độ, kinh độ»").val(goc), $tt = $k.find(".sbvt-tt");
+        function tb(s, loi) { $tt.toggleClass("is-loi", !!loi).html(s); }
+        function doc() {
+            var s = $.trim($o.val()); toaDo = null;
+            if (!s) return tb(goc ? "Để trống rồi Lưu = xoá vị trí." : "Google Maps › Chia sẻ › Sao chép đường liên kết, rồi dán vào đây.");
+            if (!window.sbLinkBanDo) return tb("Không đọc được link lúc này.", 1);
+            tb("Đang đọc link…");
+            sbLinkBanDo(s).done(function (t) { if ($.trim($o.val()) !== s) return; toaDo = t; tb("<i class='fas fa-check-circle'></i> Toạ độ " + t.lat.toFixed(6) + ", " + t.lon.toFixed(6)); })
+                .fail(function (m) { tb(kendo.htmlEncode(m || "Không đọc được toạ độ trong link."), 1); });
+        }
+        function dong() { $k.remove(); cfg.sauDong && cfg.sauDong(); }
+        function xong(ok, msg, t) {
+            dangLuu = false; $k.find(".sbvt-luu,.sbvt-xoa").prop("disabled", false);
+            if (!ok) return tb(kendo.htmlEncode(msg || "Không lưu được vị trí."), 1);
+            showSuccessNotify(t ? "Đã lưu vị trí " + ten : "Đã xoá vị trí " + ten);
+            var b = cfg.bo && cfg.bo();
+            if (b) { if (t) b[id.toLowerCase()] = $.extend({}, b[id.toLowerCase()], { RefId: id, Loai: cfg.loai, LAT: t.lat, LON: t.lon, NguoiSua: "bạn (vừa sửa)" }); else delete b[id.toLowerCase()]; }
+            dong(); cfg.ve && cfg.ve();
+        }
+        function ghi(t) {
+            if (dangLuu) return; dangLuu = true; $k.find(".sbvt-luu,.sbvt-xoa").prop("disabled", true); tb("Đang lưu…");
+            if (cfg.luu) return cfg.luu(id, t, function (ok, msg) { xong(ok, msg, t); });
+            $.ajax({ url: "/QuanLyCongViec/ViTriLuuMuc", type: "POST", dataType: "json", global: false,
+                data: t ? { loai: cfg.loai, refId: id, lat: t.lat, lon: t.lon, banKinhM: 200 } : { loai: cfg.loai, refId: id, xoa: true } })
+                .done(function (r) { xong(!!(r && r.IsSuccess), r && r.Message, t); })
+                .fail(function (x) { xong(false, x && x.status === 403 ? "Bạn chưa có quyền sửa vị trí." : "Không lưu được vị trí (lỗi kết nối)."); });
+        }
+        function luu() {
+            var s = $.trim($o.val());
+            if (!s) { if (!goc || cfg.khongXoa) return dong(); if (!window.confirm("Xoá vị trí Google Maps của " + ten + "?")) return; return ghi(null); }
+            if (s === goc) return dong();
+            if (toaDo) return ghi(toaDo);
+            tb("Đang đọc link…");
+            sbLinkBanDo(s).done(function (t) { toaDo = t; ghi(t); }).fail(function (m) { tb(kendo.htmlEncode(m || "Không đọc được toạ độ trong link."), 1); });
+        }
+        $k.on("mousedown touchstart click keydown keyup dblclick", function (e) { e.stopPropagation(); });
+        $o.on("input paste", function () { clearTimeout(hen); hen = setTimeout(doc, 350); })
+          .on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); luu(); } else if (e.key === "Escape") { e.preventDefault(); dong(); } });
+        $k.find(".sbvt-luu").on("click", luu);
+        $k.find(".sbvt-huy").on("click", dong);
+        $k.find(".sbvt-xoa").on("click", function () { if (window.confirm("Xoá vị trí Google Maps của " + ten + "?")) ghi(null); });
+        $k.find(".sbvt-bd").on("click", function () { dong(); cfg.banDo(id, ten); });
+        $k.find(".sbvt-dan").on("click", function () {
+            if (!navigator.clipboard || !navigator.clipboard.readText) return $o.trigger("focus"), tb("Trình duyệt không cho đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1);
+            navigator.clipboard.readText().then(function (t) { $o.val($.trim(t)); doc(); $o.trigger("focus"); }, function () { $o.trigger("focus"); tb("Chưa được phép đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1); });
+        });
+        $td.append($k); doc(); cfg.sauMo && cfg.sauMo($k);
+        // lưới cuộn ngang + cột thao tác ghim phải: cuộn để khung sửa không bị che
+        (function () {
+            var cuon = $td.closest(".k-grid-content")[0], ghim = $td.closest("tr").children("td").filter(function () { return getComputedStyle(this).position === "sticky"; }).last()[0];
+            if (!cuon) return;
+            var lech = $k[0].getBoundingClientRect().right - (ghim && ghim !== $td[0] ? ghim.getBoundingClientRect().left : cuon.getBoundingClientRect().right) + 10;
+            if (lech > 0) cuon.scrollLeft += lech;
+        })();
+        setTimeout(function () { try { $o[0].focus({ preventScroll: true }); $o[0].select(); } catch (e) { } }, 0);
+    };
+</script>
+<style>
+    /* 06/12: khung sửa vị trí ngay trên dòng (bản sao như Đơn vị / Khách hàng / Tài sản) */
+    html body #idpagebodywrapper .sbvt-sua { flex: 0 0 100% !important; width: 100%; min-width: 0; margin-top: 8px; padding: 8px; border: 1px solid var(--primary-color-soft, #dbe7ff); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); white-space: normal; text-align: left; box-sizing: border-box; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-hang { display: flex !important; flex-wrap: wrap; gap: 6px; align-items: center; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-o { flex: 1 1 100% !important; width: 100% !important; min-width: 0; height: 38px; font-size: 13px; }
+    html body #idpagebodywrapper .sbvt-sua .btn { flex: 0 0 38px !important; width: 38px !important; min-width: 38px !important; height: 38px; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; border: 1px solid var(--border-color, #e3e7ee); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-luu { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; padding: 0 14px !important; margin-left: auto; gap: 4px; border-color: transparent; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt { margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--text-muted, #6b7280); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt.is-loi { color: var(--danger, #dc3545); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt .fa-check-circle { color: var(--success, #28a745); }
+    html body #idpagebodywrapper .k-grid tbody > tr[data-uid] > td[data-actions]:not(:last-child) { flex-wrap: wrap !important; }
+    html body #idpagebodywrapper .sbvt-sua { container-type: inline-size; display: block !important; }
+    html body #idpagebodywrapper .k-grid tr[data-uid] > td > div.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua { display: block !important; } /* thắng quy tắc thẻ chung «td[data-actions] > :not(.btn)» (flex) */
+    html body #idpagebodywrapper .sbvt-sua .sbvt-hang { width: 100%; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt { display: block !important; width: 100%; }
+    html body #idpagebodywrapper .sbvt-sua .btn { margin: 0 !important; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-luu { margin-left: auto !important; }
+    @@container (max-width: 250px) {
+        html body #idpagebodywrapper .sbvt-sua .sbvt-hang { gap: 5px; }
+        html body #idpagebodywrapper .sbvt-sua .btn { flex-basis: 34px !important; width: 34px !important; min-width: 34px !important; height: 34px; }
+        html body #idpagebodywrapper .sbvt-sua .sbvt-luu { width: 34px !important; min-width: 34px !important; padding: 0 !important; }
+        html body #idpagebodywrapper .sbvt-sua .sbvt-luu span { display: none; }
+    }
+    /* 06/12: vị trí nhà trên dòng / thẻ nhân sự */
+    .ns-vt-o { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    html body #idpagebodywrapper .ns-vt-o .ns-vt-n { display: inline-flex; align-items: center; gap: 5px; height: 26px; min-height: 26px; padding: 0 10px; margin: 0; border: 0 !important; border-radius: 13px; background: var(--primary-color-soft); color: var(--primary-color); font-size: 12px; font-weight: 500; line-height: 1; text-decoration: none; white-space: nowrap; cursor: pointer; box-shadow: none !important; width: auto; min-width: 0; }
+    html body #idpagebodywrapper .ns-vt-o .ns-vt-n.is-co { background: color-mix(in srgb, var(--color-success, #28a745) 14%, transparent); color: var(--color-success, #1e7e34); }
+    html body #idpagebodywrapper .ns-vt-o .ns-vt-n.is-icon { width: 26px; min-width: 26px; padding: 0; justify-content: center; }
+    #gridData .ns-the__vt { grid-column: 1 / -1; min-width: 0; padding-left: 46px; }
+    #gridData .ns-the__vt:empty { display: none; }
+    @@media (max-width: 767.98px) { html body #idpagebodywrapper .ns-vt-o .ns-vt-n { height: 32px; min-height: 32px; border-radius: 16px; font-size: 13px; } html body #idpagebodywrapper .ns-vt-o .ns-vt-n.is-icon { width: 32px; min-width: 32px; } }
+</style>
+<link rel="stylesheet" href="~/css/sb-thao-tac-nhanh.css" asp-append-version="true" />
+<script src="~/js/sb-thao-tac-nhanh.js" asp-append-version="true"></script>
+<script src="~/js/sb-nganxem.js" asp-append-version="true"></script>
+<script src="~/js/sb-nsdonvi.js" asp-append-version="true"></script>@* 12/12: đa đơn vị B2 — gắn người từ đơn vị khác / duyệt (?nsdonvi=duyet) *@@* 06/12: bấm tên / menu «…» → Xem nhanh hồ sơ ở ngăn kéo phải (SBNganKeo) *@
+@if (FE.Helpers.Common.CeoHoacCo(User.Identity?.Name, "thongtinnhansu_nguoiduyetluongcontroller"))
+{
+    <script src="~/js/sb-nguoiduyet-luong.js" asp-append-version="true"></script>
+    <script>$(function () { if (/[?&]tab=nguoiduyet/.test(location.search)) setTimeout(function () { var b = document.querySelector('[data-view="nguoiduyet"]'); if (b) b.click(); }, 300); });</script>
+}
+<script>
+    (function ($) {
+        var hen = null;
+        function gt(sel) { var d = $(sel).data("kendoDropDownList"); return d ? String(d.value() || "") : ""; }
+        function dat(sel, v) { var d = $(sel).data("kendoDropDownList"); if (d) d.value(v); }
+        function E(t) { return kendo.htmlEncode(t == null ? "" : String(t)); }
+        function veChip(d) {
+            d = d || {};
+            var nghi = $("#FilterNghiViecSwitch").is(":checked"), loai = gt("#FilterLoaiNhanVienId"), luong = gt("#FilterTrangThaiTraLuong");
+            var tt = d.TheoTrangThai || {}, tl = d.TraLuong || {}, cb = (d.CanhBao || []).reduce(function (t, x) { return t + (+x.So || 0); }, 0);
+            var c = function (attr, on, ic, t, n, tieuDe) { return "<button type='button' class='hr-chip" + (on ? " is-on" : "") + (n === 0 ? " is-0" : "") + "' " + attr + " aria-pressed='" + on + "'" + (tieuDe ? " title='" + E(tieuDe) + "'" : "") + "><i class='" + ic + "' aria-hidden='true'></i><span>" + E(t) + "</span>" + (n == null ? "" : "<b>" + (+n).toLocaleString("vi-VN") + "</b>") + "</button>"; };
+            var h = "<span class='hr-chips__nhom'>" + c("data-hrc='lam'", !nghi, "far fa-user", "Đang làm", tt.DangLam || 0) + c("data-hrc='nghi'", nghi, "fas fa-user-slash", "Đã nghỉ", tt.NghiViec || 0) + "</span><i class='hr-chips__vach'></i>";
+            h += "<span class='hr-chips__nhom'>" + c("data-hrc='loai' data-v=''", !loai, "fas fa-layer-group", "Mọi loại", null);
+            (d.TheoLoai || []).forEach(function (x) { if (!x.Id) return; h += c("data-hrc='loai' data-v='" + x.Id + "'", loai === String(x.Id), "far fa-id-badge", x.Ten, x.So); });
+            h += "</span><i class='hr-chips__vach'></i>" + c("data-hrc='luong'", luong === "1", "fas fa-wallet", "Trả lương", tl.Co || 0, "Chỉ nhân sự có mức lương");
+            if (cb) h += "<a class='hr-chip is-canh' href='/ThongTinNhanSu/TongQuanNhanSu#dashboard' title='Cảnh báo & việc cần xử lý — mở Dashboard nhân sự'><i class='fas fa-exclamation-triangle' aria-hidden='true'></i><span>Cần xử lý</span><b>" + cb.toLocaleString("vi-VN") + "</b></a>";
+            $("#hrChips").html(h);
+            danhDauLoc();
+        }
+        /* [02/12] LỌC ĐẾN ĐÂU ACTIVE ĐẾN ĐÓ: đánh dấu ngay theo giá trị bộ lọc hiện tại (không chờ máy chủ) —
+           chip trạng thái / loại (kể cả nhóm đối tượng trả lương bên cây) / trả lương + nút «Bộ lọc» có số ô lọc nâng cao đang áp */
+        var NC = ["#FilterDonViId", "#FilterPhongBanId", "#FilterQuocTichId", "#FilterDanTocId", "#FilterTonGiaoId", "#FilterTrinhDoHocVanId", "#FilterTuNgayKyHD", "#FilterDenNgayKyHD"], goc = null;
+        function gtNC(sel) {
+            var $e = $(sel), w = $e.data("kendoDropDownList") || $e.data("kendoComboBox") || $e.data("kendoDatePicker");
+            var v = w ? w.value() : $e.val();
+            return v instanceof Date ? kendo.toString(v, "yyyy-MM-dd") : String(v == null ? "" : v);
+        }
+        function chupGoc() { if (!goc) { goc = {}; NC.forEach(function (x) { goc[x] = gtNC(x); }); } }
+        function danhDauLoc() {
+            var nghi = $("#FilterNghiViecSwitch").is(":checked"), loai = gt("#FilterLoaiNhanVienId"), luong = gt("#FilterTrangThaiTraLuong");
+            var ids = String(window.hrNhomTraLuongCsv || "").split(",").filter(Boolean);
+            var on = function ($b, v) { $b.toggleClass("is-on", !!v).attr("aria-pressed", v ? "true" : "false"); };
+            on($("#hrChips [data-hrc='lam']"), !nghi);
+            on($("#hrChips [data-hrc='nghi']"), nghi);
+            $("#hrChips [data-hrc='loai']").each(function () { var v = this.getAttribute("data-v") || ""; on($(this), v ? (loai === v || (!loai && ids.indexOf(v) >= 0)) : (!loai && !ids.length)); });
+            on($("#hrChips [data-hrc='luong']"), luong === "1");
+            chupGoc();
+            var n = NC.filter(function (x) { return gtNC(x) !== goc[x]; }).length, $b = $('[data-target="#divFilter"]');
+            $b.toggleClass("active", n > 0).attr("title", n ? "Lọc nâng cao: đang áp " + n + " điều kiện" : "Lọc nâng cao").find(".hr-loc-so").remove();
+            if (n) $b.append("<b class='hr-loc-so'>" + n + "</b>");
+        }
+        window.hrDanhDauLoc = danhDauLoc;
+        $(document).on("change", "#divFilter input, #divFilter select", function () { setTimeout(danhDauLoc, 0); });
+        function napChip() { clearTimeout(hen); hen = setTimeout(function () { if (window.hrTK) window.hrTK({}).then(veChip, function () { }); }, 150); }
+        window.hrNapChip = napChip;
+        $(document).on("click", "#hrChips [data-hrc]", function () {
+            var k = this.getAttribute("data-hrc");
+            if (k === "lam" || k === "nghi") { $("#FilterNghiViecSwitch").prop("checked", k === "nghi"); danhDauLoc(); onChangeTrangThaiLamViec(); return; }
+            if (k === "loai") { dat("#FilterLoaiNhanVienId", this.getAttribute("data-v") || ""); danhDauLoc(); syncNhanSuFilterState(); refreshNhanSuGrid(); return; }
+            if (k === "luong") { dat("#FilterTrangThaiTraLuong", gt("#FilterTrangThaiTraLuong") === "1" ? "" : "1"); danhDauLoc(); syncNhanSuFilterState(); refreshNhanSuGrid(); }
+        });
+        $(function () {
+            var q = new URLSearchParams(location.search), lan = 0;
+            var t = setInterval(function () {
+                var g = $("#gridData").data("kendoGrid");
+                if ((!g || !$("#FilterLoaiNhanVienId").data("kendoDropDownList")) && ++lan < 60) return; clearInterval(t); if (!g) return;
+                chupGoc();
+                var doi = false;
+                if (q.get("nghi") === "1") { $("#FilterNghiViecSwitch").prop("checked", true); doi = true; }
+                if (q.get("loai")) { dat("#FilterLoaiNhanVienId", q.get("loai")); doi = true; }
+                if (q.get("luong") === "1") { dat("#FilterTrangThaiTraLuong", "1"); doi = true; }
+                if (q.get("q")) { $("#TextSearch").val(q.get("q")); doi = true; }
+                if (doi) { syncNhanSuFilterState(); refreshNhanSuGrid(); }
+                g.bind("dataBound", function () { danhDauLoc(); napChip(); }); napChip();
+                if (!window.SBNhanh) return;
+                window.SBNhanh.gan({
+                    luoi: "#gridData", nhomTen: "Nhân sự", iBanGhi: "far fa-user", goiY: "Gõ tên / mã nhân sự, đơn vị, bộ lọc, lệnh…",
+                    ok: function () { return typeof hrCurrentView === "undefined" || hrCurrentView === "list"; },
+                    mo: function (id) { @(Model.IsCapNhat ? "suaThongTin(id);" : "xemThongTin(id);") },
+                    xem: function (id) { xemThongTin(id); },
+                    @if (Model.IsThem) { <text>tao: function () { themThongTin(); }, taoTen: "Thêm nhân sự",</text> }
+                    ten: function (x) { return x.HoTen; },
+                    phu: function (x) { return [x.MaNhanSu, x.VTVL, x.TenLoaiNhanVien].filter(Boolean).join(" · "); },
+                    tim: function (v) { $("#TextSearch").val(v); refreshNhanSuGrid(); },   // tìm ở MÁY CHỦ trên toàn bộ nhân sự
+                    lenh: function () {
+                        var ds = [];
+                        $("[data-view]").each(function () { var b = this; ds.push({ nhom: "Chế độ xem", t: $.trim($(b).clone().children(".badge").remove().end().text()), phu: $.trim($(b).children(".badge").text()), i: "far fa-window-maximize", f: function () { b.click(); } }); });
+                        $("#hrChips [data-hrc]").each(function () { var b = this; ds.push({ nhom: "Lọc nhanh", t: "Lọc: " + $.trim($(b).find("span").text()), i: "fas fa-filter", f: function () { b.click(); } }); });
+                        (window.hrTreeData || (typeof hrTreeData !== "undefined" ? hrTreeData : []) || []).forEach(function (u) {
+                            var dv = u.id === "__none__" ? "" : u.id;
+                            ds.push({ nhom: "Đơn vị / phòng ban", t: u.name, phu: u.count + " người", i: "fas fa-sitemap", f: function () { selectHrTreeNode({ type: "donvi", donViId: dv, label: u.name }); } });
+                            (u.children || []).forEach(function (pb) { var pbId = pb.id === "__none__" ? "" : pb.id;
+                                ds.push({ nhom: "Đơn vị / phòng ban", t: u.name + " › " + pb.name, phu: pb.count + " người", i: "fas fa-users", f: function () { selectHrTreeNode({ type: "phongban", donViId: dv, phongBanId: pbId, label: u.name + " › " + pb.name }); } }); });
+                        });
+                        ds.push({ nhom: "Tiện ích", t: "Đặt lại bộ lọc", i: "fas fa-undo", f: function () { resetFilter(); } });
+                        ds.push({ nhom: "Tiện ích", t: "Xuất Excel", i: "fas fa-file-excel", f: function () { xuatExcel(); } });
+                        @if (Model.IsThem) { <text>ds.push({ nhom: "Tiện ích", t: "Import nhân sự", i: "fas fa-file-upload", f: function () { importData(); } });</text> }
+                        ds.push({ nhom: "Tiện ích", t: "Nâng bậc định kỳ", i: "fas fa-level-up-alt", f: function () { nangBacLuongAll(); } });
+                        ds.push({ nhom: "Tiện ích", t: "Chế độ tập trung", p: "Ctrl⇧F", i: "fas fa-expand", f: function () { toggleHrFocusMode(); } });
+                        ds.push({ nhom: "Tiện ích", t: "Thống kê & cảnh báo nhân sự", i: "fas fa-chart-pie", f: function () { location.href = "/ThongTinNhanSu/TongQuanNhanSu#dashboard"; } });
+                        return ds;
+                    },
+                    hangLoat: function () { return $("#btnXoaThongTin").length ? [{ t: "Xoá", i: "fas fa-trash-alt", do: true, f: function () { xoaThongTin(); } }] : []; }
+                });
+            }, 200);
+        });
+    })(jQuery);
+</script>
+
+@* 06/12: lịch dùng chung (sbLich) — ô đánh dấu màu ở cột «Công tác · nghỉ phép…» là <i class="fas fa-check"> có nền var(--m); quy tắc chung theme.css «icon không nền» bỏ nền → dấu ✓ trắng vô hình. Khôi phục nền / viền cho riêng ô này. *@
+<style>
+    html body .lv .lv-nguon > button > i[class*="fa-"] { background: var(--m) !important; color: var(--color-white, #fff) !important; }
+    html body .lv .lv-nguon > button[aria-pressed=false] > i[class*="fa-"] { background: none !important; color: transparent !important; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--m) 70%, transparent) !important; }
+</style>

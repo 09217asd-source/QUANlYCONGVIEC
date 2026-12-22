@@ -1,0 +1,7 @@
+/* 15/12/2026 — «Có gì mới»: Kho lưu trữ & Sử dụng theo đơn vị (Đợt 1–3). Chủ dự án «Ghi Có gì mới». Đã chạy DEV + PROD 15/12 (vào nháp v2026.12.13-b1). Ghi bằng sp_HT_PhienBan_GhiThayDoi (vào bản nháp mới nhất). */
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b26', @Muc=N'Hệ thống', @Nguoi='claude:donvi-sudung',
+     @NoiDung=N'**Kho lưu trữ & Hiệu năng máy chủ**: xem dung lượng CSDL / tệp / ổ đĩa, phần hệ thống chiếm bao nhiêu % máy chủ; admin cất kho theo năm cũ nhất (nhật ký, tệp, bản sao lưu…) thành gói tải về và xoá khỏi máy chủ, cần thì phục hồi lại — [/CauHinhHeThong/KhoLuuTru](/CauHinhHeThong/KhoLuuTru)';
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b26', @Muc=N'Hệ thống', @Nguoi='claude:donvi-sudung',
+     @NoiDung=N'**Sử dụng theo đơn vị**: số đo mỗi đêm cho từng đơn vị (người dùng, tài khoản, lượt dùng, tệp, AI, tin Telegram / Zalo), tỷ trọng sử dụng, xu hướng 12 tháng; đặt hạn mức tháng — chạm 80 % / vượt 100 % có chuông cảnh báo (không chặn) — [/CauHinhHeThong/DonViSuDung](/CauHinhHeThong/DonViSuDung)';
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b26', @Muc=N'Hệ thống', @Nguoi='claude:donvi-sudung',
+     @NoiDung=N'**Gói & phí sử dụng theo đơn vị**: gói dịch vụ + phụ phí phần vượt, Kế toán tính · điều chỉnh · trình, ceo duyệt khoá số; CEO đơn vị xem «Sử dụng & phí của đơn vị» mình — [/CauHinhHeThong/DonViSuDung](/CauHinhHeThong/DonViSuDung) · [/CauHinhHeThong/DonViCuaToi](/CauHinhHeThong/DonViCuaToi)';

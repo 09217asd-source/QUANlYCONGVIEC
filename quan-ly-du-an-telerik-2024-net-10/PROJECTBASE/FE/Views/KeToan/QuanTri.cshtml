@@ -1,0 +1,92 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  Kế toán quản trị (phase 14, 30/11/2026): doanh thu – chi phí – lãi gộp theo khách hàng (dự án → chủ đầu tư) và doanh thu theo nhóm (5111 bản quyền · 5113 dịch vụ).
+  Số liệu đọc từ sổ (KT_BUTTOAN_CHITIET) — gồm bút toán ghi sổ hóa đơn, phân bổ 3387, chi phí phiếu chi/tạm ứng/lương tự động hạch toán. Không tính bút toán kết chuyển.
+*@
+@{ ViewData["Title"] = "Kế toán quản trị theo khách hàng"; }
+<style>
+    .qtk{--bd:var(--bs-border-color,#e3e6ec);--mu:#6b7280;padding:10px 12px 16px}
+    .qtk-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+    .qtk-ten{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0 6px 0 0}
+    .qtk-ten i{width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:rgba(13,148,136,.12);color:#0d9488;font-size:14px}
+    .qtk input[type=date],.qtk select{height:var(--sb-ctl-h,34px);border:1px solid var(--bd);border-radius:8px;font-size:13px;padding:0 8px;background:var(--bg-card, #fff)}
+    .qtk-nhom{display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--bg-card, #fff)}
+    .qtk-nhom button{border:0;background:var(--bg-card, #fff);height:var(--sb-ctl-h,34px);padding:0 11px;font-size:13px;color:var(--text-main, #374151)}
+    .qtk-nhom button+button{border-left:1px solid var(--bd)}
+    .qtk-nhom button.on{background:#0d9488;color:#fff}
+    .qtk-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));border:1px solid var(--bd);border-radius:10px;background:var(--bg-card, #fff);margin-bottom:10px;overflow:hidden}
+    .qtk-kpi>div{padding:8px 12px;border-left:1px solid var(--border-color, #f0f1f4)}
+    .qtk-kpi>div:first-child{border-left:0}
+    .qtk-kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+    .qtk-kpi small{color:var(--mu);font-size:11.5px}
+    .qtk-bang{border:1px solid var(--bd);border-radius:10px;background:var(--bg-card, #fff);overflow:auto;max-height:calc(100vh - 220px)}
+    .qtk table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+    .qtk th{position:sticky;top:0;background:var(--bg-body, #f7f8fa);color:var(--color-label, #4b5563);font-size:11.5px;font-weight:600;padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+    .qtk td{padding:7px 10px;border-bottom:1px solid var(--border-color, #f3f4f6)}
+    .qtk .so{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .qtk .am{color:var(--color-danger-text, #b91c1c)}.qtk .duong{color:var(--color-success-text, #15803d)}
+    .qtk-bar-dt{display:inline-block;height:6px;border-radius:3px;background:#5eead4;vertical-align:middle;margin-left:6px}
+    .qtk tfoot td{position:sticky;bottom:0;background:var(--bg-body, #f7f8fa);font-weight:600;border-top:1px solid var(--bd)}
+    .qtk-rong{padding:36px;text-align:center;color:var(--mu)}
+    .qtk-chu{font-size:11.5px;color:var(--mu);padding:6px 2px}
+</style>
+<section class="content qtk">
+    <div class="qtk-bar">
+        <h1 class="qtk-ten"><i class="fas fa-users-cog"></i>Quản trị doanh thu – chi phí</h1>
+        <div class="qtk-nhom" id="qTheo"><button type="button" class="on" data-v="KHACHHANG">Theo khách hàng</button><button type="button" data-v="PHONGBAN">Theo phòng ban</button><button type="button" data-v="NHOMDT">Theo nhóm doanh thu</button></div>
+        <span style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <input type="date" id="qTu" data-sb-ky-den="#qDen" /> <span style="color:var(--text-muted, #6b7280)">→</span> <input type="date" id="qDen" />
+            <select id="qCD"><option value="TT200">TT200</option><option value="TT133">TT133</option></select>
+            <button type="button" class="btn btn-light btn-sm" id="qTai"><i class="fas fa-sync-alt"></i></button>
+            <button type="button" class="btn btn-light btn-sm" id="qXls"><i class="far fa-file-excel"></i> Excel</button>
+        </span>
+    </div>
+    <div class="qtk-kpi" id="qKpi"></div>
+    <div class="qtk-bang" id="qBang"><div class="qtk-rong"><i class="fas fa-spinner fa-spin"></i> Đang đọc sổ…</div></div>
+    <div class="qtk-chu" id="qChu"></div>
+</section>
+<script>
+(function () {
+    var theo = "KHACHHANG", ds = [];
+    function $i(x) { return document.getElementById(x); }
+    function e(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+    function n0(v) { return Number(v || 0).toLocaleString("vi-VN"); }
+    function ngan(v) { v = Number(v || 0); var a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + " tỷ" : a >= 1e6 ? (v / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + " tr" : n0(v); }
+    var y = new Date().getFullYear(); $i("qTu").value = y + "-01-01"; $i("qDen").value = y + "-12-31";
+    function tai() {
+        $i("qBang").innerHTML = '<div class="qtk-rong"><i class="fas fa-spinner fa-spin"></i> Đang đọc sổ…</div>';
+        $.getJSON("/KeToan/KtQuanTri", { loai: theo, cheDo: $i("qCD").value, tuNgay: $i("qTu").value, denNgay: $i("qDen").value }).done(function (r) {
+            if (!r || !r.IsSuccess) { $i("qBang").innerHTML = '<div class="qtk-rong">' + e((r && r.Message) || "Không đọc được sổ") + "</div>"; $i("qKpi").innerHTML = ""; return; }
+            ds = r.Data || []; ve();
+        }).fail(function () { $i("qBang").innerHTML = '<div class="qtk-rong">Không kết nối được máy chủ.</div>'; });
+    }
+    function ve() {
+        if (theo === "NHOMDT") {
+            var t = ds.reduce(function (a, x) { return a + Number(x.DoanhThu || 0); }, 0), mx = Math.max.apply(null, ds.map(function (x) { return Math.abs(x.DoanhThu || 0); }).concat([1]));
+            $i("qKpi").innerHTML = "<div><b>" + ngan(t) + "</b><small>Tổng doanh thu (511)</small></div>" + ds.map(function (x) { return "<div><b>" + (t ? Math.round(x.DoanhThu * 100 / t) : 0) + "%</b><small>" + e(x.Nhom) + "</small></div>"; }).join("");
+            $i("qBang").innerHTML = ds.length ? "<table><thead><tr><th>Nhóm doanh thu (tài khoản)</th><th class='so'>Doanh thu</th><th class='so'>Tỷ trọng</th></tr></thead><tbody>" +
+                ds.map(function (x) { return "<tr><td>" + e(x.Nhom) + "</td><td class='so'>" + n0(x.DoanhThu) + "<span class='qtk-bar-dt' style='width:" + Math.round(Math.abs(x.DoanhThu) * 120 / mx) + "px'></span></td><td class='so'>" + (t ? (x.DoanhThu * 100 / t).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) : 0) + "%</td></tr>"; }).join("") +
+                "</tbody><tfoot><tr><td>Tổng</td><td class='so'>" + n0(t) + "</td><td class='so'>100%</td></tr></tfoot></table>" : '<div class="qtk-rong">Chưa có doanh thu ghi sổ trong kỳ. Ghi sổ hóa đơn đầu ra ở <b>Hóa đơn điện tử › Ghi sổ</b>.</div>';
+            $i("qChu").textContent = "Bản quyền phần mềm ghi 5111; tư vấn, triển khai, bảo trì, thuê bao ghi 5113 (theo nhóm doanh thu chọn trên hóa đơn / báo giá).";
+            return;
+        }
+        var T = { dt: 0, cp: 0 }; ds.forEach(function (x) { T.dt += Number(x.DoanhThu || 0); T.cp += Number(x.ChiPhi || 0); });
+        var mx = Math.max.apply(null, ds.map(function (x) { return Math.abs(x.DoanhThu || 0); }).concat([1]));
+        $i("qKpi").innerHTML = "<div><b>" + ds.length + "</b><small>" + (theo === "PHONGBAN" ? "Phòng ban" : "Khách hàng") + "</small></div><div><b>" + ngan(T.dt) + "</b><small>Doanh thu</small></div><div><b>" + ngan(T.cp) + "</b><small>Chi phí</small></div>" +
+            "<div><b class='" + (T.dt - T.cp < 0 ? "am" : "duong") + "'>" + ngan(T.dt - T.cp) + "</b><small>Lãi gộp</small></div><div><b>" + (T.dt ? Math.round((T.dt - T.cp) * 100 / T.dt) + "%" : "–") + "</b><small>Biên lãi gộp</small></div>";
+        $i("qBang").innerHTML = ds.length ? "<table id='qTbl'><thead><tr><th>" + (theo === "PHONGBAN" ? "Phòng ban (chủ trì dự án)" : "Khách hàng") + "</th><th class='so'>Dự án</th><th class='so'>Doanh thu</th><th class='so'>Chi phí</th><th class='so'>Lãi gộp</th><th class='so'>Biên</th></tr></thead><tbody>" +
+            ds.map(function (x) { return "<tr><td><b>" + e(x.KhachHang) + "</b></td><td class='so'>" + x.SoDuAn + "</td><td class='so'>" + n0(x.DoanhThu) + "<span class='qtk-bar-dt' style='width:" + Math.round(Math.abs(x.DoanhThu) * 80 / mx) + "px'></span></td><td class='so'>" + n0(x.ChiPhi) + "</td><td class='so " + (x.LaiGop < 0 ? "am" : "duong") + "'><b>" + n0(x.LaiGop) + "</b></td><td class='so'>" + (x.TyLe == null ? "–" : Number(x.TyLe).toLocaleString("vi-VN") + "%") + "</td></tr>"; }).join("") +
+            "</tbody><tfoot><tr><td>Tổng</td><td></td><td class='so'>" + n0(T.dt) + "</td><td class='so'>" + n0(T.cp) + "</td><td class='so'>" + n0(T.dt - T.cp) + "</td><td class='so'>" + (T.dt ? Math.round((T.dt - T.cp) * 100 / T.dt) + "%" : "–") + "</td></tr></tfoot></table>"
+            : '<div class="qtk-rong">Chưa có số liệu ghi sổ trong kỳ.</div>';
+        $i("qChu").textContent = (theo === "PHONGBAN" ? "Phòng ban = phòng ban của người chủ trì dự án gắn trên dòng bút toán. " : "") + "Doanh thu = phát sinh 511 (trừ kết chuyển); chi phí = phát sinh Nợ 154, 621–627, 632, 635, 641, 642, 811. Khách hàng xác định qua dự án gắn trên dòng bút toán → chủ đầu tư; bút toán không gắn dự án vào nhóm \"Chung / không phân bổ\".";
+    }
+    $i("qTheo").onclick = function (ev) { var b = ev.target.closest("button"); if (!b) return; theo = b.getAttribute("data-v"); [].forEach.call(this.children, function (x) { x.classList.toggle("on", x === b); }); tai(); };
+    ["qTu", "qDen", "qCD"].forEach(function (id) { $i(id).onchange = tai; }); $i("qTai").onclick = tai;
+    $i("qXls").onclick = function () {
+        var t = document.querySelector("#qBang table"); if (!t) return;
+        var html = "<html><head><meta charset='utf-8'></head><body><h3>Quản trị doanh thu – chi phí (" + ({ NHOMDT: "theo nhóm doanh thu", PHONGBAN: "theo phòng ban" }[theo] || "theo khách hàng") + ")</h3><div>Từ " + $i("qTu").value + " đến " + $i("qDen").value + " · " + $i("qCD").value + "</div>" + t.outerHTML + "</body></html>";
+        var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + html], { type: "application/vnd.ms-excel;charset=utf-8" })); a.download = "QuanTri_" + theo + "_" + $i("qTu").value + ".xls"; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 1000);
+    };
+    tai();
+})();
+</script>

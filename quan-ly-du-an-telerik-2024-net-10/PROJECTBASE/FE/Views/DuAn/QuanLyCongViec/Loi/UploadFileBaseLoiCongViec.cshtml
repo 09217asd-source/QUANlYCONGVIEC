@@ -1,0 +1,127 @@
+﻿@model MODELS.BASE.MODELUploadFileBase;
+
+<style>
+    #uploadFileBaseLoiCongViec .k-icon, .k-tool-icon {
+        overflow: hidden !important;
+    }
+
+    .k-upload-status .k-button{
+        width: auto !important;
+    }
+</style>
+<div class="portlet box blue">
+    <div class="portlet-title">
+        <div class="caption">
+            <i class="fa fa-paperclip"></i>
+            TỆP ĐÍNH KÈM
+        </div>
+        <div class="tools">
+            <a href="javascript:;" class="collapse" data-original-title="" title=""> </a>
+        </div>
+    </div>
+    <div class="portlet-body">
+        <div class="row">
+            @if (Model.ListTepDinhKem != null && Model.ListTepDinhKem.Count > 0)
+            {
+                <div class="col-md-12" id="attachment">
+                    @(Html.Kendo().Grid(Model.ListTepDinhKem)
+                        .Name("gridDinhKemBaseLoiCongViec")
+                        .HtmlAttributes(new { @class = "table table-hover table-striped", style ="border-top:0px;cursor:pointer; border:1px #ccc solid;"})
+                        .Columns(columns =>
+                        {
+                            columns.Bound(o => o.Url).Title("Tên File").Filterable(false).ClientTemplate(
+                            "<a title='Tải tệp đính kèm' onclick='taiTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\")'>#=TenTapTinFull#</a>");
+                            columns.Bound(o => o.Url).Title("Chức năng").Filterable(false).ClientTemplate(
+                            "<a class='btnTDK' title='Xem tệp đính kèm' onclick='xemTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\", \"#= TenMoRong #\")'><i style='font-size:15.3px;' class='fa fa-search' aria-hidden='true'></i></a>" +
+                            "<a class='btnTDK' title='Tải tệp đính kèm' onclick='taiTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\")'><i style='font-size:15.3px;' class='fa fa-download' aria-hidden='true'></i></a>" +
+                            "<a class='btnTDK' title='Xóa tệp đính kèm' onclick='xoaTepDinhKemPopup(this)' style='color:darkslategrey!important;'><i style='font-size:15.3px;' class='fal fa-trash-alt' aria-hidden='true'></i></a>").Width(140);
+                        })
+                        .DataSource(dataSource => dataSource
+                            .Ajax()
+                            .ServerOperation(false)
+                        ))
+                </div>
+            }
+        </div>
+        <div class="row">
+            <div class="col-md-12">
+                @(Html.Kendo().Upload()
+                .Name("uploadFileBaseLoiCongViec")
+                .HtmlAttributes(new {@class="input"})
+                .Multiple(Model.MultiFile)
+                .Messages(m => m.Select("Chọn tệp tin..."))
+                .Messages(m => m.InvalidFileExtension("Tệp không đúng định dạng"))
+                .Messages(m => m.InvalidMaxFileSize("Tệp vượt quá kích thước quy định"))
+                .Messages(m => m.StatusFailed("Đã xảy ra lỗi khi tải lên"))
+                .Messages(m => m.StatusUploaded("Hoàn thành"))
+                .Messages(m => m.StatusUploading("Đang tải lên"))
+                .Messages(m => m.HeaderStatusUploaded("Hoàn thành"))
+                .Messages(m => m.HeaderStatusUploading("Đang tải lên"))
+                .Validation(validation => validation.AllowedExtensions(Model.FileValidate).MaxFileSize(Model.FileSizeLimit * 1048576)))
+                @* 06/12/2026: cả popup Xem cũng xem/phục hồi được tệp đã xoá *@
+                    <div class="sb-tdx" data-grid="gridDinhKemBaseLoiCongViec"><button type="button" class="sb-tdx-mo"><i class="fas fa-trash-restore"></i> Tệp đã xoá…</button><div class="sb-tdx-ds"></div></div>
+                <blockquote style="margin: 0px;">
+                    <small>Bạn chỉ có thể tải lên tệp có định dạng <cite title="Source Title"><b>@Model.FileValidateText</b></cite> và kích thước không quá <cite title="Source Title"><b>@(Model.FileSizeLimit.ToString())MB</b></cite></small>
+                </blockquote>
+            </div>
+        </div>
+    </div>
+</div>
+
+@await Html.PartialAsync("~/Views/Shared/Components/_TepDaXoa.cshtml")
+<script>
+    sbTdxGiu('gridDinhKemBaseLoiCongViec', true);   // 06/12/2026: tệp vừa phục hồi tại màn gốc — xem _TepDaXoa.cshtml
+
+    function uploadFileLoiCongViec() {
+        //UPLOAD FILE
+        var upload = $("#uploadFileBaseLoiCongViec").data("kendoUpload");
+        var files = upload.getFiles();
+
+        if (files.length > 0) {
+            if (window.FormData !== undefined) {
+                var data = new FormData();
+                data.append("FolderName", $("#FolderUploadLoi").val());
+                if(files.length > 0) {
+                    for(var x = 0; x < files.length; x++) {
+                        data.append("file", files[x].rawFile);
+                    }
+                }
+
+                return $.ajax({
+                    type: "POST",
+                    url: '/Home/UploadFile',
+                    contentType: false,
+                    processData: false,
+                    data: data,
+                    success: function (data) {
+                        return;
+                    }
+                });
+            } else {
+                showErrorNotify("Vui lòng cập nhật trình duyệt web của bạn!");
+            }
+        }
+    }
+
+    //Hàm lấy tất cả record trên lưới tệp đính kèm, gán cho trường ẩn TepDinhKemIDs
+    function getAttachmentsLoiCongViec() {
+        var arrIDs = new Array();
+        var grid = $('#gridDinhKemBaseLoiCongViec').data();
+        if (grid != undefined) {
+            var gridData = grid.kendoGrid;
+            $.each(gridData.dataSource.view(), function () {
+                arrIDs.push(this['Id']);
+            });
+        }
+        // 06/12/2026: tệp vừa phục hồi tại màn gốc — giữ lại khi Lưu
+        sbTdxGiu('gridDinhKemBaseLoiCongViec').forEach(function (x) { if (arrIDs.indexOf(x) < 0) arrIDs.push(x); });
+        document.getElementById('TepDinhKemLoiIDs').value = JSON.stringify(arrIDs);
+    }
+
+    function xoaTepDinhKemPopup(element) {
+        grid = $("#gridDinhKemBaseLoiCongViec").data("kendoGrid");
+        var dongXoa = grid.dataItem($(element).closest("tr"));   // 06/12/2026: xoá lại tệp vừa phục hồi → bỏ khỏi danh sách giữ
+        if (dongXoa && window.sbTdxBo) sbTdxBo('gridDinhKemBaseLoiCongViec', dongXoa.Id);
+        grid.removeRow($(element).closest("tr"));
+    }
+</script>

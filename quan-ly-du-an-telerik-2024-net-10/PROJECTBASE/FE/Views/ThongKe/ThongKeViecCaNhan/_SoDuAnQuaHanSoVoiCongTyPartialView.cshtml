@@ -1,0 +1,173 @@
+﻿@{
+    DateTime now = DateTime.Now;
+    int daysInMonth = DateTime.DaysInMonth(now.Year, now.Month);
+    DateTime firstDay = new DateTime(now.Year, now.Month, 1);
+    DateTime lastDay = new DateTime(now.Year, now.Month, daysInMonth);
+    Guid DonViId = ViewBag.DonViId;
+}
+
+<script>
+    function DuAnQuaHanSoVoiCongTy_gridDataFilter() {
+        var tuNgay = $("#dpTuNgay").data("kendoDatePicker").value();
+        var denNgay = $("#dpDenNgay").data("kendoDatePicker").value();
+        var donviId = $("#DuAnQuaHanSoVoiCongTy_FilterDonViId").data("kendoDropDownList").value();
+        filter = {
+            TuNgay: tuNgay,
+            DenNgay: denNgay,
+            DonViId: donviId,
+        }
+        return filter;
+    }
+
+    // clear grid
+    function DuAnQuaHanSoVoiCongTy_refreshGrid() {
+        var grid = $("#DuAnQuaHanSoVoiCongTy_gridData").data("kendoGrid");
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+
+    function DuAnQuaHanSoVoiCongTy_RequestEnd(e) {
+        const response = e.response;
+        $("#DuAnQuaHanSoVoiCongTy_TongDuAn").text(response.Total)
+
+        renderPieChartDuAnQuaHanSoVoiCongTy(response.Data.length, response.Total)
+    }
+
+    function renderPieChartDuAnQuaHanSoVoiCongTy(quahan, tatca) {
+        var chartData = [{
+            category: "Quá hạn",
+            value: quahan
+        }, {
+            category: "Hoàn thành",
+            value: tatca - quahan
+        }];
+
+        $("#PieChartDuAnQuaHanSoVoiCongTy").kendoChart({
+            series: [{
+                type: "pie",
+                data: chartData,
+                field: "value",
+                categoryField: "category",
+                labels: {
+                    visible: false,
+                    template: "#= category #: #= value #"
+                },
+                gap: 5
+            }],
+            tooltip: {
+                visible: true,
+                template: "#= category #: #= value # dự án"
+            }
+        });
+    }
+</script>
+
+<div class="table-responsive">
+    <div id="accordion">
+        <div class="card card-info">
+            <div class="card-header w-100">
+                <h4 class="card-title w-100 d-flex justify-content-between align-items-center">
+                    <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                        <i class="fas fa-filter"></i> Lọc danh sách
+                    </a>
+                </h4>
+            </div>
+
+            <div id="divFilter" class="collapse" data-parent="#accordion" style="overflow-y:auto">
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-3">
+                            @(Html.Kendo().DropDownList().Name("DuAnQuaHanSoVoiCongTy_FilterDonViId")
+                                 .DataTextField("Text")
+                                 .DataValueField("Value")
+                                 .Filter(FilterType.Contains)
+                                 .DataSource(source => source
+                                 .Custom()
+                                 .Transport(transport => transport
+                                    .Read(read => { read.Action("GetList_Combobox", "DonVi"); })
+                                 ))
+                                 .Value(DonViId.ToString())
+                                 .Events(e => e.Change("DuAnQuaHanSoVoiCongTy_refreshGrid"))
+                                 .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                            )
+                        </div>
+                        @Html.Partial("~/Views/Shared/PartialTemplates/PartialViewDatetimeFilterStyle3.cshtml", new MODELS.BASE.MODELPartialViewDateTimeFilter
+                        {
+                            EventReload = "DuAnQuaHanSoVoiCongTy_refreshGrid",
+                            Loai = 1,
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-6">
+            <div class="chartCard">
+                <div class="chartBox" style="width: 100%;">
+                    <div id="PieChartDuAnQuaHanSoVoiCongTy" style="height: 700px"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            @(Html.Kendo().Grid<MODELS.THONGKE.THONGKEVIEC.Dtos.MODELSoDuAnQuaHanSoVoiCongTy>()
+                 .Name("DuAnQuaHanSoVoiCongTy_gridData")
+                 .HtmlAttributes(new { @class = "table table-hover", @style= "height: 700px" })
+                 .Columns(columns =>
+                 {
+                     columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60).Filterable(false)
+                     .Sortable(false).HtmlAttributes(new { @class = "text-center" });
+
+                     columns.Bound("")
+                        .Title("Dự án")
+                        .ClientTemplate("#= MaDuAn # - #= TenDuAn #")
+                        .HtmlAttributes(new { @style="white-space: normal" }).Width(200);
+
+                     columns.Bound(c => c.HoTen)
+                       .Title("Người chủ trì")
+                       .HtmlAttributes(new { @style = "white-space: normal" }).Width(131);
+
+                     columns.Bound(c => c.GiaiDoan)
+                      .Title("Giai đoạn")
+                      .HtmlAttributes(new { @style = "white-space: normal" }).Width(131);
+
+                     columns.Bound(c => c.ThoiGianConLai)
+                       .Title("Trễ hạn")
+                       .HtmlAttributes(new { @style = "white-space: normal" }).Width(131);
+                 })
+                 .Sortable()
+                 .ToolBar(toolbar =>
+                 {
+                     toolbar.ClientTemplateId("DuAnQuaHanSoVoiCongTy_GridToolbarTemplate");
+                 })
+                 .AutoBind(false)
+                 .Resizable(x => x.Columns(true))
+                 .Pageable()
+                 .EnableCustomBinding(true)
+                 .PersistSelection()
+                 .Scrollable()
+                 .DataSource(dataSource => dataSource
+                 .Ajax()
+                 .Model(model => model.Id(p => p.MaDuAn))
+                 .Read(read => read.Action("GetListSoDuAnQuaHanSoVoiCongTy", "ThongKeViec").Data("DuAnQuaHanSoVoiCongTy_gridDataFilter"))
+                 .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                 .Events(e => e.Error("xoFunc.onErrorGrid").RequestEnd("DuAnQuaHanSoVoiCongTy_RequestEnd"))
+                 )
+                 .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); })
+                 .Pageable(pager => pager.Refresh(true))
+                 .NoRecords(n => n.Template("Không có dữ liệu"))
+             )
+        </div>
+    </div>
+</div>
+
+<script id="DuAnQuaHanSoVoiCongTy_GridToolbarTemplate" type="text/x-kendo-template">
+    @{
+        <div class="row">
+            <h4 class="card-title w-100 d-flex align-items-center">
+                Tổng số dự án: <span id="DuAnQuaHanSoVoiCongTy_TongDuAn" class="ml-1 mr-1">0</span> dự án
+            </h4>
+        </div>
+    }
+</script>

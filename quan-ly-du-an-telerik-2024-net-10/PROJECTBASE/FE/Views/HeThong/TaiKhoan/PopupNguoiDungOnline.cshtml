@@ -1,0 +1,257 @@
+@* Popup người dùng online ở góc phải trên — phục hồi bản 23/11/2026 (f9c96c1ec) theo yêu cầu 30/11/2026. Mọi người đăng nhập đều xem được (BE online-thong-ke không cần quyền màn Tài khoản). *@
+<style>
+    /* Màu lấy từ root.css. Đặt ngoài navbar vì backdrop-filter của navbar giữ phần tử fixed lại bên trong. */
+    #sbOnlinePopup {
+        position: fixed;
+        top: calc(var(--sb-header-h, 60px) + 12px);
+        right: 10px;
+        z-index: 1034;
+        display: flex;
+        flex-direction: column;
+        width: 340px;
+        max-width: calc(100vw - 20px);
+        max-height: min(540px, calc(100vh - var(--sb-header-h, 60px) - 24px));
+        overflow: hidden;
+        border: 1px solid var(--hn-line);
+        border-left: 3px solid var(--hn-success);
+        border-radius: var(--radius-lg, 12px);
+        background: var(--hn-surface);
+        color: var(--hn-title);
+        box-shadow: 0 16px 38px -13px color-mix(in srgb, var(--hn-title) 34%, transparent), 0 3px 10px -5px color-mix(in srgb, var(--hn-title) 22%, transparent);
+        font-family: var(--sb-font, Inter, sans-serif);
+        font-size: 13px;
+    }
+
+        #sbOnlinePopup[hidden] {
+            display: none;
+        }
+
+        #sbOnlinePopup .sbo-head {
+            display: flex;
+            flex: 0 0 auto;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--hn-line-soft);
+        }
+
+        #sbOnlinePopup .sbo-head small,
+        #sbOnlinePopup .sbo-item small {
+            display: block;
+            color: var(--hn-muted);
+            font-size: 11.5px;
+            line-height: 1.45;
+        }
+
+        #sbOnlinePopup .sbo-search {
+            flex: 0 0 auto;
+            padding: 8px 12px;
+        }
+
+        #sbOnlinePopup .sbo-list {
+            flex: 1 1 auto;
+            min-height: 60px;
+            margin: 0;
+            padding: 0 6px 6px;
+            overflow-y: auto;
+            list-style: none;
+        }
+
+        #sbOnlinePopup .sbo-item {
+            display: flex;
+            gap: 10px;
+            padding: 8px 6px;
+            border-radius: var(--radius-md, 8px);
+        }
+
+            #sbOnlinePopup .sbo-item:hover {
+                background: var(--hn-surface-2);
+            }
+
+            #sbOnlinePopup .sbo-item > div {
+                min-width: 0;
+            }
+
+            #sbOnlinePopup .sbo-item strong {
+                display: block;
+                overflow: hidden;
+                font-weight: 600;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+        #sbOnlinePopup .sbo-dot {
+            flex: 0 0 9px;
+            width: 9px;
+            height: 9px;
+            margin-top: 5px;
+            border-radius: 50%;
+            background: var(--hn-warning);
+        }
+
+            #sbOnlinePopup .sbo-dot.is-active {
+                background: var(--hn-success);
+            }
+
+        #sbOnlinePopup .sbo-empty {
+            padding: 18px 10px;
+            color: var(--hn-muted);
+            text-align: center;
+        }
+
+    /* Điện thoại: số đếm đè lên icon để header không tràn ngang */
+    @@media (max-width: 460px) {
+        nav.main-header.navbar .sb-right {
+            gap: 3px;
+        }
+
+        nav.main-header.navbar .sb-action.sb-online {
+            width: var(--sb-icon-btn);
+            padding: 0;
+        }
+
+        nav.main-header.navbar .sb-online #sbOnlineCounter {
+            position: absolute;
+            top: -6px;
+            right: -5px;
+            margin: 0 !important;
+            padding: 2px 5px;
+            font-size: 11.5px;
+        }
+    }
+</style>
+
+<div id="sbOnlinePopup" role="dialog" aria-labelledby="sbOnlineTitle" hidden>
+    <div class="sbo-head">
+        <div>
+            <strong id="sbOnlineTitle"><i class="fas fa-users mr-1" aria-hidden="true"></i> Đang online</strong>
+            <small id="sbOnlineSummary" role="status" aria-live="polite">Đang tải…</small>
+        </div>
+        <button type="button" id="sbOnlineClose" class="btn btn-light btn-sm" title="Đóng" aria-label="Đóng danh sách online"><i class="fas fa-times" aria-hidden="true"></i></button>
+    </div>
+    <div class="sbo-search">
+        <input type="search" id="sbOnlineSearch" class="form-control form-control-sm" placeholder="Tìm người dùng…" aria-label="Tìm người dùng online" autocomplete="off" />
+    </div>
+    <ul class="sbo-list" id="sbOnlineList"></ul>
+</div>
+
+<script>
+    (function () {
+        'use strict';
+        var url = '@Url.Action("OnlineThongKe", "TaiKhoan")';
+        var popup = document.getElementById('sbOnlinePopup');
+        var nut = document.getElementById('sbOnlineTrigger');
+        var tomTat = document.getElementById('sbOnlineSummary');
+        var oTim = document.getElementById('sbOnlineSearch');
+        var danhSach = document.getElementById('sbOnlineList');
+        var duLieu = null, henGio = null, dangTai = false, hienLaiNhacViec = false;
+
+        // Dữ liệu chỉ đưa vào bằng textContent nên tên người dùng không thể chèn HTML
+        function tao(the, lop, chu) {
+            var e = document.createElement(the);
+            if (lop) e.className = lop;
+            if (chu !== undefined) e.textContent = chu;
+            return e;
+        }
+
+        function khongDau(s) {
+            return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+        }
+
+        function thoiLuong(giay) {
+            if (giay < 3600) return Math.max(1, Math.floor(giay / 60)) + ' phút';
+            return Math.floor(giay / 3600) + ' giờ ' + Math.floor(giay % 3600 / 60) + ' phút';
+        }
+
+        function ve() {
+            if (!duLieu) return;
+            var tu = khongDau(oTim.value.trim());
+            var ds = duLieu.DanhSach.filter(function (x) {
+                return !tu || khongDau([x.HoTen, x.UserName, x.PhongBan].join(' ')).indexOf(tu) >= 0;
+            });
+
+            danhSach.textContent = '';
+            if (!ds.length) {
+                danhSach.appendChild(tao('li', 'sbo-empty', duLieu.SoOnline ? 'Không tìm thấy người dùng' : 'Chưa có người dùng nào online'));
+                return;
+            }
+            ds.forEach(function (x) {
+                var li = tao('li', 'sbo-item');
+                var cham = tao('span', 'sbo-dot' + (x.IsDangThaoTac ? ' is-active' : ''));
+                cham.setAttribute('aria-hidden', 'true');
+                li.appendChild(cham);
+                var nd = tao('div');
+                nd.appendChild(tao('strong', '', x.HoTen || x.UserName));
+                nd.appendChild(tao('small', '', x.PhongBan + ' · ' + (x.IsDangThaoTac ? 'Đang thao tác' : 'Không thao tác ' + thoiLuong(x.SoGiayKhongThaoTac))));
+                x.ThietBi.forEach(function (t) {
+                    nd.appendChild(tao('small', '', t.TenThietBi + (t.IpAddress ? ' · ' + t.IpAddress : '')));
+                });
+                li.appendChild(nd);
+                danhSach.appendChild(li);
+            });
+        }
+
+        function tai() {
+            if (dangTai) return;
+            dangTai = true;
+            $.ajax({
+                url: url, type: 'POST', dataType: 'json', global: false,
+                success: function (res) {
+                    if (!res.IsSuccess) {
+                        tomTat.textContent = res.Message;
+                        return;
+                    }
+                    duLieu = res.Data;
+                    tomTat.textContent = duLieu.SoOnline + '/' + duLieu.TongTaiKhoan + ' người · ' + duLieu.SoDangThaoTac + ' đang thao tác · ' + duLieu.SoKhongThaoTac + ' không thao tác';
+                    document.getElementById('sbOnlineCounter').textContent = duLieu.SoOnline;
+                    ve();
+                },
+                error: function () { tomTat.textContent = 'Không tải được dữ liệu, sẽ thử lại sau ít giây'; },
+                complete: function () { dangTai = false; }
+            });
+        }
+
+        // Bảng nhắc việc ghim cùng góc: tạm ẩn khi mở popup, đóng popup thì hiện lại.
+        // Không ghi nhớ (remember = false) nên lựa chọn ẩn/hiện của người dùng giữ nguyên.
+        function tamAnNhacViec(an) {
+            var bang = document.getElementById('sbPersonalHoursMenu');
+            if (!bang || typeof window.sbPersonalSetOpen !== 'function') return;
+            if (an) {
+                hienLaiNhacViec = bang.getAttribute('aria-hidden') === 'false';
+                if (hienLaiNhacViec) window.sbPersonalSetOpen(false, false, true);
+            } else if (hienLaiNhacViec) {
+                hienLaiNhacViec = false;
+                window.sbPersonalSetOpen(true, false, true);
+            }
+        }
+
+        function moDong(mo, traFocus) {
+            if (mo === !popup.hidden) return;
+            tamAnNhacViec(mo);
+            popup.hidden = !mo;
+            nut.setAttribute('aria-expanded', mo ? 'true' : 'false');
+            clearInterval(henGio);
+            henGio = null;
+            if (mo) {
+                tai();
+                // Chỉ làm mới khi popup đang mở
+                henGio = setInterval(function () { if (!document.hidden) tai(); }, 20000);
+            } else if (traFocus) {
+                nut.focus();
+            }
+        }
+
+        nut.addEventListener('click', function () { moDong(popup.hidden); });
+        document.getElementById('sbOnlineClose').addEventListener('click', function () { moDong(false, true); });
+        oTim.addEventListener('input', ve);
+        document.addEventListener('mousedown', function (e) {
+            if (popup.hidden || popup.contains(e.target) || nut.contains(e.target)) return;
+            // Bấm chuông: để chính nút chuông mở bảng nhắc việc, nếu hiện lại ở đây thì nút chuông sẽ đóng nó ngay
+            if (e.target.closest && e.target.closest('#sbHoursTrigger')) hienLaiNhacViec = false;
+            moDong(false);
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !popup.hidden) moDong(false, true);
+        });
+    })();
+</script>

@@ -1,0 +1,110 @@
+@{
+    ViewBag.Title = "Đặt phòng họp · thiết bị";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Đặt phòng họp / thiết bị dùng chung (Base, MISA AMIS, 1Office). Bảng HT_PHONGHOP + HT_PHONGHOP_DAT (phase27).
+    // Lịch Kendo Scheduler; bấm ô trống để đặt, bấm lịch để xem / sửa / huỷ. Trùng giờ cùng phòng: BE từ chối và báo lịch đang chiếm.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Đặt phòng họp · thiết bị<span class="kt-sub">Lịch dùng chung phòng họp, máy chiếu, xe… chống trùng giờ</span></h1></div></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar">
+                <div id="phDsPhong" class="ph-phong"></div>
+                <div class="kt-spacer"></div>
+                <button type="button" class="kt-btn kt-btn-ghost" id="phQuanLy" hidden><i class="fas fa-cog"></i> Danh mục phòng</button>
+                <button type="button" class="kt-btn kt-btn-primary" id="phDat"><i class="fas fa-plus"></i> Đặt lịch</button>
+            </div>
+            <div id="phLich"></div>
+        </div>
+    </div>
+</section>
+<style>
+    .ph-phong { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ph-phong span { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; padding: 4px 10px; border-radius: 14px; background: var(--bg-body, #f6f8fb); }
+    .ph-phong i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .ph-form label { font-size: .85rem; color: var(--text-muted, #6b778c); margin-bottom: 4px; } .ph-form .form-row > div { margin-bottom: 13px; }
+    #phLich .k-event { border-radius: 6px; }
+</style>
+<script>
+    $(function () {
+        var MAU = ['#3166B3', '#1e8e3e', '#e65100', '#7b1fa2', '#c5221f', '#00838f', '#5d4037', '#455a64'], PHONG = [], QT = false;
+        function api(id, o) {
+            return fetch('/Home/PhApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+        }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function iso(d) { return kendo.toString(d, 'yyyy-MM-ddTHH:mm:ss'); }
+        function oNgay(d) { return kendo.toString(d, 'yyyy-MM-ddTHH:mm'); }
+        function mau(id) { var i = PHONG.findIndex(function (p) { return String(p.Id) === String(id); }); var p = PHONG[i]; return (p && p.Mau) || MAU[(i < 0 ? 0 : i) % MAU.length]; }
+
+        function moDat(o) {
+            o = o || {}; var bd = o.TuLuc ? new Date(o.TuLuc) : (function () { var d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); return d; })();
+            var kt = o.DenLuc ? new Date(o.DenLuc) : new Date(bd.getTime() + 3600000);
+            var dung = PHONG.filter(function (p) { return p.IsActived; });
+            if (!dung.length) { alert(QT ? 'Chưa có phòng / thiết bị. Bấm «Danh mục phòng» để thêm.' : 'Chưa có phòng / thiết bị nào. Liên hệ quản trị để thêm.'); return; }
+            var sua = !!o.Id, xem = sua && !o.DuocSua;
+            var $w = $('<div class="ph-form"></div>').html(
+                '<div class="form-row"><div class="col-12"><label>Nội dung *</label><input class="form-control f-td" maxlength="300" value="' + esc(o.TieuDe || '') + '" placeholder="VD: Họp giao ban dự án X"' + (xem ? ' disabled' : '') + '></div>' +
+                '<div class="col-12"><label>Phòng / thiết bị *</label><select class="form-control f-p"' + (xem ? ' disabled' : '') + '>' + dung.map(function (p) { return '<option value="' + p.Id + '"' + (String(o.PhongId || '') === String(p.Id) ? ' selected' : '') + '>' + esc(p.Ten) + (p.SucChua ? ' (' + p.SucChua + ' chỗ)' : '') + (p.ViTri ? ' · ' + esc(p.ViTri) : '') + '</option>'; }).join('') + '</select></div>' +
+                '<div class="col-md-6"><label>Bắt đầu *</label><input type="datetime-local" class="form-control f-tu" value="' + oNgay(bd) + '"' + (xem ? ' disabled' : '') + '></div>' +
+                '<div class="col-md-6"><label>Kết thúc *</label><input type="datetime-local" class="form-control f-den" value="' + oNgay(kt) + '"' + (xem ? ' disabled' : '') + '></div>' +
+                '<div class="col-12"><label>Thành phần</label><input class="form-control f-tp" maxlength="1000" value="' + esc(o.ThanhPhan || '') + '"' + (xem ? ' disabled' : '') + '></div>' +
+                '<div class="col-12"><label>Ghi chú</label><input class="form-control f-gc" maxlength="1000" value="' + esc(o.GhiChu || '') + '"' + (xem ? ' disabled' : '') + '></div></div>' +
+                (sua ? '<p class="text-muted">Người đặt: ' + esc(o.NguoiDat || '') + '</p>' : '') +
+                '<div style="display:flex;gap:13px;justify-content:flex-end">' + (sua && o.DuocSua ? '<button type="button" class="kt-btn kt-btn-ghost f-huy" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-ban"></i> Huỷ lịch</button>' : '') +
+                (xem ? '' : '<button type="button" class="kt-btn kt-btn-primary f-luu"><i class="fas fa-save"></i> ' + (sua ? 'Cập nhật' : 'Đặt lịch') + '</button>') + '</div>').appendTo('body');
+            var w = $w.kendoWindow({ title: sua ? (xem ? 'Lịch đã đặt' : 'Sửa lịch đặt') : 'Đặt phòng / thiết bị', modal: true, width: 560, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow');
+            w.center().open();
+            $w.on('click', '.f-luu', function () {
+                api('dat', { Id: o.Id || null, PhongId: $w.find('.f-p').val(), TieuDe: $w.find('.f-td').val(), TuLuc: $w.find('.f-tu').val(), DenLuc: $w.find('.f-den').val(), ThanhPhan: $w.find('.f-tp').val(), GhiChu: $w.find('.f-gc').val() })
+                    .then(function () { w.close(); $('#phLich').data('kendoScheduler').dataSource.read(); }).catch(function (e) { alert(e.message); });
+            });
+            $w.on('click', '.f-huy', function () { if (!confirm('Huỷ lịch đặt này?')) return; api('huy', { Id: o.Id }).then(function () { w.close(); $('#phLich').data('kendoScheduler').dataSource.read(); }).catch(function (e) { alert(e.message); }); });
+        }
+        function quanLy() {
+            var $w = $('<div class="ph-form"></div>').appendTo('body');
+            function ve() {
+                $w.html('<table class="table"><thead><tr><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Sức chứa</th><th>Dùng</th><th></th></tr></thead><tbody>' +
+                    PHONG.map(function (p) { return '<tr data-id="' + p.Id + '"><td><input class="form-control f-ten" value="' + esc(p.Ten) + '"></td><td><input class="form-control f-l" value="' + esc(p.Loai) + '" list="phLoai"></td><td><input class="form-control f-vt" value="' + esc(p.ViTri || '') + '"></td><td><input type="number" class="form-control f-sc" value="' + (p.SucChua || '') + '"></td><td><input type="checkbox" class="f-act"' + (p.IsActived ? ' checked' : '') + '></td><td><button class="kt-btn kt-btn-ghost f-l1">Lưu</button></td></tr>'; }).join('') +
+                    '<tr data-id=""><td><input class="form-control f-ten" placeholder="Tên mới (VD: Phòng họp tầng 3)"></td><td><input class="form-control f-l" value="Phòng họp" list="phLoai"></td><td><input class="form-control f-vt"></td><td><input type="number" class="form-control f-sc"></td><td><input type="checkbox" class="f-act" checked></td><td><button class="kt-btn kt-btn-primary f-l1">Thêm</button></td></tr></tbody></table>' +
+                    '<datalist id="phLoai"><option value="Phòng họp"><option value="Thiết bị"><option value="Xe"></datalist>');
+            }
+            ve();
+            var w = $w.kendoWindow({ title: 'Danh mục phòng · thiết bị', modal: true, width: 860, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); napPhong(); } }).data('kendoWindow');
+            w.center().open();
+            $w.on('click', '.f-l1', function () {
+                var $tr = $(this).closest('tr');
+                api('phong-luu', { Id: $tr.data('id') || null, Ten: $tr.find('.f-ten').val(), Loai: $tr.find('.f-l').val(), ViTri: $tr.find('.f-vt').val(), SucChua: Number($tr.find('.f-sc').val()) || null, IsActived: $tr.find('.f-act').prop('checked') })
+                    .then(function () { return api('phong', {}); }).then(function (k) { PHONG = k.Ds || []; ve(); }).catch(function (e) { alert(e.message); });
+            });
+        }
+        function napPhong() {
+            return api('phong', {}).then(function (k) {
+                PHONG = k.Ds || []; QT = !!k.QuanTri; $('#phQuanLy').prop('hidden', !QT);
+                $('#phDsPhong').html(PHONG.filter(function (p) { return p.IsActived; }).map(function (p) { return '<span><i style="background:' + mau(p.Id) + '"></i>' + esc(p.Ten) + '</span>'; }).join('') || '<span class="text-muted">Chưa có phòng / thiết bị</span>');
+                var s = $('#phLich').data('kendoScheduler'); if (s) s.refresh();
+            });
+        }
+        napPhong().then(function () {
+            $('#phLich').kendoScheduler({
+                height: 680, date: new Date(), startTime: new Date(2026, 0, 1, 7, 0, 0), endTime: new Date(2026, 0, 1, 20, 0, 0), workDayStart: new Date(2026, 0, 1, 8, 0, 0), workDayEnd: new Date(2026, 0, 1, 17, 30, 0),
+                views: [{ type: 'day' }, { type: 'workWeek', selected: true }, { type: 'week' }, { type: 'month' }, { type: 'agenda' }],
+                editable: false, footer: false,
+                eventTemplate: function (e) { return '<div style="padding:2px 4px;background:' + mau(e.PhongId) + ';color:#fff;height:100%;border-radius:4px"><b>' + esc(e.title) + '</b><br><small>' + esc((PHONG.find(function (p) { return String(p.Id) === String(e.PhongId); }) || {}).Ten || '') + ' · ' + esc(e.NguoiDat || '') + '</small></div>'; },
+                dataSource: {
+                    transport: { read: function (o) {
+                        var s = $('#phLich').data('kendoScheduler'), v = s ? s.view() : null, tu = v ? v.startDate() : new Date(Date.now() - 7 * 864e5), den = v ? new Date(v.endDate().getTime() + 864e5) : new Date(Date.now() + 42 * 864e5);
+                        api('lich', { TuLuc: iso(tu), DenLuc: iso(den) }).then(function (rows) { o.success((rows || []).map(function (r) { return $.extend({}, r, { id: r.Id, title: r.TieuDe, start: new Date(r.TuLuc), end: new Date(r.DenLuc) }); })); }).catch(function (e) { o.success([]); alert(e.message); });
+                    } },
+                    schema: { model: { id: 'id', fields: { id: { type: 'string' }, title: { type: 'string' }, start: { type: 'date' }, end: { type: 'date' } } } }
+                },
+                navigate: function () { var s = this; setTimeout(function () { s.dataSource.read(); }, 0); },
+                change: function (e) { if (e.events && e.events.length) { var ev = e.events[0]; moDat(ev); } else if (e.start && e.end) moDat({ TuLuc: e.start, DenLuc: e.end }); },
+                selectable: true
+            });
+        }).catch(function (e) { alert(e.message); });
+        $('#phDat').on('click', function () { moDat(null); });
+        $('#phQuanLy').on('click', quanLy);
+    });
+</script>

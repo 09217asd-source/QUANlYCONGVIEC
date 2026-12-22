@@ -1,0 +1,256 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsThem ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+@* 10/12/2026 (chủ dự án bỏ mục 1): bỏ thanh «Các bước» — nhóm chỉ còn 2 màn, đã có ở menu. @await Html.PartialAsync("_BuocCCSL", "dulieu") *@
+
+<script>
+    function sbclNguon(v) {
+        if (!v) return "";
+        var t = kendo.htmlEncode(v);
+        return v.indexOf("Theo ca") === 0 ? '<span class="text-primary" title="Có sản lượng → tính có mặt theo ca"><i class="far fa-clock"></i> ' + t + '</span>' : t;
+    }
+    // 06/12: ô Họ tên — máy tính chỉ hiện tên; thẻ điện thoại thêm 2–3 dòng phụ (Mã · CCCD / Ngày · vào → ra / Nguồn)
+    function sbclTen(d) {
+        var E = kendo.htmlEncode, P = function (v) { return v instanceof Date ? v : (v ? kendo.parseDate(v) : null); };
+        var ngay = P(d.Ngay), vao = P(d.GioVao), ra = P(d.GioRa);
+        var gio = function (t) { return t ? "<b>" + kendo.toString(t, "HH:mm") + "</b>" : "<b class='sbcl-thieu'>thiếu</b>"; };
+        var l1 = [d.HoTen ? d.MaNhanSu : null, d.CCCD ? "CCCD " + d.CCCD : null].filter(Boolean).map(E).join(" · ");
+        var l2 = (ngay ? "<b class='text-nowrap'>" + ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][ngay.getDay()] + " " + kendo.toString(ngay, "dd/MM/yyyy") + "</b>" : "") + (vao || ra ? (ngay ? " · " : "") + "<span class='text-nowrap' title='Giờ vào → giờ ra'>" + gio(vao) + " → " + gio(ra) + "</span>" : "");
+        return "<span class='sbcl-ten'>" + E(d.HoTen || d.MaNhanSu || "—") + "</span>" +
+            "<span class='sbcl-phu'>" + (l1 ? "<span>" + l1 + "</span>" : "") + "<span>" + l2 + "</span>" + (d.MaDuAn ? "<span>Dự án " + E(d.MaDuAn) + "</span>" : "") + (d.Nguon ? "<span>" + sbclNguon(d.Nguon) + "</span>" : "") + "</span>";
+    }
+    function getSelectedChamCongChinhLyIds() {
+        var grid = $("#gridData").data("kendoGrid");
+        return grid ? grid.selectedKeyNames() : [];
+    }
+
+    function filterChamCongChinhLy() {
+        var tuNgayPicker = $("#tuNgayFilter").data("kendoDatePicker");
+        var denNgayPicker = $("#denNgayFilter").data("kendoDatePicker");
+        return {
+            TextSearch: $("#TextSearch").val(),
+            TuNgay: tuNgayPicker ? tuNgayPicker.value() : null,
+            DenNgay: denNgayPicker ? denNgayPicker.value() : null,
+            DuAnId: sbclDuAnId()   // 06/12: lọc dự án (trống = tất cả dự án)
+        };
+    }
+
+    // 06/12: chỉ gửi DuAnId khi đã chọn đúng một dự án trong danh sách (gõ dở chữ → coi như tất cả)
+    function sbclDuAnId() {
+        var cb = $("#DuAnIdFilter").data("kendoComboBox");
+        return cb && cb.dataItem() ? cb.value() : null;
+    }
+
+    function onChamCongChinhLyGridChange() {
+        $("#btnXoaThongTin").toggle(getSelectedChamCongChinhLyIds().length > 0);
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.clearSelection();
+            grid.dataSource.page(1);
+        }
+    }
+
+    function xoaThongTin() {
+        var ids = getSelectedChamCongChinhLyIds();
+        if (!ids.length) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var deleteSelected = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("DeleteList", "ChamCongNhanVien")',
+                type: "POST",
+                traditional: true,
+                data: { ids: ids },
+                success: function (result) {
+                    if (result && result.IsSuccess) {
+                        showSuccessNotify(result.Message || deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify((result && result.Message) || errorMessage);
+                    }
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        };
+        xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, deleteSelected);
+    }
+
+    function showImportPopup() {
+        showModal('@Url.Action("ShowImportPopup", "ChamCongNhanVien")', "md");
+    }
+
+    function closePopUp() {
+        refreshGrid();
+        if (typeof hideModal === "function") {
+            hideModal();
+        }
+    }
+
+    $(document).ready(function () {
+    });
+</script>
+
+@* 06/12/2026 THIẾT KẾ LẠI (quy trình chi phí — nhóm Chấm công): bộ lọc MỘT hàng không nhãn (nhãn → chú thích khi rê chuột), nút sát lưới, bỏ khung/đệm thừa, tiêu đề ngắn. Chỉ CSS trong view (lớp .sbcl). *@
+<style>
+    .sbcl > .card { border-top-width: 1px !important; }
+    html body #idpagebodywrapper .sbcl .card .k-grid { margin-bottom: 0 !important; }   /* bảng nằm trong thẻ: lề 26px chung cộng thêm đáy thẻ → cách chân trang 53px; bỏ để layout-2 lấp đầy đúng 26px */
+    .sbcl .sbcl-loc { padding: 10px !important; }
+    .sbcl .sbcl-loc .form-row { display: flex !important; flex-wrap: wrap; gap: 8px; margin: 0 !important; align-items: center !important; }
+    .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 200px; max-width: none !important; width: auto !important; padding: 0 !important; margin: 0 !important; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 0 1 160px; min-width: 140px; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    .sbcl .sbcl-loc .form-row > .form-group > label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .sbcl .sbcl-loc .form-row > .form-group .k-widget, .sbcl .sbcl-loc .form-row > .form-group .form-control { width: 100% !important; max-width: none !important; }
+    .sbcl .sbcl-loc .btn { min-height: 41px; min-width: 44px; }
+    .sbcl .k-grid-toolbar { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px !important; }
+    .sbcl .k-grid-toolbar > div { gap: 8px; }
+    .sbcl .k-grid-toolbar .btn, .sbcl .k-grid-toolbar .b12-mo, .sbcl .k-grid-toolbar .cn-mo { min-height: 41px; margin: 0 !important; white-space: nowrap; }
+    @@media (max-width: 767.98px) {
+        .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 100%; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 1 1 0; min-width: 0; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    }
+</style>
+@* 06/12: thẻ điện thoại gọn — hàng 1: chọn · tên; dưới tên dòng phụ (sbclTen); các ô Mã / CCCD / Ngày / Giờ / Nguồn ẩn (đã có trong dòng phụ) *@
+<style>
+    .sbcl-phu { display: none; }
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { grid-template-columns: 24px minmax(0, 1fr) !important; gap: 0 10px !important; align-items: start; padding: 12px !important; margin-bottom: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label]:not([data-title-cell]) { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-check] { grid-column: 1; grid-row: 1; order: 0; position: static !important; width: 24px !important; padding-top: 2px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-title-cell] { grid-column: 2; grid-row: 1; order: 0; padding-right: 0 !important; }
+        html body #idpagebodywrapper #gridData .sbcl-ten { display: block; font-size: 15px !important; font-weight: 600 !important; color: var(--text-title-color); }
+        html body #idpagebodywrapper #gridData .sbcl-phu { display: block; margin-top: 2px; }
+        html body #idpagebodywrapper #gridData .sbcl-phu > span { display: block; color: var(--font-color) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 1.5 !important; overflow-wrap: anywhere; }
+        html body #idpagebodywrapper #gridData .sbcl-phu b { color: var(--text-title-color); font-weight: 600 !important; }
+        html body #idpagebodywrapper #gridData .sbcl-phu b.sbcl-thieu { color: var(--color-warning-text, #b7791f) !important; }
+    }
+</style>
+@* 06/12 («không đều»): điện thoại — hàng lọc cùng cao 45px thẳng hàng; thanh nút 2 cột đều, cùng kiểu nút trắng, nút lẻ trải đủ hàng *@
+<style>
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row { align-items: center !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group { margin: 0 !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut .btn { width: 45px !important; min-width: 45px !important; height: 45px !important; min-height: 45px !important; margin: 0 !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group:is(.sbcl-ngay) .k-widget { height: 45px !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div, html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div > div { display: flex !important; flex-wrap: wrap; gap: 8px !important; width: 100% !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div > small { display: none !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar :is(.btn, button):not(.d-none):not([style*="display:none"]):not([style*="display: none"]) { flex: 1 1 calc(50% - 4px); display: inline-flex !important; align-items: center; justify-content: center; gap: 6px; width: 100% !important; min-width: 0 !important; height: 44px !important; min-height: 44px !important; margin: 0 !important; padding: 0 8px !important; border: 1px solid var(--border-color) !important; border-radius: var(--sb-bo-o, 8px) !important; background: var(--color-white) !important; box-shadow: none !important; color: var(--primary-color) !important; font-size: 14px !important; font-weight: 500 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar :is(.btn, button) i { margin: 0 !important; color: inherit !important; }
+    }
+</style>
+<script>$(function () { $(".sbcl .sbcl-loc .form-group > label").each(function () { var t = $(this).text().trim(); if (t) $(this).parent().attr("title", t); }); });</script>
+
+<section class="content sbcl" data-haicot="1" data-haicot-nhansu="1">
+    <h1 class="header-title" data-sb-kynhan="">Dữ liệu chấm công lao động</h1>
+    @* 09/12/2026 (chủ dự án): hiện rõ thời gian đang chấm trên tiêu đề (helper tự nhận #tuNgayFilter/#denNgayFilter) *@
+    <script src="~/js/sb-ky-nhan.js?v=20261209"></script>
+    @* 09/12/2026 (chủ dự án): lọc nhanh «Kỳ» (Hôm nay / 7 ngày / Tháng này / Tháng trước / Tuỳ chọn) — helper tự nhận ô lọc *@
+    <div data-sb-kyloc></div>
+    <script src="~/js/sb-ky-loc.js?v=20261209c"></script>
+
+    @if (Model.IsXem)
+    {
+        <div class="card mb-0">
+            <div class="sbcl-loc">
+                <div class="form-row">
+                    <div class="form-group sbcl-ngay"><label for="tuNgayFilter">Từ ngày</label>
+                        @* 13/12/2026: mặc định «Tháng này» như nút sb-ky-loc (trước để trống → SP quét toàn bộ lịch sử, 1–2 s) *@
+                        @(Html.Kendo().DatePicker().Name("tuNgayFilter").Format("dd/MM/yyyy").Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1)).Events(e => e.Change("refreshGrid"))
+                          .HtmlAttributes(new { @class = "form-control", @placeholder = "Từ ngày" }))
+                    </div>
+                    <div class="form-group sbcl-ngay"><label for="denNgayFilter">Đến ngày</label>
+                        @(Html.Kendo().DatePicker().Name("denNgayFilter").Format("dd/MM/yyyy").Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(1).AddDays(-1)).Events(e => e.Change("refreshGrid"))
+                          .HtmlAttributes(new { @class = "form-control", @placeholder = "Đến ngày" }))
+                    </div>
+                    @* 06/12: lọc dự án — chấm công lao động theo từng dự án / tất cả dự án (danh mục dự án chung QuanLyDuAn/GetAllComboBox) *@
+                    <div class="form-group"><label for="DuAnIdFilter">Dự án</label>
+                        @(Html.Kendo().ComboBox().Name("DuAnIdFilter").DataTextField("Text").DataValueField("Value")
+                          .Filter(FilterType.Contains).Placeholder("Tất cả dự án").NoDataTemplate("Không có dữ liệu")
+                          .DataSource(ds => ds.Read(r => r.Action("GetAllComboBox", "QuanLyDuAn")))
+                          .Events(e => e.Change("refreshGrid"))
+                          .HtmlAttributes(new { @class = "form-control" }))
+                    </div>
+                    <div class="form-group"><label for="TextSearch">Tìm</label>
+                        <input id="TextSearch" type="search" class="form-control" placeholder="Mã, họ tên, CCCD…" onchange="refreshGrid()" autocomplete="off">
+                    </div>
+                    <div class="form-group sbcl-nut">
+                        <button onclick="refreshGrid()" class="btn btn-primary" type="button" title="Tìm" aria-label="Tìm"><i class="fas fa-search"></i></button>
+                    </div>
+                </div>
+            </div>
+        <div class="table-responsive">
+            @(Html.Kendo().Grid<MODELS.QUANLYNHANSUCHINHLY.CHAMCONGCHINHLY.Dtos.MODELChinhLyDuLieuChamCong>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Columns(columns =>
+                {
+                    columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(60);
+                    columns.Bound(x => x.MaNhanSu).Title("Mã nhân sự").Width(120);
+                    columns.Bound(x => x.HoTen).Title("Họ tên").ClientTemplate("#= sbclTen(data) #").Width(180);
+                    columns.Bound(x => x.CCCD).Title("CCCD")
+                        .ClientTemplate("#= CCCD ? CCCD : '' #").HtmlAttributes(new { @class = "text-center" }).Width(160);
+                    columns.Bound(x => x.Ngay).Title("Ngày")
+                        .Format("{0:dd/MM/yyyy}").HtmlAttributes(new { @class = "text-center" }).Width(140);
+                    columns.Bound(x => x.GioVao).Title("Giờ vào")
+                        .Format("{0:HH:mm}").HtmlAttributes(new { @class = "text-center" }).Width(100);
+                    columns.Bound(x => x.GioRa).Title("Giờ ra")
+                        .Format("{0:HH:mm}").HtmlAttributes(new { @class = "text-center" }).Width(100);
+                    @* 06/12: dự án của lượt (mã dự án; nhiều dự án nối dấu phẩy) — SP suy từ nhật ký chấm nhanh/QR, ngày tự chấm, bảng công dự án *@
+                    columns.Bound(x => x.MaDuAn).Title("Dự án").Sortable(false)
+                        .ClientTemplate("#= MaDuAn ? kendo.htmlEncode(MaDuAn) : '' #").Width(160);
+                    @* 04/12: có sản lượng là có chấm công theo ca — dòng «Theo ca» do hệ thống suy từ Chấm công nhân sự dự án *@
+                    columns.Bound(x => x.Nguon).Title("Nguồn").Sortable(false)
+                        .ClientTemplate("#= sbclNguon(Nguon) #")   @* 06/12: mẫu cũ mất dấu + khi dựng → lưới lỗi; chuyển sang hàm *@.Width(260);
+                })
+                .Sortable()
+                .ToolBar(toolbar => toolbar.ClientTemplateId("GridToolbarTemplate"))
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                    .Ajax()
+                    .Model(model => model.Id(x => x.Id))
+                    .Read(read => read.Action("GetList", "ChamCongChinhLy").Data("filterChamCongChinhLy"))
+                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                    .Events(e => e.Error("xoFunc.onErrorGrid")))
+                .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Change("onChamCongChinhLyGridChange"))
+                .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu")))
+        </div>
+        </div>
+    }
+</section>
+
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="d-flex flex-wrap align-items-center">
+        @if (Model.IsThem)
+        {
+            <div>
+                <button type="button" id="btnImportAttendance" class="btn btn-outline-primary" onclick="showImportPopup()">
+                    <i class="fas fa-file-import"></i>&nbsp; Nhập Excel
+                </button>
+            </div>
+        }
+        @if (Model.IsXoa)
+        {
+            <div>
+                <button type="button" class="btn btn-outline-danger" id="btnXoaThongTin" onclick="xoaThongTin()" style="display:none">
+                    <i class="fas fa-trash"></i>&nbsp; Xóa
+                </button>
+            </div>
+        }
+    </div>
+</script>

@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: âm thanh / video + chuyển lời nói thành văn bản trong trình xem tệp chung (chỉ FE). Ghi chú DOCUMENTS/ClaudeMemory/media-chuyen-vanban-1212.md
+-- Chủ dự án «Ghi DEV + PROD» 12/12. Chạy DEV ✓ / PROD ✓ (xem ghi chú).
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Tệp & hồ sơ',
+  @NoiDung=N'**Nghe / xem và chuyển ghi âm thành văn bản**: bấm tệp âm thanh hoặc video ở bất cứ đâu có tệp đính kèm (📎 công việc, hồ sơ, Hồ sơ chung › Tất cả tệp, trong tệp nén…) để phát ngay — tua, lùi/tới 10 giây, tốc độ 0,5–2×, phát dần với tệp lớn, dùng tốt trên điện thoại. Nút «Chuyển lời nói thành chữ» nhận dạng tiếng Việt ngay trên máy người xem (âm thanh không gửi đi đâu; lần đầu tải bộ nhận dạng): ra từng câu có mốc thời gian, bấm câu để nghe lại đúng đoạn đó, **tìm trong bản chữ** (gõ không dấu được), chép, tải **.txt / .docx / .srt** (phụ đề). Định dạng trình duyệt không phát được (ghi âm .amr, .wma, .avi…) được báo rõ kèm nút tải về. Bản chữ tự động cần rà lại trước khi dùng chính thức — [/HoSoDuAn/HoSoChung](/HoSoDuAn/HoSoChung)',
+  @Nguoi='claude:media-chuyenchu';

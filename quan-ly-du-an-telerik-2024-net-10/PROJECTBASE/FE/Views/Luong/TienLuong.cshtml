@@ -1,0 +1,69 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  13/12/2026 — «Chấm công – Thu nhập › Tiền lương» (chủ dự án: 6 màn hình mở trong cùng một view, không popup).
+  Hàng nút (mở tại chỗ, nhớ bước + tháng): Lập bảng lương · Nhập giờ công OT · Tính thêm giờ · Tính lương chuẩn · Duyệt bảng lương · Thanh toán.
+   · Lập bảng lương = BẢNG THANH TOÁN TIỀN LƯƠNG VÀ PHỤ CẤP (mẫu sheet NS 3341 của Sổ lương — số đã lưu ở bảng lương tháng, không tính lại)
+     + nút gạt con: Kiểm tra chấm công · Kiểm tra & điều chỉnh · Thiết lập tiền lương (danh mục / quy tắc nhúng tại chỗ ?sbembed=1).
+   · Nhập giờ công OT = mô-đun SBDangKyOT (sb-dangky-ot.js, tác tử khác) nếu có, chưa có → link màn Giờ công OT sẵn có.
+   · Tính thêm giờ = tiền OT trong bảng lương đối chiếu giờ OT đã duyệt (QLCV); Tính lương chuẩn = «Lưu bảng lương tháng» của Sổ lương (/Luong/CalculateAll).
+   · Duyệt bảng lương = quy trình duyệt lương sẵn có (ld-ds / ld); Thanh toán = kỳ chi trả + báo cáo xuất + chuyển khoản (màn Chi lương tháng).
+  JS: wwwroot/js/sb-tienluong.js · CSS: sb-tongthunhap.css (khung ttn- dùng chung) + sb-tienluong.css. Controller: LuongController.TienLuong.cs.
+*@
+@{
+    var ph = (ViewBag.TlPh as string) ?? "luong";
+    bool tabCc = ViewBag.TlTabChamCong is bool b1 && b1, tabTn = ViewBag.TlTabThuNhap is bool b2 && b2;
+}
+<link href="~/css/sb-tongthunhap.css" asp-append-version="true" rel="stylesheet" />
+<link href="~/css/sb-tienluong.css" asp-append-version="true" rel="stylesheet" />
+<section class="content ttn tl" id="tl" data-ph="@ph" data-them="@((Model.IsThem || Model.IsCapNhat) ? "1" : "0")" data-duyet="@(Model.IsDuyet ? "1" : "0")">
+    <div class="ttn-dau">
+        <div class="ttn-tieude">
+            <i class="fas fa-wallet ttn-ic" aria-hidden="true"></i>
+            <div>
+                <h1>Chấm công – Thu nhập</h1>
+                <p>Quản lý ngày công, tiền lương, tiền công, bảo hiểm và tổng thu nhập của nhân sự</p>
+            </div>
+        </div>
+        <a class="btn btn-light ttn-nut" id="tlSoLuong" href="/Luong/SoLuong?sbph=@ph" title="Mở Sổ lương (mọi sheet, sửa ô kiểu Excel) cho tháng đang chọn"><i class="fas fa-table" aria-hidden="true"></i><span>Sổ lương</span></a>
+    </div>
+
+    <nav class="ttn-tabs" aria-label="Chấm công – Thu nhập">
+        @if (tabCc) {<a href="/ChamCongNhanVien/ChamCongTuan"><i class="far fa-calendar-check" aria-hidden="true"></i>Chấm công</a>}
+        <a href="#" aria-current="page"><i class="fas fa-coins" aria-hidden="true"></i>Tiền lương</a>
+        @if (tabTn) {
+            <a href="/Luong/ThuNhap?sbph=luong#cong"><i class="far fa-credit-card" aria-hidden="true"></i>Tiền công</a>
+            <a href="/Luong/ThuNhap?sbph=luong#bh"><i class="fas fa-shield-alt" aria-hidden="true"></i>Bảo hiểm</a>
+            <a href="/Luong/ThuNhap?sbph=luong#tong"><i class="fas fa-chart-bar" aria-hidden="true"></i>Tổng thu nhập</a>
+        }
+    </nav>
+
+    <div class="ttn-loc tl-loc">
+        <label class="ttn-o"><span class="ttn-nhan">Kỳ lương</span><select id="tlKy" aria-label="Kỳ lương"><option value="thang">Tháng</option></select></label>
+        <label class="ttn-o"><span class="ttn-nhan">Tháng</span><input type="month" id="tlThang" aria-label="Tháng" /></label>
+        <label class="ttn-o" id="tlDvO" hidden><span class="ttn-nhan">Đơn vị</span><select id="tlDv" aria-label="Đơn vị"></select></label>
+        <label class="ttn-o"><span class="ttn-nhan">Phòng ban</span><select id="tlPb" aria-label="Phòng ban"><option value="">Tất cả</option></select></label>
+        <label class="ttn-o"><span class="ttn-nhan">Đối tượng</span><select id="tlDt" aria-label="Đối tượng">
+            <option value="NS01">Nhân sự chính thức</option><option value="NS02">Cộng tác viên / khoán</option><option value="">Tất cả</option></select></label>
+        <label class="ttn-o ttn-o--tim"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="tlTim" placeholder="Tìm mã, họ tên…" aria-label="Tìm mã, họ tên" /></label>
+    </div>
+
+    <div class="ttn-the tl-the" id="tlThe" aria-live="polite"></div>
+
+    <div class="tl-hang">
+        <div class="tl-buoc" id="tlBuoc" role="tablist" aria-label="Các bước tiền lương">
+            <button type="button" role="tab" data-b="lap"><span class="tl-so">1</span><i class="fas fa-table" aria-hidden="true"></i><b>Lập bảng lương</b></button>
+            <button type="button" role="tab" data-b="ot"><span class="tl-so">2</span><i class="far fa-clock" aria-hidden="true"></i><b>Nhập giờ công OT</b></button>
+            <button type="button" role="tab" data-b="themgio"><span class="tl-so">3</span><i class="fas fa-hourglass-half" aria-hidden="true"></i><b>Tính thêm giờ</b></button>
+            <button type="button" role="tab" data-b="tinh"><span class="tl-so">4</span><i class="fas fa-calculator" aria-hidden="true"></i><b>Tính lương chuẩn</b></button>
+            <button type="button" role="tab" data-b="duyet"><span class="tl-so">5</span><i class="far fa-check-circle" aria-hidden="true"></i><b>Duyệt bảng lương</b></button>
+            <button type="button" role="tab" data-b="thanhtoan"><span class="tl-so">6</span><i class="fas fa-university" aria-hidden="true"></i><b>Thanh toán</b></button>
+        </div>
+        <div class="tl-nutphu">
+            <button type="button" class="btn btn-light ttn-nut" id="tlXuat"><i class="far fa-file-excel" aria-hidden="true"></i><span>Xuất Excel</span></button>
+            <button type="button" class="btn btn-light ttn-nut" id="tlIn"><i class="fas fa-print" aria-hidden="true"></i><span>In bảng lương</span></button>
+        </div>
+    </div>
+
+    <div id="tlNoi" class="tl-noi" aria-live="polite"><div class="ttn-cho"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Đang tải…</div></div>
+</section>
+<script src="~/js/sb-tienluong.js" asp-append-version="true"></script>

@@ -1,0 +1,302 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.FullWidth = true;
+    Guid giaiDoanId = Guid.Parse(ViewBag.GiaiDoanId.ToString());
+}
+
+
+
+<script>
+    let selectedProject = "";
+    let selectedGroup = "";
+    let selectedCongViec = "";
+</script>
+
+<script>
+    function showModalResponsive(url) {
+        var windowWidth = $(window).width();
+        if (windowWidth < 1024) showModal(url, "full");
+        else showModal(url, "ls");
+    }
+
+    function btnCloseDocumentReader() { hideModal(); }
+    function closePopUp() { hideModal(); }
+
+    function xemPopup(url) {
+        var url = '@Url.Action("ViewDocument", "Home")' + "?file=" + url;
+        showModalResponsive(url);
+    }
+
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function parseDateFromInput(inputValue) {
+        if (!inputValue || inputValue.trim() === "") return null;
+        const parts = inputValue.split('/');
+        if (parts.length !== 3) return null;
+
+        const day = parseInt(parts[0], 10);
+        const month = parseInt(parts[1], 10) - 1;
+        const year = parseInt(parts[2], 10);
+
+        const parsed = new Date(year, month, day);
+        return isNaN(parsed) ? null : parsed;
+    }
+
+    const tabContentIds = [
+        "#thongtinContentContainer",
+        "#cayduanContentContainer",
+        "#tiendoduanContentContainer"
+    ];
+
+    // Reset sạch 1 container
+    function resetKendoContainer(selector) {
+        const $c = $(selector);
+        if (!$c.length) return;
+        try { kendo.destroy($c); } catch (e) { }
+        $c.find(".k-widget").each(function () { try { kendo.destroy($(this)); } catch (e) { } });
+        $c.empty();
+    }
+
+    // Reset toàn bộ tab content
+    function resetAllTabContents() {
+        tabContentIds.forEach(id => resetKendoContainer(id));
+    }
+
+    // Load content vào 1 tab
+    function loadTabContent(containerSelector, url, data, errorMessage) {
+        const $container = $(containerSelector);
+        kendo.ui.progress($container, true);
+        $.ajax({
+            url: url,
+            type: 'GET',
+            data: data,
+            success: function (html) {
+                kendo.ui.progress($container, false);
+                $container.html(html);
+
+                // Reset global variables
+                if (typeof selectedGroup !== "undefined") selectedGroup = "";
+                if (typeof selectedCongViec !== "undefined") selectedCongViec = "";
+
+                // Hook nếu có
+                if (typeof loadProjects === 'function') {
+                    loadProjects();
+                }
+            },
+            error: function () {
+                kendo.ui.progress($container, false);
+                $container.html(`<div class='alert alert-danger'>${errorMessage}</div>`);
+            }
+        });
+    }
+
+    // TAB SELECT
+    function onTabSelected(e) {
+        // clear tab content cũ
+        resetAllTabContents();
+
+        // chống focus dính
+        var oldPanel = $(e.sender.element).find(".k-content").not(e.contentElement);
+        if (oldPanel.length) {
+            oldPanel.find(':focus').blur();
+            oldPanel.removeAttr("tabindex");
+        }
+
+        var tabIndex = $(e.item).index();
+
+        if (tabIndex === 0) { // Thông tin dự án
+            loadTabContent("#thongtinContentContainer",
+                '@Url.Action("ProjectPartialView", "QuanLyDuAn")',
+                {},
+                "Không thể tải dự án. Vui lòng thử lại sau.");
+        }
+
+        if (tabIndex === 1) { // Cây dự án
+            loadTabContent("#cayduanContentContainer",
+                '@Url.Action("IndexPartialView", "CayDuAn")',
+                { 'DuAnId': selectedProject },
+                "Không thể tải dự án. Vui lòng thử lại sau.");
+        }
+
+        if (tabIndex === 2) { // Tiến độ dự án
+            loadTabContent("#tiendoduanContentContainer",
+                '@Url.Action("IndexPartialView", "TienDoDuAn")',
+                {},
+                "Không thể tải dự án. Vui lòng thử lại sau.");
+        }
+    }
+
+    // Chuyển tab + reset + reload đúng tab (Cây dự án mặc định)
+    function loadProjectTabStrip(Id, targetTabIndex = 1) {
+        const tabStrip = $("#projectTabHeader").data("kendoTabStrip");
+        if (!tabStrip) return;
+
+        selectedProject = Id;
+
+        // reset sạch tất cả nội dung tab
+        resetAllTabContents();
+
+        // select tab đích
+        tabStrip.select(targetTabIndex);
+
+        // ép gọi onTabSelected để chắc chắn load
+        const item = tabStrip.tabGroup.children("li").eq(targetTabIndex);
+        onTabSelected({
+            sender: tabStrip,
+            item: item[0],
+            contentElement: tabStrip.contentElement(targetTabIndex)
+        });
+
+        // reload tab (nếu Kendo hỗ trợ/đang dùng)
+        try { tabStrip.reload(item); } catch (e) { }
+    }
+
+    // Reset về tab 0 + reload
+    function resetTabToFirst() {
+        const tabStrip = $("#projectTabHeader").data("kendoTabStrip");
+        if (!tabStrip) return;
+
+        selectedProject = "";
+        resetAllTabContents();
+
+        tabStrip.select(0);
+        const item = tabStrip.tabGroup.children("li").eq(0);
+        onTabSelected({
+            sender: tabStrip,
+            item: item[0],
+            contentElement: tabStrip.contentElement(0)
+        });
+
+        try { tabStrip.reload(item); } catch (e) { }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+        setTimeout(function () {
+            if (typeof XemChiTietDuAn === "function") {
+                XemChiTietDuAn();
+            }
+        }, 1000);
+    });
+
+    function onActionChange(selectElem, id) {
+        var action = selectElem.value;
+
+        switch (action) {
+            case "0": break;
+            case "1": xemThongTinNew(id); break;
+            case "2": suaThongTinNew(id); break;
+            case "3": xoaThongTinNew(id); break;
+        }
+
+        selectElem.value = "0";
+    }
+
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) $("#btnXoaThongTin").css("display", "block");
+        else $("#btnXoaThongTin").css("display", "none");
+    }
+</script>
+<style>
+    #idpagebodywrapper > section.content {
+        padding: 1px 14px 1px !important;
+        line-height: 34px;
+        background: var(--bg-color);
+        color: var(--text-color);
+    }
+</style>
+<section class="content">
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title">QUẢN LÝ DỰ ÁN</h1>
+        </div>
+    </div>
+
+    @(Html.Kendo().TabStrip()
+        .Name("projectTabHeader")
+        .Items(tabstrip =>
+        {
+            tabstrip.Add().Text("Thông tin dự án")
+            .Content(@<text>
+                          <div id="tab-thongtin" class="bg-light">
+                              <div id="thongtinContentContainer"></div>
+                          </div>
+                      </text>)
+            .Selected(true);
+
+            tabstrip.Add().Text("Cây dự án")
+            .Content(@<text>
+                          <div id="tab-cayduan" class="bg-light">
+                              <div id="cayduanContentContainer"></div>
+                          </div>
+                      </text>);
+
+            tabstrip.Add().Text("Tiến độ dự án")
+            .Content(@<text>
+                          <div id="tab-tiendoduan" class="bg-light">
+                              <div id="tiendoduanContentContainer"></div>
+                          </div>
+                      </text>);
+        })
+        .HtmlAttributes(new { })
+        .Events(events => events.Select("onTabSelected"))
+        )
+</section>
+
+<button id="fixedDetailMenuBtn" class="fixed-detail">
+    <i class="fas fa-location-arrow"></i>
+</button>
+
+<script>
+    $(document).ready(function () {
+        const tabStrip = $("#projectTabHeader").data("kendoTabStrip");
+        if (tabStrip) {
+            // luôn load tab 0 lần đầu
+            tabStrip.select(0);
+            const item = tabStrip.tabGroup.children("li").eq(0);
+            onTabSelected({
+                sender: tabStrip,
+                item: item[0],
+                contentElement: tabStrip.contentElement(0)
+            });
+        }
+    });
+
+    var selectedProjectId = null;
+
+    function getRandomBtnColorClass() {
+        const colors = ['primary', 'success', 'info', 'warning', 'danger', 'secondary', 'dark'];
+        const randomColor = colors[Math.floor(Math.random() * colors.length)];
+        return `btn-${randomColor}`;
+    }
+
+    function applyColorToMaDuAnBtns() {
+        const gradients = [
+            'linear-gradient(to right, #a1c4fd, #c2e9fb)',
+            'linear-gradient(to right, #fbc2eb, #a6c1ee)',
+            'linear-gradient(to right, #d4fc79, #96e6a1)',
+            'linear-gradient(to right, #fddb92, #d1fdff)',
+            'linear-gradient(to right, #e0c3fc, #8ec5fc)',
+            'linear-gradient(to right, #f6d365, #fda085)'
+        ];
+
+        $(".btn-maDuAn").each(function () {
+            const gradient = gradients[Math.floor(Math.random() * gradients.length)];
+            $(this)
+                .removeClass()
+                .addClass("btn  btn-maDuAn text-dark fw-semibold border-0")
+                .css({
+                    "background-image": gradient,
+                    "color": "#333",
+                    "border-radius": "20px",
+                    "padding": "4px 13px",
+                    "font-size": "13px",
+                    "transition": "all 0.3s ease",
+                    "box-shadow": "0 1px 3px rgba(0,0,0,0.1)"
+                });
+        });
+    }
+</script>

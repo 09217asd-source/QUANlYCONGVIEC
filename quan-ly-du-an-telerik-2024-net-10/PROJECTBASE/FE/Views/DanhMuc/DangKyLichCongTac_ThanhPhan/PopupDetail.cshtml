@@ -1,0 +1,330 @@
+﻿@model MODELS.DANHMUC.DANGKYLICHCONGTAC_THANHPHAN.Requests.PostDangKyLichCongTac_ThanhPhanRequest
+@{
+    var _PhanQuyen = ViewBag.PhanQuyen != null ? (MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen)ViewBag.PhanQuyen : new
+    MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen();
+}
+<style>
+    .modal-body {
+        max-height: 70vh;
+        /* Giới hạn chiều cao modal */
+        overflow-y: auto;
+        /* Bật thanh cuộn dọc */
+    }
+</style>
+<script>
+    $(document).ready(function() {
+        //validate
+        var validator = $("#frmDangKyLichCongTac_ThanhPhan").kendoValidator().data("kendoValidator");
+        //Thêm tiếp
+        $("#btnLuuTiep").click(async function(event) {
+            event.preventDefault();
+            if (validator.validate()) { //nhập hợp lệ
+                LuuThongTin(true);
+            }
+        });
+        //Lưu
+        $("#frmDangKyLichCongTac_ThanhPhan").submit(async function(event) {
+            event.preventDefault();
+            if (validator.validate()) { //Nhập hợp lệ
+                LuuThongTin(false);
+            }
+        });
+        async function LuuThongTin(isThemTiep = false) {
+            showLoadingElement(true, 'modalLoading');
+            // Upload file (chỉ cần gọi một lần)
+            const checkUploadFile = await uploadFile();
+            if (checkUploadFile && checkUploadFile.IsSuccess) {
+                $('#IsTepDinhKem').val(true);
+            }
+            if (typeof tepDinhKemJson === "undefined") {
+                tepDinhKemJson = []; // Khởi tạo nó nếu chưa được định nghĩa
+            }
+            getAttachments();
+            const datapost = $("#frmDangKyLichCongTac_ThanhPhan").serializeArray();
+            let listSubTask = [];
+            if (typeof gridDataSusTask_GetListData === "function") {
+                listSubTask = gridDataSusTask_GetListData();
+            }
+            // alert(JSON.stringify(listSubTask, null, 2));
+            datapost.push({
+                name: 'Json_ListSubTask',
+                value: JSON.stringify(listSubTask)
+            });
+            const isEdit = $('#IsEdit').val();
+            if (isEdit === 'True') {
+                $('#IsTepDinhKem').val(true);
+            }
+            $.ajax({
+                url: '/DangKyLichCongTac_ThanhPhan/Post',
+                type: "POST",
+                data: $.param(datapost),
+                success: function(data) {
+                    if (data.Data) {
+                        showSuccessNotify(updateSuccess);
+                    } else {
+                        showSuccessNotify(addSuccess);
+                    }
+
+                    // Gọi function renderLichCongTac nếu hiển thị ở trang Dashboar (home/index)
+                    if (typeof renderLichCongTac === 'function') {
+                        renderLichCongTac();
+                    }
+
+                    if (data.Message) {
+                        showErrorNotify(data.Message);
+                        // Nếu có lỗi thì không đóng popup
+                        return; // Dừng lại tại đây và không thực hiện các bước sau
+                    }
+                    if (isThemTiep) {
+                        var url =
+                            '@Url.Action("ShowInsertPopup", "DangKyLichCongTac_ThanhPhan")';
+                        reloadModal(url);
+                    } else {
+                        closePopUp();
+                    }
+                }
+            });
+            showLoadingElement(false, 'modalLoading');
+        }
+    });
+    //     function uploadFile() {
+    //     UPLOAD FILE
+    //     var upload = $("#uploadFileBase").data("kendoUpload");
+    //     var files = upload.getFiles();
+    //     if (files.length > 0) {
+    //         if (window.FormData !== undefined) {
+    //             var data = new FormData();
+    //             data.append("FolderName", $("#FolderUpload").val());
+    //             if (files.length > 0) {
+    //                 for (var x = 0; x < files.length; x++) {
+    //                     data.append("file", files[x].rawFile);
+    //                 }
+    //             }
+    //             return $.ajax({
+    //                 type: "POST",
+    //                 url: '/Home/UploadFile',
+    //                 contentType: false,
+    //                 processData: false,
+    //                 data: data,
+    //                 success: function (data) {
+    //                     return;
+    //                 }
+    //             });
+    //         } else {
+    //             showErrorNotify("Vui lòng cập nhật trình duyệt web của bạn!");
+    //         }
+    //     }
+    // }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new
+    {
+        id = "frmDangKyLichCongTac_ThanhPhan",
+        @class =
+  "forms-sample"
+    }))
+    {
+        @Html.AntiForgeryToken()
+        
+            
+            <div class="modal-header">
+                @if (!Model.IsEdit)
+                {
+                    <h4 class="modal-title">Thêm lịch đăng ký</h4>
+                }
+                else
+                {
+                    <h4 class="modal-title">Sửa lịch đăng ký</h4>
+                }
+                <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body shadow">
+
+                @Html.HiddenFor(model => model.IsEdit)
+                @Html.HiddenFor(model => model.Id)
+                @Html.HiddenFor(model => model.FolderUpload)
+                @Html.HiddenFor(model => model.TepDinhKemIDs)
+                @Html.HiddenFor(model => model.IsTepDinhKem)
+                <div class="row">
+                    <div class="col-md-6">
+                        <label>Thời gian đi <span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().DateTimePickerFor(m => m.ThoiGianDi).Format("dd/MM/yyyy HH:mm").HtmlAttributes(new {
+                    @class = "form-control", @style = "width:100%; " }))
+                        @Html.ValidationMessageFor(model => model.ThoiGianDi, "", new { @class = "text-danger" })
+                    </div>
+                    <div class="col-md-6">
+                        <label>Thời gian về<span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().DateTimePickerFor(m => m.ThoiGianVe).Format("dd/MM/yyyy HH:mm").HtmlAttributes(new {
+                    @class = "form-control", @style = "width:100%; " }))
+                        @Html.ValidationMessageFor(model => model.ThoiGianVe, "", new { @class = "text-danger" })
+                    </div>
+
+                    <div class="col-md-6">
+                        <label>Địa điểm <span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().TextBoxFor(model => model.DiaDiem).HtmlAttributes(new { @class = "form-control",
+                    @style = "width:100%; max-width:none;" }))
+                        @Html.ValidationMessageFor(model => model.DiaDiem, "", new { @class = "text-align" })
+                    </div>
+
+                    <div class="col-md-6">
+                        <label>Dự án <span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().DropDownListFor(m => m.DuAnId)
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Filter(FilterType.Contains)
+                    .DataSource(source => source
+                    .Custom()
+                    .Transport(transport => transport
+                    .Read(read =>
+                    {
+                    read.Action("GetAllComboBox", "QuanLyDuAn");
+                    })
+                    )
+                    )
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" })
+                    )
+                        @Html.ValidationMessageFor(model => model.DuAnId, "", new { @class = "text-danger" })
+                    </div>
+                    <div class="col-md-6">
+                        <label>Trạng thái</label>
+                        @(Html.Kendo().DropDownList().Name("IsActived")
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .BindTo(SYS_CONFIG.TRANG_THAI)
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                        @Html.ValidationMessageFor(model => model.IsActived, "", new { @class = "text-danger" })
+                    </div>
+                    <div class="col-md-6">
+                        <label>Phương tiện <span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().DropDownListFor(m => m.PhuongTienId)
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Filter(FilterType.Contains)
+                    .DataSource(source => source
+                    .Custom()
+                    .Transport(transport => transport
+                    .Read(read =>
+                    {
+                    read.Action("GetAllComboBox", "QuanLyXe");
+                    })
+                    )
+                    )
+                    .HtmlAttributes(new { @class = "form-control text-align", @style = "width:100%; max-width:none;" })
+                    .OptionLabel("Chọn Phương Tiện ")
+                    .AutoBind(true)
+                    )
+                        @Html.ValidationMessageFor(model => model.DuAnId, "", new { @class = "text-danger" })
+                    </div>
+
+                    <div class="col-md-6">
+                        <label style="display: block; text-align: left !important;">
+                            Người thực hiện <span class="text-danger">(*)</span>
+                        </label>
+                        @(Html.Kendo().MultiSelectFor(m => m.ThanhPhanId)
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Filter(FilterType.Contains)
+                    .DataSource(source => source
+                    .Custom()
+                    .Transport(transport => transport
+                    .Read(read =>
+                    {
+                    read.Action("GetList_Combobox", "TaiKhoan");
+                    })
+                    )
+                    )
+                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" })
+                    .Placeholder("Chọn người thực hiện")
+                    .AutoBind(true)
+                    )
+                        <h style="position: relative; left: -125px; top: 9px;">
+                            @Html.ValidationMessageFor(model =>
+                                model.ThanhPhanId, "", new
+                                {
+                                @class = "text-danger",
+                                @style = "position: relative; left: -125px;top: 9px; " })
+                        </h>
+                    </div>
+                    @if (_PhanQuyen.IsDuyet == true)
+                    {
+                        <div class="col-md-6">
+                            <label style="display: block; text-align: left !important;">
+                                Ban lãnh đạo duyệt <span class="text-danger">(*)</span>
+                            </label>
+                            @(
+                    Html.Kendo().DropDownList()
+                    .Name("QuanTriDuyetId")
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .BindTo(new List<SelectListItem>
+                        {
+                        new SelectListItem { Text = "Chưa duyệt", Value = "0" },
+                        new SelectListItem { Text = "Đã duyệt", Value = "1" },
+                        }).Value(Model.QuanTriDuyetId.ToString())
+                        .Filter(FilterType.Contains)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;" })
+                        )
+                        </div>
+                    }
+                </div>
+                <div class="row form-group">
+                    <div class="col-md-12">
+                        <label>Ghi chú<span class="text-danger">(*)</span></label>
+                        @(Html.Kendo().TextAreaFor(m => m.NoiDung).Rows(5)
+                        .Enable(true)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;" }))
+                        @Html.ValidationMessageFor(model => model.NoiDung, "", new { @class = "text-danger" })
+                    </div>
+                </div>
+                <div class="row form-group">
+                    <label class="col-md-12">Giấy mời / tài liệu · Biên bản họp</label>
+                    <div class="col-md-12 d-flex flex-wrap" style="gap:8px">
+                        @* 07/12/2026 — hình Drive Smartbee: hai mục đính kèm riêng (kho chung KT_DINHKEM, quyền màn Lịch công tác) *@
+                        @await Html.PartialAsync("~/Views/Shared/Components/_NutDinhKem.cshtml", new ViewDataDictionary(ViewData) { ["DkLoai"] = "LCTGM", ["DkDuong"] = "/DangKyLichCongTac_ThanhPhan/LctDinhKem/", ["DkId"] = Model.IsEdit ? (object)Model.Id : null, ["DkTieuDe"] = "Giấy mời / tài liệu", ["DkTen"] = "Giấy mời / tài liệu", ["DkNhan"] = "Giấy mời / Tài liệu", ["DkIcon"] = "envelope-open-text" })
+                        @await Html.PartialAsync("~/Views/Shared/Components/_NutDinhKem.cshtml", new ViewDataDictionary(ViewData) { ["DkLoai"] = "LCTBB", ["DkDuong"] = "/DangKyLichCongTac_ThanhPhan/LctDinhKem/", ["DkId"] = Model.IsEdit ? (object)Model.Id : null, ["DkTieuDe"] = "Biên bản họp", ["DkTen"] = "Biên bản họp", ["DkNhan"] = "Biên bản họp", ["DkIcon"] = "file-signature" })
+                    </div>
+                </div>
+                <div class="row form-group">
+                    <label class="col-md-12">Tệp đính kèm</label>
+                    <div class="col-md-12">
+                        @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                        new MODELS.BASE.MODELUploadFileBase
+                        {
+                        FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit, //Megabyte (Giới hạn độ lớn file)
+                        FileValidate = MODELS.COMMON.CommonConst._fileValid, //Kiểm tra định dạng file
+                        FileValidateText = MODELS.COMMON.CommonConst._fileValidString, //Text hiển thị định dạng file cho phép
+                        MultiFile = true, //Chọn nhiều file hay không
+                        ListTepDinhKem = Model.ListTepDinhKem //Hiển thị danh sách tệp đính kèm hiện có
+                        })
+
+                    </div>
+                </div>
+
+                @(Html.Partial("_BaoCaoCongTac.cshtml", Model))
+            </div>
+
+            <div class="modal-footer justify-content-between">
+                <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();">
+                    <i class="fas fa-window-close"></i>
+                    Hủy
+                </button>
+                <div>
+                    <button type="submit" id="btnLuu" class="btn btn-primary">
+                        <i class="fas fa-check-square"></i>
+                        Lưu
+                    </button>
+                    @if (!Model.IsEdit)
+                    {
+                        <button type="button" class="btn btn-success" id="btnLuuTiep">
+                            <i class="fad fa-save"></i> Lưu và thêm
+                        </button>
+                    }
+                </div>
+            </div>
+        
+
+    }
+</div>

@@ -1,0 +1,210 @@
+using BE.Helper;
+using Microsoft.AspNetCore.Mvc;
+using MODELS;
+using MODELS.BASE;
+using MODELS.COMMON;
+using MODELS.DANHMUC.CHUCDANH.Requests;
+using REPONSITORY.DANHMUC.CHUCDANH;
+using System;
+
+namespace BE.Controllers.DANHMUC
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class ChucDanhController : BaseController<ChucDanhController>
+    {
+        private readonly ICHUCDANHService _service;
+
+        public ChucDanhController(ICHUCDANHService service)
+        {
+            _service = service;
+        }
+
+        [HttpPost, Route("get-list")]
+        [AttributePermission(Action = ActionType.XEM)]
+        public IActionResult GetList(GetListChucDanhRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetList(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi GetList", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-by-id")]
+        [AttributePermission(Action = ActionType.XEM)]
+        public IActionResult GetById(GetByIdRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetById(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi GetById", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-by-post")]
+        [AttributePermission(Action = ActionType.XEM)]
+        public IActionResult GetByPost(GetByIdRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.GetByPost(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi GetByPost", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("insert")]
+        [AttributePermission(Action = ActionType.THEMMOI)]
+        public IActionResult Insert(PostChucDanhRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.Insert(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                LogInfo($"{HttpContext.User?.Identity?.Name} / Insert", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi Insert", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("update")]
+        [AttributePermission(Action = ActionType.CAPNHAT)]
+        public IActionResult Update(PostChucDanhRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.Update(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                LogInfo($"{HttpContext.User?.Identity?.Name} / Update", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi Update", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("delete-list")]
+        [AttributePermission(Action = ActionType.XOA)]
+        public IActionResult DeleteList(DeleteListRequest request)
+        {
+            try
+            {
+                if (!ModelState.IsValid)
+                {
+                    throw new Exception(CommonFunc.GetModelStateAPI(ModelState));
+                }
+                var result = _service.DeleteList(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                LogInfo($"{HttpContext.User?.Identity?.Name} / DeleteList", new Exception(Newtonsoft.Json.JsonConvert.SerializeObject(result.Data)));
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi DeleteList", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-all-combobox")]
+        [AttributePermission(Action = ActionType.NONE)]
+        public IActionResult GetAllForCombobox()
+        {
+            try
+            {
+                var result = _service.GetAllForCombobox();
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi GetAllForCombobox", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+
+        [HttpPost, Route("get-all-combobox-group-nhomchucdanh")]
+        [AttributePermission(Action = ActionType.NONE)]
+        public IActionResult GetAllForCombobox_GroupNhomChucDanh(GetAllChucDanhRequest request)
+        {
+            try
+            {
+                var result = _service.GetAllForCombobox_GroupNhomChucDanh(request);
+                if (result.Error)
+                {
+                    throw new Exception(result.Message);
+                }
+                return Ok(new ApiOkResponse(result.Data));
+            }
+            catch (Exception ex)
+            {
+                LogError($"{HttpContext.User?.Identity?.Name} / Lỗi GetAllForCombobox_GroupNhomChucDanh", ex);
+                return Ok(new ApiResponse(false, (int)MODELS.COMMON.StatusCode.InternalError, ex.Message));
+            }
+        }
+    }
+}

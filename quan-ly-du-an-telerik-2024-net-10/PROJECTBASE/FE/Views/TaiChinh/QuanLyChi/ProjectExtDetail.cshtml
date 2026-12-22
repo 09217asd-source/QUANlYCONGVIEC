@@ -1,0 +1,4033 @@
+﻿@using Kendo.Mvc.UI
+@using System
+@using System.Collections.Generic
+
+@model MODELS.DUAN.QUANLYDUAN.Requests.PostQuanLyDuAnRequest
+
+@functions {
+    public class ProjectExtraGridRow
+    {
+        public string RowId { get; set; }
+
+        public string NoiDung { get; set; }
+
+        public decimal TongHanMuc { get; set; }
+
+        public decimal DaChi { get; set; }
+
+        public decimal ConLai { get; set; }
+
+        public int SoLanChi { get; set; }
+
+        public string GhiChu { get; set; }
+    }
+}
+
+@{
+    var currentUser = User.Identity?.Name ?? "";
+    var duAnId = Model.Id;
+
+    var isCeo = string.Equals(
+        currentUser,
+        "ceo",
+        StringComparison.OrdinalIgnoreCase
+    );
+}
+
+<style>
+    #projectExtraBox {
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    #extraMask {
+        min-height: 230px;
+        background: linear-gradient(135deg, var(--bg-body, #f8f9fa), #eef1f5);
+    }
+
+    #gridProjectExtra .k-grid-content {
+        min-height: 240px;
+    }
+
+    #gridProjectExtra .k-table-td {
+        vertical-align: middle;
+    }
+
+    #gridProjectExtra .k-grid-header .k-table-th {
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    #gridProjectExtra .k-grid-footer {
+        background: var(--bg-body, #f8f9fa);
+        font-weight: 700;
+    }
+
+    .project-extra-money {
+        display: block;
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .project-extra-content {
+        min-width: 220px;
+        white-space: normal;
+        word-break: break-word;
+    }
+
+    .project-extra-content-title {
+        font-weight: 600;
+        color: var(--text-main, #343a40);
+    }
+
+    .project-extra-command {
+        white-space: nowrap;
+    }
+
+    .project-extra-payment-button {
+        padding: 0;
+        white-space: nowrap;
+        text-decoration: none !important;
+    }
+
+    .project-extra-summary-card {
+        border-radius: 8px;
+    }
+
+    .project-extra-summary-value {
+        font-size: 20px;
+        font-weight: 700;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .project-extra-readonly {
+        background: var(--bg-body, #f8f9fa) !important;
+        font-weight: 600;
+    }
+
+    #modalProjectExtraPayments .modal-body {
+        max-height: calc(100vh - 170px);
+        overflow-y: auto;
+    }
+
+    #paymentTableBody td {
+        vertical-align: middle;
+    }
+
+    #paymentTableBody .payment-content {
+        min-width: 200px;
+        white-space: normal;
+        word-break: break-word;
+    }
+
+    #paymentTableBody .payment-money {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    @@media (max-width: 991.98px) {
+        #gridProjectExtra .k-grid-content {
+            min-height: 300px;
+        }
+
+        .project-extra-summary-value {
+            font-size: 17px;
+        }
+    }
+
+    @@media (max-width: 767.98px) {
+        #projectExtraBox .modal-body {
+            padding: 10px;
+        }
+
+        #modalProjectExtraPayments .modal-dialog {
+            margin: 8px;
+        }
+
+        #modalProjectExtraPayments .modal-body {
+            padding: 13px;
+        }
+    }
+</style>
+
+<script>
+    "use strict";
+
+    var projectExtraConfig = {
+        duAnId: "@duAnId",
+        currentUser: @Html.Raw(Json.Serialize(currentUser)),
+        isCeo: @isCeo.ToString().ToLowerInvariant(),
+
+        getUrl: "@Url.Action("GetProjectExtra", "QuanLyDuAn")",
+        saveUrl: "@Url.Action("SaveProjectExtra", "QuanLyDuAn")",
+
+        password: ""
+    };
+
+    var projectExtraGridRetryCount = 0;
+    var projectExtraGridMaxRetry = 40;
+
+    function initializeProjectExtra() {
+        bindProjectExtraShortcut();
+        bindProjectExtraPassword();
+        bindProjectExtraModal();
+        bindProjectExtraPaymentModal();
+        bindProjectExtraMoneyInputs();
+        bindProjectExtraFormEvents();
+
+        waitForProjectExtraGrid();
+        clearExtraForm();
+        updateProjectExtraSummary();
+    }
+
+    function waitForProjectExtraGrid() {
+        var grid = getProjectExtraGrid();
+
+        if (grid) {
+            bindProjectExtraGridEvents(grid);
+            return;
+        }
+
+        projectExtraGridRetryCount++;
+
+        if (
+            projectExtraGridRetryCount >=
+            projectExtraGridMaxRetry
+        ) {
+            console.warn(
+                "Không tìm thấy Kendo Grid #gridProjectExtra."
+            );
+
+            return;
+        }
+
+        setTimeout(
+            waitForProjectExtraGrid,
+            50
+        );
+    }
+
+    function bindProjectExtraGridEvents(grid) {
+        if (!grid) {
+            return;
+        }
+
+        grid.unbind(
+            "dataBound",
+            onProjectExtraGridDataBound
+        );
+
+        grid.bind(
+            "dataBound",
+            onProjectExtraGridDataBound
+        );
+
+        onProjectExtraGridDataBound({
+            sender: grid
+        });
+    }
+
+    function onProjectExtraGridDataBound(event) {
+        var grid =
+            event && event.sender
+                ? event.sender
+                : getProjectExtraGrid();
+
+        if (!grid || !grid.tbody) {
+            return;
+        }
+
+        grid.tbody
+            .find("tr")
+            .off("dblclick.projectExtra")
+            .on(
+                "dblclick.projectExtra",
+                function (event) {
+                    if (
+                        $(event.target)
+                            .closest(
+                                "button, a, input"
+                            )
+                            .length
+                    ) {
+                        return;
+                    }
+
+                    var dataItem =
+                        grid.dataItem(this);
+
+                    if (!dataItem) {
+                        return;
+                    }
+
+                    editProjectExtraRow(
+                        dataItem.RowId ||
+                        dataItem.Id
+                    );
+                }
+            );
+
+        updateProjectExtraSummary();
+    }
+
+    function bindProjectExtraShortcut() {
+        $(document)
+            .off("keydown.projectExtra")
+            .on(
+                "keydown.projectExtra",
+                function (event) {
+                    if (
+                        !projectExtraConfig.isCeo
+                    ) {
+                        return;
+                    }
+
+                    var key = String(
+                        event.key || ""
+                    ).toLowerCase();
+
+                    var isShortcut =
+                        event.ctrlKey &&
+                        event.shiftKey &&
+                        key === "x";
+
+                    if (!isShortcut) {
+                        return;
+                    }
+
+                    event.preventDefault();
+
+                    if (
+                        !$("#extraContent")
+                            .hasClass("d-none")
+                    ) {
+                        hideProjectExtra();
+                        return;
+                    }
+
+                    $("#modalProjectExtra")
+                        .modal("show");
+                }
+            );
+    }
+
+    function bindProjectExtraPassword() {
+        $("#btnToggleProjectExtraKey")
+            .off("click.projectExtra")
+            .on(
+                "click.projectExtra",
+                function () {
+                    var $input =
+                        $("#txtProjectExtraKey");
+
+                    var $icon =
+                        $(this).find("i");
+
+                    var isPassword =
+                        $input.attr("type") ===
+                        "password";
+
+                    $input.attr(
+                        "type",
+                        isPassword
+                            ? "text"
+                            : "password"
+                    );
+
+                    $icon
+                        .toggleClass(
+                            "fa-eye",
+                            !isPassword
+                        )
+                        .toggleClass(
+                            "fa-eye-slash",
+                            isPassword
+                        );
+                }
+            );
+
+        $("#txtProjectExtraKey")
+            .off("keydown.projectExtra")
+            .on(
+                "keydown.projectExtra",
+                function (event) {
+                    if (
+                        event.key === "Enter"
+                    ) {
+                        event.preventDefault();
+                        loadProjectExtra();
+                    }
+                }
+            );
+
+        $("#txtProjectExtraKey")
+            .off("input.projectExtra")
+            .on(
+                "input.projectExtra",
+                function () {
+                    clearProjectExtraAuthError();
+                }
+            );
+    }
+
+    function bindProjectExtraModal() {
+        $("#modalProjectExtra")
+            .off(
+                "shown.bs.modal.projectExtra"
+            )
+            .on(
+                "shown.bs.modal.projectExtra",
+                function () {
+                    clearProjectExtraAuthError();
+
+                    setTimeout(function () {
+                        $("#txtProjectExtraKey")
+                            .trigger("focus");
+                    }, 100);
+                }
+            );
+
+        $("#modalProjectExtra")
+            .off(
+                "hidden.bs.modal.projectExtra"
+            )
+            .on(
+                "hidden.bs.modal.projectExtra",
+                function () {
+                    $("#txtProjectExtraKey")
+                        .val("")
+                        .attr(
+                            "type",
+                            "password"
+                        );
+
+                    $("#btnToggleProjectExtraKey i")
+                        .removeClass(
+                            "fa-eye-slash"
+                        )
+                        .addClass("fa-eye");
+
+                    clearProjectExtraAuthError();
+                }
+            );
+    }
+
+    function bindProjectExtraPaymentModal() {
+        $("#modalProjectExtraPayments")
+            .off(
+                "shown.bs.modal.projectExtra"
+            )
+            .on(
+                "shown.bs.modal.projectExtra",
+                function () {
+                    bindProjectExtraMoneyInputs();
+
+                    setTimeout(function () {
+                        $("#txtPaymentContent")
+                            .trigger("focus");
+                    }, 100);
+                }
+            );
+
+        $("#modalProjectExtraPayments")
+            .off(
+                "hidden.bs.modal.projectExtra"
+            )
+            .on(
+                "hidden.bs.modal.projectExtra",
+                function () {
+                    clearProjectExtraPaymentForm();
+                    updateProjectExtraSummary();
+                }
+            );
+    }
+
+    function bindProjectExtraFormEvents() {
+        $("#txtTongHanMuc")
+            .off("input.projectExtraFormula")
+            .on(
+                "input.projectExtraFormula",
+                function () {
+                    previewProjectExtraFormula();
+                }
+            );
+    }
+
+    function bindProjectExtraMoneyInputs() {
+        $(".js-money")
+            .off("input.projectExtraMoney")
+            .on(
+                "input.projectExtraMoney",
+                function () {
+                    var value = String(
+                        $(this).val() || ""
+                    ).replace(/[^\d]/g, "");
+
+                    $(this).val(
+                        formatMoney(value)
+                    );
+                }
+            );
+
+        $(".js-money")
+            .off("focus.projectExtraMoney")
+            .on(
+                "focus.projectExtraMoney",
+                function () {
+                    this.select();
+                }
+            );
+    }
+
+    function getProjectExtraGrid() {
+        return $("#gridProjectExtra")
+            .data("kendoGrid");
+    }
+
+    function getProjectExtraRows() {
+        var grid =
+            getProjectExtraGrid();
+
+        if (!grid) {
+            return [];
+        }
+
+        var data =
+            grid.dataSource.data();
+
+        if (
+            data &&
+            typeof data.toJSON ===
+                "function"
+        ) {
+            return data.toJSON();
+        }
+
+        return [];
+    }
+
+    function setProjectExtraRows(rows) {
+        var grid =
+            getProjectExtraGrid();
+
+        if (!grid) {
+            console.warn(
+                "Grid ProjectExtra chưa được khởi tạo."
+            );
+
+            return;
+        }
+
+        var normalizedRows =
+            (rows || []).map(
+                normalizeProjectExtraRow
+            );
+
+        grid.dataSource.data(
+            normalizedRows
+        );
+
+        if (
+            normalizedRows.length > 0
+        ) {
+            grid.dataSource.page(1);
+        }
+
+        grid.refresh();
+
+        updateProjectExtraSummary();
+    }
+
+    function normalizeProjectExtraPayment(payment) {
+        payment = payment || {};
+
+        return {
+            PaymentId: String(
+                payment.PaymentId ||
+                payment.paymentId ||
+                payment.Id ||
+                payment.id ||
+                createProjectExtraId()
+            ),
+
+            NgayChi:
+                payment.NgayChi ||
+                payment.ngayChi ||
+                new Date().toISOString(),
+
+            NoiDungChi: String(
+                payment.NoiDungChi ||
+                payment.noiDungChi ||
+                ""
+            ),
+
+            SoTien: toNumber(
+                payment.SoTien !== undefined
+                    ? payment.SoTien
+                    : payment.soTien
+            ),
+
+            NguoiNhan: String(
+                payment.NguoiNhan ||
+                payment.nguoiNhan ||
+                ""
+            ),
+
+            GhiChu: String(
+                payment.GhiChu ||
+                payment.ghiChu ||
+                ""
+            ),
+
+            NgayTao:
+                payment.NgayTao ||
+                payment.ngayTao ||
+                null,
+
+            NguoiTao: String(
+                payment.NguoiTao ||
+                payment.nguoiTao ||
+                ""
+            )
+        };
+    }
+
+    function normalizeProjectExtraRow(row) {
+        row = row || {};
+
+        var payments =
+            row.CacLanChi ||
+            row.cacLanChi ||
+            row.Payments ||
+            row.payments ||
+            [];
+
+        if (
+            payments &&
+            typeof payments.toJSON ===
+                "function"
+        ) {
+            payments =
+                payments.toJSON();
+        }
+
+        payments =
+            (payments || []).map(
+                normalizeProjectExtraPayment
+            );
+
+        var oldDaChi =
+            toNumber(
+                row.DaChi !== undefined
+                    ? row.DaChi
+                    : row.daChi
+            );
+
+        /*
+         * Hỗ trợ dữ liệu cũ chưa có danh sách chi tiết.
+         */
+        if (
+            payments.length === 0 &&
+            oldDaChi > 0
+        ) {
+            payments.push({
+                PaymentId:
+                    createProjectExtraId(),
+
+                NgayChi:
+                    new Date()
+                        .toISOString(),
+
+                NoiDungChi:
+                    "Dữ liệu đã chi chuyển đổi",
+
+                SoTien:
+                    oldDaChi,
+
+                NguoiNhan:
+                    "",
+
+                GhiChu:
+                    "Dữ liệu chuyển đổi từ phiên bản cũ",
+
+                NgayTao:
+                    new Date()
+                        .toISOString(),
+
+                NguoiTao:
+                    projectExtraConfig
+                        .currentUser
+            });
+        }
+
+        var daChi =
+            payments.reduce(
+                function (
+                    total,
+                    payment
+                ) {
+                    return total +
+                        toNumber(
+                            payment.SoTien
+                        );
+                },
+                0
+            );
+
+        var tongHanMuc = 0;
+
+        if (
+            row.TongHanMuc !== undefined ||
+            row.tongHanMuc !== undefined
+        ) {
+            tongHanMuc =
+                toNumber(
+                    row.TongHanMuc !==
+                        undefined
+                        ? row.TongHanMuc
+                        : row.tongHanMuc
+                );
+        } else {
+            /*
+             * Chuyển đổi dữ liệu cũ:
+             * Tổng hạn mức cũ =
+             * Tổng mức chi + Bổ sung thêm.
+             */
+            var oldTongMucChi =
+                toNumber(
+                    row.TongMucChi !==
+                        undefined
+                        ? row.TongMucChi
+                        : (
+                            row.tongMucChi !==
+                                undefined
+                                ? row.tongMucChi
+                                : row.DuToan
+                        )
+                );
+
+            var oldBoSungThem =
+                toNumber(
+                    row.BoSungThem !==
+                        undefined
+                        ? row.BoSungThem
+                        : row.boSungThem
+                );
+
+            tongHanMuc =
+                oldTongMucChi +
+                oldBoSungThem;
+        }
+
+        /*
+         * Trường hợp dữ liệu cũ chỉ có Còn lại:
+         * Tổng hạn mức = Đã chi + Còn lại.
+         */
+        if (
+            tongHanMuc <= 0 &&
+            (
+                row.ConLai !== undefined ||
+                row.conLai !== undefined
+            )
+        ) {
+            tongHanMuc =
+                daChi +
+                toNumber(
+                    row.ConLai !== undefined
+                        ? row.ConLai
+                        : row.conLai
+                );
+        }
+
+        if (tongHanMuc < 0) {
+            tongHanMuc = 0;
+        }
+
+        var conLai =
+            tongHanMuc -
+            daChi;
+
+        return {
+            RowId: String(
+                row.RowId ||
+                row.rowId ||
+                row.Id ||
+                row.id ||
+                createProjectExtraId()
+            ),
+
+            NoiDung: String(
+                row.NoiDung ||
+                row.noiDung ||
+                ""
+            ),
+
+            TongHanMuc:
+                tongHanMuc,
+
+            DaChi:
+                daChi,
+
+            ConLai:
+                conLai,
+
+            SoLanChi:
+                payments.length,
+
+            GhiChu: String(
+                row.GhiChu ||
+                row.ghiChu ||
+                ""
+            ),
+
+            CacLanChi:
+                payments
+        };
+    }
+
+    function createProjectExtraId() {
+        if (
+            window.crypto &&
+            typeof window.crypto
+                .randomUUID ===
+                "function"
+        ) {
+            return window.crypto
+                .randomUUID();
+        }
+
+        if (
+            window.kendo &&
+            typeof kendo.guid ===
+                "function"
+        ) {
+            return kendo.guid();
+        }
+
+        return "extra-" +
+            Date.now() +
+            "-" +
+            Math.random()
+                .toString(16)
+                .slice(2);
+    }
+
+    function toNumber(value) {
+        if (
+            typeof value === "number"
+        ) {
+            return Number.isFinite(value)
+                ? value
+                : 0;
+        }
+
+        var normalized =
+            String(value || "")
+                .replace(/\./g, "")
+                .replace(/,/g, "")
+                .replace(/[^\d-]/g, "");
+
+        var number =
+            Number(normalized);
+
+        return Number.isFinite(number)
+            ? number
+            : 0;
+    }
+
+    function formatMoney(value) {
+        return new Intl.NumberFormat(
+            "vi-VN"
+        ).format(
+            toNumber(value)
+        );
+    }
+
+    function getApiData(response) {
+        if (!response) {
+            return null;
+        }
+
+        if (
+            response.data !== undefined
+        ) {
+            return response.data;
+        }
+
+        if (
+            response.Data !== undefined
+        ) {
+            return response.Data;
+        }
+
+        return response;
+    }
+
+    function isApiError(response) {
+        if (!response) {
+            return true;
+        }
+
+        return (
+            response.IsSuccess === false ||
+            response.isSuccess === false ||
+            response.Error === true ||
+            response.error === true ||
+            response.Success === false ||
+            response.success === false
+        );
+    }
+
+    function getApiMessage(
+        response,
+        defaultMessage
+    ) {
+        if (!response) {
+            return defaultMessage;
+        }
+
+        return (
+            response.message ||
+            response.Message ||
+            defaultMessage
+        );
+    }
+
+    function getProjectExtraResponseRows(response) {
+        var data =
+            getApiData(response);
+
+        if (Array.isArray(data)) {
+            return data;
+        }
+
+        if (!data) {
+            return [];
+        }
+
+        if (
+            typeof data === "string"
+        ) {
+            try {
+                var parsed =
+                    JSON.parse(data);
+
+                if (
+                    Array.isArray(parsed)
+                ) {
+                    return parsed;
+                }
+
+                data = parsed;
+            } catch (error) {
+                console.warn(
+                    "Không thể đọc dữ liệu ProjectExtra.",
+                    error
+                );
+
+                return [];
+            }
+        }
+
+        return (
+            data.Rows ||
+            data.rows ||
+            data.Items ||
+            data.items ||
+            []
+        );
+    }
+
+    function showToast(type, message) {
+        if (
+            window.toastr &&
+            typeof toastr[type] ===
+                "function"
+        ) {
+            toastr[type](message);
+            return;
+        }
+
+        if (
+            type === "error" ||
+            type === "warning"
+        ) {
+            alert(message);
+            return;
+        }
+
+        console.log(message);
+    }
+
+    function findProjectExtraRow(
+        grid,
+        id
+    ) {
+        if (!grid) {
+            return null;
+        }
+
+        var rows =
+            grid.dataSource.data();
+
+        for (
+            var index = 0;
+            index < rows.length;
+            index++
+        ) {
+            var currentId =
+                rows[index].RowId ||
+                rows[index].Id;
+
+            if (
+                String(currentId) ===
+                String(id)
+            ) {
+                return rows[index];
+            }
+        }
+
+        return null;
+    }
+
+    function getProjectExtraPayments(dataItem) {
+        if (!dataItem) {
+            return [];
+        }
+
+        var payments =
+            dataItem.CacLanChi || [];
+
+        if (
+            typeof payments.toJSON ===
+                "function"
+        ) {
+            payments =
+                payments.toJSON();
+        }
+
+        return (
+            payments || []
+        ).map(
+            normalizeProjectExtraPayment
+        );
+    }
+
+    function setProjectExtraPayments(
+        dataItem,
+        payments
+    ) {
+        if (!dataItem) {
+            return;
+        }
+
+        var normalizedPayments =
+            (payments || []).map(
+                normalizeProjectExtraPayment
+            );
+
+        if (
+            typeof dataItem.set ===
+                "function"
+        ) {
+            dataItem.set(
+                "CacLanChi",
+                normalizedPayments
+            );
+        } else {
+            dataItem.CacLanChi =
+                normalizedPayments;
+        }
+    }
+
+    /*
+     * Công thức chuẩn:
+     *
+     * Đã chi =
+     * Tổng số tiền các lần chi.
+     *
+     * Còn lại =
+     * Tổng hạn mức - Đã chi.
+     */
+    function recalculateProjectExtraRow(dataItem) {
+        if (!dataItem) {
+            return;
+        }
+
+        var payments =
+            getProjectExtraPayments(
+                dataItem
+            );
+
+        var daChi =
+            payments.reduce(
+                function (
+                    total,
+                    payment
+                ) {
+                    return total +
+                        toNumber(
+                            payment.SoTien
+                        );
+                },
+                0
+            );
+
+        var tongHanMuc =
+            toNumber(
+                dataItem.TongHanMuc
+            );
+
+        var conLai =
+            tongHanMuc -
+            daChi;
+
+        if (
+            typeof dataItem.set ===
+                "function"
+        ) {
+            dataItem.set(
+                "DaChi",
+                daChi
+            );
+
+            dataItem.set(
+                "ConLai",
+                conLai
+            );
+
+            dataItem.set(
+                "SoLanChi",
+                payments.length
+            );
+        } else {
+            dataItem.DaChi =
+                daChi;
+
+            dataItem.ConLai =
+                conLai;
+
+            dataItem.SoLanChi =
+                payments.length;
+        }
+    }
+
+    function getEditingProjectExtraDaChi() {
+        var rowId =
+            String(
+                $("#txtRowId")
+                    .val() || ""
+            ).trim();
+
+        if (!rowId) {
+            return 0;
+        }
+
+        var grid =
+            getProjectExtraGrid();
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                rowId
+            );
+
+        if (!dataItem) {
+            return 0;
+        }
+
+        return toNumber(
+            dataItem.DaChi
+        );
+    }
+
+    function previewProjectExtraFormula() {
+        var tongHanMuc =
+            toNumber(
+                $("#txtTongHanMuc")
+                    .val()
+            );
+
+        var daChi =
+            getEditingProjectExtraDaChi();
+
+        var conLai =
+            tongHanMuc -
+            daChi;
+
+        $("#txtPreviewDaChi")
+            .val(
+                formatMoney(daChi)
+            );
+
+        $("#txtPreviewConLai")
+            .val(
+                formatMoney(conLai)
+            )
+            .toggleClass(
+                "text-danger",
+                conLai < 0
+            )
+            .toggleClass(
+                "text-success",
+                conLai >= 0
+            );
+
+        $("#projectExtraFormulaWarning")
+            .toggleClass(
+                "d-none",
+                conLai >= 0
+            );
+    }
+
+    function addOrUpdateExtraRow() {
+        var noiDung =
+            String(
+                $("#txtNoiDung")
+                    .val() || ""
+            ).trim();
+
+        if (!noiDung) {
+            showToast(
+                "warning",
+                "Vui lòng nhập nội dung."
+            );
+
+            $("#txtNoiDung")
+                .trigger("focus");
+
+            return;
+        }
+
+        var tongHanMuc =
+            toNumber(
+                $("#txtTongHanMuc")
+                    .val()
+            );
+
+        if (tongHanMuc <= 0) {
+            showToast(
+                "warning",
+                "Tổng hạn mức phải lớn hơn 0."
+            );
+
+            $("#txtTongHanMuc")
+                .trigger("focus");
+
+            return;
+        }
+
+        var rowId =
+            String(
+                $("#txtRowId")
+                    .val() || ""
+            ).trim();
+
+        var ghiChu =
+            String(
+                $("#txtExtraGhiChu")
+                    .val() || ""
+            ).trim();
+
+        var grid =
+            getProjectExtraGrid();
+
+        if (!grid) {
+            showToast(
+                "error",
+                "Danh sách chưa sẵn sàng."
+            );
+
+            return;
+        }
+
+        if (rowId) {
+            var dataItem =
+                findProjectExtraRow(
+                    grid,
+                    rowId
+                );
+
+            if (!dataItem) {
+                showToast(
+                    "error",
+                    "Không tìm thấy nội dung cần cập nhật."
+                );
+
+                return;
+            }
+
+            var daChi =
+                toNumber(
+                    dataItem.DaChi
+                );
+
+            if (
+                tongHanMuc <
+                daChi
+            ) {
+                showToast(
+                    "warning",
+                    "Tổng hạn mức không được nhỏ hơn tổng đã chi."
+                );
+
+                $("#txtTongHanMuc")
+                    .trigger("focus");
+
+                return;
+            }
+
+            dataItem.set(
+                "NoiDung",
+                noiDung
+            );
+
+            dataItem.set(
+                "TongHanMuc",
+                tongHanMuc
+            );
+
+            dataItem.set(
+                "GhiChu",
+                ghiChu
+            );
+
+            recalculateProjectExtraRow(
+                dataItem
+            );
+        } else {
+            grid.dataSource.add({
+                RowId:
+                    createProjectExtraId(),
+
+                NoiDung:
+                    noiDung,
+
+                TongHanMuc:
+                    tongHanMuc,
+
+                DaChi:
+                    0,
+
+                ConLai:
+                    tongHanMuc,
+
+                SoLanChi:
+                    0,
+
+                GhiChu:
+                    ghiChu,
+
+                CacLanChi:
+                    []
+            });
+        }
+
+        grid.refresh();
+
+        clearExtraForm();
+        updateProjectExtraSummary();
+
+        showToast(
+            "success",
+            rowId
+                ? "Đã cập nhật nội dung."
+                : "Đã thêm nội dung."
+        );
+    }
+
+    function editProjectExtraRow(id) {
+        var grid =
+            getProjectExtraGrid();
+
+        if (!grid) {
+            return;
+        }
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                id
+            );
+
+        if (!dataItem) {
+            showToast(
+                "error",
+                "Không tìm thấy nội dung."
+            );
+
+            return;
+        }
+
+        $("#txtRowId")
+            .val(
+                dataItem.RowId ||
+                dataItem.Id
+            );
+
+        $("#txtNoiDung")
+            .val(
+                dataItem.NoiDung || ""
+            );
+
+        $("#txtTongHanMuc")
+            .val(
+                formatMoney(
+                    dataItem.TongHanMuc
+                )
+            );
+
+        $("#txtExtraGhiChu")
+            .val(
+                dataItem.GhiChu || ""
+            );
+
+        $("#txtPreviewDaChi")
+            .val(
+                formatMoney(
+                    dataItem.DaChi
+                )
+            );
+
+        $("#txtPreviewConLai")
+            .val(
+                formatMoney(
+                    dataItem.ConLai
+                )
+            )
+            .toggleClass(
+                "text-danger",
+                toNumber(dataItem.ConLai) < 0
+            )
+            .toggleClass(
+                "text-success",
+                toNumber(dataItem.ConLai) >= 0
+            );
+
+        $("#btnSaveExtraRow")
+            .html(
+                '<i class="fas fa-save mr-1"></i>Cập nhật'
+            );
+
+        $("#projectExtraFormulaWarning")
+            .toggleClass(
+                "d-none",
+                toNumber(dataItem.ConLai) >= 0
+            );
+
+        $("#txtNoiDung")
+            .trigger("focus");
+    }
+
+    function deleteProjectExtraRow(id) {
+        var grid =
+            getProjectExtraGrid();
+
+        if (!grid) {
+            return;
+        }
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                id
+            );
+
+        if (!dataItem) {
+            showToast(
+                "warning",
+                "Không tìm thấy nội dung cần xóa."
+            );
+
+            return;
+        }
+
+        var paymentCount =
+            getProjectExtraPayments(
+                dataItem
+            ).length;
+
+        var warningText =
+            paymentCount > 0
+                ? "Nội dung này đang có " +
+                  paymentCount +
+                  " lần chi. Toàn bộ chi tiết sẽ bị xóa."
+                : "Nội dung này sẽ bị xóa.";
+
+        function executeDelete() {
+            grid.dataSource.remove(
+                dataItem
+            );
+
+            grid.refresh();
+
+            if (
+                String(
+                    $("#txtRowId").val()
+                ) ===
+                String(id)
+            ) {
+                clearExtraForm();
+            }
+
+            updateProjectExtraSummary();
+
+            showToast(
+                "success",
+                "Đã xóa nội dung."
+            );
+        }
+
+        if (window.Swal) {
+            Swal.fire({
+                title:
+                    "Xóa nội dung?",
+
+                text:
+                    warningText,
+
+                icon:
+                    "warning",
+
+                showCancelButton:
+                    true,
+
+                confirmButtonText:
+                    "Xóa",
+
+                cancelButtonText:
+                    "Không"
+            }).then(function (result) {
+                if (
+                    result.isConfirmed
+                ) {
+                    executeDelete();
+                }
+            });
+
+            return;
+        }
+
+        if (
+            confirm(warningText)
+        ) {
+            executeDelete();
+        }
+    }
+
+    function clearExtraForm() {
+        $("#txtRowId").val("");
+        $("#txtNoiDung").val("");
+        $("#txtTongHanMuc").val("");
+        $("#txtExtraGhiChu").val("");
+
+        $("#txtPreviewDaChi")
+            .val("0");
+
+        $("#txtPreviewConLai")
+            .val("0")
+            .removeClass(
+                "text-danger"
+            )
+            .addClass(
+                "text-success"
+            );
+
+        $("#projectExtraFormulaWarning")
+            .addClass("d-none");
+
+        $("#btnSaveExtraRow")
+            .html(
+                '<i class="fas fa-plus-circle mr-1"></i>Thêm nội dung'
+            );
+    }
+
+    function clearAllProjectExtra() {
+        function executeClearAll() {
+            setProjectExtraRows([]);
+            clearExtraForm();
+
+            showToast(
+                "success",
+                "Đã xóa toàn bộ dữ liệu đang hiển thị."
+            );
+        }
+
+        if (window.Swal) {
+            Swal.fire({
+                title:
+                    "Xóa toàn bộ dữ liệu?",
+
+                text:
+                    "Tất cả nội dung và các lần chi sẽ bị xóa.",
+
+                icon:
+                    "warning",
+
+                showCancelButton:
+                    true,
+
+                confirmButtonText:
+                    "Xóa toàn bộ",
+
+                cancelButtonText:
+                    "Không"
+            }).then(function (result) {
+                if (
+                    result.isConfirmed
+                ) {
+                    executeClearAll();
+                }
+            });
+
+            return;
+        }
+
+        if (
+            confirm(
+                "Bạn có chắc muốn xóa toàn bộ dữ liệu?"
+            )
+        ) {
+            executeClearAll();
+        }
+    }
+
+    function openProjectExtraPayments(rowId) {
+        var grid =
+            getProjectExtraGrid();
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                rowId
+            );
+
+        if (!dataItem) {
+            showToast(
+                "error",
+                "Không tìm thấy nội dung."
+            );
+
+            return;
+        }
+
+        $("#paymentParentRowId")
+            .val(
+                dataItem.RowId ||
+                dataItem.Id
+            );
+
+        $("#paymentParentTitle")
+            .text(
+                dataItem.NoiDung || ""
+            );
+
+        clearProjectExtraPaymentForm();
+
+        renderProjectExtraPayments(
+            dataItem
+        );
+
+        $("#modalProjectExtraPayments")
+            .modal("show");
+    }
+
+    function renderProjectExtraPayments(dataItem) {
+        var payments =
+            getProjectExtraPayments(
+                dataItem
+            );
+
+        payments.sort(
+            function (a, b) {
+                return (
+                    new Date(a.NgayChi) -
+                    new Date(b.NgayChi)
+                );
+            }
+        );
+
+        var html = "";
+        var total = 0;
+
+        payments.forEach(
+            function (
+                item,
+                index
+            ) {
+                total +=
+                    toNumber(
+                        item.SoTien
+                    );
+
+                var dateText = "";
+
+                if (item.NgayChi) {
+                    var paymentDate =
+                        new Date(
+                            item.NgayChi
+                        );
+
+                    if (
+                        !isNaN(
+                            paymentDate
+                                .getTime()
+                        )
+                    ) {
+                        dateText =
+                            kendo.toString(
+                                paymentDate,
+                                "dd/MM/yyyy"
+                            );
+                    }
+                }
+
+                html +=
+                    "<tr>" +
+
+                        "<td class='text-center'>" +
+                            (index + 1) +
+                        "</td>" +
+
+                        "<td class='text-nowrap'>" +
+                            kendo.htmlEncode(
+                                dateText
+                            ) +
+                        "</td>" +
+
+                        "<td>" +
+                            "<div class='payment-content'>" +
+                                kendo.htmlEncode(
+                                    item.NoiDungChi ||
+                                    ""
+                                ) +
+                            "</div>" +
+                        "</td>" +
+
+                        "<td class='text-right font-weight-bold payment-money'>" +
+                            formatMoney(
+                                item.SoTien
+                            ) +
+                        "</td>" +
+
+                        "<td>" +
+                            kendo.htmlEncode(
+                                item.NguoiNhan ||
+                                ""
+                            ) +
+                        "</td>" +
+
+                        "<td>" +
+                            kendo.htmlEncode(
+                                item.GhiChu ||
+                                ""
+                            ) +
+                        "</td>" +
+
+                        "<td class='text-center'>" +
+
+                            "<div class='btn-group btn-group-sm'>" +
+
+                                "<button type='button' " +
+                                        "class='btn btn-outline-primary' " +
+                                        "title='Chỉnh sửa' " +
+                                        "onclick=\"editProjectExtraPayment('" +
+                                            item.PaymentId +
+                                        "')\">" +
+
+                                    "<i class='fas fa-edit'></i>" +
+
+                                "</button>" +
+
+                                "<button type='button' " +
+                                        "class='btn btn-outline-danger' " +
+                                        "title='Xóa' " +
+                                        "onclick=\"deleteProjectExtraPayment('" +
+                                            item.PaymentId +
+                                        "')\">" +
+
+                                    "<i class='fas fa-trash-alt'></i>" +
+
+                                "</button>" +
+
+                            "</div>" +
+
+                        "</td>" +
+
+                    "</tr>";
+            }
+        );
+
+        if (!payments.length) {
+            html =
+                "<tr>" +
+
+                    "<td colspan='7' " +
+                        "class='text-center text-muted py-5'>" +
+
+                        "<i class='fas fa-receipt fa-2x mb-2'></i>" +
+
+                        "<div>Chưa có lần chi nào</div>" +
+
+                    "</td>" +
+
+                "</tr>";
+        }
+
+        var tongHanMuc =
+            toNumber(
+                dataItem.TongHanMuc
+            );
+
+        var conLai =
+            tongHanMuc -
+            total;
+
+        $("#paymentTableBody")
+            .html(html);
+
+        $("#paymentTotalLimit")
+            .text(
+                formatMoney(
+                    tongHanMuc
+                ) +
+                " đ"
+            );
+
+        $("#paymentTotal")
+            .text(
+                formatMoney(total) +
+                " đ"
+            );
+
+        $("#paymentRemaining")
+            .text(
+                formatMoney(conLai) +
+                " đ"
+            )
+            .toggleClass(
+                "text-danger",
+                conLai < 0
+            )
+            .toggleClass(
+                "text-success",
+                conLai >= 0
+            );
+
+        $("#paymentLimitWarning")
+            .toggleClass(
+                "d-none",
+                conLai >= 0
+            );
+    }
+
+    function addOrUpdateProjectExtraPayment() {
+        var parentRowId =
+            String(
+                $("#paymentParentRowId")
+                    .val() || ""
+            ).trim();
+
+        var paymentId =
+            String(
+                $("#txtPaymentId")
+                    .val() || ""
+            ).trim();
+
+        var paymentDate =
+            $("#txtPaymentDate")
+                .val();
+
+        var content =
+            String(
+                $("#txtPaymentContent")
+                    .val() || ""
+            ).trim();
+
+        var amount =
+            toNumber(
+                $("#txtPaymentAmount")
+                    .val()
+            );
+
+        var receiver =
+            String(
+                $("#txtPaymentReceiver")
+                    .val() || ""
+            ).trim();
+
+        var note =
+            String(
+                $("#txtPaymentNote")
+                    .val() || ""
+            ).trim();
+
+        if (!paymentDate) {
+            showToast(
+                "warning",
+                "Vui lòng chọn ngày chi."
+            );
+
+            $("#txtPaymentDate")
+                .trigger("focus");
+
+            return;
+        }
+
+        if (!content) {
+            showToast(
+                "warning",
+                "Vui lòng nhập nội dung lần chi."
+            );
+
+            $("#txtPaymentContent")
+                .trigger("focus");
+
+            return;
+        }
+
+        if (amount <= 0) {
+            showToast(
+                "warning",
+                "Số tiền chi phải lớn hơn 0."
+            );
+
+            $("#txtPaymentAmount")
+                .trigger("focus");
+
+            return;
+        }
+
+        var grid =
+            getProjectExtraGrid();
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                parentRowId
+            );
+
+        if (!dataItem) {
+            showToast(
+                "error",
+                "Không tìm thấy nội dung."
+            );
+
+            return;
+        }
+
+        var payments =
+            getProjectExtraPayments(
+                dataItem
+            );
+
+        var paymentIndex = -1;
+
+        if (paymentId) {
+            for (
+                var index = 0;
+                index < payments.length;
+                index++
+            ) {
+                if (
+                    String(
+                        payments[index]
+                            .PaymentId
+                    ) ===
+                    String(paymentId)
+                ) {
+                    paymentIndex =
+                        index;
+
+                    break;
+                }
+            }
+
+            if (
+                paymentIndex < 0
+            ) {
+                showToast(
+                    "error",
+                    "Không tìm thấy lần chi cần cập nhật."
+                );
+
+                return;
+            }
+        }
+
+        var totalOtherPayments =
+            payments.reduce(
+                function (
+                    total,
+                    payment,
+                    index
+                ) {
+                    if (
+                        index ===
+                        paymentIndex
+                    ) {
+                        return total;
+                    }
+
+                    return total +
+                        toNumber(
+                            payment.SoTien
+                        );
+                },
+                0
+            );
+
+        var totalAfterSave =
+            totalOtherPayments +
+            amount;
+
+        var tongHanMuc =
+            toNumber(
+                dataItem.TongHanMuc
+            );
+
+        if (
+            totalAfterSave >
+            tongHanMuc
+        ) {
+            showToast(
+                "warning",
+                "Tổng đã chi sau khi cập nhật vượt quá tổng hạn mức " +
+                formatMoney(tongHanMuc) +
+                " đ."
+            );
+
+            $("#txtPaymentAmount")
+                .trigger("focus");
+
+            return;
+        }
+
+        if (
+            paymentIndex >= 0
+        ) {
+            payments[paymentIndex]
+                .NgayChi =
+                paymentDate;
+
+            payments[paymentIndex]
+                .NoiDungChi =
+                content;
+
+            payments[paymentIndex]
+                .SoTien =
+                amount;
+
+            payments[paymentIndex]
+                .NguoiNhan =
+                receiver;
+
+            payments[paymentIndex]
+                .GhiChu =
+                note;
+        } else {
+            payments.push({
+                PaymentId:
+                    createProjectExtraId(),
+
+                NgayChi:
+                    paymentDate,
+
+                NoiDungChi:
+                    content,
+
+                SoTien:
+                    amount,
+
+                NguoiNhan:
+                    receiver,
+
+                GhiChu:
+                    note,
+
+                NgayTao:
+                    new Date()
+                        .toISOString(),
+
+                NguoiTao:
+                    projectExtraConfig
+                        .currentUser
+            });
+        }
+
+        setProjectExtraPayments(
+            dataItem,
+            payments
+        );
+
+        recalculateProjectExtraRow(
+            dataItem
+        );
+
+        grid.refresh();
+
+        clearProjectExtraPaymentForm();
+
+        renderProjectExtraPayments(
+            dataItem
+        );
+
+        updateProjectExtraSummary();
+
+        showToast(
+            "success",
+            paymentId
+                ? "Đã cập nhật lần chi."
+                : "Đã thêm lần chi."
+        );
+    }
+
+    function editProjectExtraPayment(paymentId) {
+        var parentRowId =
+            String(
+                $("#paymentParentRowId")
+                    .val() || ""
+            );
+
+        var grid =
+            getProjectExtraGrid();
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                parentRowId
+            );
+
+        if (!dataItem) {
+            return;
+        }
+
+        var payments =
+            getProjectExtraPayments(
+                dataItem
+            );
+
+        var payment = null;
+
+        for (
+            var index = 0;
+            index < payments.length;
+            index++
+        ) {
+            if (
+                String(
+                    payments[index]
+                        .PaymentId
+                ) ===
+                String(paymentId)
+            ) {
+                payment =
+                    payments[index];
+
+                break;
+            }
+        }
+
+        if (!payment) {
+            showToast(
+                "warning",
+                "Không tìm thấy lần chi."
+            );
+
+            return;
+        }
+
+        $("#txtPaymentId")
+            .val(
+                payment.PaymentId
+            );
+
+        $("#txtPaymentDate")
+            .val(
+                toDateInputValue(
+                    payment.NgayChi
+                )
+            );
+
+        $("#txtPaymentContent")
+            .val(
+                payment.NoiDungChi ||
+                ""
+            );
+
+        $("#txtPaymentAmount")
+            .val(
+                formatMoney(
+                    payment.SoTien
+                )
+            );
+
+        $("#txtPaymentReceiver")
+            .val(
+                payment.NguoiNhan ||
+                ""
+            );
+
+        $("#txtPaymentNote")
+            .val(
+                payment.GhiChu ||
+                ""
+            );
+
+        $("#btnAddPayment")
+            .html(
+                '<i class="fas fa-save mr-1"></i>Cập nhật'
+            );
+
+        $("#txtPaymentContent")
+            .trigger("focus");
+    }
+
+    function deleteProjectExtraPayment(paymentId) {
+        var parentRowId =
+            String(
+                $("#paymentParentRowId")
+                    .val() || ""
+            );
+
+        var grid =
+            getProjectExtraGrid();
+
+        var dataItem =
+            findProjectExtraRow(
+                grid,
+                parentRowId
+            );
+
+        if (!dataItem) {
+            return;
+        }
+
+        function executeDelete() {
+            var payments =
+                getProjectExtraPayments(
+                    dataItem
+                );
+
+            payments =
+                payments.filter(
+                    function (payment) {
+                        return (
+                            String(
+                                payment.PaymentId
+                            ) !==
+                            String(
+                                paymentId
+                            )
+                        );
+                    }
+                );
+
+            setProjectExtraPayments(
+                dataItem,
+                payments
+            );
+
+            recalculateProjectExtraRow(
+                dataItem
+            );
+
+            grid.refresh();
+
+            clearProjectExtraPaymentForm();
+
+            renderProjectExtraPayments(
+                dataItem
+            );
+
+            updateProjectExtraSummary();
+
+            showToast(
+                "success",
+                "Đã xóa lần chi."
+            );
+        }
+
+        if (window.Swal) {
+            Swal.fire({
+                title:
+                    "Xóa lần chi?",
+
+                text:
+                    "Tổng đã chi và số tiền còn lại sẽ được tính lại.",
+
+                icon:
+                    "warning",
+
+                showCancelButton:
+                    true,
+
+                confirmButtonText:
+                    "Xóa",
+
+                cancelButtonText:
+                    "Không"
+            }).then(function (result) {
+                if (
+                    result.isConfirmed
+                ) {
+                    executeDelete();
+                }
+            });
+
+            return;
+        }
+
+        if (
+            confirm(
+                "Bạn có chắc muốn xóa lần chi này?"
+            )
+        ) {
+            executeDelete();
+        }
+    }
+
+    function clearProjectExtraPaymentForm() {
+        $("#txtPaymentId").val("");
+
+        $("#txtPaymentDate")
+            .val(
+                toDateInputValue(
+                    new Date()
+                )
+            );
+
+        $("#txtPaymentContent").val("");
+        $("#txtPaymentAmount").val("");
+        $("#txtPaymentReceiver").val("");
+        $("#txtPaymentNote").val("");
+
+        $("#btnAddPayment")
+            .html(
+                '<i class="fas fa-plus-circle mr-1"></i>Thêm lần chi'
+            );
+    }
+
+    function toDateInputValue(value) {
+        var date =
+            value
+                ? new Date(value)
+                : new Date();
+
+        if (
+            isNaN(date.getTime())
+        ) {
+            date =
+                new Date();
+        }
+
+        var year =
+            date.getFullYear();
+
+        var month =
+            String(
+                date.getMonth() + 1
+            ).padStart(2, "0");
+
+        var day =
+            String(
+                date.getDate()
+            ).padStart(2, "0");
+
+        return (
+            year +
+            "-" +
+            month +
+            "-" +
+            day
+        );
+    }
+
+    function updateProjectExtraSummary() {
+        var rows =
+            getProjectExtraRows();
+
+        var tongHanMuc = 0;
+        var daChi = 0;
+        var conLai = 0;
+        var soLanChi = 0;
+
+        rows.forEach(function (row) {
+            var normalized =
+                normalizeProjectExtraRow(
+                    row
+                );
+
+            tongHanMuc +=
+                toNumber(
+                    normalized.TongHanMuc
+                );
+
+            daChi +=
+                toNumber(
+                    normalized.DaChi
+                );
+
+            soLanChi +=
+                toNumber(
+                    normalized.SoLanChi
+                );
+        });
+
+        conLai =
+            tongHanMuc -
+            daChi;
+
+        $("#summaryTongHanMuc")
+            .text(
+                formatMoney(
+                    tongHanMuc
+                )
+            );
+
+        $("#summaryDaChi")
+            .text(
+                formatMoney(
+                    daChi
+                )
+            );
+
+        $("#summaryConLai")
+            .text(
+                formatMoney(
+                    conLai
+                )
+            )
+            .toggleClass(
+                "text-danger",
+                conLai < 0
+            )
+            .toggleClass(
+                "text-success",
+                conLai >= 0
+            );
+
+        $("#summarySoLanChi")
+            .text(
+                soLanChi
+            );
+    }
+
+    function loadProjectExtra() {
+        if (
+            !projectExtraConfig.isCeo
+        ) {
+            showProjectExtraError(
+                "Tài khoản không có quyền mở dữ liệu."
+            );
+
+            return;
+        }
+
+        var $passwordInput =
+            $("#modalProjectExtra")
+                .find(
+                    "#txtProjectExtraKey"
+                );
+
+        var password =
+            String(
+                $passwordInput.val() ||
+                ""
+            ).trim();
+
+        if (!password) {
+            showProjectExtraError(
+                "Vui lòng nhập mật khẩu xác thực."
+            );
+
+            $passwordInput
+                .trigger("focus");
+
+            return;
+        }
+
+        var requestData = {
+            DuAnId:
+                projectExtraConfig.duAnId,
+
+            Key:
+                password
+        };
+
+        clearProjectExtraAuthError();
+
+        setProjectExtraLoading(
+            true
+        );
+
+        $.ajax({
+            url:
+                projectExtraConfig.getUrl,
+
+            type:
+                "POST",
+
+            contentType:
+                "application/json; charset=utf-8",
+
+            dataType:
+                "json",
+
+            processData:
+                false,
+
+            data:
+                JSON.stringify(
+                    requestData
+                )
+        })
+        .done(function (response) {
+            if (
+                isApiError(response)
+            ) {
+                showProjectExtraError(
+                    getApiMessage(
+                        response,
+                        "Mật khẩu xác thực không chính xác."
+                    )
+                );
+
+                return;
+            }
+
+            projectExtraConfig.password =
+                password;
+
+            var rows =
+                getProjectExtraResponseRows(
+                    response
+                );
+
+            setProjectExtraRows(
+                rows
+            );
+
+            setProjectExtraVisible(
+                true
+            );
+
+            $("#modalProjectExtra")
+                .modal("hide");
+        })
+        .fail(function (xhr) {
+            console.error(
+                "GetProjectExtra error:",
+                xhr.status,
+                xhr.responseText
+            );
+
+            var responseJson =
+                xhr.responseJSON || {};
+
+            showProjectExtraError(
+                responseJson.message ||
+                responseJson.Message ||
+                "Không thể mở dữ liệu bảo mật."
+            );
+        })
+        .always(function () {
+            setProjectExtraLoading(
+                false
+            );
+        });
+    }
+
+    function saveProjectExtra() {
+        if (
+            !projectExtraConfig.isCeo
+        ) {
+            showToast(
+                "error",
+                "Tài khoản không có quyền lưu dữ liệu."
+            );
+
+            return;
+        }
+
+        var password =
+            String(
+                projectExtraConfig
+                    .password || ""
+            ).trim();
+
+        if (!password) {
+            showToast(
+                "warning",
+                "Không tìm thấy mật khẩu xác thực. Vui lòng mở dữ liệu lại."
+            );
+
+            $("#modalProjectExtra")
+                .modal("show");
+
+            return;
+        }
+
+        var rows =
+            getProjectExtraRows();
+
+        var normalizedRows =
+            rows.map(
+                normalizeProjectExtraRow
+            );
+
+        for (
+            var index = 0;
+            index < normalizedRows.length;
+            index++
+        ) {
+            var item =
+                normalizedRows[index];
+
+            if (
+                !String(
+                    item.NoiDung || ""
+                ).trim()
+            ) {
+                showToast(
+                    "warning",
+                    "Có nội dung chưa được nhập."
+                );
+
+                return;
+            }
+
+            if (
+                toNumber(
+                    item.TongHanMuc
+                ) <= 0
+            ) {
+                showToast(
+                    "warning",
+                    "Tổng hạn mức của \"" +
+                    item.NoiDung +
+                    "\" phải lớn hơn 0."
+                );
+
+                return;
+            }
+
+            var payments =
+                item.CacLanChi || [];
+
+            var daChi =
+                payments.reduce(
+                    function (
+                        total,
+                        payment
+                    ) {
+                        return total +
+                            toNumber(
+                                payment.SoTien
+                            );
+                    },
+                    0
+                );
+
+            item.DaChi =
+                daChi;
+
+            item.ConLai =
+                toNumber(
+                    item.TongHanMuc
+                ) -
+                daChi;
+
+            item.SoLanChi =
+                payments.length;
+
+            if (
+                item.ConLai < 0
+            ) {
+                showToast(
+                    "error",
+                    "Nội dung \"" +
+                    item.NoiDung +
+                    "\" đã chi vượt tổng hạn mức."
+                );
+
+                return;
+            }
+        }
+
+        var requestData = {
+            DuAnId:
+                projectExtraConfig.duAnId,
+
+            Key:
+                password,
+
+            TieuDe:
+                "Báo cáo chi dự án",
+
+            Rows:
+                normalizedRows.map(
+                    function (item) {
+                        return {
+                            RowId:
+                                item.RowId,
+
+                            NoiDung:
+                                String(
+                                    item.NoiDung ||
+                                    ""
+                                ),
+
+                            TongHanMuc:
+                                toNumber(
+                                    item.TongHanMuc
+                                ),
+
+                            DaChi:
+                                toNumber(
+                                    item.DaChi
+                                ),
+
+                            ConLai:
+                                toNumber(
+                                    item.ConLai
+                                ),
+
+                            GhiChu:
+                                String(
+                                    item.GhiChu ||
+                                    ""
+                                ),
+
+                            CacLanChi:
+                                (
+                                    item.CacLanChi ||
+                                    []
+                                ).map(
+                                    function (
+                                        payment
+                                    ) {
+                                        return {
+                                            PaymentId:
+                                                payment.PaymentId,
+
+                                            NgayChi:
+                                                payment.NgayChi,
+
+                                            NoiDungChi:
+                                                String(
+                                                    payment.NoiDungChi ||
+                                                    ""
+                                                ),
+
+                                            SoTien:
+                                                toNumber(
+                                                    payment.SoTien
+                                                ),
+
+                                            NguoiNhan:
+                                                String(
+                                                    payment.NguoiNhan ||
+                                                    ""
+                                                ),
+
+                                            GhiChu:
+                                                String(
+                                                    payment.GhiChu ||
+                                                    ""
+                                                ),
+
+                                            NgayTao:
+                                                payment.NgayTao,
+
+                                            NguoiTao:
+                                                String(
+                                                    payment.NguoiTao ||
+                                                    projectExtraConfig.currentUser
+                                                )
+                                        };
+                                    }
+                                )
+                        };
+                    }
+                )
+        };
+
+        setProjectExtraSaveLoading(
+            true
+        );
+
+        $.ajax({
+            url:
+                projectExtraConfig.saveUrl,
+
+            type:
+                "POST",
+
+            contentType:
+                "application/json; charset=utf-8",
+
+            dataType:
+                "json",
+
+            processData:
+                false,
+
+            data:
+                JSON.stringify(
+                    requestData
+                )
+        })
+        .done(function (response) {
+            if (
+                isApiError(response)
+            ) {
+                showToast(
+                    "error",
+                    getApiMessage(
+                        response,
+                        "Lưu dữ liệu không thành công."
+                    )
+                );
+
+                return;
+            }
+
+            setProjectExtraRows(
+                normalizedRows
+            );
+
+            showToast(
+                "success",
+                getApiMessage(
+                    response,
+                    "Đã lưu toàn bộ dữ liệu."
+                )
+            );
+        })
+        .fail(function (xhr) {
+            console.error(
+                "SaveProjectExtra error:",
+                xhr.status,
+                xhr.responseText
+            );
+
+            var responseJson =
+                xhr.responseJSON || {};
+
+            showToast(
+                "error",
+                responseJson.message ||
+                responseJson.Message ||
+                "Có lỗi xảy ra khi lưu dữ liệu."
+            );
+        })
+        .always(function () {
+            setProjectExtraSaveLoading(
+                false
+            );
+        });
+    }
+
+    function hideProjectExtra() {
+        setProjectExtraRows([]);
+        clearExtraForm();
+
+        projectExtraConfig.password =
+            "";
+
+        setProjectExtraVisible(
+            false
+        );
+
+        $("#txtProjectExtraKey")
+            .val("");
+    }
+
+    function setProjectExtraVisible(isVisible) {
+        $("#extraMask")
+            .toggleClass(
+                "d-none",
+                isVisible
+            );
+
+        $("#extraContent")
+            .toggleClass(
+                "d-none",
+                !isVisible
+            );
+
+        $("#extraStatus")
+            .toggleClass(
+                "badge-secondary",
+                !isVisible
+            )
+            .toggleClass(
+                "badge-success",
+                isVisible
+            )
+            .html(
+                isVisible
+                    ? '<i class="fas fa-unlock-alt mr-1"></i>Đã mở'
+                    : '<i class="fas fa-lock mr-1"></i>Đang khóa'
+            );
+
+        if (!isVisible) {
+            updateProjectExtraSummary();
+            return;
+        }
+
+        setTimeout(function () {
+            var grid =
+                getProjectExtraGrid();
+
+            if (grid) {
+                grid.resize(true);
+                grid.refresh();
+            }
+
+            updateProjectExtraSummary();
+        }, 150);
+    }
+
+    function showProjectExtraError(message) {
+        $("#txtProjectExtraKey")
+            .addClass("is-invalid");
+
+        $("#projectExtraAuthError")
+            .text(
+                message ||
+                "Mã xác thực không chính xác."
+            )
+            .show();
+    }
+
+    function clearProjectExtraAuthError() {
+        $("#txtProjectExtraKey")
+            .removeClass(
+                "is-invalid"
+            );
+
+        $("#projectExtraAuthError")
+            .text("")
+            .hide();
+    }
+
+    function setProjectExtraLoading(isLoading) {
+        var $button =
+            $("#btnOpenProjectExtra");
+
+        $button
+            .prop(
+                "disabled",
+                isLoading
+            )
+            .html(
+                isLoading
+                    ? '<i class="fas fa-spinner fa-spin mr-1"></i>Đang xác thực'
+                    : '<i class="fas fa-unlock-alt mr-1"></i>Mở dữ liệu'
+            );
+    }
+
+    function setProjectExtraSaveLoading(isLoading) {
+        var $button =
+            $("#btnSaveProjectExtra");
+
+        $button
+            .prop(
+                "disabled",
+                isLoading
+            )
+            .html(
+                isLoading
+                    ? '<i class="fas fa-spinner fa-spin mr-1"></i>Đang lưu'
+                    : '<i class="fas fa-save mr-1"></i>Lưu toàn bộ'
+            );
+    }
+
+    if (
+        document.readyState ===
+        "loading"
+    ) {
+        $(document).ready(
+            function () {
+                initializeProjectExtra();
+            }
+        );
+    } else {
+        initializeProjectExtra();
+    }
+</script>
+
+<div id="projectExtraBox"
+     class="card card-outline card-secondary modal-content"
+     data-project-id="@duAnId"
+     data-current-user="@currentUser"
+     data-is-ceo="@isCeo.ToString().ToLowerInvariant()">
+
+    <div class="card-header bg-white">
+
+        <div class="d-flex align-items-center justify-content-between flex-wrap">
+
+            <div class="mb-1 mb-md-0">
+
+                <h5 class="mb-0 font-weight-bold">
+
+                    <i class="fas fa-chart-pie text-primary mr-2"></i>
+
+                    Báo cáo chi dự án
+                </h5>
+
+                <small class="text-muted">
+                    @Model.TenDuAn
+                </small>
+            </div>
+
+            <span id="extraStatus"
+                  class="badge badge-secondary px-3 py-2">
+
+                <i class="fas fa-lock mr-1"></i>
+
+                Đang khóa
+            </span>
+        </div>
+    </div>
+
+    <div class="modal-body">
+
+        <!-- NỘI DUNG ĐANG KHÓA -->
+        <div id="extraMask"
+             class="border rounded d-flex align-items-center justify-content-center text-center p-4">
+
+            <div class="py-3">
+
+                <span class="d-inline-flex align-items-center justify-content-center bg-white border rounded-circle shadow-sm mb-3"
+                      style="width:76px;height:76px;">
+
+                    <i class="fas fa-eye-slash fa-2x text-secondary"></i>
+                </span>
+
+                <h5 class="font-weight-bold mb-2">
+                    Nội dung đang khóa
+                </h5>
+
+                <div class="text-muted">
+                    Sử dụng tổ hợp phím xác thực để mở dữ liệu.
+                </div>
+            </div>
+        </div>
+
+        <!-- NỘI DUNG SAU KHI MỞ -->
+        <div id="extraContent"
+             class="d-none">
+
+            <!-- TỔNG HỢP -->
+            <div class="row mb-3">
+
+                <div class="col-lg-4 col-md-6 mb-2 mb-lg-0">
+
+                    <div class="card project-extra-summary-card border-left-primary shadow-sm h-100 mb-0">
+
+                        <div class="card-body py-3">
+
+                            <div class="text-muted small">
+                                Tổng hạn mức
+                            </div>
+
+                            <div id="summaryTongHanMuc"
+                                 class="project-extra-summary-value text-primary">
+                                0
+                            </div>
+
+                            <small class="text-muted">
+                                Tổng hạn mức được phê duyệt
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4 col-md-6 mb-2 mb-lg-0">
+
+                    <div class="card project-extra-summary-card border-left-danger shadow-sm h-100 mb-0">
+
+                        <div class="card-body py-3">
+
+                            <div class="text-muted small">
+                                Tổng đã chi
+                            </div>
+
+                            <div id="summaryDaChi"
+                                 class="project-extra-summary-value text-danger">
+                                0
+                            </div>
+
+                            <small class="text-muted">
+
+                                <span id="summarySoLanChi">
+                                    0
+                                </span>
+
+                                lần chi
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4 col-md-6">
+
+                    <div class="card project-extra-summary-card border-left-success shadow-sm h-100 mb-0">
+
+                        <div class="card-body py-3">
+
+                            <div class="text-muted small">
+                                Tổng còn lại
+                            </div>
+
+                            <div id="summaryConLai"
+                                 class="project-extra-summary-value text-success">
+                                0
+                            </div>
+
+                            <small class="text-muted">
+                                Tổng hạn mức - Tổng đã chi
+                            </small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- FORM NỘI DUNG -->
+            <div class="card bg-light border mb-3">
+
+                <div class="card-header bg-transparent py-2">
+
+                    <div class="d-flex align-items-center justify-content-between flex-wrap">
+
+                        <strong>
+
+                            <i class="fas fa-edit text-primary mr-1"></i>
+
+                            Nội dung và tổng hạn mức
+                        </strong>
+
+                        <button type="button"
+                                class="btn btn-light "
+                                onclick="clearExtraForm()">
+
+                            <i class="fas fa-redo-alt mr-1"></i>
+
+                            Nhập lại
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card-body">
+
+                    <input type="hidden"
+                           id="txtRowId" />
+
+                    <div class="form-row">
+
+                        <div class="form-group col-xl-4 col-lg-6 col-md-12">
+
+                            <label for="txtNoiDung">
+
+                                Nội dung
+
+                                <span class="text-danger">
+                                    *
+                                </span>
+                            </label>
+
+                            <div class="input-group">
+
+                                <div class="input-group-prepend">
+
+                                    <span class="input-group-text bg-white">
+
+                                        <i class="fas fa-align-left text-muted"></i>
+                                    </span>
+                                </div>
+
+                                <input type="text"
+                                       id="txtNoiDung"
+                                       class="form-control"
+                                       maxlength="500"
+                                       placeholder="Ví dụ: GĐ, Lãnh đạo phòng, Công đoàn..." />
+                            </div>
+                        </div>
+
+                        <div class="form-group col-xl-2 col-lg-3 col-md-4">
+
+                            <label for="txtTongHanMuc">
+
+                                Tổng hạn mức
+
+                                <span class="text-danger">
+                                    *
+                                </span>
+                            </label>
+
+                            <div class="input-group">
+
+                                <input type="text"
+                                       id="txtTongHanMuc"
+                                       class="form-control text-right js-money"
+                                       inputmode="numeric"
+                                       placeholder="0" />
+
+                                <div class="input-group-append">
+
+                                    <span class="input-group-text bg-white">
+                                        đ
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group col-xl-2 col-lg-3 col-md-4">
+
+                            <label for="txtPreviewDaChi">
+                                Đã chi
+                            </label>
+
+                            <div class="input-group">
+
+                                <input type="text"
+                                       id="txtPreviewDaChi"
+                                       class="form-control text-right project-extra-readonly"
+                                       value="0"
+                                       readonly />
+
+                                <div class="input-group-append">
+
+                                    <span class="input-group-text bg-white">
+                                        đ
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group col-xl-2 col-lg-3 col-md-4">
+
+                            <label for="txtPreviewConLai">
+                                Còn lại
+                            </label>
+
+                            <div class="input-group">
+
+                                <input type="text"
+                                       id="txtPreviewConLai"
+                                       class="form-control text-right project-extra-readonly text-success"
+                                       value="0"
+                                       readonly />
+
+                                <div class="input-group-append">
+
+                                    <span class="input-group-text bg-white">
+                                        đ
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group col-xl-2 col-lg-3 col-md-12 d-flex align-items-end">
+
+                            <button type="button"
+                                    id="btnSaveExtraRow"
+                                    class="btn btn-primary btn-block"
+                                    onclick="addOrUpdateExtraRow()">
+
+                                <i class="fas fa-plus-circle mr-1"></i>
+
+                                Thêm nội dung
+                            </button>
+                        </div>
+
+                        <div class="form-group col-12 mb-0">
+
+                            <label for="txtExtraGhiChu">
+                                Ghi chú
+                            </label>
+
+                            <textarea id="txtExtraGhiChu"
+                                      class="form-control"
+                                      rows="2"
+                                      maxlength="1000"
+                                      placeholder="Nhập ghi chú nếu có"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info py-2 mt-3 mb-0">
+
+                        <i class="fas fa-calculator mr-1"></i>
+
+                        <strong>Công thức:</strong>
+
+                        Còn lại = Tổng hạn mức - Đã chi.
+                    </div>
+
+                    <div id="projectExtraFormulaWarning"
+                         class="alert alert-danger py-2 mt-2 mb-0 d-none">
+
+                        <i class="fas fa-exclamation-triangle mr-1"></i>
+
+                        Tổng hạn mức không được nhỏ hơn số tiền đã chi.
+                    </div>
+                </div>
+            </div>
+
+            <!-- KENDO GRID -->
+            <div class="card border mb-3">
+
+                <div class="card-header bg-white py-2">
+
+                    <div class="d-flex align-items-center justify-content-between flex-wrap">
+
+                        <strong>
+
+                            <i class="fas fa-list-alt text-info mr-1"></i>
+
+                            Danh sách nội dung chi
+                        </strong>
+
+                        <small class="text-muted mt-1 mt-sm-0">
+
+                            <i class="fas fa-info-circle mr-1"></i>
+
+                            Bấm vào “Đã chi” để xem chi tiết từng lần.
+                        </small>
+                    </div>
+                </div>
+
+                <div class="card-body p-0">
+
+                    @(Html.Kendo()
+                                        .Grid<ProjectExtraGridRow>()
+                                        .Name("gridProjectExtra")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Bound(x => x.NoiDung)
+                                            .Title("Nội dung")
+                                            .Width(280)
+                                            .ClientTemplate(
+                                            "<div class='project-extra-content'>" +
+
+                                            "<div class='project-extra-content-title'>" +
+
+                                            "#: NoiDung || '' #" +
+
+                                            "</div>" +
+
+                                            "# if (GhiChu) { #" +
+
+                                            "<div class='small text-muted mt-1'>" +
+
+                                            "<i class='fas fa-sticky-note mr-1'></i>" +
+
+                                            "#: GhiChu #" +
+
+                                            "</div>" +
+
+                                            "# } #" +
+
+                                            "</div>"
+                                            );
+
+                                            columns.Bound(x => x.TongHanMuc)
+                                            .Title("Tổng hạn mức")
+                                            .Width(175)
+                                            .HtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .HeaderHtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .ClientTemplate(
+                                            "<span class='project-extra-money font-weight-bold text-primary'>" +
+
+                                            "#= kendo.toString(TongHanMuc || 0, 'n0') #" +
+
+                                            "</span>"
+                                            )
+                                            .ClientFooterTemplate(
+                                            "<div class='text-right font-weight-bold text-primary'>" +
+
+                                            "#= kendo.toString(sum || 0, 'n0') #" +
+
+                                            "</div>"
+                                            );
+
+                                            columns.Bound(x => x.DaChi)
+                                            .Title("Đã chi")
+                                            .Width(175)
+                                            .HtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .HeaderHtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .ClientTemplate(
+                                            "<button type='button' " +
+                                            "class='btn btn-link  project-extra-payment-button' " +
+                                            "title='Xem các lần chi' " +
+                                            "onclick=\"openProjectExtraPayments('#= RowId #')\">" +
+
+                                            "<span class='font-weight-bold text-danger'>" +
+
+                                            "#= kendo.toString(DaChi || 0, 'n0') #" +
+
+                                            "</span>" +
+
+                                            "<span class='badge badge-info ml-1'>" +
+
+                                            "#= SoLanChi || 0 # lần" +
+
+                                            "</span>" +
+
+                                            "</button>"
+                                            )
+                                            .ClientFooterTemplate(
+                                            "<div class='text-right font-weight-bold text-danger'>" +
+
+                                            "#= kendo.toString(sum || 0, 'n0') #" +
+
+                                            "</div>"
+                                            );
+
+                                            columns.Bound(x => x.ConLai)
+                                            .Title("Còn lại")
+                                            .Width(175)
+                                            .HtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .HeaderHtmlAttributes(new
+                                            {
+                                                @class = "text-right"
+                                            })
+                                            .ClientTemplate(
+                                            "# if ((ConLai || 0) < 0) { #" +
+
+                                            "<span class='project-extra-money font-weight-bold text-danger'>" +
+
+                                            "#= kendo.toString(ConLai || 0, 'n0') #" +
+
+                                            "</span>" +
+
+                                            "# } else { #" +
+
+                                            "<span class='project-extra-money font-weight-bold text-success'>" +
+
+                                            "#= kendo.toString(ConLai || 0, 'n0') #" +
+
+                                            "</span>" +
+
+                                            "# } #"
+                                            )
+                                            .ClientFooterTemplate(
+                                            "<div class='text-right font-weight-bold'>" +
+
+                                            "#= kendo.toString(sum || 0, 'n0') #" +
+
+                                            "</div>"
+                                            );
+
+                                            columns.Bound("")
+                                            .Title("Thao tác")
+                                            .Width(145)
+                                            .HtmlAttributes(new
+                                            {
+                                                @class = "text-center"
+                                            })
+                                            .HeaderHtmlAttributes(new
+                                            {
+                                                @class = "text-center"
+                                            })
+                                            .ClientTemplate(
+                                            "<div class='btn-group btn-group-sm project-extra-command'>" +
+
+                                            "<button type='button' " +
+                                            "class='btn btn-outline-info' " +
+                                            "title='Quản lý các lần chi' " +
+                                            "onclick=\"openProjectExtraPayments('#= RowId #')\">" +
+
+                                            "<i class='fas fa-receipt'></i>" +
+
+                                            "</button>" +
+
+                                            "<button type='button' " +
+                                            "class='btn btn-outline-primary' " +
+                                            "title='Chỉnh sửa nội dung' " +
+                                            "onclick=\"editProjectExtraRow('#= RowId #')\">" +
+
+                                            "<i class='fas fa-edit'></i>" +
+
+                                            "</button>" +
+
+                                            "<button type='button' " +
+                                            "class='btn btn-outline-danger' " +
+                                            "title='Xóa nội dung' " +
+                                            "onclick=\"deleteProjectExtraRow('#= RowId #')\">" +
+
+                                            "<i class='fas fa-trash-alt'></i>" +
+
+                                            "</button>" +
+
+                                            "</div>"
+                                            );
+                                        })
+                                        .NoRecords(noRecords =>
+                                        {
+                                            noRecords.Template(
+                                            "<div class='text-center text-muted py-5'>" +
+
+                                            "<i class='fas fa-inbox fa-2x mb-2'></i>" +
+
+                                            "<div>Chưa có nội dung chi nào</div>" +
+
+                                            "</div>"
+                                            );
+                                        })
+                                        .Scrollable(scrollable =>
+                                        scrollable.Height("auto")
+                                        )
+                                        .Sortable()
+                                        .Pageable(pageable => pageable
+                                        .Refresh(false)
+                                        .PageSizes(new[] { 10, 20, 50 })
+                                        .ButtonCount(5)
+                                        .Messages(messages => messages
+                                        .Display("{0} - {1} của {2} dòng")
+                                        .Empty("Không có dữ liệu")
+                                        .ItemsPerPage("dòng/trang")
+                                        .First("Trang đầu")
+                                        .Last("Trang cuối")
+                                        .Next("Trang sau")
+                                        .Previous("Trang trước")
+                                        )
+                                        )
+                                        .DataSource(dataSource => dataSource
+                                        .Ajax()
+                                        .ServerOperation(false)
+                                        .PageSize(10)
+                                        .Aggregates(aggregates =>
+                                        {
+                                            aggregates
+                                            .Add(x => x.TongHanMuc)
+                                            .Sum();
+
+                                            aggregates
+                                            .Add(x => x.DaChi)
+                                            .Sum();
+
+                                            aggregates
+                                            .Add(x => x.ConLai)
+                                            .Sum();
+                                        })
+                                        .Model(model =>
+                                        {
+                                            model.Id(x => x.RowId);
+                                        })
+                                        )
+                                        )
+                </div>
+            </div>
+
+            <!-- FOOTER -->
+            <div class="d-flex justify-content-between align-items-center flex-wrap">
+
+                <div class="text-muted mb-2 mb-md-0">
+
+                    <i class="fas fa-user-shield mr-1"></i>
+
+                    <small>
+                        Chỉ nhập tổng hạn mức; đã chi và còn lại được tính tự động.
+                    </small>
+                </div>
+
+                <div class="btn-toolbar">
+
+                    <div class="btn-group mr-2 mb-2 mb-md-0">
+
+                        <button type="button"
+                                class="btn btn-outline-danger"
+                                onclick="clearAllProjectExtra()">
+
+                            <i class="fas fa-trash-alt mr-1"></i>
+
+                            Xóa toàn bộ
+                        </button>
+                    </div>
+
+                    <div class="btn-group mb-2 mb-md-0">
+
+                        <button type="button"
+                                id="btnSaveProjectExtra"
+                                class="btn btn-primary"
+                                onclick="saveProjectExtra()">
+
+                            <i class="fas fa-save mr-1"></i>
+
+                            Lưu toàn bộ
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-secondary"
+                                onclick="hideProjectExtra()">
+
+                            <i class="fas fa-lock mr-1"></i>
+
+                            Khóa lại
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL XÁC THỰC -->
+<div class="modal fade"
+     id="modalProjectExtra"
+     tabindex="-1"
+     role="dialog"
+     aria-labelledby="modalProjectExtraTitle"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-sm modal-dialog-centered"
+         role="document">
+
+        <div class="modal-content-lg">
+
+            <div class="modal-header bg-dark">
+
+                <div>
+
+                    <h5 id="modalProjectExtraTitle"
+                        class="modal-title text-white">
+
+                        <i class="fas fa-user-lock mr-2"></i>
+
+                        @Model.TenDuAn
+                    </h5>
+
+                    <small class="text-white-50">
+                        Nhập mật khẩu để mở nội dung bảo mật
+                    </small>
+                </div>
+
+                <button type="button"
+                        class="close text-white"
+                        data-dismiss="modal"
+                        aria-label="Đóng">
+
+                    <span aria-hidden="true">
+                        &times;
+                    </span>
+                </button>
+            </div>
+
+            <div class="modal-body">
+
+                <div class="form-group mb-0">
+
+                    <div class="input-group">
+
+                        <div class="input-group-prepend">
+
+                            <span class="input-group-text bg-white">
+
+                                <i class="fas fa-key text-muted"></i>
+                            </span>
+                        </div>
+
+                        <input type="password"
+                               id="txtProjectExtraKey"
+                               class="form-control"
+                               placeholder="Nhập mật khẩu"
+                               autocomplete="new-password" />
+
+                        <div class="input-group-append">
+
+                            <button type="button"
+                                    id="btnToggleProjectExtraKey"
+                                    class="btn btn-outline-secondary"
+                                    title="Hiện hoặc ẩn mật khẩu">
+
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="projectExtraAuthError"
+                         class="invalid-feedback">
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer justify-content-between">
+
+                <button type="button"
+                        class="btn btn-light"
+                        data-dismiss="modal">
+
+                    <i class="fas fa-times mr-1"></i>
+
+                    Đóng
+                </button>
+
+                <button type="button"
+                        id="btnOpenProjectExtra"
+                        class="btn btn-dark"
+                        onclick="loadProjectExtra()">
+
+                    <i class="fas fa-unlock-alt mr-1"></i>
+
+                    Mở dữ liệu
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL CÁC LẦN CHI -->
+<div class="modal fade"
+     id="modalProjectExtraPayments"
+     tabindex="-1"
+     role="dialog"
+     aria-labelledby="modalProjectExtraPaymentsTitle"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-xl modal-dialog-centered"
+         role="document">
+
+        <div class="modal-content">
+
+            <div class="modal-header bg-info">
+
+                <div>
+
+                    <h5 id="modalProjectExtraPaymentsTitle"
+                        class="modal-title text-white">
+
+                        <i class="fas fa-receipt mr-2"></i>
+
+                        Các lần đã chi
+                    </h5>
+
+                    <small id="paymentParentTitle"
+                           class="text-white-50">
+                    </small>
+                </div>
+
+                <button type="button"
+                        class="close text-white"
+                        data-dismiss="modal"
+                        aria-label="Đóng">
+
+                    <span aria-hidden="true">
+                        &times;
+                    </span>
+                </button>
+            </div>
+
+            <div class="modal-body">
+
+                <input type="hidden"
+                       id="paymentParentRowId" />
+
+                <input type="hidden"
+                       id="txtPaymentId" />
+
+                <!-- TỔNG HỢP -->
+                <div class="row mb-3">
+
+                    <div class="col-md-4 mb-2 mb-md-0">
+
+                        <div class="alert alert-primary mb-0">
+
+                            <div class="small">
+                                Tổng hạn mức
+                            </div>
+
+                            <strong id="paymentTotalLimit">
+                                0 đ
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4 mb-2 mb-md-0">
+
+                        <div class="alert alert-danger mb-0">
+
+                            <div class="small">
+                                Tổng đã chi
+                            </div>
+
+                            <strong id="paymentTotal">
+                                0 đ
+                            </strong>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+
+                        <div class="alert alert-success mb-0">
+
+                            <div class="small">
+                                Còn lại
+                            </div>
+
+                            <strong id="paymentRemaining"
+                                    class="text-success">
+                                0 đ
+                            </strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="paymentLimitWarning"
+                     class="alert alert-danger py-2 d-none">
+
+                    <i class="fas fa-exclamation-triangle mr-1"></i>
+
+                    Tổng đã chi đang vượt quá tổng hạn mức.
+                </div>
+
+                <!-- FORM LẦN CHI -->
+                <div class="card bg-light border">
+
+                    <div class="card-header bg-transparent py-2">
+
+                        <div class="d-flex justify-content-between align-items-center">
+
+                            <strong>
+
+                                <i class="fas fa-file-invoice-dollar text-primary mr-1"></i>
+
+                                Thông tin lần chi
+                            </strong>
+
+                            <button type="button"
+                                    class="btn btn-light "
+                                    onclick="clearProjectExtraPaymentForm()">
+
+                                <i class="fas fa-redo-alt mr-1"></i>
+
+                                Nhập lại
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="form-row">
+
+                            <div class="form-group col-xl-2 col-md-4">
+
+                                <label for="txtPaymentDate">
+
+                                    Ngày chi
+
+                                    <span class="text-danger">
+                                        *
+                                    </span>
+                                </label>
+
+                                <input type="date"
+                                       id="txtPaymentDate"
+                                       class="form-control" />
+                            </div>
+
+                            <div class="form-group col-xl-3 col-md-8">
+
+                                <label for="txtPaymentContent">
+
+                                    Nội dung chi
+
+                                    <span class="text-danger">
+                                        *
+                                    </span>
+                                </label>
+
+                                <input type="text"
+                                       id="txtPaymentContent"
+                                       class="form-control"
+                                       maxlength="500"
+                                       placeholder="Nhập nội dung của lần chi" />
+                            </div>
+
+                            <div class="form-group col-xl-2 col-md-4">
+
+                                <label for="txtPaymentAmount">
+
+                                    Số tiền
+
+                                    <span class="text-danger">
+                                        *
+                                    </span>
+                                </label>
+
+                                <div class="input-group">
+
+                                    <input type="text"
+                                           id="txtPaymentAmount"
+                                           class="form-control text-right js-money"
+                                           inputmode="numeric"
+                                           placeholder="0" />
+
+                                    <div class="input-group-append">
+
+                                        <span class="input-group-text bg-white">
+                                            đ
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group col-xl-2 col-md-4">
+
+                                <label for="txtPaymentReceiver">
+                                    Người nhận
+                                </label>
+
+                                <input type="text"
+                                       id="txtPaymentReceiver"
+                                       class="form-control"
+                                       maxlength="255"
+                                       placeholder="Tên người nhận" />
+                            </div>
+
+                            <div class="form-group col-xl-2 col-md-4">
+
+                                <label for="txtPaymentNote">
+                                    Ghi chú
+                                </label>
+
+                                <input type="text"
+                                       id="txtPaymentNote"
+                                       class="form-control"
+                                       maxlength="500"
+                                       placeholder="Ghi chú" />
+                            </div>
+
+                            <div class="form-group col-xl-1 col-md-12 d-flex align-items-end">
+
+                                <button type="button"
+                                        id="btnAddPayment"
+                                        class="btn btn-primary btn-block"
+                                        onclick="addOrUpdateProjectExtraPayment()">
+
+                                    <i class="fas fa-plus-circle mr-1"></i>
+
+                                    Thêm
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DANH SÁCH LẦN CHI -->
+                <div class="card border mb-0">
+
+                    <div class="card-header bg-white py-2">
+
+                        <strong>
+
+                            <i class="fas fa-list text-info mr-1"></i>
+
+                            Lịch sử các lần chi
+                        </strong>
+                    </div>
+
+                    <div class="card-body p-0">
+
+                        <div class="table-responsive">
+
+                            <table class="table table-bordered table-hover table-sm mb-0">
+
+                                <thead class="thead-light">
+
+                                    <tr>
+
+                                        <th style="width:55px"
+                                            class="text-center">
+
+                                            STT
+                                        </th>
+
+                                        <th style="width:120px">
+                                            Ngày chi
+                                        </th>
+
+                                        <th style="min-width:220px">
+                                            Nội dung
+                                        </th>
+
+                                        <th style="width:160px"
+                                            class="text-right">
+
+                                            Số tiền
+                                        </th>
+
+                                        <th style="width:170px">
+                                            Người nhận
+                                        </th>
+
+                                        <th style="min-width:180px">
+                                            Ghi chú
+                                        </th>
+
+                                        <th style="width:95px"
+                                            class="text-center">
+
+                                            Thao tác
+                                        </th>
+                                    </tr>
+                                </thead>
+
+                                <tbody id="paymentTableBody">
+
+                                    <tr>
+
+                                        <td colspan="7"
+                                            class="text-center text-muted py-5">
+
+                                            Chưa có lần chi nào
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer justify-content-between">
+
+                <small class="text-muted">
+
+                    <i class="fas fa-calculator mr-1"></i>
+
+                    Còn lại = Tổng hạn mức - Tổng đã chi.
+                </small>
+
+                <button type="button"
+                        class="btn btn-secondary"
+                        data-dismiss="modal">
+
+                    <i class="fas fa-check mr-1"></i>
+
+                    Hoàn tất
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

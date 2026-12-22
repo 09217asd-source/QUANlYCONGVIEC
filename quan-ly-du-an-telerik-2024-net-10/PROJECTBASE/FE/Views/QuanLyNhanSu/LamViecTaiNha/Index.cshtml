@@ -1,0 +1,794 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 2 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+
+<style>
+    .swal2-container.swal2-top-end.swal2-backdrop-show {
+        z-index: 100000 !important;
+    }
+</style>
+
+<script>
+    // 06/12: thẻ điện thoại — người làm đơn + «ngày · trạng thái» + lý do (2 dòng); máy tính chỉ hiện tên như cũ
+    function lvtnThe(d) {
+        var E = kendo.htmlEncode, ng = d.ThoiGian ? kendo.parseDate(d.ThoiGian) : null, t = Number(d.TrangThaiDuyetId);
+        var st = { 0: ["", "Chưa gửi"], 1: ["is-cho", "Chờ duyệt"], 2: ["is-ok", "Đã duyệt"], 3: ["is-loi", "Không duyệt"] }[t] || ["", "Mới tạo"];
+        return "<span class='sbns-ten-pc'>" + E(d.NguoiLamDon || "") + "</span><span class='sbns-phu'><span class='sbns-ten'>" + E(d.NguoiLamDon || "—") + "</span>"
+            + "<span>" + (ng ? "<b class='text-nowrap'>" + ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][ng.getDay()] + " " + kendo.toString(ng, "dd/MM/yyyy") + "</b> " : "") + "<span class='sbns-chip " + st[0] + "'>" + st[1] + "</span></span>"
+            + (d.LyDo ? "<span class='sbns-2dong'>" + E(d.LyDo) + "</span>" : "") + "</span>";
+    }
+</script>
+@* 06/12: thẻ điện thoại gọn — hàng 1: chọn · người + dòng phụ (lvtnThe); hàng 2: thao tác; ô khác ẩn *@
+<style>
+    .sbns-phu { display: none; }
+    @@media (max-width: 767.98px) { html body #idpagebodywrapper #gridData .sbns-ten-pc { display: none; } }
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { grid-template-columns: 24px minmax(0, 1fr) !important; gap: 0 10px !important; align-items: start; padding: 12px !important; margin-bottom: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label]:not(.sbns-tt) { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-check] { grid-column: 1; grid-row: 1; order: 0; position: static !important; width: 24px !important; padding-top: 2px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td.sbns-tt { display: block !important; grid-column: 2; grid-row: 1; order: 0; padding: 0 !important; min-width: 0; text-align: left !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td.sbns-tt::before { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td.sbns-tt > .sb-ten { display: block !important; -webkit-line-clamp: unset !important; max-height: none !important; overflow: visible !important; white-space: normal !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td.sbns-tt .sbns-ten { display: block; font-size: 15px !important; font-weight: 600 !important; color: var(--text-title-color) !important; line-height: 1.4; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] { grid-column: 1 / -1; grid-row: 2; }
+        html body #idpagebodywrapper #gridData .sbns-phu { display: block; margin-top: 2px; }
+        html body #idpagebodywrapper #gridData .sbns-phu > span { display: block; color: var(--font-color) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 1.5 !important; overflow-wrap: anywhere; white-space: normal !important; }
+        html body #idpagebodywrapper #gridData .sbns-phu > span.sbns-2dong { display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        html body #idpagebodywrapper #gridData .sbns-phu b { color: var(--text-title-color); font-weight: 600 !important; }
+        html body #idpagebodywrapper #gridData .sbns-chip { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; font-weight: 500; background: var(--primary-color-soft); color: var(--primary-color); }
+        html body #idpagebodywrapper #gridData .sbns-chip.is-ok { background: color-mix(in srgb, var(--color-success, #28a745) 14%, transparent); color: var(--color-success, #1e7e34); }
+        html body #idpagebodywrapper #gridData .sbns-chip.is-loi { background: color-mix(in srgb, var(--color-danger, #dc3545) 12%, transparent); color: var(--color-danger, #c82333); }
+        html body #idpagebodywrapper #gridData .sbns-chip.is-cho { background: color-mix(in srgb, var(--color-warning, #ffc107) 18%, transparent); color: var(--color-warning-text, #8a6d00); }
+    }
+</style>
+<script>
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function gridDataFilter() {
+        var tuNgay = $("#FilterTuNgay").data("kendoDatePicker").value();
+        var denNgay = $("#FilterDenNgay").data("kendoDatePicker").value();
+
+        var filter = {
+            TrangThaiDuyetId: $("#FilterTrangThaiDuyetId").data("kendoDropDownList").value(),
+            TuNgay: tuNgay === null ? tuNgay : tuNgay.toJSON(),
+            DenNgay: denNgay === null ? denNgay : denNgay.toJSON(),
+            TextSearch: $("#TextSearch").val()
+        }
+        return filter;
+    }
+
+    function resetFilter() {
+        $("#btnXetDuyet").hide();
+        $("#TextSearch").val("");
+        $("#FilterTrangThaiDuyetId").data("kendoDropDownList").value("");
+        $("#FilterTuNgay").data("kendoDatePicker").value("");
+        $("#FilterDenNgay").data("kendoDatePicker").value("");
+        refreshGrid();
+    }
+
+    function exportWord() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        if (itemSelectedIds.length > 1) {
+            showErrorNotify("Chỉ được chọn 1 dữ liệu");
+            return;
+        }
+
+        showLoading(true);
+        $.ajax({
+            url: '/lamviectainha/ExportWord',
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                Id: itemSelectedIds[0]
+            },
+            success: function (data) {
+                if (data.IsSuccess) {
+                    if (data != '') {
+                        window.location.href = data.Data.Host + data.Data.DocumentUrl;
+                    }
+                } else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function () {
+                showErrorNotify("Có lỗi xảy ra khi xuất.");
+            },
+            complete: function () {
+                showLoading(false);
+            }
+        });
+    }
+
+    function exportWordNew(id) {
+        showLoading(true);
+        $.ajax({
+            url: '/lamviectainha/ExportWord',
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                Id: id
+            },
+            success: function (data) {
+                if (data.IsSuccess) {
+                    if (data != '') {
+                        window.location.href = data.Data.Host + data.Data.DocumentUrl;
+                    }
+                } else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function () {
+                showErrorNotify("Có lỗi xảy ra khi xuất.");
+            },
+            complete: function () {
+                showLoading(false);
+            }
+        });
+    }
+
+    function onActionChange(selectElem, id) {
+        var action = selectElem.value;
+
+        switch (action) {
+            case "0":
+                break;
+            case "1":
+                xemThongTin(id);
+                break;
+            case "2":
+                suaThongTin(id);
+                break;
+            case "3":
+                guiDuyet(id);
+                break;
+            case "4":
+                xoaThongTin_btn(id);
+                break;
+            case "5":
+                exportWordNew(id);
+                break;
+        }
+
+        // Reset to default option
+        selectElem.value = "0";
+    }
+
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) {
+            $("#btnXoaThongTin").css("display", "block");
+        } else {
+            $("#btnXoaThongTin").css("display", "none");
+        }
+    }
+</script>
+
+<section class="content">
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title">Làm việc tại nhà</h1>
+        </div>
+    </div>
+
+    @if (Model.IsXem)
+    {
+        @* 12/12/2026 Thống nhất thiết kế Đợt 2: thẻ tóm tắt đơn chờ duyệt / bị trả lại (SBTomTat — site.js), bấm thẻ = lọc lưới *@
+        <div id="sbTtWfh"></div>
+        <div class="table-responsive">
+            <div id="accordion">
+                <div class="card card-info">
+                    <div class="card-header w-100">
+                        <h4 class="box-title w-100 d-flex justify-content-between align-items-center">
+                            <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                                <i class="fas fa-filter"></i> Lọc danh sách
+                            </a>
+                        </h4>
+                    </div>
+                    <div id="divFilter" class="accordion-collapse collapse show" data-parent="#accordion" style="overflow-y:auto">
+                        <div class="card-body">
+                            <div class="row align-items-center flex-wrap">
+                                <div class="col-md-3">
+                                    @(Html.Kendo().DropDownList().Name("FilterTrangThaiDuyetId")
+                                     .DataTextField("Text")
+                                     .DataValueField("Value")
+                                     .Height(314)
+                                     .OptionLabel("-- Chọn trạng thái duyệt --")
+                                     .Filter(FilterType.Contains)
+                                     .BindTo(SYS_CONFIG.LAMVIECTAINHA_TRANGTHAIDUYET)
+                                     .Events(e => e.Change("TrangThaiDuyetFilter_onChange"))
+                                     .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                                     )
+                                </div>
+
+                                <div class="col-md-2">
+                                    @(Html.Kendo().DatePicker().Name("FilterTuNgay")
+                                         .Format("dd/MM/yyyy")
+                                         .Value(DateTime.ParseExact(DateTime.Now.ToString("01/MM/yyyy"), "dd/MM/yyyy", null))
+                                         .Events(e => e.Change("refreshGrid"))
+                                         .HtmlAttributes(new { @class = "form-control", @style = "width: 100%; max-width: none;", @placeholder = "Từ ngày..." })
+                                     )
+                                </div>
+
+                                <div class="col-md-2">
+                                    @(Html.Kendo().DatePicker().Name("FilterDenNgay")
+                                        .Format("dd/MM/yyyy")
+                                        .Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, DateTime.DaysInMonth(DateTime.Now.Year, DateTime.Now.Month)))
+                                        .Events(e => e.Change("refreshGrid"))
+                                        .HtmlAttributes(new { @class = "form-control", @style = "width: 100%; max-width: none;", @placeholder = "Đến ngày..." })
+                                     )
+                                </div>
+
+                                <div class="col-md-3">
+                                    <div class="input-group" style="width:100%">
+                                        <input id="TextSearch" type="text" class="form-control " placeholder="Tìm kiếm..." onchange="refreshGrid()">
+                                        <button onclick="refreshGrid()" class="btn btn-info" type="button">
+                                            <i class="fas fa-search"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="col-auto">
+                                    <button class="btn btn-success" onclick="resetFilter()"><i class="fa fa-undo"></i> Đặt lại</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.LAMVIECTAINHA.Dtos.MODELLamViecTaiNhaGetListPaging>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Columns(columns =>
+                {
+                    columns.Select()
+                    .ClientHeaderTemplate("<input id='chkAll' class='k-checkbox' type='checkbox'/>")
+                    .HtmlAttributes(new { @style = "text-align:center;" }).Width(68);
+                    columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Chức năng")
+                    .HtmlAttributes(new { style = "text-align:center!important" })
+                    .Hidden(SoLuongNut > 0 ? false : true)
+                    .Width(SoLuongNut switch
+                    {
+                        2 => 100,
+                        3 => 160,
+                        4 => 180,
+                        _ => 80
+                    });
+                    columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(72).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center" });
+                    columns.Bound(p => p.NguoiLamDon).Title("Người làm đơn").ClientTemplate("#= lvtnThe(data) #").HtmlAttributes(new { @class = "sbns-tt" }).Width(200);
+                    columns.Bound(p => p.ThoiGian).Title("Ngày xin phép")
+                    .Format("{0: dd/MM/yyyy}").Width(200)
+                    .HtmlAttributes(new { style = "text-align:center!important" });
+                    columns.Bound(p => p.LyDo).Title("Lý do").Width(200).HtmlAttributes(new { style = "white-space: normal;" });
+                    columns.Bound(c => c.TrangThaiDuyetId).Title("Trạng thái").HtmlAttributes(new { style = "text-align:center!important" })
+                    .ClientTemplate(
+                    "# if(TrangThaiDuyetId == 0) { #" +
+                    "<span style='color:\\#ADD8E6;' onclick='xemGhiChuDon(this)'> Chưa gửi </span> " +
+                    "# } else if(TrangThaiDuyetId == 1){ #" +
+                    "<span style='color:\\#87CEEB;' onclick='xemGhiChuDon(this)'> Chờ duyệt </span> " +
+                    "# } else if(TrangThaiDuyetId == 2){ #" +
+                    "<span style='color:\\#009B77;' onclick='xemGhiChuDon(this)'> Đã duyệt </span> " +
+                    "# } else if(TrangThaiDuyetId == 3){ #" +
+                    "<span style='color:\\#FF0000;' onclick='xemGhiChuDon(this)'> Không duyệt </span> " +
+                    "# } else { #" +
+                    "<span style='color:\\#ADD8E6;' onclick='xemGhiChuDon(this)'> Mới tạo </span> " +
+                    "# } #").Width(153);
+                })
+                .Sortable()
+                .ToolBar(toolbar =>
+                {
+                    toolbar.ClientTemplateId("GridToolbarTemplate");
+                })
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                    .Ajax()
+                    .Model(model => model.Id(p => p.Id))
+                    .Read(read => read.Action("GetList", "lamviectainha").Data("gridDataFilter"))
+                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                    .Events(e => e.Error("xoFunc.onErrorGrid"))
+                )
+                .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").DataBound("gridData_onDataBound").Change("onGridChange"); })
+                .Pageable(pager => pager
+                    .Refresh(true).Input(true).Numeric(false)
+                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu"))
+            )
+        </div>
+    }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    @{
+         <div class="row">
+            @{
+                if (Model.IsThem)
+                {
+                    <div class="col-sm-auto">
+                        <a class="btn btn-primary" onclick="themThongTin()"><i class="fas fa-layer-plus"></i>&nbsp; Thêm</a>
+                    </div>
+                }
+                if (Model.IsXoa)
+                {
+                    <div class="col-sm-auto" id="btnXoaThongTin" style="display: none">
+                        <a class="btn btn-light mr-auto" onclick="xoaThongTin()"><i class="fa fa-trash" aria-hidden="true"></i>&nbsp; Xóa </a>
+                    </div>
+                }
+
+                if (Model.IsXem)
+                {
+                    <div class="col-sm-auto">
+                        <a class="btn btn-success" onclick="exportWord()"><i class="fas fa-file-word" aria-hidden="true"></i>&nbsp; Xuất đơn xin phép</a>
+                    </div>
+                }
+
+                @if (Model.IsDuyet)
+                {
+                    <div class="col-sm-auto">
+                        <button id="btnXetDuyet" class="btn btn-success" onclick="showPopupGhiChuDuyet()" style="display: none;"><i class="fas fa-hammer"></i> Xét duyệt</button>
+                    </div>
+                }
+            }
+         </div>
+    }
+</script>
+
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    @{
+        if (Model.IsXem)
+        {
+            <a class="btn btn-info" onclick="xemThongTin('#=Id#')" title="Xem"><i class="fa fa-eye"></i> </a>
+        }
+        if (Model.IsCapNhat)
+        {
+            <text>
+                # if(TrangThaiDuyetId === 0 || TrangThaiDuyetId === 3) { #
+                    <a class="btn btn-success" onclick="suaThongTin('#=Id#')" title="Cập nhật"><i class="fas fa-wrench"></i> </a>
+                    <a class="btn btn-success" onclick="guiDuyet('#=Id#')" title="Gửi duyệt"><i class="fas fa-paper-plane"></i></a>
+                # } #
+            </text>
+        }
+        if (Model.IsXoa)
+        {
+        <text>
+            # if(TrangThaiDuyetId === 0 || TrangThaiDuyetId === 3) { #
+                <a class="btn btn-light mr-auto" onclick="xoaThongTin_btn('#=Id#')" title="Xóa"><i class="fas fa-trash"></i> </a>
+            # } #
+        </text>
+        }
+    }
+</script>
+
+<!--POPUP NÀY ĐỂ XÉT DUYỆT-->
+@(
+    Html.Kendo().Window()
+    .Name("PopupGhiChuDuyet")
+    .AutoFocus(true)
+    .Modal(true)
+    .Title("Ghi chú xét duyệt thông tin")
+    .Visible(false)
+    .Actions(actions => actions.Close())
+    .Content(
+        @<text>
+            <div style="width: 100%; height: 100%; overflow-x: hidden;">
+                <div class="row" style="width: inherit; height: 100%;">
+                    <div class="col-md-12" style="width: inherit; height: 80%">
+                        @(Html.Kendo().TextArea().Name("txtGhiChuDuyet").HtmlAttributes(new { style="width:100%; height:100%; max-width: 100%; word-wrap: break-word; color: black; overflow-y:auto;"}))
+                    </div>
+                    <div class="col-md-12 mt-2" style="width: inherit; height: 15%; text-align:right;">
+                        @if(Model.IsDuyet)
+                        {
+                            <button type="button" class="btn btn-success mr-1" onclick="duyetThongTin(@((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.DaDuyet))"><i class="fas fa-check-square"></i> Duyệt</button>
+                            <button type="button" class="btn btn-light mr-auto" onclick="duyetThongTin(@((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.KhongDuyet))"><i class="fas fa-times-square"></i> Không duyệt</button>
+                        }
+                        <button type="button" class="btn btn-light mr-auto" onclick="closePopupGhiChuDuyet();"><i class="fas fa-times-square" aria-hidden="true"></i>&nbsp; Hủy</button>
+                    </div>
+                </div>
+
+            </div>
+        </text>)
+)
+<!--POPUP NÀY ĐỂ XEM-->
+@(
+    Html.Kendo().Window()
+    .Name("PopupXemGhiChuDuyet")
+    .AutoFocus(true)
+    .Modal(true)
+    .Title("Ghi chú xét duyệt thông tin")
+    .Visible(false)
+    .Actions(actions => actions.Close())
+    .Content(
+        @<text>
+            <div style="width: 100%; height: 100%; overflow-x: hidden;">
+                <div class="row" style="width: inherit; height:100%;">
+                    <div class="col-md-12" style="width: inherit; height: 80%">
+                        @(Html.Kendo().TextArea().Name("txtChiTietGhiChuDuyet")
+                        .HtmlAttributes(new { style="width:100%; height:100%; max-width: 100%; word-wrap: break-word; color: black; overflow-y:auto;"})
+                        .Readonly())
+                    </div>
+                    <div class="col-md-12 mt-2" style="width: inherit; height: 15%; text-align:right;">
+                        <button type="button" class="btn btn-light mr-auto" onclick="closePopupXemGhiChuDuyet();"><i class="fas fa-times-square" aria-hidden="true"></i>&nbsp; Hủy</button>
+                    </div>
+                </div>
+            </div>
+        </text>)
+)
+
+<script>
+    var isKeepSelected = false; //True: có ít nhất 1 dòng dữ liệu được check; False: không có dòng dữ liệu nào
+    $(document).ready(function () {
+        ///SỰ KIỆN KHI CLICK VÀO CHECK BOX TRÊN TỪNG DÒNG (ĐỔI GIÁ TRỊ isKeepSelected ĐỂ GIỮ LẠI DỮ LIỆU KHI QUA TRANG)
+        $("#gridData tbody").on('click', '.k-checkbox', function () {
+            if ($(this).is(":checked")) {
+                isKeepSelected = true;
+            }
+            else {
+                $("#chkAll").prop("checked", false);
+                var itemSelectedIds = getListIdSelected();
+                if (itemSelectedIds.length == 0) {
+                    isKeepSelected = false;
+                }
+                else {
+                    isKeepSelected = true;
+                }
+            }
+        });
+
+        ///SỰ KIỆN KHI CLICK VÀO CHECK BOX TẤT CẢ (ĐÁNH DẤU TẤT CẢ DỮ LIỆU)
+        $("#chkAll").on('click', function () {
+            grid = $("#gridData").data("kendoGrid");
+            if ($("#chkAll").is(":checked")) {
+                grid.select("tr");
+            }
+            else {
+                grid._selectedIds = {};
+                grid.clearSelection();
+            }
+        });
+    });
+
+    function gridData_onDataBound() {
+        var grid = $("#gridData").data("kendoGrid");
+        if ($("#chkAll").is(":checked")) {
+            grid.select("tr");
+        }
+        else if (!isKeepSelected) {
+            grid.clearSelection();
+        }
+    }
+
+    //Xem thông tin.
+    function xemThongTin(id) {
+        var url = '@Url.Action("ShowViewPopup", "lamviectainha")' + "?id=" + id;
+
+        showModal(url, "md");
+    }
+
+    //Thêm thông tin.
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "lamviectainha")';
+
+        showModal(url, "md");
+    }
+
+    //Sửa thông tin.
+    function suaThongTin(id) {
+        var url = '@Url.Action("ShowUpdatePopup", "lamviectainha")' + "?id=" + id;
+
+        showModal(url, "md");
+    }
+
+    //xóa thông tin
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "lamviectainha")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showLoading(false);
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    //xóa thông tin btn
+    function xoaThongTin_btn(id) {
+        var itemSelectedIds = [id];
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "lamviectainha")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showLoading(false);
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // clear grid
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        grid.clearSelection();
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+
+    function TrangThaiDuyetFilter_onChange()
+    {
+        $("#btnXetDuyet").hide();
+        if ($("#FilterTrangThaiDuyetId").data("kendoDropDownList").value() == "@((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.ChoDuyet)")
+        {
+            $("#btnXetDuyet").show();
+        }
+        refreshGrid();
+    }
+
+    ///GỬI DUYỆT
+    function guiDuyet(id) {
+        var guiDuyetThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("GuiDuyet", "lamviectainha")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    Id: id
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Gửi duyệt đơn thành công");
+                        refreshGrid();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showLoading(false);
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo("Bạn có muốn gửi duyệt thông tin này không?", titleConfirm, guiDuyetThongTin);
+    }
+
+    ///DUYỆT THÔNG TIN
+    function showPopupGhiChuDuyet() {
+        if (String($("#FilterTrangThaiDuyetId").data("kendoDropDownList").value()) !== "@((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.ChoDuyet)") {
+            showErrorNotify("Vui lòng lọc các đơn chờ duyệt trước khi xét duyệt.");
+            return;
+        }
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        showLoading(true);
+        var window = $("#PopupGhiChuDuyet").data("kendoWindow");
+        window.setOptions({
+            width: "50%",
+            height: "50%"
+        });
+        window.center();
+        window.open();
+        showLoading(false);
+    }
+
+    function xemGhiChuDon(element) {
+        var grid = $("#gridData").getKendoGrid();
+        var row = grid && grid.dataItem($(element).closest("tr"));
+        if (row) showPopupXemGhiChuDuyet(row.GhiChuDuyet || "");
+    }
+
+    function showPopupXemGhiChuDuyet(ghiChu)
+    {
+        showLoading(true);
+        $("#txtChiTietGhiChuDuyet").val(ghiChu);
+        var window = $("#PopupXemGhiChuDuyet").data("kendoWindow");
+        window.setOptions({
+            width: "50%",
+            height: "50%"
+        });
+        window.center();
+        window.open();
+        showLoading(false);
+    }
+
+    function closePopupGhiChuDuyet()
+    {
+        var window = $("#PopupGhiChuDuyet").data("kendoWindow");
+        window.close();
+        $("#txtGhiChuDuyet").val("");
+    }
+
+    function closePopupXemGhiChuDuyet() {
+        var window = $("#PopupXemGhiChuDuyet").data("kendoWindow");
+        window.close();
+        $("#txtChiTietGhiChuDuyet").val("");
+    }
+
+    function duyetThongTin(trangThaiId)
+    {
+        if (String($("#FilterTrangThaiDuyetId").data("kendoDropDownList").value()) !== "@((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.ChoDuyet)") {
+            showErrorNotify("Vui lòng lọc các đơn chờ duyệt trước khi xét duyệt.");
+            return;
+        }
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0 && !$("#chkAll").is(":checked")) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+        var DuyetThongTin = function () {
+            if (!$("#chkAll").is(":checked"))
+            {
+                showLoading(true);
+                $.ajax({
+                    url: '@Url.Action("UpdateTrangThaiDuyetForList", "lamviectainha")',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: {
+                        Ids: itemSelectedIds,
+                        TrangThaiDuyetId: trangThaiId,
+                        GhiChuDuyet: $("#txtGhiChuDuyet").val()
+                    },
+                    success: function (data) {
+                        showLoading(false);
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Xét duyệt thành công");
+                            closePopupGhiChuDuyet();
+                            refreshGrid();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showLoading(false);
+                        showErrorNotify(errorMessage);
+                    }
+                });
+            }
+            else
+            {
+                showLoading(true);
+                $.ajax({
+                    url: '@Url.Action("UpdateTrangThaiDuyetForAll", "lamviectainha")',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: {
+                        TrangThaiDuyetUpdateId: trangThaiId,
+                        GhiChuDuyet: $("#txtGhiChuDuyet").val(),
+
+                        TrangThaiDuyetId: $("#FilterTrangThaiDuyetId").data("kendoDropDownList").value(),
+                        TuNgay: $("#FilterTuNgay").data("kendoDatePicker").value() == null ? null : $("#FilterTuNgay").data("kendoDatePicker").value().toJSON(),
+                        DenNgay: $("#FilterDenNgay").data("kendoDatePicker").value() == null ? null : $("#FilterDenNgay").data("kendoDatePicker").value().toJSON(),
+                        textSearch: $("#TextSearch").val(),
+                    },
+                    success: function (data) {
+                        showLoading(false);
+                        if (data.IsSuccess) {
+                            showSuccessNotify("Xét duyệt thành công");
+                            closePopupGhiChuDuyet();
+                            refreshGrid();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function (request, status, err) {
+                        showLoading(false);
+                        showErrorNotify(errorMessage);
+                    }
+                });
+            }
+        }
+        return xoFunc.confirmDialogYesNo((trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.DaDuyet) ? "Duyệt thông tin đã chọn" : "Không duyệt thông tin đã chọn?"), titleConfirm, DuyetThongTin);
+    }
+
+    function duyetThongTinNew(id, trangThaiId) {
+        var DuyetThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("UpdateTrangThaiDuyetForList", "lamviectainha")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    Ids: [id],
+                    TrangThaiDuyetId: trangThaiId,
+                },
+                success: function (data) {
+                    showLoading(false);
+                    closePopUp()
+                    if (data.IsSuccess) {
+                        showSuccessNotify("Xét duyệt thành công");
+                        refreshGrid();
+                    }
+                    else {
+                        closePopUp()
+                        showLoading(false);
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showLoading(false);
+                    showErrorNotify(errorMessage);
+                }
+            });
+        }
+        return xoFunc.confirmDialogYesNo((trangThaiId == @((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.DaDuyet) ? "Duyệt thông tin đã chọn" : "Không duyệt thông tin đã chọn?"), titleConfirm, DuyetThongTin);
+    }
+
+    // 12/12/2026 Thống nhất thiết kế Đợt 2: đếm đơn chờ duyệt / không duyệt (mọi thời gian, cùng GetList + quyền của lưới) → SBTomTat; bấm thẻ = lọc lưới theo trạng thái, bỏ khoảng ngày
+    function sbTtWfh() {
+        if (!window.SBTomTat || !document.getElementById("sbTtWfh")) return;
+        var dem = function (tt) {
+            return $.ajax({ url: '@Url.Action("GetList", "lamviectainha")', type: "POST", data: { page: 1, pageSize: 1, TrangThaiDuyetId: tt, TextSearch: "" }, global: false })
+                .then(function (r) { return r && r.Total != null ? +r.Total : 0; }, function () { return $.Deferred().resolve(0).promise(); });
+        };
+        var loc = function (tt) { return function () { var dd = $("#FilterTrangThaiDuyetId").data("kendoDropDownList"); if (!dd) return; dd.value(String(tt)); $("#FilterTuNgay").data("kendoDatePicker").value(null); $("#FilterDenNgay").data("kendoDatePicker").value(null); TrangThaiDuyetFilter_onChange(); }; };
+        var cho = @((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.ChoDuyet), khong = @((int)MODELS.COMMON.TrangThaiDuyetLamViecTaiNha.KhongDuyet), laDuyet = @(Model.IsDuyet ? "true" : "false");
+        $.when(dem(cho), dem(khong)).then(function (a, b) {
+            SBTomTat.ve("#sbTtWfh", [{ so: a, nhan: laDuyet ? "đơn chờ duyệt (cần xử lý)" : "đơn đang chờ duyệt", muc: laDuyet ? "bad" : "warn", icon: "hourglass-half", onClick: loc(cho) },
+                { so: b, nhan: "đơn không được duyệt", muc: "", icon: "times-circle", onClick: loc(khong) }], { rong: "Không có đơn nào đang chờ duyệt" });
+        });
+    }
+    $(function () { sbTtWfh(); $(document).on("ajaxSuccess.sbTtWfh", function (e, x, o) { if (o && /UpdateTrangThaiDuyet|lamviectainha\/(Insert|Update|Delete|GuiDuyet)/i.test(o.url || "")) setTimeout(sbTtWfh, 300); }); });
+</script>

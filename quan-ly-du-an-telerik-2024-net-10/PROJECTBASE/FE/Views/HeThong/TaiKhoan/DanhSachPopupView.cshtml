@@ -1,0 +1,352 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+
+@{
+    var soLuongNut = 0;
+    soLuongNut += Model.IsXem ? 1 : 0;
+    soLuongNut += Model.IsCapNhat ? 1 : 0;
+    soLuongNut += Model.IsXoa ? 1 : 0;
+
+    string userId = ViewBag.Id?.ToString() ?? "";
+}
+<style>
+
+    .k-window-titlebar {
+        display: flex;
+        background: var(--bg-color) !important;
+        box-shadow: var(--shadow-soft);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+   
+    .k-window-actions {
+        color: var(--brand-color);
+        font-weight: 900;
+    }
+</style>
+<script>
+ 
+    function InsertUyQuyenQuanLy(id) {
+        if (!id) return;
+
+        var url = '@Url.Action("ShowInsertUyQuyenQuanLyPopup", "TaiKhoan")' + '?id=' +id;
+        showModal(url, "md");
+    }
+
+    function XoaTaiKhoanUyQuyenQuanLy(id) {
+        if (!id) return;
+
+      
+
+        var doDelete = function () {
+            showLoading(true);
+
+            $.ajax({
+                url: '@Url.Action("DeleteUyQuyenQuanLy", "TaiKhoan")',
+                type: 'POST',
+                dataType: 'json',
+                traditional: true,
+                data: {
+                  NguoiQuanLyId:id,
+                  Id:  '@(ViewBag.Id)'
+                },
+                success: function (data) {
+                    if (data && data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGridUQ();
+                    } else {
+                        showErrorNotify((data && data.Message) ? data.Message : errorMessage);
+                    }
+                },
+                error: function () {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        };
+
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, doDelete);
+    }
+
+    function refreshGridUQ() {
+        var grid = $("#gridDataUQ").data("kendoGrid");
+        if (!grid) return;
+
+        grid.clearSelection();
+        grid.dataSource.page(1);
+       
+    }
+    function moveProjectTitleToKendoWindow() {
+        const $modalHeader = $(".modal-header").last();
+        if (!$modalHeader.length) {
+
+            return;
+        }
+
+        function getProjectTitleElement() {
+            return $modalHeader.find(".modal-title").first();
+        }
+
+        function getModalHeaderElement() {
+            return $modalHeader;
+        }
+
+        function getKendoTitlebarInfo() {
+            let $content = $modalHeader.closest(".k-window-content");
+            if ($content.length) {
+                const $window = $content.closest(".k-window");
+                if ($window.length) {
+                    return {
+                        type: "window",
+                        $container: $window,
+                        $titlebar: $window.find(".k-window-titlebar").first(),
+                        titleSelector: ".k-window-title"
+                    };
+                }
+            }
+
+            $content = $modalHeader.closest(".k-dialog-content");
+            if ($content.length) {
+                const $dialog = $content.closest(".k-dialog");
+                if ($dialog.length) {
+                    return {
+                        type: "dialog",
+                        $container: $dialog,
+                        $titlebar: $dialog.find(".k-dialog-titlebar").first(),
+                        titleSelector: ".k-dialog-title"
+                    };
+                }
+            }
+
+            return null;
+        }
+
+        function ensureCustomTitleNode($titlebar, titleSelector) {
+            let $customTitle = $titlebar.find(".js-project-window-title");
+
+            if (!$customTitle.length) {
+                const $defaultTitle = $titlebar.find(titleSelector).first();
+                $customTitle = $("<span class='js-project-window-title'></span>");
+
+                if ($defaultTitle.length) {
+                    $customTitle
+                        .addClass($defaultTitle.attr("class") || "")
+                        .addClass("js-project-window-title");
+
+                    $defaultTitle.replaceWith($customTitle);
+                } else {
+                    $customTitle.addClass("k-window-title");
+                    $titlebar.prepend($customTitle);
+                }
+            }
+
+            return $customTitle;
+        }
+
+        function hideModalHeader() {
+            const $header = getModalHeaderElement();
+            if ($header.length) {
+                $header.hide();
+            }
+        }
+
+        function syncTitle() {
+            const $sourceTitle = getProjectTitleElement();
+            if (!$sourceTitle.length) {
+                console.warn("Không tìm thấy .modal-title");
+                return;
+            }
+
+            const info = getKendoTitlebarInfo();
+            if (!info || !info.$titlebar.length) {
+                console.warn("Không tìm thấy titlebar của Kendo Window/Dialog");
+                return;
+            }
+
+            const titleText = $.trim($sourceTitle.text()) || "Chi tiết công việc";
+            const $customTitle = ensureCustomTitleNode(info.$titlebar, info.titleSelector);
+
+            $customTitle.text(titleText);
+            $sourceTitle.addClass("is-window-title-moved");
+
+            hideModalHeader();
+        }
+
+        syncTitle();
+
+        const titleEl = getProjectTitleElement().get(0);
+        if (!titleEl) return;
+
+        const oldObserver = $modalHeader.data("projectTitleObserver");
+        if (oldObserver) {
+            oldObserver.disconnect();
+        }
+
+        const observer = new MutationObserver(function () {
+            syncTitle();
+        });
+
+        observer.observe(titleEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        $modalHeader.data("projectTitleObserver", observer);
+    }
+
+    function adjustGridHeightUQ(gridId) {
+        setTimeout(() => {
+            const $grid = $("#" + gridId).data("kendoGrid");
+            if (!$grid) return;
+
+            var gridElement = $("#" + gridId),
+                dataArea = gridElement.find(".k-grid-content"),
+                otherElementsHeight = 0;
+            var padding = 13;
+
+            gridElement.children().not(".k-grid-content").each(function() {
+                otherElementsHeight += $(this).outerHeight(true);
+            });
+
+            var windowHeight = $(window).height();
+            var mainHeight =  0;
+            var footerHeight = 0;
+            var ktabstrip = $("ul.k-tabstrip-items").outerHeight()|| 0;
+
+            const gridHeaderHeight = gridElement.find(".k-grid-header").outerHeight() || 0;
+            var gridFooter = $(".k-grid-footer").outerHeight(true) || 0;
+            const pagerHeight = gridElement.find(".k-pager-wrap").outerHeight() || 0;
+            const toolbarHeight =
+            gridElement.find(".k-toolbar.k-grid-toolbar").outerHeight() || 0;
+            var fiterDataHeight = $(".filter-data").outerHeight() || 0;
+
+            var pctabs = 0;
+
+             fiterDataHeight =  0;
+            // Special DOM
+            const collapseHeader = 0; // view quản lý cây dự án
+            const DuAnAccordion = 0; // view quản lý cây dự án
+
+
+            var availableHeight = windowHeight - mainHeight - footerHeight - fiterDataHeight - pctabs - padding - gridHeaderHeight - pagerHeight - gridFooter - toolbarHeight - ktabstrip - 191
+            - (collapseHeader + DuAnAccordion);
+
+            if (availableHeight < 113 || fiterDataHeight > 113) {
+                availableHeight = 459;
+            }
+            if ($grid) {
+                var gridnorecords = gridElement.find(".k-grid-norecords");
+                gridElement.find(".k-grid-content-locked").height(availableHeight);
+                dataArea.height(availableHeight);
+
+            }
+        }, 500);
+
+    }
+    function onGridDataBoundUQ(e) {
+        adjustGridHeightUQ("gridDataUQ");
+    }
+
+
+      
+    $(document).ready(function () {
+           moveProjectTitleToKendoWindow();
+      adjustGridHeightUQ("gridDataUQ");
+      $(window).off("resize.adjustGridHeightUQ").on("resize.adjustGridHeightUQ", function () {
+             adjustGridHeightUQ("gridDataUQ");
+        });
+
+   
+    });
+</script>
+
+<div class="modal-content" id="dvuq">
+    <div class="modal-header">
+        <div class="modal-title">Người quản lý</div>
+    </div>
+
+    @if (Model.IsXem)
+    {
+        <div class="modal-body table-responsive">
+            @(Html.Kendo().Grid<MODELS.HETHONG.MODELTaiKhoan>()
+                    .Name("gridDataUQ")
+                    .HtmlAttributes(new { @class = "table table-hover" })
+                    .Scrollable(scroll => scroll.Height("auto"))
+                    .Columns(columns =>
+                    {
+                        columns.Select()
+                    .HtmlAttributes(new { style = "text-align:center;" })
+                    .HeaderHtmlAttributes(new { style = "text-align:center;" })
+                    .Width(60);
+
+                        columns.Bound("Id")
+                    .Title(" ")
+                    .ClientTemplateId("GridButtonUQTemplate")
+                    .Filterable(false)
+                    .Sortable(false)
+                    .HtmlAttributes(new { style = "text-align:center" })
+                    .HeaderHtmlAttributes(new { style = "text-align:center" })
+                    .Hidden(soLuongNut <= 0)
+                    .Width(131);
+                        columns.Bound(c => c.HoVaTen).Title("Họ và tên").Width(227);
+                        columns.Bound(c => c.TenChucVu).Title("Tên chức vụ").Width(153);
+                        columns.Bound(c => c.PhongBan).Title("Đơn vị/Phòng ban").Width(227);
+                      
+                    })
+                    .ToolBar(toolbar =>
+                    {
+                        toolbar.ClientTemplateId("GridToolbarUQTemplate");
+                    })
+                    .Sortable()
+                    .Resizable(x => x.Columns(true))
+                    .Filterable(TelerikGridHelper.CustomStringFilterOperator())
+                    .Pageable(pager => pager
+                    .Refresh(true)
+                    .Input(true)
+                    .Numeric(false)
+                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                    .EnableCustomBinding(true)
+                    .PersistSelection()
+                    .NoRecords(n => n.Template("Không có dữ liệu"))
+                    .DataSource(dataSource => dataSource
+                    .Ajax()
+                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                    .Model(model =>
+                    {
+                        model.Id("Id");
+                    })
+                    .Read(read => read
+                    .Action("GetListDanhSachUyQuyen", "TaiKhoan",new {Id=ViewBag.Id}))
+                    .Events(e => e.Error("xoFunc.onErrorGrid"))
+                    )
+                    .Events(e => { e.DataBound("onGridDataBoundUQ"); })
+                   
+                    )
+    </div>
+        }
+</div>
+
+<script id="GridToolbarUQTemplate" type="text/x-kendo-template">
+    <div class="d-flex align-items-center gap-2">
+        @if (Model.IsThem)
+        {
+                <a class="btn btn-primary" onclick="InsertUyQuyenQuanLy('@(userId)')">
+                    <i class="fas fa-plus"></i>&nbsp;Thêm
+                </a>
+        }
+    </div>
+</script>
+
+<script id="GridButtonUQTemplate" type="text/x-kendo-template">
+    @if (Model.IsXoa)
+    {
+            <a class="btn "
+               onclick="XoaTaiKhoanUyQuyenQuanLy('#=Id#')"
+               title="Xóa người quản lý">
+                <i class="fa fa-trash"></i>
+            </a>
+    }
+</script>

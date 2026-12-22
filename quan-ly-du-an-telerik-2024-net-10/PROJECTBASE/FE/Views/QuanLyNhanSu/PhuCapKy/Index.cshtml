@@ -1,0 +1,48 @@
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{ ViewData["Title"] = "Phụ cấp theo kỳ"; var now = DateTime.Now; }
+<style>
+    .pck-wrap { padding: 12px; }
+    .pck-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    .pck-title { font-size:20px; font-weight:700; color:var(--color-danger-text, #b43c45); display:flex; align-items:center; gap:8px; }
+    .pck-note { background:linear-gradient(90deg,#fffdf7,var(--bg-card, #fff)); border:1px solid #efe6cf; border-left:3px solid var(--warning-color, #c99700); border-radius:12px; padding:10px 14px; color:var(--color-warning-text, #6b5518); font-size:13px; margin-bottom:12px; }
+</style>
+<div class="pck-wrap">
+  <div class="pck-title"><i class="fas fa-hand-holding-usd"></i> Phụ cấp theo kỳ (PC dự án)</div>
+  <div class="pck-note"><b>Nhập phụ cấp dự án từng người theo tháng.</b> Engine tự cộng vào thực lãnh: <i>Thực lãnh = Lương CB − 10,5% BH + PC cơm trưa + <b>PC kỳ này</b></i>. Lưu xong tính lương sẽ ra đúng.</div>
+  <div class="pck-head">
+    <label>Năm <input id="pckNam" type="number" value="@now.Year" style="width:90px" class="form-control d-inline-block" /></label>
+    <label>Tháng <select id="pckThang" class="form-control d-inline-block" style="width:80px">@for(int m=1;m<=12;m++){<option value="@m" selected="@(m==now.Month)">@m</option>}</select></label>
+    <button class="btn btn-primary" onclick="pckLoad()"><i class="fas fa-sync-alt mr-1"></i>Tải</button>
+    <button class="btn btn-success" onclick="pckSaveAll()"><i class="fas fa-save mr-1"></i>Lưu tất cả</button>
+    <span id="pckMsg" class="text-muted"></span>
+  </div>
+  @(Html.Kendo().Grid<dynamic>().Name("pckGrid")
+    .Columns(c => {
+        c.Bound("MaNhanSu").Title("Mã").Width(90);
+        c.Bound("HoTen").Title("Nhân sự").Width(200);
+        c.Bound("VTVL").Title("Vị trí").Width(200);
+        c.Bound("SoTien").Title("PC dự án (đ)").Width(160).Format("{0:n0}")
+          .ClientTemplate("<input type='number' class='form-control form-control-sm pck-st' data-nsid='#=NhanSuId#' value='#=SoTien#' style='text-align:right' />");
+        c.Bound("GhiChu").Title("Ghi chú");
+    })
+    .Scrollable().Sortable().HtmlAttributes(new { style="height:60vh" })
+    .DataSource(d => d.Ajax().PageSize(200).ServerOperation(false)
+      .Read(r => r.Action("GetList","PhuCapKy").Data("pckFilter")))
+  )
+</div>
+<script>
+  function pckFilter(){ return { Nam: parseInt($("#pckNam").val()), Thang: parseInt($("#pckThang").val()) }; }
+  function pckLoad(){ var g=$("#pckGrid").data("kendoGrid"); if(g) g.dataSource.read(); }
+  function pckSaveAll(){
+    var nam=parseInt($("#pckNam").val()), thang=parseInt($("#pckThang").val());
+    var items=$(".pck-st").map(function(){ return { NhanSuId:$(this).data('nsid'), Nam:nam, Thang:thang, SoTien:parseFloat($(this).val())||0, LoaiPhuCap:'PC dự án' }; }).get();
+    $("#pckMsg").text("Đang lưu "+items.length+" dòng...");
+    var done=0, err=0;
+    (function next(i){
+      if(i>=items.length){ $("#pckMsg").text("Đã lưu "+done+" dòng"+(err?(", lỗi "+err):"")); pckLoad(); return; }
+      $.ajax({url:"/PhuCapKy/Save",type:"POST",contentType:"application/json",data:JSON.stringify(items[i]),
+        success:function(r){ if(r&&r.error)err++;else done++; next(i+1);}, error:function(){err++; next(i+1);}});
+    })(0);
+  }
+</script>

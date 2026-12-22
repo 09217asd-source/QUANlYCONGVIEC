@@ -1,0 +1,351 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  04/12/2026 — SỔ THU CHI (phiếu thu + phiếu chi một danh sách), theo mẫu QuanLyTamUng:
+  thẻ số liệu 1 dòng (bấm để lọc) · hàng lọc nhanh luôn hiện (thu/chi · dự án · trạng thái · kỳ 1 chạm) ·
+  cột «Dự án» (trái) và «Biểu đồ» (phải) ẨN mặc định, nút ở 2 đầu hàng lọc · biểu đồ chia tab · bảng lấp đầy màn hình.
+  Dữ liệu: /QuanLyThu/GetList + /QuanLyChi/GetList (endpoint sẵn có, lọc kỳ phía máy chủ). Xem / sửa / thêm: popup gốc của từng màn.
+  Lối vào: phân hệ Kế toán › Nghiệp vụ › Sổ thu chi (/KeToan/ThuChi).
+*@
+@if (!Model.IsXem)
+{
+    <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+}
+else
+{
+<link rel="stylesheet" href="~/css/sb-mau-ds.css" asp-append-version="true" />
+<script src="~/js/sb-mau-ds.js" asp-append-version="true"></script>
+<style>
+    .tc-loai { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; white-space: nowrap; }
+    .tc-loai.thu { background: var(--success-color-soft, #e7f6ec); color: var(--color-success-text, #1e8e3e); }
+    .tc-loai.chi { background: var(--danger-color-soft, #fdecec); color: var(--color-danger-text, #c62828); }
+</style>
+
+<section class="content" style="margin-bottom:0 !important;padding-top:0 !important;padding-bottom:0 !important">
+    <div class="container-fluid pt-0 pb-0">
+
+        @* ===== Thẻ thống kê 1 dòng (theo kỳ + bộ lọc đang chọn): bấm để lọc, bấm lại để bỏ ===== *@
+        <section class="sbm-kpi row align-items-stretch mx-n1" id="tcKpi" aria-label="Thống kê thu chi" style="margin-bottom:6px !important">
+            @{
+                var the = new[] {
+                    new { K = "thu", Mau = "success", Ic = "fa-arrow-down", Ten = "Tổng thu" },
+                    new { K = "chi", Mau = "danger", Ic = "fa-arrow-up", Ten = "Tổng chi" },
+                    new { K = "cl", Mau = "primary", Ic = "fa-balance-scale", Ten = "Chênh lệch thu − chi" },
+                    new { K = "cho", Mau = "warning", Ic = "fa-hourglass-half", Ten = "Chưa duyệt" },
+                    new { K = "tm", Mau = "info", Ic = "fa-money-bill-wave", Ten = "Tiền mặt" },
+                    new { K = "ck", Mau = "secondary", Ic = "fa-university", Ten = "Chuyển khoản" }
+                };
+            }
+            @foreach (var t in the)
+            {
+                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                    <button type="button" class="alert alert-@t.Mau h-100 mb-0" data-kpi="sm" data-tc-kpi="@t.K" aria-pressed="false">
+                        <span class="sbm-k-ic bg-@t.Mau"><i class="fas @t.Ic fa-fw" aria-hidden="true"></i></span>
+                        <span class="d-block" style="flex:1;min-width:0">
+                            <span class="d-block font-weight-bold text-@t.Mau text-truncate sbm-k-t">@t.Ten</span>
+                            <small class="d-block text-muted text-truncate sbm-k-n" data-tc-note="@t.K">—</small>
+                        </span>
+                        <strong class="font-weight-bold text-@t.Mau flex-shrink-0 sbm-k-s" data-tc-stat="@t.K">—</strong>
+                    </button>
+                </div>
+            }
+        </section>
+
+        <div class="row flex-lg-nowrap mb-0" style="margin-bottom:0 !important">
+
+            @* ----- Cột trái: dự án (ẩn mặc định) ----- *@
+            <aside id="tcTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0 d-none" data-fixed-col="tree" aria-label="Thu chi theo dự án">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel>
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-project-diagram"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Dự án</h2>
+                                <small class="text-muted text-truncate d-block">Thu · chi · chênh lệch trong kỳ</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="tcToggleTree()" title="Thu gọn" aria-label="Thu gọn cột dự án"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="tcTreeTim" class="form-control border-left-0" placeholder="Tìm dự án..." autocomplete="off" aria-label="Tìm dự án" />
+                        </div>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2"><ul class="sbm-ds" id="tcDuAnDs"></ul></div>
+                </div>
+            </aside>
+
+            @* ----- Cột giữa: danh sách ----- *@
+            <div class="col-12 col-lg overflow-hidden">
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="tcListCard" style="margin-bottom:0 !important">
+                    <div class="card-header bg-transparent pt-2 pb-2">
+                        <div class="sbm-quick d-flex flex-wrap align-items-center" style="gap:8px 10px" id="tcQuick" role="group" aria-label="Lọc nhanh">
+                            <button type="button" class="btn btn-sm btn-light border" id="tcNutCay" onclick="tcToggleTree()" aria-controls="tcTreeCol" aria-pressed="false" title="Ẩn / hiện cột Dự án" style="white-space:nowrap"><i class="fas fa-project-diagram mr-1" aria-hidden="true"></i><span class="sbm-chu">Dự án</span></button>
+                            <i class="fas fa-circle-notch fa-spin text-primary d-none" id="tcLoading" aria-hidden="true"></i>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Loại phiếu" id="tcLoai">
+                                <button type="button" class="btn btn-light border" data-tc-loai="">Tất cả</button>
+                                <button type="button" class="btn btn-light border" data-tc-loai="thu">Thu</button>
+                                <button type="button" class="btn btn-light border" data-tc-loai="chi">Chi</button>
+                            </div>
+                            <div class="sbm-q-da" style="flex:1 1 170px;max-width:200px;min-width:140px"><input id="tcLocDuAn" aria-label="Lọc theo dự án" /></div>
+                            <div class="sbm-q-dd" style="flex:0 1 125px;min-width:110px"><input id="tcLocTT" aria-label="Lọc theo trạng thái" /></div>
+                            <div class="sbm-q-ky btn-group btn-group-sm flex-wrap" role="group" aria-label="Kỳ" id="tcKy">
+                                <button type="button" class="btn btn-light border" data-tc-ky="thang" title="Tháng này">Tháng</button>
+                                <button type="button" class="btn btn-light border" data-tc-ky="thangtruoc" title="Tháng trước">Th.trước</button>
+                                <button type="button" class="btn btn-light border" data-tc-ky="quy" title="Quý này">Quý</button>
+                                <button type="button" class="btn btn-light border" data-tc-ky="nam" title="Năm nay">Năm</button>
+                                <button type="button" class="btn btn-light border" data-tc-ky="namtruoc" title="Năm trước">Năm trước</button>
+                            </div>
+                            <div class="input-group input-group-sm w-auto" style="min-width:200px">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input id="tcTim" type="search" class="form-control border-left-0" placeholder="Số phiếu, nội dung, người nộp/nhận..." autocomplete="off" aria-label="Tìm phiếu" />
+                            </div>
+                            <button type="button" class="sbm-q-datlai btn btn-sm btn-light border" onclick="tcDatLai()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                            <span class="ml-auto d-flex align-items-center" style="gap:8px">
+                                @if (Model.IsThem)
+                                {
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="tcThem('thu')" title="Lập phiếu thu" style="white-space:nowrap"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Thu</button>
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="tcThem('chi')" title="Lập phiếu chi" style="white-space:nowrap"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Chi</button>
+                                }
+                                <button type="button" class="btn btn-sm btn-light border" id="tcNutBieuDo" onclick="tcToggleSide()" aria-controls="tcSideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i><span class="sbm-chu">Biểu đồ</span></button>
+                            </span>
+                        </div>
+                    </div>
+                    <div id="tcGrid" data-nhom-luoi="Loai:Loại:map=thu=Thu|chi=Chi,TrangThai:Trạng thái:nhan,DuAn:Dự án,PhanLoai:Phân loại,DoiTuong:Người nộp / nhận,PhuongThucText:Phương thức thanh toán,Ngay:Tháng:thang"></div>
+                </div>
+            </div>
+
+            @* ----- Cột phải: biểu đồ (ẩn mặc định), chia tab ----- *@
+            <aside id="tcSideCol" class="col-12 col-lg-auto mt-3 mt-lg-0 d-none" data-fixed-col="side" aria-label="Biểu đồ thu chi">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel>
+                    <div class="card-header bg-transparent d-flex align-items-center py-2">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ</h2>
+                            <small class="text-muted text-truncate d-block" id="tcSideNote">Theo dữ liệu đang lọc</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="tcToggleSide()" title="Thu gọn" aria-label="Thu gọn biểu đồ"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto py-2">
+                        <div class="sbm-ctabs btn-group btn-group-sm d-flex flex-nowrap mb-2" role="tablist" id="tcCTabs">
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-tc-ctab-nut="thang">Theo tháng</button>
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-tc-ctab-nut="pl">Phân loại</button>
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-tc-ctab-nut="hang">Dự án</button>
+                        </div>
+                        <div data-tc-ctab="thang" role="tabpanel"><div id="tcChartThang" style="height:280px"></div><small class="text-muted">Triệu đồng — thu / chi theo tháng trong kỳ</small></div>
+                        <div data-tc-ctab="pl" role="tabpanel" class="d-none"><div id="tcChartPL" style="height:280px"></div></div>
+                        <div data-tc-ctab="hang" role="tabpanel" class="d-none"><ul class="sbm-hang" id="tcHang"></ul></div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+
+<script>
+(function () {
+    "use strict";
+    var LS = "smartbee.tc.";
+    var tatCa = [], loc = { kpi: "", loai: "", duAn: "", tt: "", ky: "thang", tim: "" };
+    var napSo = 0;
+    var M = SBMau, esc = M.esc, tien = M.tien, tienGon = M.tienGon, ngay = M.ngay, dmy = M.dmy, iso = M.iso, khongDau = M.khongDau, nutBat = M.nutBat, khoangKy = M.khoangKy;
+    var cot = M.cotBen({ ls: LS, tree: "#tcTreeCol", side: "#tcSideCol", nutTree: "#tcNutCay", nutSide: "#tcNutBieuDo", grid: "#tcGrid",
+        coLoc: function () { return !!loc.duAn; }, moTree: function () { veCay(); }, moSide: function () { apLoc(); } });
+    var TT = { NHAP: ["Nháp", ""], CHO: ["Chờ duyệt", "w"], DUYET: ["Đã duyệt", "g"] };
+
+    function pttt(r) { var t = khongDau(r.PhuongThucText); return /tien mat/.test(t) ? "tm" : /chuyen khoan|ngan hang/.test(t) ? "ck" : ""; }
+
+    /* ---------- nạp: 2 endpoint sẵn có, lọc kỳ ở máy chủ ---------- */
+    function docDs(url, loai, kk) {
+        return $.ajax({ url: url, type: "POST", dataType: "json", data: { page: 1, pageSize: 5000, TuNgay: iso(kk[0]), DenNgay: iso(kk[1]), TextSearch: "" } }).then(function (j) {
+            if (j && j.Errors) throw new Error(typeof j.Errors === "string" ? j.Errors : "Lỗi tải " + loai);
+            return ((j && j.Data) || []).map(function (x) {
+                var thu = loai === "thu";
+                return {
+                    Id: x.Id, Loai: loai, SoPhieu: x.SoPhieu || "", Ngay: ngay(x.NgayChungTu || x.NgayTao), DuAnId: x.DuAnId, DuAn: x.DuAn || "",
+                    DoiTuong: thu ? (x.NguoiNopTienText || x.NguoiNopTien || "") : (x.NguoiNhanTienText || ""),
+                    NoiDung: (thu ? x.NoiDungThu : x.NoiDungChi) || x.LyDo || x.MoTaChiTiet || "",
+                    PhanLoai: x.PhanLoaiThuChiText || (thu ? "" : x.HangMucChiPhiText) || "", PhuongThucText: x.PhuongThucThanhToanText || "",
+                    Thu: thu ? Number(x.TongThu) || 0 : 0, Chi: thu ? 0 : Number(x.TongTien) || 0,
+                    TrangThai: thu ? (x.TrangThai || (x.IsDuyet ? "DUYET" : "NHAP")) : (x.IsDuyet ? "DUYET" : (x.IsGui || x.DaGui) ? "CHO" : "NHAP")
+                };
+            });
+        });
+    }
+    function napLai() {
+        var so = ++napSo, kk = khoangKy(loc.ky);
+        $("#tcLoading").removeClass("d-none");
+        $.when(docDs("/QuanLyThu/GetList", "thu", kk).catch(function (e) { thongBaoLoi(e); return []; }), docDs("/QuanLyChi/GetList", "chi", kk).catch(function (e) { thongBaoLoi(e); return []; }))
+            .then(function (a, b) {
+                if (so !== napSo) return;
+                tatCa = [].concat(a || [], b || []).sort(function (x, y) { return (y.Ngay || 0) - (x.Ngay || 0); });
+                taoDropDown(); apLoc();
+            }).always(function () { if (so === napSo) $("#tcLoading").addClass("d-none"); });
+    }
+    function thongBaoLoi(e) { if (window.showErrorNotify) showErrorNotify((e && (e.message || e.statusText)) || "Không tải được dữ liệu"); }
+    window.refreshGrid = function () { napLai(); };   // popup gốc gọi refreshGrid() sau khi lưu
+
+    /* ---------- lọc ---------- */
+    function quaLoc(r, boKpi) {
+        if (loc.loai && r.Loai !== loc.loai) return false;
+        if (loc.duAn && String(r.DuAnId) !== loc.duAn) return false;
+        if (loc.tt && r.TrangThai !== loc.tt) return false;
+        if (loc.tim) { var s = khongDau([r.SoPhieu, r.DuAn, r.DoiTuong, r.NoiDung, r.PhanLoai, r.PhuongThucText].join(" ")); if (khongDau(loc.tim).split(/\s+/).some(function (w) { return w && s.indexOf(w) < 0; })) return false; }
+        if (!boKpi && loc.kpi) {
+            if (loc.kpi === "thu" && r.Loai !== "thu") return false;
+            if (loc.kpi === "chi" && r.Loai !== "chi") return false;
+            if (loc.kpi === "cho" && r.TrangThai === "DUYET") return false;
+            if ((loc.kpi === "tm" || loc.kpi === "ck") && pttt(r) !== loc.kpi) return false;
+        }
+        return true;
+    }
+    function apLoc() {
+        var nen = tatCa.filter(function (r) { return quaLoc(r, true); }), ds = nen.filter(function (r) { return quaLoc(r, false); });
+        var g = $("#tcGrid").data("kendoGrid"); if (g) g.dataSource.data(ds);
+        veKpi(nen); veCay(); if (!cot.sideAn) veBieuDo(ds);
+        try { localStorage.setItem(LS + "loc", JSON.stringify({ loai: loc.loai, tt: loc.tt, ky: loc.ky })); } catch (e) { }
+    }
+    function cong(a, f) { return a.reduce(function (s, r) { return s + (Number(f(r)) || 0); }, 0); }
+    function veKpi(ds) {
+        var thu = ds.filter(function (r) { return r.Loai === "thu"; }), chi = ds.filter(function (r) { return r.Loai === "chi"; });
+        var tThu = cong(thu, function (r) { return r.Thu; }), tChi = cong(chi, function (r) { return r.Chi; });
+        var cho = ds.filter(function (r) { return r.TrangThai !== "DUYET"; }), tm = ds.filter(function (r) { return pttt(r) === "tm"; }), ck = ds.filter(function (r) { return pttt(r) === "ck"; });
+        var net = function (a) { return cong(a, function (r) { return r.Thu - r.Chi; }); };
+        var v = {
+            thu: [tienGon(tThu), thu.length + " phiếu thu"], chi: [tienGon(tChi), chi.length + " phiếu chi"],
+            cl: [tienGon(tThu - tChi), tThu - tChi >= 0 ? "thu nhiều hơn chi" : "chi vượt thu"],
+            cho: [cho.length, tienGon(cong(cho, function (r) { return r.Thu + r.Chi; })) + " chưa duyệt"],
+            tm: [tienGon(net(tm)), tm.length + " phiếu · thu − chi"], ck: [tienGon(net(ck)), ck.length + " phiếu · thu − chi"]
+        };
+        Object.keys(v).forEach(function (k) { $('[data-tc-stat="' + k + '"]').text(v[k][0]); $('[data-tc-note="' + k + '"]').text(v[k][1]); });
+        $("[data-tc-kpi]").each(function () { this.setAttribute("aria-pressed", this.getAttribute("data-tc-kpi") === loc.kpi ? "true" : "false"); });
+    }
+
+    /* ---------- cột dự án ---------- */
+    function nhomDuAn(ds) {
+        var nh = {};
+        ds.forEach(function (r) { var k = String(r.DuAnId || ""); var g = nh[k] || (nh[k] = { id: k, ten: r.DuAn || "(không gắn dự án)", thu: 0, chi: 0, n: 0 }); g.thu += r.Thu; g.chi += r.Chi; g.n++; });
+        return Object.keys(nh).map(function (k) { return nh[k]; });
+    }
+    function veCay() {
+        if (cot.treeAn) return;
+        var tim = khongDau($("#tcTreeTim").val());
+        var ds = nhomDuAn(tatCa).filter(function (g) { return !tim || khongDau(g.ten).indexOf(tim) >= 0; }).sort(function (a, b) { return (b.thu + b.chi) - (a.thu + a.chi); });
+        $("#tcDuAnDs").html('<li><a href="#" data-tc-da="" class="' + (loc.duAn ? "" : "active") + '"><span>Tất cả dự án</span><span class="badge badge-pill badge-light border">' + tatCa.length + '</span></a></li>' +
+            ds.map(function (g) {
+                var cl = g.thu - g.chi;
+                return '<li><a href="#" data-tc-da="' + esc(g.id) + '" class="' + (loc.duAn === g.id ? "active" : "") + '" title="' + esc(g.ten) + ' — thu ' + tien(g.thu) + ' · chi ' + tien(g.chi) + '"><span>' + esc(g.ten) + '</span><small class="' + (cl >= 0 ? "sbm-thu" : "sbm-chi") + '">' + tienGon(cl) + '</small><span class="badge badge-pill badge-light border">' + g.n + '</span></a></li>';
+            }).join(""));
+    }
+    function chonDuAn(id) { loc.duAn = id || ""; var dd = $("#tcLocDuAn").data("kendoDropDownList"); if (dd) dd.value(loc.duAn); nutBat(document.getElementById("tcNutCay"), !cot.treeAn || !!loc.duAn); apLoc(); }
+
+    /* ---------- biểu đồ ---------- */
+    function veBieuDo(ds) {
+        if (!window.kendo || !kendo.dataviz) return;
+        $("#tcSideNote").text(ds.length + " phiếu đang lọc");
+        var kk = khoangKy(loc.ky), thang = [], thu = [], chi = [];
+        for (var d = new Date(kk[0].getFullYear(), kk[0].getMonth(), 1); d <= kk[1]; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) { thang.push(("0" + (d.getMonth() + 1)).slice(-2) + "/" + String(d.getFullYear()).slice(2)); thu.push(0); chi.push(0); }
+        ds.forEach(function (r) { if (!r.Ngay) return; var k = ("0" + (r.Ngay.getMonth() + 1)).slice(-2) + "/" + String(r.Ngay.getFullYear()).slice(2), j = thang.indexOf(k); if (j >= 0) { thu[j] += r.Thu; chi[j] += r.Chi; } });
+        var tr = function (a) { return a.map(function (v) { return Math.round(v / 1e5) / 10; }); };
+        var c1 = $("#tcChartThang").data("kendoChart"); if (c1) c1.destroy();
+        $("#tcChartThang").kendoChart({ legend: { position: "bottom" }, chartArea: { background: "" }, seriesDefaults: { type: "column", gap: 0.6 },
+            series: [{ name: "Thu", data: tr(thu), color: "var(--success-color, #1e8e3e)" }, { name: "Chi", data: tr(chi), color: "var(--danger-color, #c62828)" }],
+            categoryAxis: { categories: thang, labels: { font: "10px sans-serif", rotation: thang.length > 6 ? -45 : 0 } }, valueAxis: { labels: { format: "n0" } }, tooltip: { visible: true, template: "#= series.name # #= category #: #= kendo.toString(value,'n1') # triệu" } });
+        var pl = {}; ds.forEach(function (r) { var k = (r.Loai === "thu" ? "Thu · " : "Chi · ") + (r.PhanLoai || "(chưa phân loại)"); pl[k] = (pl[k] || 0) + r.Thu + r.Chi; });
+        var top = Object.keys(pl).map(function (k) { return { k: k, v: pl[k] }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 8);
+        var c2 = $("#tcChartPL").data("kendoChart"); if (c2) c2.destroy();
+        $("#tcChartPL").kendoChart({ legend: { visible: false }, chartArea: { background: "" }, series: [{ type: "bar", data: top.map(function (x) { return Math.round(x.v / 1e5) / 10; }), color: "var(--primary-color)" }],
+            categoryAxis: { categories: top.map(function (x) { return x.k.length > 26 ? x.k.slice(0, 25) + "…" : x.k; }), labels: { font: "10px sans-serif" } }, valueAxis: { labels: { format: "n0" } }, tooltip: { visible: true, template: "#= category #: #= kendo.toString(value,'n1') # triệu" } });
+        var nh = nhomDuAn(ds).sort(function (a, b) { return (b.thu + b.chi) - (a.thu + a.chi); }).slice(0, 10), max = nh.length ? (nh[0].thu + nh[0].chi) || 1 : 1;
+        $("#tcHang").html(nh.length ? nh.map(function (g) {
+            return '<li data-tc-hang-da="' + esc(g.id) + '" title="Lọc: ' + esc(g.ten) + '"><div class="d-flex justify-content-between" style="gap:8px"><span class="text-truncate">' + esc(g.ten) + '</span><small class="text-nowrap"><span class="sbm-thu">+' + tienGon(g.thu) + '</span> · <span class="sbm-chi">−' + tienGon(g.chi) + '</span></small></div><div class="sbm-prog"><i style="width:' + Math.round((g.thu + g.chi) / max * 100) + '%"></i></div></li>';
+        }).join("") : '<li class="text-muted font-italic">Chưa có dữ liệu</li>');
+    }
+    function chonCTab(k) { M.chonCTab("tc", LS, "#tcChartThang, #tcChartPL", k); }
+
+    /* ---------- ẩn / hiện 2 cột ---------- */
+    window.tcToggleTree = function () { cot.toggleTree(); };
+    window.tcToggleSide = function () { cot.toggleSide(); };
+
+    function chonKy(k, khongNap) { loc.ky = k || "thang"; $("[data-tc-ky]").each(function () { nutBat(this, this.getAttribute("data-tc-ky") === loc.ky); }); if (!khongNap) napLai(); }
+    function chonLoai(k) { loc.loai = k || ""; $("[data-tc-loai]").each(function () { nutBat(this, this.getAttribute("data-tc-loai") === loc.loai); }); apLoc(); }
+    window.tcDatLai = function () {
+        var kyCu = loc.ky; loc = { kpi: "", loai: "", duAn: "", tt: "", ky: "thang", tim: "" }; $("#tcTim").val("");
+        ["#tcLocDuAn", "#tcLocTT"].forEach(function (s) { var dd = $(s).data("kendoDropDownList"); if (dd) dd.value(""); });
+        $("[data-tc-loai]").each(function () { nutBat(this, this.getAttribute("data-tc-loai") === ""); });
+        nutBat(document.getElementById("tcNutCay"), !cot.treeAn);
+        if (kyCu !== "thang") chonKy("thang"); else { chonKy("thang", true); apLoc(); }
+    };
+
+    /* ---------- xem / sửa / thêm: popup gốc của từng màn (cùng quyền, cùng dữ liệu) ---------- */
+    function popup(url) { if (typeof showModal === "function") showModal(url, $(window).width() < 1024 ? "full" : "lg"); else window.open(url, "_blank"); }
+    window.tcXem = function (loai, id) { popup((loai === "thu" ? "/QuanLyThu" : "/QuanLyChi") + "/ShowViewPopup?id=" + id); };
+    window.tcSua = function (loai, id) { popup((loai === "thu" ? "/QuanLyThu" : "/QuanLyChi") + "/ShowUpdatePopup?id=" + id); };
+    window.tcThem = function (loai) { popup((loai === "thu" ? "/QuanLyThu" : "/QuanLyChi") + "/ShowInsertPopup"); };
+    var QUYEN_SUA = @(Model.IsCapNhat ? "true" : "false");
+
+    /* ---------- lưới ---------- */
+    function taoLuoi() {
+        $("#tcGrid").kendoGrid({
+            dataSource: { data: [], pageSize: 50, schema: { model: { id: "Id", fields: { Ngay: { type: "date" }, Thu: { type: "number" }, Chi: { type: "number" } } } } },
+            sortable: true, resizable: true, scrollable: true, selectable: "row",
+            pageable: { refresh: false, pageSizes: [20, 50, 100, "all"], numeric: false, input: true },
+            excel: { fileName: "SoThuChi.xlsx", allPages: true },
+            noRecords: { template: "<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có phiếu thu / chi phù hợp trong kỳ</div>" },
+            dataBound: M.sttLuoi("tc-stt"),
+            columns: [
+                { title: "STT", width: 55, template: "<span class='tc-stt text-muted'></span>", attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "Ngay", title: "Ngày", width: 100, template: function (r) { return dmy(r.Ngay); }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "Loai", title: "Loại", width: 70, template: function (r) { return r.Loai === "thu" ? "<span class='tc-loai thu'><i class='fas fa-arrow-down'></i>Thu</span>" : "<span class='tc-loai chi'><i class='fas fa-arrow-up'></i>Chi</span>"; }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "SoPhieu", title: "Số phiếu", width: 120, template: function (r) { return "<span class='font-weight-bold'>" + esc(r.SoPhieu) + "</span>"; } },
+                { field: "NoiDung", title: "Nội dung", width: 260, template: function (r) { return "<div class='text-truncate' title='" + esc(r.NoiDung) + "'>" + esc(r.NoiDung) + "</div><div class='sbm-phu'>" + esc(r.PhanLoai) + "</div>"; } },
+                { field: "DoiTuong", title: "Người nộp / nhận", width: 170, template: function (r) { return "<div class='text-truncate' title='" + esc(r.DoiTuong) + "'>" + esc(r.DoiTuong) + "</div>"; } },
+                { field: "DuAn", title: "Dự án", width: 200, template: function (r) { return "<div class='text-truncate' title='" + esc(r.DuAn) + "'>" + esc(r.DuAn) + "</div><div class='sbm-phu'>" + esc(r.PhuongThucText) + "</div>"; } },
+                { field: "Thu", title: "Thu (₫)", width: 130, template: function (r) { return r.Thu ? "<span class='sbm-thu'>" + tien(r.Thu) + "</span>" : ""; }, attributes: { "class": "text-right" }, headerAttributes: { "class": "text-right" } },
+                { field: "Chi", title: "Chi (₫)", width: 130, template: function (r) { return r.Chi ? "<span class='sbm-chi'>" + tien(r.Chi) + "</span>" : ""; }, attributes: { "class": "text-right" }, headerAttributes: { "class": "text-right" } },
+                { field: "TrangThai", title: "Trạng thái", width: 105, template: function (r) { var s = TT[r.TrangThai] || TT.NHAP; return "<span class='sbm-pill " + s[1] + "'>" + s[0] + "</span>"; }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { title: "Thao tác", width: 100, template: function (r) {
+                    return "<button type='button' class='btn btn-sm btn-light border' onclick=\"event.stopPropagation();tcXem('" + r.Loai + "','" + r.Id + "')\" title='Xem phiếu'><i class='fas fa-eye'></i></button>" +
+                        (QUYEN_SUA && r.TrangThai !== "DUYET" ? " <button type='button' class='btn btn-sm btn-light border' onclick=\"event.stopPropagation();tcSua('" + r.Loai + "','" + r.Id + "')\" title='Sửa phiếu'><i class='fas fa-pen'></i></button>" : "");
+                }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } }
+            ],
+            excelExport: function (e) {
+                var rows = e.workbook.sheets[0].rows, cols = ["", "Ngay", "Loai", "SoPhieu", "NoiDung", "DoiTuong", "DuAn", "Thu", "Chi", "TrangThai", ""], data = e.data || [], k = 0;
+                rows.forEach(function (row, i) {
+                    if (row.type !== "data") return; var r = data[k++]; if (!r) return;
+                    row.cells.forEach(function (c, j) { var f = cols[j]; if (!f) { c.value = j === 0 ? k : ""; return; } var v = r[f]; c.value = f === "Ngay" ? dmy(v) : f === "Loai" ? (v === "thu" ? "Thu" : "Chi") : f === "TrangThai" ? (TT[v] || TT.NHAP)[0] : f === "Thu" || f === "Chi" ? (v || null) : v; });
+                });
+            }
+        });
+        $("#tcGrid").on("dblclick", "tbody tr", function () { var r = $("#tcGrid").data("kendoGrid").dataItem(this); if (r) tcXem(r.Loai, r.Id); });
+    }
+    function taoDropDown() {
+        var da = {}; tatCa.forEach(function (r) { if (r.DuAnId) da[String(r.DuAnId)] = r.DuAn || "(không tên)"; });
+        if (loc.duAn && !da[loc.duAn]) loc.duAn = "";
+        var dsDa = Object.keys(da).map(function (x) { return { Text: da[x], Value: x }; }).sort(function (a, b) { return a.Text.localeCompare(b.Text, "vi"); });
+        var w = $("#tcLocDuAn").data("kendoDropDownList");
+        if (w) { w.setDataSource(dsDa); w.value(loc.duAn); }
+        else $("#tcLocDuAn").kendoDropDownList({ optionLabel: "Tất cả dự án", dataTextField: "Text", dataValueField: "Value", filter: "contains", dataSource: dsDa, value: loc.duAn, change: function () { chonDuAn(this.value()); } });
+        if (!$("#tcLocTT").data("kendoDropDownList"))
+            $("#tcLocTT").kendoDropDownList({ optionLabel: "Mọi trạng thái", dataTextField: "Text", dataValueField: "Value", dataSource: Object.keys(TT).map(function (k) { return { Text: TT[k][0], Value: k }; }), value: loc.tt, change: function () { loc.tt = this.value() || ""; apLoc(); } });
+    }
+
+    $(function () {
+        try {
+            var l = JSON.parse(localStorage.getItem(LS + "loc") || "{}"); loc.loai = l.loai || ""; loc.tt = l.tt || ""; loc.ky = l.ky || "thang";
+        } catch (e) { }
+        taoLuoi();
+        $("[data-tc-kpi]").on("click", function () { var k = this.getAttribute("data-tc-kpi"); loc.kpi = (k === "cl" || loc.kpi === k) ? "" : k; apLoc(); });
+        $("[data-tc-ky]").on("click", function () { chonKy(this.getAttribute("data-tc-ky")); });
+        $("[data-tc-loai]").on("click", function () { chonLoai(this.getAttribute("data-tc-loai")); });
+        var hen; $("#tcTim").on("input", function () { clearTimeout(hen); var v = this.value; hen = setTimeout(function () { loc.tim = v.trim(); apLoc(); }, 200); });
+        $("#tcTreeTim").on("input", veCay);
+        $("#tcDuAnDs").on("click", "[data-tc-da]", function (e) { e.preventDefault(); chonDuAn(this.getAttribute("data-tc-da")); });
+        $("#tcCTabs").on("click", "[data-tc-ctab-nut]", function () { chonCTab(this.getAttribute("data-tc-ctab-nut")); });
+        $("#tcHang").on("click", "li[data-tc-hang-da]", function () { chonDuAn(this.getAttribute("data-tc-hang-da")); });
+        try { chonCTab(localStorage.getItem(LS + "ctab") || "thang"); } catch (e) { chonCTab("thang"); }
+        $("[data-tc-loai]").each(function () { nutBat(this, this.getAttribute("data-tc-loai") === loc.loai); });
+        cot.capNhat();
+        chonKy(loc.ky);
+    });
+})();
+</script>
+}

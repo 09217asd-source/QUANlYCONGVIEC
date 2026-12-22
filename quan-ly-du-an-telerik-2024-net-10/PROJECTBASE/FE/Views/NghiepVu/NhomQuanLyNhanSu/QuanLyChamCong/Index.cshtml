@@ -1,0 +1,1925 @@
+﻿@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = (Model.IsXem ? 1 : 0) + (Model.IsCapNhat ? 1 : 0) + (Model.IsXoa ? 1 : 0);
+    var HomNay = DateTime.Today;
+    var DauThang = new DateTime(HomNay.Year, HomNay.Month, 1);
+}
+
+<script>
+    var ccScope = { unit: "", department: "", employee: null, label: "Tất cả đơn vị" };
+    var ccUnits = [];
+    var ccAuditToken = 0;
+    var ccAuditRequest = null;
+    var ccAuditComplete = false;
+    var ccSummaryRows = [];
+    var ccAlertMode = "all";
+    var ccResizeTimer;
+    var ccReady = false;
+    var ccOrgCounts = new Map();
+    var ccTreeCountContext = null;
+
+    function ccTreeCountKey(unit, department) {
+        return String(unit || "").toLowerCase() + "|" + String(department || "").toLowerCase();
+    }
+
+    // Lấy Total từ API đã phân trang, không lấy số dòng của Grid hiện tại.
+    // Giữ nguyên phạm vi quyền và bộ lọc ngày/ca/tìm kiếm; không phụ thuộc nút cây đang chọn.
+    function ccTreeBaseFilter() {
+        var filter = gridDataFilterCa(), empty = "00000000-0000-0000-0000-000000000000";
+        filter.DonViId = empty;
+        filter.PhongBanId = empty;
+        // Số trên cây không phụ thuộc nhân sự đang chọn: dùng từ khóa người dùng gõ
+        filter.TextSearch = ($("#TextSearch").val() || "").trim();
+        delete filter.NhanVienId;
+        return filter;
+    }
+    function ccRefreshTreeTotals(snapshot) {
+        var filter = snapshot || ccTreeBaseFilter();
+        var previous = ccTreeCountContext;
+        ccTreeCountContext = { filter: filter, queue: [], requests: new Set(), pending: new Set(), running: 0 };
+        if (previous) previous.requests.forEach(function (request) { request.abort(); });
+        ccOrgCounts.clear();
+        ccHighlightScope();
+        ccQueueTreeTotals();
+        ccRefreshEmployees();
+    }
+
+    function ccQueueTreeTotals() {
+        var ctx = ccTreeCountContext;
+        if (!ctx) return;
+        $("#ccTree [data-cc-unit]").each(function () {
+            var unit = $(this).attr("data-cc-unit"), department = $(this).attr("data-cc-department");
+            var key = ccTreeCountKey(unit, department);
+            if (ccOrgCounts.has(key) || ctx.pending.has(key)) return;
+            ctx.pending.add(key);
+            ctx.queue.push({ unit: unit, department: department, key: key });
+        });
+        ccRunTreeTotals(ctx);
+    }
+
+    function ccRunTreeTotals(ctx) {
+        if (ctx !== ccTreeCountContext) return;
+        while (ctx.running < 3 && ctx.queue.length) ccFetchTreeTotal(ctx, ctx.queue.shift());
+    }
+
+    function ccFetchTreeTotal(ctx, node) {
+        var empty = "00000000-0000-0000-0000-000000000000";
+        ctx.running++;
+        var request = $.ajax({
+            url: '@Url.Action("GetList", "QuanLyChamCong")', type: "GET", dataType: "json",
+            data: $.extend({}, ctx.filter, { DonViId: node.unit || empty, PhongBanId: node.department || empty,
+                page: 1, pageSize: 1, skip: 0, take: 1 })
+        });
+        ctx.requests.add(request);
+        request.done(function (result) {
+            if (ctx !== ccTreeCountContext) return;
+            var total = result && (result.Total != null ? result.Total : result.total);
+            var n = Number(total);
+            ccOrgCounts.set(node.key, result && !(result.Errors || result.errors) && total != null && total !== "" && Number.isSafeInteger(n) && n >= 0 ? n : -1);
+        }).fail(function (xhr, status) {
+            if (ctx === ccTreeCountContext && status !== "abort") ccOrgCounts.set(node.key, -1);
+        }).always(function () {
+            ctx.running--;
+            ctx.requests.delete(request);
+            ctx.pending.delete(node.key);
+            if (ctx !== ccTreeCountContext) return;
+            ccHighlightScope();
+            ccScheduleSort();
+            ccRunTreeTotals(ctx);
+        });
+    }
+
+    function ccGrid() { return $("#gridData").data("kendoGrid"); }
+
+    // Id nhân viên hợp lệ (bỏ Guid rỗng 0000… mà máy chủ có thể trả về cho mọi dòng)
+    var CC_EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+    function ccEmpId(row) {
+        var id = String(row && row.NhanVienId || "").trim();
+        return id && id.toLowerCase() !== CC_EMPTY_GUID ? id : "";
+    }
+    // Khóa gom theo nhân viên: ưu tiên Mã NV + họ tên (luôn khác nhau giữa các người),
+    // chỉ dùng NhanVienId khi không có mã / tên.
+    function ccEmpKey(row) {
+        var code = String(row.MaNV || "").trim().toLowerCase(), name = String(row.HoTen || "").trim().toLowerCase();
+        return code || name ? code + "|" + name : (ccEmpId(row).toLowerCase() || String(row.Id || ""));
+    }
+    // Khóa 1 bản ghi khi gộp các trang: Id có thể trùng giữa các bản ghi, nên ghép thêm ngày + giờ + nhân viên
+    function ccRowKey(row) {
+        return [row.Id, ccEmpKey(row), row.NgayThang, row.GioVao, row.GioRa, row.CaLamViec].map(function (v) { return v == null ? "" : String(v); }).join("|");
+    }
+    function ccWidget(id, type) { return $(id).data(type); }
+    function ccDate(id) {
+        var widget = ccWidget(id, "kendoDatePicker");
+        return widget ? widget.value() : null;
+    }
+    function ccLocalDate(date) {
+        return date ? kendo.toString(date, "yyyy-MM-dd") : null;
+    }
+    function gridDataFilterCa() {
+        var ca = ccWidget("#ddlCaLamViecFilter", "kendoDropDownList");
+        var empty = "00000000-0000-0000-0000-000000000000";
+        var emp = ccScope.employee;
+        return {
+            DonViId: ccScope.unit || empty,
+            PhongBanId: ccScope.department || empty,
+            // Chọn nhân sự trên cây: lọc theo mã (hoặc họ tên) trong phạm vi phòng ban; gửi kèm NhanVienId
+            // để máy chủ lọc chính xác nếu GetList hỗ trợ tham số này.
+            NhanVienId: emp && emp.id ? emp.id : empty,
+            TextSearch: emp ? (emp.code || emp.name) : ($("#TextSearch").val() || "").trim(),
+            TuNgay: ccLocalDate(ccDate("#fromDate")),
+            DenNgay: ccLocalDate(ccDate("#toDate")),
+            CaLamViecId: (ca && ca.value()) || empty
+        };
+    }
+    function ccValidDates() {
+        var a = ccDate("#fromDate"), b = ccDate("#toDate");
+        if (!a || !b || a > b) {
+            showErrorNotify("Vui lòng chọn khoảng thời gian hợp lệ.");
+            return false;
+        }
+        return true;
+    }
+    function ccCancelAudit() {
+        ccAuditToken++;
+        ccAuditComplete = false;
+        if (ccAuditRequest) ccAuditRequest.abort();
+        ccAuditRequest = null;
+        $("#ccAudit").prop("disabled", false);
+        $("#ccAuditProgress").addClass("d-none");
+    }
+    function refreshGridData(keepTreeTotals) {
+        var grid = ccGrid();
+        if (!grid || !ccValidDates()) return;
+        ccBoLocTT();   // 06/12 (lượt 2): đang lọc theo thẻ số → trả bảng về dữ liệu máy chủ trước khi đọc lại
+        grid = ccGrid();
+        ccCancelAudit();
+        ccAlertMode = "all";
+        ccSummaryRows = [];
+        if (keepTreeTotals !== true || !ccTreeCountContext || JSON.stringify(ccTreeCountContext.filter) !== JSON.stringify(ccTreeBaseFilter())) ccRefreshTreeTotals();
+        $("#ccTotal, #ccComplete, #ccMissingIn, #ccMissingOut, #ccMissingBoth, #ccWatch, #ccStaff, #ccCompleteRate, #ccAlertCount").text("—");
+        $("#ccSummaryScope").text("Đang tải dữ liệu...");
+        $("#ccAlertText").text("Đang kiểm tra bản ghi theo bộ lọc mới...");
+        $("#ccAlertBanner").removeClass("alert-success alert-warning").addClass("alert-light");
+        $("#ccCompleteBar").css("width", "0%").attr("aria-valuenow", 0);
+        ccRenderAlerts();
+        ccRenderAnalysis();
+        ccRenderSide();
+        grid.clearSelection();
+        onGridChange();
+        $("#ccPeriod").text(kendo.toString(ccDate("#fromDate"), "dd/MM/yyyy") + " - " + kendo.toString(ccDate("#toDate"), "dd/MM/yyyy"));
+        if (grid.dataSource.page() === 1) grid.dataSource.read();
+        else grid.dataSource.page(1);
+        // Thống kê (thẻ, cảnh báo, phân tích, cột phải) luôn tính trên TOÀN BỘ kết quả lọc
+        // giống tổng của lưới, không chỉ trang đang xem.
+        ccAuditAll();
+    }
+    function refreshGrid() { refreshGridData(); }
+    function closePopUp() { refreshGridData(); hideModal(); }
+    function textSearch_onKeyPress(e) {
+        if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); refreshGridData(); }
+    }
+    function ccPreset(kind) {
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        var from = new Date(today), to = new Date(today);
+        if (kind === "yesterday") { from.setDate(from.getDate() - 1); to = new Date(from); }
+        if (kind === "week") from.setDate(from.getDate() - (from.getDay() + 6) % 7);
+        if (kind === "month") from.setDate(1);
+        ccWidget("#fromDate", "kendoDatePicker").value(from);
+        ccWidget("#toDate", "kendoDatePicker").value(to);
+        $("#ccPresets button").removeClass("active").attr("aria-pressed", "false");
+        $("#ccPresets [data-period='" + kind + "']").addClass("active").attr("aria-pressed", "true");
+        ccPresetMau();
+        refreshGridData();
+    }
+    function ccDateChanged() {
+        $("#ccPresets button").removeClass("active").attr("aria-pressed", "false");
+        ccPresetMau();
+        refreshGridData();
+    }
+    // 03/12: nút chọn nhanh đang bật nổi theo màu theme (không chỉ .active — trên btn-light gần như không thấy)
+    function ccPresetMau() {
+        $("#ccPresets button").each(function () {
+            var st = this.style, bat = $(this).hasClass("active");
+            if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); st.setProperty("z-index", "2"); }
+            else ["background", "color", "border-color", "font-weight", "z-index"].forEach(function (k) { st.removeProperty(k); });
+        });
+    }
+    $(function () { setTimeout(ccPresetMau, 0); });
+    function ccReset() {
+        ccSelectScope("", "", "Tất cả đơn vị", false);
+        var dv = $("#ccDonViLoc").data("kendoDropDownList"); if (dv) dv.value("");
+        ccWidget("#ddlCaLamViecFilter", "kendoDropDownList").value("");
+        $("#TextSearch").val("");
+        ccPreset("month");
+    }
+    function getListIdSelected() { var grid = ccGrid(); return grid ? grid.selectedKeyNames() : []; }
+    function onGridChange() {
+        var count = getListIdSelected().length;
+        $("#btnXoaThongTin").toggleClass("d-none", !count);
+        $("#ccSelected").text(count);
+    }
+
+    // Cây đơn vị/phòng ban: sử dụng đúng các API combobox đã có.
+    function ccItems(result) {
+        if (Array.isArray(result)) return result;
+        var items = result && (result.Data || result.data || result.Items || result.items);
+        return Array.isArray(items) ? items : [];
+    }
+    function ccNormalize(value) {
+        return String(value || "").toLowerCase().normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+    }
+    // Nút cây: dùng kiểu cây HTML dùng chung (hn-shared.css – ul[data-tree-lines] a[data-tree-node])
+    function ccTreeButton(text, unit, department, icon) {
+        var kind = department ? "phongban" : (unit ? "donvi" : "all");
+        var tone = department ? "text-info" : (unit ? "text-warning" : "text-primary");
+        var btn = $("<a>", { href: "#", class: "d-flex flex-wrap align-items-start text-decoration-none w-100 px-2 py-1" })
+            .attr({ "data-cc-unit": unit, "data-cc-department": department, "data-tree-node": kind, "aria-current": "false", title: text })
+            .append($("<i>", { class: icon + " fa-fw flex-shrink-0 mt-1 " + tone, "aria-hidden": "true" }))
+            .append($("<span>", { class: "text-body mr-2" + (department ? "" : " font-weight-bold"), "data-tree-name": "", text: text }))
+            .append($("<span>", { class: "d-inline-flex align-items-center", "data-tree-count": "" })
+                .append($("<span>", { class: "badge badge-pill badge-light border", "data-cc-count": "", text: "…" })));
+        btn.on("click", function (e) {
+            e.preventDefault();
+            ccSelectScope(unit, department, text, true);
+            if (unit && !department) {
+                var node = ccUnits.find(function (n) { return n.id === unit; });
+                if (node) ccToggleNode(node, true);
+            }
+            if (department) {
+                var dept = ccFindDept(unit, department);
+                if (dept) ccToggleDept(dept, true);
+            }
+        });
+        return btn;
+    }
+
+    // Nút nhân sự (cấp 3): không mang data-cc-unit để không vào hàng đợi đếm theo đơn vị/phòng ban
+    function ccEmployeeButton(dept, emp) {
+        var label = emp.name + (emp.code ? " (" + emp.code + ")" : "");
+        var btn = $("<a>", { href: "#", class: "d-flex flex-wrap align-items-start text-decoration-none w-100 px-2 py-1" })
+            .attr({ "data-tree-node": "nhansu", "data-cc-emp": emp.key, "data-cc-emp-dept": dept.id, "aria-current": "false", title: label })
+            .append($("<i>", { class: "fas fa-user fa-fw flex-shrink-0 mt-1 text-success", "aria-hidden": "true" }))
+            .append($("<span>", { class: "text-body mr-2", "data-tree-name": "" })
+                .append(document.createTextNode(emp.name))
+                .append(emp.code ? $("<small>", { class: "text-muted ml-1", text: emp.code }) : null))
+            .append($("<span>", { class: "d-inline-flex align-items-center", "data-tree-count": "" })
+                .append(emp.alerts ? $("<span>", { class: "badge badge-pill badge-danger mr-1", text: emp.alerts, title: emp.alerts + " bản ghi thiếu giờ (ngày đã qua)" }) : null)
+                .append($("<span>", { class: "badge badge-pill badge-light border text-primary", text: kendo.toString(emp.count, "n0"), title: "Số bản ghi theo bộ lọc" })));
+        btn.on("click", function (e) {
+            e.preventDefault();
+            ccSelectScope(dept.unitId, dept.id, dept.unitName + " › " + dept.name + " › " + emp.name, true,
+                { key: emp.key, id: emp.id, code: emp.code, name: emp.name });
+        });
+        return btn;
+    }
+    function ccHighlightScope() {
+        $("#ccTree [data-cc-unit]").each(function () {
+            var b = $(this), active = b.attr("data-cc-unit") === ccScope.unit && b.attr("data-cc-department") === ccScope.department;
+            b.attr("aria-current", active ? "true" : "false");
+            var key = ccTreeCountKey(b.attr("data-cc-unit"), b.attr("data-cc-department")), count = ccOrgCounts.get(key);
+            b.find("[data-cc-count]")
+                .text(count === undefined ? "…" : count < 0 ? "—" : kendo.toString(count, "n0"))
+                .toggleClass("text-primary", count > 0)
+                .toggleClass("text-muted", !(count > 0))
+                .attr("title", count === undefined ? "Đang tải tổng số bản ghi" : count < 0 ? "Không tải được tổng số. Bấm làm mới cây để thử lại." : "Tổng số bản ghi theo bộ lọc và quyền truy cập");
+        });
+        $("#ccTree [data-cc-emp]").each(function () {
+            var b = $(this);
+            var active = !!ccScope.employee && b.attr("data-cc-emp") === ccScope.employee.key && b.attr("data-cc-emp-dept") === ccScope.department;
+            b.attr("aria-current", active ? "true" : "false");
+        });
+        // Đang chọn nhân sự: phòng ban cha cũng không tô (chỉ tô nút nhân sự)
+        if (ccScope.employee) $("#ccTree [data-cc-unit]").attr("aria-current", "false");
+        $("#ccScopeText, #ccRailScope").text(ccScope.label);
+        $("#ccRailBadge").toggleClass("d-none", !ccScope.unit);
+    }
+    // Sắp xếp cây theo số bản ghi giảm dần (đơn vị trong cây, phòng ban trong từng đơn vị).
+    // Số tải dần từng nút → gom lại sắp một lần sau 150ms. Chưa có số / lỗi xếp cuối; bằng nhau theo tên.
+    var ccSortTimer = null;
+    function ccScheduleSort() {
+        clearTimeout(ccSortTimer);
+        ccSortTimer = setTimeout(ccSortTree, 150);
+    }
+    function ccNodeCount(unit, department) {
+        var n = ccOrgCounts.get(ccTreeCountKey(unit, department));
+        return typeof n === "number" && n >= 0 ? n : -1;
+    }
+    function ccSortItems($list, getKey) {
+        var items = $list.children("li").filter(function () { return !!getKey($(this)); }).get();
+        if (items.length < 2) return;
+        items.sort(function (a, b) {
+            var ka = getKey($(a)), kb = getKey($(b));
+            return ccNodeCount(kb.unit, kb.department) - ccNodeCount(ka.unit, ka.department) || ka.name.localeCompare(kb.name, "vi");
+        });
+        $list.append(items); // append lại theo thứ tự mới (giữ nguyên sự kiện)
+    }
+    function ccSortTree() {
+        // Đơn vị: bỏ qua nút "Tất cả đơn vị" (luôn đứng đầu)
+        ccSortItems($("#ccTree"), function ($li) {
+            var node = ccUnits.find(function (n) { return n.element[0] === $li[0]; });
+            return node ? { unit: node.id, department: "", name: node.name } : null;
+        });
+        // Phòng ban trong từng đơn vị đã tải
+        ccUnits.forEach(function (node) {
+            if (!node.loaded) return;
+            ccSortItems(node.children, function ($li) {
+                var $a = $li.find("> div > a[data-cc-department]");
+                return $a.length ? { unit: $a.attr("data-cc-unit"), department: $a.attr("data-cc-department"), name: $a.attr("title") || "" } : null;
+            });
+        });
+    }
+
+    function ccSelectScope(unit, department, label, reload, employee) {
+        ccScope = { unit: String(unit || ""), department: String(department || ""), employee: employee || null, label: label };
+        ccHighlightScope();
+        var grid = ccGrid();
+        if (grid) { if (unit) grid.hideColumn("DonVi"); else grid.showColumn("DonVi"); if (department) grid.hideColumn("PhongBan"); else grid.showColumn("PhongBan"); ccResize(); }
+        if (reload !== false) refreshGridData(true);
+    }
+    function ccLoadDepartments(node, done) {
+        if (node.loaded) { if (done) done(); return; }
+        if (node.loading) { if (done) node.loading.always(done); return; }
+        node.children.empty().append($("<li>", { class: "small text-muted py-1" }).append('<i class="fas fa-circle-notch fa-spin mr-2" aria-hidden="true"></i>Đang tải phòng ban...'));
+        node.loading = $.ajax({
+            url: '@Url.Action("GetList_Combobox_QuanLy", "PhongBan")',
+            type: "GET", dataType: "json", data: { donViId: node.id }
+        }).done(function (response) {
+            node.children.empty();
+            node.depts = [];
+            ccItems(response).forEach(function (p) {
+                var id = String(p.Value || p.value || ""), name = String(p.Text || p.text || "");
+                if (!id) return;
+                var dept = { id: id, name: name, unitId: node.id, unitName: node.name, loaded: false, loading: null, employees: [] };
+                dept.element = $("<li>", { class: "mb-1" }).attr("data-cc-search", ccNormalize(name));
+                dept.toggle = $("<a>", { href: "#", class: "text-muted text-decoration-none text-center flex-shrink-0 pt-1", title: "Mở nhân sự", "aria-label": "Mở hoặc đóng nhân sự " + name, "aria-expanded": "false" })
+                    .append($("<i>", { class: "fas fa-caret-right fa-fw", "aria-hidden": "true" }));
+                dept.children = $("<ul>", { class: "list-unstyled mb-0 mt-1 d-none" });
+                dept.element.append($("<div>", { class: "d-flex align-items-start" })
+                    .append(dept.toggle).append(ccTreeButton(name, node.id, id, "fas fa-users"))).append(dept.children);
+                dept.toggle.on("click", function (e) { e.preventDefault(); ccToggleDept(dept); });
+                node.depts.push(dept);
+                node.children.append(dept.element);
+            });
+            node.loaded = true;
+            if (!node.children.children().length) node.children.append($("<li>", { class: "small text-muted font-italic py-1", text: "Không có phòng ban" }));
+            ccHighlightScope();
+            ccQueueTreeTotals();
+        }).fail(function () {
+            node.children.empty().append($("<li>", { class: "small text-danger py-1", text: "Không tải được. Bấm mở lại để thử." }));
+        }).always(function () { node.loading = null; if (done) done(); });
+    }
+    function ccFindDept(unitId, deptId) {
+        var node = ccUnits.find(function (n) { return n.id === unitId; });
+        return node && node.depts ? node.depts.find(function (d) { return d.id === deptId; }) : null;
+    }
+
+    function ccToggleDept(dept, show) {
+        var open = typeof show === "boolean" ? show : dept.children.hasClass("d-none");
+        dept.children.toggleClass("d-none", !open);
+        dept.toggle.attr("aria-expanded", String(open)).find("i").toggleClass("fa-caret-right", !open).toggleClass("fa-caret-down", open);
+        if (open) ccLoadEmployees(dept);
+    }
+
+    // Nhân sự của phòng ban: lấy từ chính dữ liệu chấm công theo bộ lọc (ngày, ca, từ khóa),
+    // gom theo nhân viên → số bản ghi + số bản ghi thiếu giờ. Đọc tối đa 2.000 bản ghi một lần.
+    var CC_EMP_LIMIT = 5000;
+
+    // Đọc toàn bộ kết quả lọc theo từng trang 200 dòng (không phụ thuộc giới hạn pageSize của máy chủ).
+    // Trả về Deferred: resolve({ rows, total }) · reject() khi lỗi / dữ liệu đổi giữa chừng.
+    function ccFetchAll(filter, limit) {
+        var dfd = $.Deferred(), pageSize = 200, rows = [], expected = null, seen = new Set();
+        function read(page) {
+            $.ajax({
+                url: '@Url.Action("GetList", "QuanLyChamCong")', type: "GET", dataType: "json",
+                data: $.extend({}, filter, { page: page, pageSize: pageSize, skip: (page - 1) * pageSize, take: pageSize })
+            }).done(function (result) {
+                var batch = result && (result.Data || result.data);
+                var total = Number(result && (result.Total != null ? result.Total : result.total));
+                if (!result || result.Errors || result.errors || !Array.isArray(batch) || !Number.isFinite(total)) { dfd.reject(); return; }
+                if (expected !== null && expected !== total) { dfd.reject(); return; }
+                expected = total;
+                batch.forEach(function (row) {
+                    var k = ccRowKey(row);
+                    if (seen.has(k)) return;
+                    seen.add(k);
+                    rows.push(row);
+                });
+                if (rows.length >= Math.min(total, limit) || batch.length < pageSize) dfd.resolve({ rows: rows.slice(0, limit), total: total });
+                else read(page + 1);
+            }).fail(function () { dfd.reject(); });
+        }
+        read(1);
+        return dfd.promise();
+    }
+    function ccLoadEmployees(dept, done) {
+        var filterKey = JSON.stringify(ccTreeBaseFilter());
+        if (dept.loaded && dept.filterKey === filterKey) { if (done) done(); return; }
+        if (dept.loading) { if (done) dept.loading.always(done); return; }
+        dept.children.empty().append($("<li>", { class: "small text-muted py-1" }).append('<i class="fas fa-circle-notch fa-spin mr-2" aria-hidden="true"></i>Đang tải nhân sự...'));
+        dept.loading = ccFetchAll($.extend({}, ccTreeBaseFilter(), { DonViId: dept.unitId, PhongBanId: dept.id }), CC_EMP_LIMIT)
+        .done(function (result) {
+            if (JSON.stringify(ccTreeBaseFilter()) !== filterKey) { dept.loaded = false; return; } // bộ lọc đã đổi
+            var rows = result.rows, total = result.total;
+            var map = new Map();
+            rows.forEach(function (row) {
+                var key = ccEmpKey(row);
+                if (!key) return;
+                if (!map.has(key)) map.set(key, { key: key, id: ccEmpId(row), code: row.MaNV || "", name: row.HoTen || row.MaNV || "Chưa có họ tên", count: 0, alerts: 0 });
+                var emp = map.get(key);
+                emp.count++;
+                if (["in", "out", "both"].indexOf(ccStatus(row).key) !== -1) emp.alerts++;
+            });
+            dept.employees = Array.from(map.values()).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "vi"); });
+            dept.children.empty();
+            dept.employees.forEach(function (emp) {
+                dept.children.append($("<li>", { class: "mb-1" }).attr("data-cc-search", ccNormalize(emp.name + " " + emp.code)).append(ccEmployeeButton(dept, emp)));
+            });
+            if (!dept.employees.length) dept.children.append($("<li>", { class: "small text-muted font-italic py-1", text: "Chưa có bản ghi chấm công" }));
+            if (total > rows.length) dept.children.append($("<li>", { class: "small text-muted font-italic py-1", text: "Tính theo " + kendo.toString(rows.length, "n0") + " / " + kendo.toString(total, "n0") + " bản ghi (giới hạn 5.000). Thu hẹp khoảng ngày để đủ." }));
+            dept.loaded = true;
+            dept.filterKey = filterKey;
+            ccHighlightScope();
+        }).fail(function () {
+            ccEmployeesFailed(dept);
+        }).always(function () { dept.loading = null; if (done) done(); });
+    }
+
+    function ccEmployeesFailed(dept) {
+        dept.loaded = false;
+        dept.children.empty().append($("<li>", { class: "small text-danger py-1", text: "Không tải được nhân sự. Bấm mở lại để thử." }));
+    }
+
+    // Bộ lọc đổi: nhánh nhân sự đang mở tải lại, nhánh đóng tải lại khi mở
+    function ccRefreshEmployees() {
+        ccUnits.forEach(function (node) {
+            (node.depts || []).forEach(function (dept) {
+                dept.loaded = false;
+                if (!dept.children.hasClass("d-none")) ccLoadEmployees(dept);
+            });
+        });
+    }
+
+    function ccToggleNode(node, show) {
+        var open = typeof show === "boolean" ? show : node.children.hasClass("d-none");
+        node.children.toggleClass("d-none", !open);
+        node.toggle.attr("aria-expanded", String(open)).find("i").toggleClass("fa-caret-right", !open).toggleClass("fa-caret-down", open);
+        if (open) ccLoadDepartments(node);
+    }
+    function ccLoadTree() {
+        ccTreeSearchToken++;
+        $("#ccTreeStatus").removeClass("d-none").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang tải đơn vị...');
+        $("#ccTree").empty();
+        ccUnits = [];
+        $.ajax({ url: '@Url.Action("GetList_Combobox_QuanLy", "DonVi")', type: "GET", dataType: "json" })
+            .done(function (response) {
+                $("#ccTreeStatus").addClass("d-none");
+                var root = $("<li>", { class: "mb-1" }).append(ccTreeButton("Tất cả đơn vị", "", "", "fas fa-layer-group"));
+                $("#ccTree").append(root);
+                ccItems(response).forEach(function (u) {
+                    var id = String(u.Value || u.value || ""), name = String(u.Text || u.text || "");
+                    if (!id) return;
+                    var node = { id: id, name: name, loaded: false, loading: null };
+                    node.element = $("<li>", { class: "mb-1" });
+                    node.toggle = $("<a>", { href: "#", class: "text-muted text-decoration-none text-center flex-shrink-0 pt-1", title: "Mở phòng ban", "aria-label": "Mở hoặc đóng phòng ban " + name, "aria-expanded": "false" })
+                        .append($("<i>", { class: "fas fa-caret-right fa-fw", "aria-hidden": "true" }));
+                    node.children = $("<ul>", { class: "list-unstyled mb-0 mt-1 d-none" });
+                    node.element.append($("<div>", { class: "d-flex align-items-start" })
+                        .append(node.toggle).append(ccTreeButton(name, id, "", "fas fa-building"))).append(node.children);
+                    node.toggle.on("click", function (e) { e.preventDefault(); ccToggleNode(node); });
+                    ccUnits.push(node);
+                    $("#ccTree").append(node.element);
+                });
+                ccHighlightScope();
+                if (ccTreeCountContext) ccRefreshTreeTotals(ccTreeCountContext.filter);
+                ccUnits.forEach(function (n) { if (n.id === ccScope.unit) ccToggleNode(n, true); });
+            }).fail(function () { $("#ccTreeStatus").text("Không tải được đơn vị. Bấm làm mới cây.").removeClass("d-none"); });
+    }
+    function ccSearchTree() {
+        var query = ccNormalize($("#ccTreeSearch").val()).trim();
+        ccUnits.forEach(function (node) {
+            var own = !query || ccNormalize(node.name).includes(query);
+            var matched = false;
+            node.children.children("[data-cc-search]").each(function () {
+                var $dept = $(this);
+                var deptOwn = own || $dept.attr("data-cc-search").includes(query);
+                var empMatched = false;
+                $dept.find("li[data-cc-search]").each(function () {
+                    var m = deptOwn || $(this).attr("data-cc-search").includes(query);
+                    $(this).toggleClass("d-none", !m);
+                    empMatched = empMatched || m;
+                });
+                var match = deptOwn || empMatched;
+                $dept.toggleClass("d-none", !match);
+                matched = matched || match;
+                if (query && empMatched && !deptOwn) {
+                    var dept = (node.depts || []).find(function (d) { return d.element[0] === $dept[0]; });
+                    if (dept) ccToggleDept(dept, true);
+                }
+            });
+            node.element.toggleClass("d-none", !own && !matched);
+            if (query && matched) ccToggleNode(node, true);
+        });
+    }
+    var ccTreeSearchToken = 0;
+    function ccSearchAllDepartments() {
+        var token = ++ccTreeSearchToken;
+        var nodes = ccUnits.slice();
+        $("#ccTreeStatus").text("Đang tìm trong các phòng ban...").removeClass("d-none");
+        function next() {
+            if (token !== ccTreeSearchToken) return;
+            if (!nodes.length) { $("#ccTreeStatus").addClass("d-none"); ccSearchTree(); return; }
+            ccLoadDepartments(nodes.shift(), next);
+        }
+        next();
+    }
+    // Cây thu gọn thành cột hẹp (rail) bên trái, nhớ trạng thái
+    var ccTreeCollapsed = true;
+    // nút đang bật: nổi theo màu theme (inline — view không dùng lớp riêng)
+    function ccNutBat(el, bat) {
+        if (!el) return; var st = el.style; el.setAttribute("aria-pressed", bat ? "true" : "false");
+        if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); }
+        else ["background", "color", "border-color", "font-weight"].forEach(function (k) { st.removeProperty(k); });
+        setTimeout(function () { $(window).trigger("resize"); }, 80);   // layout-2.js fit tính lại
+    }
+    function ccApplySidebar() {
+        $("#ccOrgFull").toggleClass("d-none", ccTreeCollapsed);
+        $("#ccOrgRail").toggleClass("d-none", !ccTreeCollapsed);
+        $("#ccOrgPanel").attr("data-fixed-col", ccTreeCollapsed ? "rail" : "tree");
+        $("#ccOrgPanel").toggleClass("d-none", ccTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» ở đầu trái hàng lọc), như QuanLyTamUng
+        ccNutBat(document.getElementById("ccNutCay"), !ccTreeCollapsed);
+        $("#ccToggleOrg").attr("aria-expanded", String(!ccTreeCollapsed));
+        ccResize();
+    }
+    function ccToggleSidebar() {
+        ccTreeCollapsed = !ccTreeCollapsed;
+        try { localStorage.setItem("smartbee.cc.tree.collapsed", ccTreeCollapsed ? "1" : "0"); } catch (e) { }
+        ccApplySidebar();
+    }
+
+    // Chỉ cảnh báo bản ghi có thật. Không suy diễn vắng mặt hoặc đi muộn khi chưa có lịch ca.
+    function ccParse(value) {
+        if (value == null || value === "") return null;
+        var date = value instanceof Date ? value : kendo.parseDate(value);
+        if (!date && typeof value === "string") {
+            var m = value.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+            if (m && +m[1] < 24 && +m[2] < 60) { date = new Date(2000, 0, 1, +m[1], +m[2], +(m[3] || 0)); }
+        }
+        return date && !isNaN(date.getTime()) ? date : null;
+    }
+    function ccTime(value) { var date = ccParse(value); return date ? kendo.toString(date, "HH:mm") : "—"; }
+    function ccDateText(value) { var date = ccParse(value); return date ? kendo.toString(date, "dd/MM/yyyy") : "—"; }
+    function ccStatus(row) {
+        var vin = ccParse(row.GioVao), vout = ccParse(row.GioRa);
+        var day = ccParse(row.NgayThang);
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        if (vin && vout) return { key: "complete", label: "Đủ vào/ra", color: "success", icon: "fas fa-check-circle" };
+        if (!day || day >= today) return { key: "watch", label: "Đang theo dõi", color: "info", icon: "fas fa-clock" };
+        if (!vin && !vout) return { key: "both", label: "Thiếu cả hai", color: "danger", icon: "fas fa-exclamation-triangle" };
+        if (!vin) return { key: "in", label: "Thiếu giờ vào", color: "warning", icon: "fas fa-sign-in-alt" };
+        return { key: "out", label: "Thiếu giờ ra", color: "warning", icon: "fas fa-sign-out-alt" };
+    }
+    function ccStatusBadge(row) {
+        var state = ccStatus(row);
+        return "<span class='badge badge-pill badge-" + state.color + " px-2 py-1'><i class='" + state.icon + " mr-1' aria-hidden='true'></i>" + state.label + "</span>";
+    }
+
+    /* ---------- Ô lưới ---------- */
+    var CC_AVATAR_TONES = ["bg-primary", "bg-purple", "bg-success", "bg-warning", "bg-danger", "bg-info"];
+    function ccEnc(v) { return kendo.htmlEncode(v == null ? "" : String(v)); }
+    function ccInitials(name) {
+        var p = String(name || "").trim().split(/\s+/);
+        return ccEnc(((p[0] || "").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase() || "NV");
+    }
+    function ccTone(name) {
+        var h = 0, s = String(name || "");
+        for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return CC_AVATAR_TONES[h % CC_AVATAR_TONES.length];
+    }
+    function ccRenderMaNV(d) {
+        if (!d.MaNV) return "<span class='small text-muted font-italic'>Chưa có mã</span>";
+        return "<span class='badge badge-light border text-primary px-2 py-1'><i class='fas fa-id-badge text-muted mr-1' aria-hidden='true'></i>" + ccEnc(d.MaNV) + "</span>";
+    }
+    function ccRenderNhanVien(d) {
+        var name = String(d.HoTen || "").trim();
+        if (!name) return "<span class='cc-nv__ten d-block'><span class='small text-muted font-italic d-block'>Chưa có họ tên</span>" + ccThePhu(d) + "</span>";
+        return "<span class='d-flex align-items-center cc-nv' title='" + ccEnc(name) + "'>" +
+            "<span class='rounded-circle text-white font-weight-bold flex-shrink-0 mr-2 " + ccTone(name) + "' data-avatar aria-hidden='true'>" + ccInitials(name) + "</span>" +
+            "<span class='cc-nv__ten'><span class='font-weight-bold text-body text-truncate d-block'>" + ccEnc(name) + "</span>" + ccThePhu(d) + "</span></span>";
+    }
+    // 06/12: dòng phụ chỉ hiện ở thẻ điện thoại — gom Mã NV · Ca / Ngày · Vào → Ra / Đơn vị · Phòng ban thành 2–3 dòng
+    function ccThePhu(d) {
+        var day = ccParse(d.NgayThang), key = ccStatus(d).key;
+        function gio(f, nhan) {
+            var t = ccParse(d[f]);
+            if (t) return "<b>" + kendo.toString(t, "HH:mm") + "</b>";
+            return "<b class='" + (key === "watch" ? "text-muted" : key === "both" ? "text-danger" : "text-warning") + "'>" + (key === "watch" ? "—" : "thiếu") + "</b>";
+        }
+        var l1 = [d.MaNV, d.CaLamViec].filter(Boolean).map(ccEnc).join(" · ");
+        var l2 = (day ? "<b class='text-nowrap'>" + ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][day.getDay()] + " " + kendo.toString(day, "dd/MM/yyyy") + "</b> · " : "") + "<span class='text-nowrap'>" + "<span title='Giờ vào → giờ ra'>" + gio("GioVao", "") + " → " + gio("GioRa", "") + "</span>" + "</span>";
+        var l3 = [d.DonVi, d.PhongBan].filter(Boolean).map(ccEnc).join(" · ");
+        return "<span class='cc-the-phu'>" + (l1 ? "<span>" + l1 + "</span>" : "") + "<span>" + l2 + "</span>" + (l3 ? "<span>" + l3 + "</span>" : "") + "</span>";
+    }
+    function ccRenderNgay(d) {
+        var day = ccParse(d.NgayThang);
+        if (!day) return "<span class='text-muted'>—</span>";
+        var thu = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][day.getDay()];
+        return "<span class='font-weight-bold text-body'>" + kendo.toString(day, "dd/MM/yyyy") + "</span><small class='d-block text-muted'>" + thu + "</small>";
+    }
+    function ccRenderMeta(value, icon) {
+        if (!value) return "<span class='small text-muted font-italic'>Chưa cập nhật</span>";
+        return "<span class='d-flex align-items-start'><i class='" + icon + " fa-fw text-muted mt-1 mr-1' aria-hidden='true'></i><span class='text-break'>" + ccEnc(value) + "</span></span>";
+    }
+    function ccRenderCa(d) {
+        if (!d.CaLamViec) return "<span class='small text-muted font-italic'>Chưa xác định</span>";
+        return "<span class='badge badge-pill badge-light border text-primary font-weight-normal text-wrap px-2 py-1'><i class='far fa-clock mr-1' aria-hidden='true'></i>" + ccEnc(d.CaLamViec) + "</span>";
+    }
+    // Giờ vào / ra: có giờ → đậm; thiếu ở ngày đã qua → "Thiếu" màu cảnh báo
+    function ccRenderGio(d, field) {
+        var t = ccParse(d[field]);
+        if (t) return "<span class='font-weight-bold text-body'>" + kendo.toString(t, "HH:mm") + "</span>";
+        var key = ccStatus(d).key;
+        if (key === "watch") return "<span class='text-muted'>—</span>";
+        return "<span class='small font-weight-bold " + (key === "both" ? "text-danger" : "text-warning") + "'><i class='fas fa-minus-circle mr-1' aria-hidden='true'></i>Thiếu</span>";
+    }
+    function ccSummarize(rows, total, scope) {
+        ccSummaryRows = rows.slice();
+        var stat = { complete: 0, in: 0, out: 0, both: 0, watch: 0 };
+        var staff = new Set();
+        rows.forEach(function (row) {
+            stat[ccStatus(row).key]++;
+            var ek = ccEmpKey(row);
+            if (ek) staff.add(ek);
+        });
+        $("#ccTotal").text(kendo.toString(total, "n0"));
+        $("#ccComplete").text(stat.complete);
+        $("#ccMissingIn").text(stat.in);
+        $("#ccMissingOut").text(stat.out);
+        $("#ccMissingBoth").text(stat.both);
+        $("#ccWatch").text(stat.watch);
+        $("#ccStaff").text(staff.size);
+        $("#ccSummaryScope").text(scope);
+        var alerts = stat.in + stat.out + stat.both;
+        $("#ccAlertCount").text(alerts);
+        $("#ccAlertBanner").removeClass("alert-light").toggleClass("alert-warning", alerts > 0).toggleClass("alert-success", alerts === 0);
+        $("#ccAlertIcon").attr("class", "text-white rounded-lg shadow-sm flex-shrink-0 " + (alerts > 0 ? "bg-warning" : "bg-success"));
+        $("#ccAlertText").text(alerts ? "Có " + alerts + " bản ghi ngày đã qua thiếu giờ chấm công." : "Chưa phát hiện bản ghi ngày đã qua thiếu giờ trong phạm vi thống kê.");
+        var percent = rows.length ? Math.round(stat.complete * 100 / rows.length) : 0;
+        $("#ccCompleteRate").text(rows.length ? percent + "%" : "—");
+        $("#ccRateKpi").text(rows.length ? percent + "%" : "");
+        $("#ccCompleteBar").css("width", percent + "%").attr("aria-valuenow", percent);
+        ccRenderAlerts();
+        ccRenderAnalysis();
+        ccRenderSide();
+    }
+
+    // Thống kê theo nhân sự, ngày, ca và tổ chức (nếu DTO có tên đơn vị/phòng ban).
+    function ccRenderAnalysis() {
+        var mode = $("#ccAnalysisGroup").val() || "staff", groups = new Map();
+        ccSummaryRows.forEach(function (row) {
+            var day = ccParse(row.NgayThang), name, key;
+            if (mode === "day") { key = day ? kendo.toString(day, "yyyy-MM-dd") : "?"; name = ccDateText(row.NgayThang); }
+            else if (mode === "shift") { name = row.CaLamViec || "Chưa xác định"; key = name; }
+            else if (mode === "org") {
+                var unit = row.TenDonVi || row.DonVi, dept = row.TenPhongBan || row.PhongBan;
+                name = [unit, dept].filter(Boolean).join(" / ") || "Chưa có thông tin tổ chức trong DTO";
+                key = String(row.DonViId || unit || "") + "|" + String(row.PhongBanId || dept || "");
+            } else { key = ccEmpKey(row); name = [row.MaNV, row.HoTen].filter(Boolean).join(" · ") || "Chưa xác định"; }
+            if (!groups.has(key)) groups.set(key, { name: name, total: 0, complete: 0, alerts: 0, watch: 0, days: new Set() });
+            var g = groups.get(key), state = ccStatus(row).key;
+            g.total++;
+            if (state === "complete") g.complete++;
+            else if (state === "watch") g.watch++;
+            else { g.alerts++; if (day) g.days.add(kendo.toString(day, "yyyy-MM-dd")); }
+        });
+        var list = Array.from(groups.values()).sort(function (a, b) { return b.alerts - a.alerts || b.total - a.total || a.name.localeCompare(b.name, "vi"); });
+        var body = $("#ccAnalysisRows").empty();
+        list.slice(0, 100).forEach(function (g) {
+            var rate = g.total ? Math.round(g.complete / g.total * 100) : 0;
+            var tr = $("<tr>").append($("<td>").text(g.name));
+            [g.total, g.complete, g.alerts, g.days.size, g.watch].forEach(function (value, i) {
+                tr.append($("<td>", { class: "text-right " + (i === 2 && value ? "text-danger font-weight-bold" : "") }).text(value));
+            });
+            tr.append($("<td>", { class: "text-right" }).append($("<span>", { class: "badge badge-" + (g.alerts ? "warning" : "success"), text: rate + "%" })));
+            body.append(tr);
+        });
+        $("#ccAnalysisCount").text(list.length > 100 ? "100 / " + list.length + " nhóm" : list.length + " nhóm");
+        $("#ccAnalysisEmpty").toggleClass("d-none", list.length > 0);
+    }
+
+    function ccRenderAlerts() {
+        var match = ccSummaryRows.filter(function (row) {
+            var key = ccStatus(row).key;
+            return ccAlertMode === "all" ? ["in", "out", "both"].indexOf(key) !== -1 : key === ccAlertMode;
+        });
+        var body = $("#ccAlertRows").empty();
+        match.slice(0, 100).forEach(function (row) {
+            var state = ccStatus(row);
+            var tr = $("<tr>");
+            tr.append($("<td>").text(row.HoTen || row.MaNV || "—"))
+                .append($("<td>", { class: "text-nowrap" }).text(ccDateText(row.NgayThang)))
+                .append($("<td>").text(ccTime(row.GioVao)))
+                .append($("<td>").text(ccTime(row.GioRa)))
+                .append($("<td>").html(ccStatusBadge(row)));
+            var action = $("<td>", { class: "text-right" });
+            if ($("#ccCanView").length && row.Id) action.append($("<button>", { type: "button", class: "btn btn-sm btn-outline-primary", title: "Xem chi tiết", "aria-label": "Xem chi tiết" }).append($("<i>", { class: "fas fa-eye" })).on("click", function () { xemThongTinNew(row.Id); }));
+            if ($("#ccCanEdit").length && row.Id) action.append($("<button>", { type: "button", class: "btn btn-sm btn-outline-primary ml-1", title: "Cập nhật bản ghi", "aria-label": "Cập nhật bản ghi" }).append($("<i>", { class: "fas fa-pen" })).on("click", function () { suaThongTin(row.Id); }));
+            tr.children("td").first().addClass("font-weight-bold text-body");
+            tr.append(action); body.append(tr);
+        });
+        $("#ccAlertShown").text(match.length > 100 ? "Hiển thị 100 / " + match.length + " bản ghi. Thu hẹp bộ lọc để xem tiếp." : match.length + " bản ghi");
+        $("#ccAlertEmpty").toggleClass("d-none", match.length !== 0);
+    }
+    // 06/12 (lượt 2): bấm thẻ số → LỌC THẲNG bảng chính theo tình trạng (trên toàn bộ kết quả lọc đã tổng hợp, ≤5.000 dòng);
+    // bấm lại thẻ đang chọn / «Tổng số» / chip ✕ → bỏ lọc. Không gọi thêm máy chủ.
+    var ccServerDS = null, ccLocTT = "", ccLocChoTT = "";
+    var CC_TT_TEN = { complete: "Đủ vào / ra", in: "Thiếu giờ vào", out: "Thiếu giờ ra", both: "Thiếu cả 2", watch: "Theo dõi" };
+    function ccBoLocTT() {
+        var grid = ccGrid();
+        ccLocTT = ""; ccLocChoTT = "";
+        $("#ccLocChip").addClass("d-none");
+        $("[data-cc-kpi]").attr("aria-pressed", "false");
+        if (grid && ccServerDS && grid.dataSource !== ccServerDS) { grid.setDataSource(ccServerDS); grid.refresh(); }
+    }
+    function ccApDungLocTT(mode) {
+        var grid = ccGrid();
+        if (!grid) return;
+        if (!ccServerDS) ccServerDS = grid.dataSource;
+        var rows = ccSummaryRows.filter(function (r) { return ccStatus(r).key === mode; });
+        ccLocTT = mode; ccLocChoTT = "";
+        $("[data-cc-kpi]").each(function () { $(this).attr("aria-pressed", String($(this).attr("data-cc-kpi") === mode)); });
+        $("#ccLocChipText").text(CC_TT_TEN[mode] + ": " + kendo.toString(rows.length, "n0"));
+        $("#ccLocChip").removeClass("d-none");
+        grid.setDataSource(new kendo.data.DataSource({ data: rows, pageSize: ccServerDS.pageSize() || 50, schema: { model: { id: "Id" } } }));
+        grid.dataSource.read();
+    }
+    function ccShowAlerts(mode) {
+        ccAlertMode = mode;
+        if (mode === "all" || mode === ccLocTT) { ccBoLocTT(); return; }
+        if (!ccAuditComplete) {   // đang tổng hợp → lọc ngay khi xong
+            ccLocChoTT = mode;
+            $("#ccLocChipText").text(CC_TT_TEN[mode] + ": đang tổng hợp…");
+            $("#ccLocChip").removeClass("d-none");
+            if (!ccAuditRequest) ccAuditAll();
+            return;
+        }
+        ccApDungLocTT(mode);
+    }
+    function ccDataBound() {
+        var grid = ccGrid();
+        if (!grid) return;
+        onGridChange();
+        if (!ccAuditRequest && !ccAuditComplete) {
+            var rows = Array.from(grid.dataSource.view());
+            ccSummarize(rows, grid.dataSource.total(), "Trang hiện tại · " + rows.length + " bản ghi");
+        }
+        ccResize();
+    }
+    function ccAuditAll() {
+        var grid = ccGrid();
+        if (!grid || !ccValidDates()) return;
+        ccCancelAudit();
+        var token = ccAuditToken, filter = gridDataFilterCa();
+        var pageSize = 200, limit = 5000, rows = [], expected = 0, seen = new Set();
+        $("#ccAudit").prop("disabled", true);
+        $("#ccAuditProgress").removeClass("d-none").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang tổng hợp toàn bộ kết quả lọc...');
+        function fail() {
+            if (token !== ccAuditToken) return;
+            ccAuditRequest = null;
+            $("#ccAudit").prop("disabled", false);
+            $("#ccAuditProgress").text("Không tổng hợp được toàn bộ kết quả lọc – số liệu đang tính theo trang hiện tại. Bấm \"Rà soát toàn bộ\" để thử lại.");
+            // Dự phòng: tính theo trang lưới đang xem để thống kê không bị trống
+            var g = ccGrid();
+            if (g) { var view = Array.from(g.dataSource.view()); ccSummarize(view, g.dataSource.total(), "Trang hiện tại · " + view.length + " bản ghi"); }
+        }
+        function read(page) {
+            if (token !== ccAuditToken) return;
+            ccAuditRequest = $.ajax({
+                url: '@Url.Action("GetList", "QuanLyChamCong")', type: "GET", dataType: "json",
+                data: $.extend({}, filter, { page: page, pageSize: pageSize, skip: (page - 1) * pageSize, take: pageSize })
+            }).done(function (result) {
+                if (token !== ccAuditToken) return;
+                var batch = result && (result.Data || result.data);
+                var total = Number(result && (result.Total != null ? result.Total : result.total));
+                if (result && (result.Errors || result.errors) || !Array.isArray(batch) || !Number.isFinite(total)) { fail(); return; }
+                if (page > 1 && expected !== total) { fail(); return; }
+                expected = total;
+                // Bỏ dòng trùng Id (máy chủ trả trùng giữa các trang) thay vì dừng
+                batch.forEach(function (row) {
+                    var k = ccRowKey(row);
+                    if (seen.has(k)) return;
+                    seen.add(k);
+                    rows.push(row);
+                });
+                rows = rows.slice(0, limit);
+                $("#ccAuditProgress").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang tổng hợp ' + kendo.toString(rows.length, "n0") + " / " + kendo.toString(total, "n0") + " bản ghi...");
+                if (rows.length >= Math.min(total, limit) || batch.length < pageSize) {
+                    ccAuditRequest = null;
+                    ccAuditComplete = true;
+                    $("#ccAudit").prop("disabled", false);
+                    var scope = rows.length >= total ? "Toàn bộ kết quả lọc · " : "Rà soát giới hạn · ";
+                    ccSummarize(rows, expected, scope + rows.length + " / " + total + " bản ghi");
+                    if (ccLocChoTT) ccApDungLocTT(ccLocChoTT);
+                    if (rows.length < total) $("#ccAuditProgress").text("Thống kê theo " + kendo.toString(rows.length, "n0") + " / " + kendo.toString(total, "n0") + " bản ghi (giới hạn 5.000). Thu hẹp khoảng ngày để đủ.");
+                    else $("#ccAuditProgress").addClass("d-none");
+                } else read(page + 1);
+            }).fail(function (xhr, status) { if (status !== "abort") fail(); });
+        }
+        read(1);
+    }
+    function ccDataError(e) {
+        ccCancelAudit();
+        ccSummaryRows = [];
+        $("#ccTotal, #ccComplete, #ccMissingIn, #ccMissingOut, #ccMissingBoth, #ccWatch, #ccStaff, #ccCompleteRate, #ccAlertCount").text("—");
+        $("#ccSummaryScope").text("Không tải được dữ liệu");
+        $("#ccAlertText").text("Không thể đánh giá cảnh báo khi chưa tải được dữ liệu.");
+        $("#ccAlertBanner").removeClass("alert-success alert-warning").addClass("alert-light");
+        $("#ccCompleteBar").css("width", "0%").attr("aria-valuenow", 0);
+        ccRenderAlerts();
+        ccRenderAnalysis();
+        ccRenderSide();
+        xoFunc.onErrorGrid(e);
+    }
+    function ccResize() {
+        clearTimeout(ccResizeTimer);
+        ccResizeTimer = setTimeout(function () {
+            var grid = ccGrid();
+            if (!grid || !grid.wrapper.is(":visible")) return;
+            var top = grid.wrapper[0].getBoundingClientRect().top;
+            // 03/12/2026: fit (layout-2.js) đang bật → để fit đặt chiều cao (lấp đầy màn hình), không ép tối thiểu 380px
+            if (!document.documentElement.hasAttribute("data-fit-content")) {
+                var height = Math.max(380, window.innerHeight - top - 31);
+                grid.wrapper.height(height);
+            }
+            grid.resize(true);
+            $("#ccAlertRows").closest(".table-responsive").css("max-height", "240px");
+            $("#ccAnalysisRows").closest(".table-responsive").css("max-height", "280px");
+            var lg = window.innerWidth >= 992;
+            $("#ccOrgFull, #ccOrgRail, #ccSideCard, #ccSideRail").css("max-height", lg ? $("#ccListCard").outerHeight() + "px" : "");
+            if (!lg) $("#ccTreeScroll").css("max-height", "300px"); else $("#ccTreeScroll").css("max-height", "");
+        }, 50);
+    }
+
+    $(function () {
+        if (ccReady) return;
+        ccReady = true;
+        ccTreeCollapsed = true;   /* 04/12/2026: LUÔN đóng khi mở trang. 06/12: sửa lỗi cú pháp — chú thích // cũ nuốt mất «} catch» làm hỏng cả khối script (lưới không chạy) */
+        ccApplySidebar();
+        // 06/12 (lượt 2): không còn cây → không tải cây; lọc đơn vị / phòng ban qua ô chọn (ccTaoOLocDonVi)
+        $(window).off("resize.cc").on("resize.cc", ccResize);
+        $("#divFilter, #ccAlerts, #ccAnalysis").on("shown.bs.collapse hidden.bs.collapse", ccResize);
+        $("#ccAlerts").on("hidden.bs.collapse", function () { $("[data-cc-kpi]").attr("aria-pressed", "false"); });
+        @if (Model.IsCapNhat)
+        {
+                    <text>
+                    $("#gridData").on("dblclick.cc", "tbody tr[data-uid]", function (e) {
+                        if ($(e.target).closest("button, a, input, .k-checkbox").length) return;
+                        var item = ccGrid().dataItem(this);
+                        if (item) suaThongTin(item.Id);
+                    });
+                    </text>
+        }
+        function waitForGrid(attempt) {
+            if (ccGrid() && ccWidget("#fromDate", "kendoDatePicker") && ccWidget("#toDate", "kendoDatePicker") && ccWidget("#ddlCaLamViecFilter", "kendoDropDownList")) {
+                refreshGridData();
+            } else if (attempt < 60) setTimeout(function () { waitForGrid(attempt + 1); }, 50);
+        }
+        waitForGrid(0);
+    });
+
+    /* =========================================================
+       CỘT PHẢI: THỐNG KÊ ĐIỂM DANH
+       - Nguồn: các bản ghi đang thống kê (trang hiện tại, hoặc toàn bộ sau "Rà soát toàn bộ").
+       - Đi trễ: giờ vào > giờ vào ca + số phút cho phép. Về sớm: giờ ra < giờ ra ca − số phút cho phép.
+         Giờ ca lấy từ bản ghi nếu có (ccShiftFields), không có thì theo quy tắc ở cuối cột.
+       - Không điểm danh: bản ghi ngày đã qua không có cả giờ vào lẫn giờ ra.
+       - Màu theo :root (lớp text-* / bg-*), đọc màu đã tính để vẽ SVG.
+       ========================================================= */
+    var ccShiftFields = {
+        start: ["GioBatDauCa", "GioVaoCa", "GioBatDau", "ThoiGianBatDau", "CaBatDau"],
+        end: ["GioKetThucCa", "GioRaCa", "GioKetThuc", "ThoiGianKetThuc", "CaKetThuc"]
+    };
+    var CC_KINDS = [
+        { key: "ontime", label: "Đúng giờ", tone: "success", icon: "fas fa-check-circle" },
+        { key: "late", label: "Đi trễ", tone: "warning", icon: "fas fa-user-clock" },
+        { key: "early", label: "Về sớm", tone: "purple", icon: "fas fa-door-open" },
+        { key: "absent", label: "Không điểm danh", tone: "danger", icon: "fas fa-user-times" },
+        { key: "partial", label: "Thiếu 1 lượt", tone: "secondary", icon: "fas fa-adjust" },
+        { key: "watch", label: "Đang theo dõi", tone: "info", icon: "fas fa-clock" }
+    ];
+    var ccSideHidden = true;
+    var ccRankBy = "late";
+
+    function ccColor(cls) {
+        var probe = document.createElement("span");
+        probe.className = cls + " d-none";
+        document.body.appendChild(probe);
+        var c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+    }
+
+    function ccMinutes(value) {
+        var d = ccParse(value);
+        return d ? d.getHours() * 60 + d.getMinutes() : null;
+    }
+
+    function ccRule() {
+        var grace = parseInt($("#ccRuleGrace").val(), 10);
+        return {
+            start: ccMinutes($("#ccRuleIn").val() || "08:00"),
+            end: ccMinutes($("#ccRuleOut").val() || "17:00"),
+            grace: isFinite(grace) && grace >= 0 ? grace : 5
+        };
+    }
+
+    function ccShiftTime(row, names, fallback) {
+        for (var i = 0; i < names.length; i++) {
+            var m = ccMinutes(row[names[i]]);
+            if (m != null) return m;
+        }
+        return fallback;
+    }
+
+    // Phân loại 1 bản ghi: { late, early, absent, partial, watch, ontime, lateMin, earlyMin }
+    function ccAttendance(row, rule) {
+        var st = ccStatus(row).key;
+        var r = { late: false, early: false, absent: st === "both", partial: st === "in" || st === "out", watch: st === "watch", ontime: false, lateMin: 0, earlyMin: 0 };
+        var vin = ccMinutes(row.GioVao), vout = ccMinutes(row.GioRa);
+        var start = ccShiftTime(row, ccShiftFields.start, rule.start);
+        var end = ccShiftTime(row, ccShiftFields.end, rule.end);
+        var overnight = start != null && end != null && end <= start; // ca qua đêm: không đánh giá về sớm
+        if (vin != null && start != null && vin > start + rule.grace) { r.late = true; r.lateMin = vin - start; }
+        if (vout != null && end != null && !overnight && vout < end - rule.grace) { r.early = true; r.earlyMin = end - vout; }
+        r.ontime = st === "complete" && !r.late && !r.early;
+        return r;
+    }
+
+    function ccRenderSide() {
+        var rule = ccRule();
+        var staff = new Map(), days = new Map();
+        var rec = { ontime: 0, late: 0, early: 0, absent: 0, partial: 0, watch: 0 };
+
+        ccSummaryRows.forEach(function (row) {
+            var a = ccAttendance(row, rule);
+            var key = ccEmpKey(row);
+            if (!staff.has(key)) staff.set(key, { name: row.HoTen || row.MaNV || "Chưa có họ tên", code: row.MaNV || "", present: 0, late: 0, early: 0, absent: 0, lateMin: 0, earlyMin: 0 });
+            var s = staff.get(key);
+            if (ccParse(row.GioVao) || ccParse(row.GioRa)) s.present++;
+            if (a.late) { s.late++; s.lateMin += a.lateMin; }
+            if (a.early) { s.early++; s.earlyMin += a.earlyMin; }
+            if (a.absent) s.absent++;
+
+            // Bản ghi: ưu tiên không ĐD > trễ > sớm > thiếu 1 lượt > theo dõi > đúng giờ
+            if (a.absent) rec.absent++;
+            else if (a.late) rec.late++;
+            else if (a.early) rec.early++;
+            else if (a.partial) rec.partial++;
+            else if (a.watch) rec.watch++;
+            else if (a.ontime) rec.ontime++;
+
+            var day = ccParse(row.NgayThang);
+            if (day) {
+                var dk = kendo.toString(day, "yyyy-MM-dd");
+                if (!days.has(dk)) days.set(dk, { date: day, present: new Set(), late: new Set(), absent: new Set() });
+                var d = days.get(dk);
+                if (ccParse(row.GioVao) || ccParse(row.GioRa)) d.present.add(key);
+                if (a.late) d.late.add(key);
+                if (a.absent) d.absent.add(key);
+            }
+        });
+
+        var list = Array.from(staff.values());
+        var total = list.length;
+        $("#ccRailLate").text(list.filter(function (x) { return x.late > 0; }).length);
+        $("#ccRailAbsent").text(list.filter(function (x) { return x.absent > 0; }).length);
+        if (ccSideHidden) return; // dạng thu gọn: chỉ cập nhật 2 số trên cột icon
+        $("#ccSideStaff").text(kendo.toString(total, "n0"));
+        $("#ccSideScope").text($("#ccSummaryScope").text() || "Theo dữ liệu đang thống kê");
+
+        // 1. Nhân viên theo nhóm
+        var groups = [
+            { label: "Có điểm danh", tone: "success", icon: "fas fa-user-check", n: list.filter(function (x) { return x.present > 0; }).length },
+            { label: "Đi trễ", tone: "warning", icon: "fas fa-user-clock", n: list.filter(function (x) { return x.late > 0; }).length },
+            { label: "Về sớm", tone: "purple", icon: "fas fa-door-open", n: list.filter(function (x) { return x.early > 0; }).length },
+            { label: "Không điểm danh", tone: "danger", icon: "fas fa-user-times", n: list.filter(function (x) { return x.absent > 0; }).length }
+        ];
+        $("#ccSideGroups").html(groups.map(function (g) {
+            var pct = total ? Math.round(g.n * 100 / total) : 0;
+            return '<div class="mb-2">' +
+                '<div class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-body"><i class="' + g.icon + ' fa-fw text-' + g.tone + ' mr-2" aria-hidden="true"></i>' + g.label + '</span>' +
+                '<span class="text-nowrap"><strong class="text-' + g.tone + '">' + kendo.toString(g.n, "n0") + '</strong><small class="text-muted ml-1">/ ' + total + ' · ' + pct + '%</small></span></div>' +
+                '<div class="progress progress-xs"><div class="progress-bar bg-' + g.tone + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" data-pct="' + pct + '"></div></div></div>';
+        }).join(""));
+        $("#ccSideGroups [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+
+        // 2. Vòng tỷ lệ bản ghi
+        var parts = CC_KINDS.map(function (k) { return { k: k, n: rec[k.key] }; }).filter(function (x) { return x.n > 0; });
+        var sum = parts.reduce(function (t, x) { return t + x.n; }, 0);
+        var size = 112, r = 44, c = 2 * Math.PI * r, off = 0;
+        var svg = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">' +
+            '<circle cx="56" cy="56" r="' + r + '" fill="none" stroke="' + ccColor("text-light") + '" stroke-width="16"></circle>';
+        parts.forEach(function (x) {
+            var len = c * x.n / sum;
+            svg += '<circle cx="56" cy="56" r="' + r + '" fill="none" stroke="' + ccColor("text-" + x.k.tone) + '" stroke-width="16" stroke-dasharray="' + len + ' ' + (c - len) + '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 56 56)"></circle>';
+            off += len;
+        });
+        var okPct = sum ? Math.round(rec.ontime * 100 / sum) : 0;
+        svg += '<text x="56" y="54" text-anchor="middle" font-weight="700" font-size="17" fill="' + ccColor("text-success") + '">' + okPct + '%</text>' +
+            '<text x="56" y="70" text-anchor="middle" font-size="10" fill="' + ccColor("text-muted") + '">đúng giờ</text></svg>';
+        $("#ccSideDonut").html(svg);
+        $("#ccSideLegend").html(sum ? parts.map(function (x) {
+            return '<li class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-truncate mr-2"><i class="fas fa-circle text-' + x.k.tone + ' mr-2" aria-hidden="true"></i>' + x.k.label + '</span>' +
+                '<strong class="text-body text-nowrap">' + kendo.toString(x.n, "n0") + '</strong></li>';
+        }).join("") : '<li class="text-muted font-italic">Chưa có dữ liệu</li>');
+
+        // 3. Theo ngày (tối đa 14 ngày gần nhất): cột = nhân viên có điểm danh; vạch vàng = đi trễ; đỏ = không ĐD
+        var dayList = Array.from(days.values()).sort(function (a, b) { return a.date - b.date; }).slice(-14);
+        if (!dayList.length) {
+            $("#ccSideDays").html('<div class="small text-muted font-italic">Chưa có dữ liệu</div>');
+        } else {
+            var max = Math.max.apply(null, dayList.map(function (d) { return d.present.size + d.absent.size; })) || 1;
+            var W = 300, H = 120, pad = 18, bw = Math.max(6, Math.floor((W - 10) / dayList.length) - 6);
+            var cP = ccColor("text-success"), cL = ccColor("text-warning"), cA = ccColor("text-danger"), cM = ccColor("text-muted");
+            var bars = dayList.map(function (d, i) {
+                var x = 5 + i * ((W - 10) / dayList.length) + 3;
+                var hP = (H - pad) * d.present.size / max, hA = (H - pad) * d.absent.size / max, hL = (H - pad) * d.late.size / max;
+                var y = H - pad;
+                var t = '<title>' + kendo.toString(d.date, "dd/MM") + ': ' + d.present.size + ' có điểm danh, ' + d.late.size + ' đi trễ, ' + d.absent.size + ' không điểm danh</title>';
+                return '<g>' + t +
+                    '<rect x="' + x + '" y="' + (y - hP) + '" width="' + bw + '" height="' + hP + '" rx="2" fill="' + cP + '" opacity=".85"></rect>' +
+                    '<rect x="' + x + '" y="' + (y - hP - hA) + '" width="' + bw + '" height="' + hA + '" rx="2" fill="' + cA + '"></rect>' +
+                    (hL ? '<rect x="' + x + '" y="' + (y - hL) + '" width="' + Math.max(2, Math.round(bw / 3)) + '" height="' + hL + '" fill="' + cL + '"></rect>' : '') +
+                    '<text x="' + (x + bw / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="9" fill="' + cM + '">' + kendo.toString(d.date, "dd") + '</text></g>';
+            }).join("");
+            $("#ccSideDays").html('<svg class="w-100" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Số nhân viên theo ngày">' + bars + '</svg>' +
+                '<div class="d-flex flex-wrap small text-muted mt-1">' +
+                '<span class="mr-3"><i class="fas fa-square text-success mr-1" aria-hidden="true"></i>Có điểm danh</span>' +
+                '<span class="mr-3"><i class="fas fa-square text-warning mr-1" aria-hidden="true"></i>Đi trễ</span>' +
+                '<span><i class="fas fa-square text-danger mr-1" aria-hidden="true"></i>Không điểm danh</span></div>');
+        }
+
+        // 4. Xếp hạng top 10
+        ccRenderSideRank(list);
+    }
+
+    function ccRenderSideRank(list) {
+        var cfg = {
+            late: { field: "late", min: "lateMin", tone: "warning", unit: "lần trễ" },
+            early: { field: "early", min: "earlyMin", tone: "purple", unit: "lần về sớm" },
+            absent: { field: "absent", min: null, tone: "danger", unit: "ngày không ĐD" }
+        }[ccRankBy];
+        var top = list.filter(function (x) { return x[cfg.field] > 0; })
+            .sort(function (a, b) { return b[cfg.field] - a[cfg.field] || (cfg.min ? b[cfg.min] - a[cfg.min] : 0) || a.name.localeCompare(b.name, "vi"); })
+            .slice(0, 10);
+        var max = top.length ? top[0][cfg.field] : 1;
+        $("#ccSideRank").html(top.length ? top.map(function (x, i) {
+            var pct = Math.round(x[cfg.field] * 100 / max);
+            var extra = cfg.min && x[cfg.min] ? " · " + kendo.toString(x[cfg.min], "n0") + " phút" : "";
+            return '<li class="mb-2" title="' + ccEnc(x.name + (x.code ? " (" + x.code + ")" : "")) + '">' +
+                '<div class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-truncate mr-2"><span class="badge badge-pill ' + (i < 3 ? "badge-" + cfg.tone : "badge-light border") + ' mr-2">' + (i + 1) + '</span><span class="text-body">' + ccEnc(x.name) + '</span></span>' +
+                '<small class="text-nowrap text-muted"><strong class="text-' + cfg.tone + '">' + x[cfg.field] + '</strong> ' + cfg.unit + extra + '</small></div>' +
+                '<div class="progress progress-xs"><div class="progress-bar bg-' + cfg.tone + '" role="progressbar" data-pct="' + pct + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"></div></div></li>';
+        }).join("") : '<li class="small text-muted font-italic">Không có nhân viên nào</li>');
+        $("#ccSideRank [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+    }
+
+    // Thu gọn: cột thành dạng icon hẹp (giống cây bên trái), không ẩn hẳn
+    function ccApplySide() {
+        $("#ccSideCard").toggleClass("d-none", ccSideHidden);
+        $("#ccSideRail").toggleClass("d-none", !ccSideHidden);
+        $("#ccSidePanel").attr("data-fixed-col", ccSideHidden ? "rail" : "side");
+        $("#ccSidePanel").toggleClass("d-none", ccSideHidden);   // 03/12: ẩn HẲN cột (nút «Thống kê» ở cuối phải hàng lọc)
+        ccNutBat(document.getElementById("ccNutThongKe"), !ccSideHidden);
+        ccResize();
+    }
+
+    function ccToggleSide(open) {
+        ccSideHidden = typeof open === "boolean" ? !open : !ccSideHidden;
+        try { localStorage.setItem("smartbee.cc.side.hidden", ccSideHidden ? "1" : "0"); } catch (e) { }
+        ccApplySide();
+        if (!ccSideHidden) ccRenderSide();
+    }
+
+    $(function () {
+        try {
+            ccSideHidden = localStorage.getItem("smartbee.cc.side.hidden") !== "0";   // 03/12: mặc định thu gọn
+            var saved = JSON.parse(localStorage.getItem("smartbee.cc.rule") || "null");
+            if (saved) { $("#ccRuleIn").val(saved.in || "08:00"); $("#ccRuleOut").val(saved.out || "17:00"); $("#ccRuleGrace").val(saved.grace != null ? saved.grace : 5); }
+        } catch (e) { }
+        ccApplySide();
+        $("#ccRuleIn, #ccRuleOut, #ccRuleGrace").on("change", function () {
+            try { localStorage.setItem("smartbee.cc.rule", JSON.stringify({ in: $("#ccRuleIn").val(), out: $("#ccRuleOut").val(), grace: $("#ccRuleGrace").val() })); } catch (e) { }
+            ccRenderSide();
+        });
+        $("[data-cc-rank]").on("click", function () {
+            ccRankBy = $(this).attr("data-cc-rank");
+            $("[data-cc-rank]").each(function () {
+                var on = $(this).attr("data-cc-rank") === ccRankBy;
+                $(this).toggleClass("active", on).attr("aria-pressed", on);
+            });
+            ccRenderSide();
+        });
+    });
+</script>
+
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    @if (Model.IsXem)
+    {
+            <button type="button" class="btn btn-sm btn-outline-primary mx-1" data-sb-vitri="CHAMCONG" data-id="#=Id#" title="Vị trí" aria-label="Vị trí"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); xemThongTinNew('#=Id#')" title="Xem" aria-label="Xem"><i class="fas fa-eye"></i></button>
+    }
+    @if (Model.IsCapNhat)
+    {
+            <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); suaThongTin('#=Id#')" title="Cập nhật" aria-label="Cập nhật"><i class="fas fa-pen"></i></button>
+    }
+    @if (Model.IsXoa)
+    {
+            <button type="button" class="btn btn-sm btn-outline-danger mx-1" onclick="event.stopPropagation(); xoaThongTinNew('#=Id#')" title="Xóa" aria-label="Xóa"><i class="fas fa-trash-alt"></i></button>
+    }
+    @* 06/12: bỏ nút vị trí thứ hai (ccMapOpen) — trùng nút «Vị trí» data-sb-vitri; bản đồ cả trang vẫn mở ở nút Bản đồ trên thanh lọc *@
+</script>
+
+@* =====================================================================
+   QUẢN LÝ CHẤM CÔNG
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-kpi, data-panel, data-card-icon, data-avatar, data-fixed-col, data-tree-lines).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - JS bám id và thuộc tính data-* (data-cc-*, data-period).
+   ===================================================================== *@
+<section class="content">
+    <div class="container-fluid pt-3 pb-4">
+        @if (Model.IsXem)
+        {
+            <span id="ccCanView" class="d-none"></span>
+        }
+        @if (Model.IsCapNhat)
+        {
+            <span id="ccCanEdit" class="d-none"></span>
+        }
+
+        @* 06/12 (lượt 2): bỏ hàng tiêu đề riêng — tiêu đề ở thanh trên; Thêm / Xóa chuyển vào thanh công cụ của bảng; làm mới dùng nút ↻ ở chân bảng *@
+
+        @* ===== Thẻ thống kê: bấm để xem danh sách rà soát theo tình trạng ===== *@
+        @* 06/12/2026 THIẾT KẾ LẠI (quy trình chi phí — nhóm Chấm công): thẻ số 6 ô đều một hàng, không dòng phụ, icon không nền; bỏ nút «Xem cảnh báo» (trùng thẻ «Tổng bản ghi»), bỏ dòng phụ tiêu đề + ô kỳ trùng hàng lọc *@
+        <style>
+            html body .cc-kpi { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px !important; }   /* thẻ «Đủ vào / ra» có thêm % → rộng hơn */
+            html body .cc-kpi > div { flex: none !important; max-width: none !important; width: auto !important; padding: 0 !important; margin: 0 !important; }
+            html body .cc-kpi [data-cc-kpi] { width: 100% !important; margin: 0 !important; min-height: 44px; padding: 0 12px !important; gap: 8px !important; border-radius: var(--sb-bo-o, 8px) !important; }
+            html body .cc-kpi [data-cc-kpi] small { display: none !important; }
+            html body .cc-kpi [data-cc-kpi] > span:first-child { background: none !important; padding: 0 !important; font-size: 16px !important; }
+            html body .cc-kpi .bg-primary { color: var(--primary-color, #3166b3) !important; } html body .cc-kpi .bg-success { color: var(--color-success, #2e9d52) !important; }
+            html body .cc-kpi .bg-warning { color: var(--color-warning, #d99214) !important; } html body .cc-kpi .bg-danger { color: var(--color-danger, #c0392b) !important; } html body .cc-kpi .bg-info { color: var(--color-info, #1f8fb3) !important; }
+            html body .cc-kpi [data-cc-kpi] .text-truncate { font-size: 13px !important; }
+            html body .cc-dau { margin-bottom: 8px !important; }
+            /* ≥992px: bỏ hàng tiêu đề riêng (tab «Bảng chấm công» đã là tiêu đề) — nút Thêm / làm mới đứng cuối hàng thẻ số (float + lưới BFC tự co) */
+            @@media (min-width: 992px) {
+                html body .cc-dau { float: right; display: flex !important; margin: 0 0 8px 8px !important; }
+                html body .cc-dau > div:first-child { display: none !important; }
+                html body .cc-dau .cc-cong { margin: 0 !important; flex-wrap: nowrap !important; }
+                html body .cc-dau .cc-cong > .btn { margin-top: 0 !important; margin-bottom: 0 !important; min-height: 44px; }
+                html body #ccAlertBanner { clear: both; }
+            }
+            @@media (max-width: 1199.98px) { html body .cc-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+            @@media (max-width: 575.98px) { html body .cc-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        </style>
+        <section class="cc-kpi" aria-label="Thống kê chấm công">
+            <div>
+                <button type="button" class="alert alert-primary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="all" aria-pressed="false" onclick="ccShowAlerts('all')" title="Tất cả bản ghi theo bộ lọc (bỏ lọc tình trạng)">
+                    <span class="bg-primary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-list-alt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-primary text-truncate" style="font-size:13px;line-height:1.3" title="Tổng bản ghi theo bộ lọc">Tổng số</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Toàn bộ kết quả lọc</small>
+                    </span>
+                    <strong class="font-weight-bold text-primary flex-shrink-0" style="font-size:18px;line-height:1" id="ccTotal">—</strong>
+                </button>
+            </div>
+            <div>
+                <button type="button" class="alert alert-success h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="complete" aria-pressed="false" onclick="ccShowAlerts('complete')" title="Lọc bảng: bản ghi đủ giờ vào và ra">
+                    <span class="bg-success text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-check-circle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-success text-truncate" style="font-size:13px;line-height:1.3" title="Bản ghi đủ giờ vào và giờ ra · tỷ lệ trên toàn bộ kết quả lọc">Đủ vào / ra</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Bản ghi đầy đủ</small>
+                    </span>
+                    <span id="ccRateKpi" class="small text-muted flex-shrink-0" title="Tỷ lệ đủ vào / ra"></span><strong class="font-weight-bold text-success flex-shrink-0" style="font-size:18px;line-height:1" id="ccComplete">—</strong>
+                </button>
+            </div>
+            <div>
+                <button type="button" class="alert alert-warning h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="in" aria-pressed="false" onclick="ccShowAlerts('in')" title="Lọc bảng: thiếu giờ vào (ngày đã qua)">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-sign-in-alt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-warning text-truncate" style="font-size:13px;line-height:1.3" title="Thiếu giờ vào — ngày đã qua">Thiếu vào</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Ngày đã qua</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1" id="ccMissingIn">—</strong>
+                </button>
+            </div>
+            <div>
+                <button type="button" class="alert alert-warning h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="out" aria-pressed="false" onclick="ccShowAlerts('out')" title="Lọc bảng: thiếu giờ ra (ngày đã qua)">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-sign-out-alt fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-warning text-truncate" style="font-size:13px;line-height:1.3" title="Thiếu giờ ra — ngày đã qua">Thiếu ra</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Ngày đã qua</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1" id="ccMissingOut">—</strong>
+                </button>
+            </div>
+            <div>
+                <button type="button" class="alert alert-danger h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="both" aria-pressed="false" onclick="ccShowAlerts('both')" title="Lọc bảng: thiếu cả giờ vào lẫn giờ ra">
+                    <span class="bg-danger text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-exclamation-triangle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-danger text-truncate" style="font-size:13px;line-height:1.3" title="Thiếu cả giờ vào lẫn giờ ra — ưu tiên rà soát">Thiếu cả 2</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Ưu tiên rà soát</small>
+                    </span>
+                    <strong class="font-weight-bold text-danger flex-shrink-0" style="font-size:18px;line-height:1" id="ccMissingBoth">—</strong>
+                </button>
+            </div>
+            <div>
+                <button type="button" class="alert alert-info h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-cc-kpi="watch" aria-pressed="false" onclick="ccShowAlerts('watch')" title="Lọc bảng: hôm nay / chưa xác định">
+                    <span class="bg-info text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-clock fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-info text-truncate" style="font-size:13px;line-height:1.3" title="Hôm nay / chưa xác định">Theo dõi</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3">Hôm nay / chưa xác định</small>
+                    </span>
+                    <strong class="font-weight-bold text-info flex-shrink-0" style="font-size:18px;line-height:1" id="ccWatch">—</strong>
+                </button>
+            </div>
+        </section>
+
+        @* ===== Tổng quan: phạm vi · tỷ lệ đủ vào/ra · cảnh báo · rà soát ===== *@
+        @* 04/12: điện thoại — thanh cảnh báo xuống dòng (trước tràn phải, nút Phân tích bị cắt) *@
+        <style>
+            /* 06/12/2026 — làm đẹp (icon không nền, chỉ tô màu — theo chuẩn chung): icon cảnh báo trước là chữ trắng trên nền trong suốt → «mất»; tiêu đề + hàng công cụ gọn */
+            html body #ccAlertIcon { color: var(--primary-color, #4b69bd) !important; width: 28px !important; font-size: 17px; }
+            html body #ccAlertIcon.bg-danger { color: var(--color-danger-text, #c0392b) !important; } html body #ccAlertIcon.bg-warning { color: var(--color-warning-text, #d99214) !important; } html body #ccAlertIcon.bg-success { color: var(--color-success-text, #2e9d52) !important; }
+            @@media (max-width: 767.98px) {
+                /* tiêu đề gọn (icon 28px sát chữ); ô kỳ + Thêm + làm mới cùng 1 hàng */
+                .cc-dau { display: block !important; margin-bottom: 12px !important; }
+                .cc-dau > div:first-child { margin: 0 0 10px !important; }
+                html body .cc-dau [data-card-icon] { width: 28px !important; height: 28px !important; flex: 0 0 28px !important; margin-right: 10px !important; font-size: 20px; }
+                html body .cc-dau .cc-cong { display: grid !important; grid-template-columns: minmax(0,1fr) auto auto; gap: 8px; align-items: center; margin: 0 !important; }
+                html body .cc-dau .cc-cong > * { margin: 0 !important; min-height: 41px; width: auto !important; flex: none !important; }
+                html body .cc-dau .cc-cong > .badge { border-radius: var(--sb-bo-o, 8px) !important; display: flex !important; align-items: center; justify-content: center; padding: 0 10px !important; font-size: 13px; min-width: 0 !important; overflow: hidden; white-space: nowrap; }
+                html body .cc-dau .cc-cong > .btn { padding: 0 14px !important; }
+                html body .cc-dau .cc-cong > .btn-light { width: 44px !important; padding: 0 !important; }
+                html body .cc-dau .cc-cong > .d-none { display: none !important; }
+                #ccAlertBanner > .flex-grow-1 { flex-basis: calc(100% - 44px) !important; }
+                #ccAlertBanner > .flex-grow-1 > small { display: none !important; }   /* 06/12: điện thoại — bỏ dòng phạm vi lọc (đã thấy ở hàng lọc), thanh cảnh báo gọn */
+                #ccAlertBanner { flex-wrap: wrap !important; row-gap: 8px; padding-top: 8px !important; padding-bottom: 8px !important; }
+                #ccAlertBanner > .flex-grow-1 { flex: 1 1 calc(100% - 44px); white-space: normal !important; }
+                #ccAlertBanner > div[title] { flex: 1 1 100%; min-width: 0 !important; }
+                #ccAlertBanner > .d-flex { flex: 1 1 100%; flex-wrap: wrap !important; gap: 6px; }
+                #ccAlertBanner > .d-flex > .btn { margin: 0 !important; flex: 1 1 auto; }
+            }
+        </style>
+        @* 06/12 (lượt 2): bỏ thanh «Cảnh báo chấm công» (trùng 6 thẻ số; tỷ lệ đủ vào/ra đưa vào thẻ «Đủ vào / ra»; «Rà soát toàn bộ» đã tự chạy khi lọc). Giữ id cho JS trong khối ẩn *@
+        <div id="ccAlertBanner" class="d-none" aria-hidden="true"><span id="ccAlertIcon"></span><span id="ccAlertText"></span><span id="ccSummaryScope"></span><strong id="ccStaff"></strong><strong id="ccCompleteRate"></strong><div id="ccCompleteBar"></div><button id="ccAudit" type="button" tabindex="-1"></button></div>
+        <div id="ccAuditProgress" class="small text-muted mb-2 d-none" role="status"></div>
+
+        @* Phân tích chất lượng chấm công *@
+        <div id="ccAnalysis" class="collapse mb-2" data-text="sm">
+            <div class="card mb-0" data-panel>
+                <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between py-2">
+                    <div class="d-flex align-items-center my-1 mr-3">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-bar"></i></span>
+                        <h2 class="h6 font-weight-bold text-primary mb-0">Phân tích chất lượng chấm công <small id="ccAnalysisCount" class="text-muted font-weight-normal ml-1"></small></h2>
+                    </div>
+                    <div class="d-flex align-items-center my-1">
+                        <select id="ccAnalysisGroup" class="form-control form-control-sm w-auto mr-2" onchange="ccRenderAnalysis()" aria-label="Nhóm thống kê">
+                            <option value="staff">Theo nhân viên</option>
+                            <option value="org">Theo đơn vị / phòng ban</option>
+                            <option value="day">Theo ngày</option>
+                            <option value="shift">Theo ca</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-light border" data-toggle="collapse" data-target="#ccAnalysis" aria-label="Đóng phân tích"><i class="fas fa-times" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="bg-light"><tr><th class="px-3">Nhóm</th><th class="text-right">Bản ghi</th><th class="text-right">Đủ lượt</th><th class="text-right">Thiếu lượt</th><th class="text-right">Ngày thiếu lượt</th><th class="text-right">Theo dõi</th><th class="text-right px-3">Tỷ lệ đủ lượt</th></tr></thead>
+                        <tbody id="ccAnalysisRows"></tbody>
+                    </table>
+                    <div id="ccAnalysisEmpty" class="text-center text-muted p-3"><i class="far fa-chart-bar fa-2x d-block mb-2" aria-hidden="true"></i>Chưa có dữ liệu phân tích.</div>
+                </div>
+                <div class="card-footer bg-transparent py-2 text-muted small"><i class="fas fa-lightbulb text-warning mr-2" aria-hidden="true"></i>Ưu tiên nhóm có nhiều bản ghi thiếu lượt; dùng "Rà soát toàn bộ" để thống kê ngoài trang hiện tại.</div>
+            </div>
+        </div>
+
+        @* 06/12 (lượt 2): bỏ khung «Chi tiết rà soát» — bấm thẻ số lọc thẳng trên bảng chính *@
+
+        @* ===== Bản đồ vị trí điểm danh (dữ liệu: GetList + ShowViewPopupChiTiet có sẵn; bản đồ: Google Maps nhúng như PopupDetail) ===== *@
+        <div id="ccMap" class="collapse mb-2" data-text="sm">
+            <div class="card mb-0" data-panel>
+                <div class="card-header bg-transparent d-flex flex-wrap align-items-center py-2">
+                    <h2 class="h6 font-weight-bold text-primary mb-0 mr-auto"><i class="fas fa-map-marked-alt mr-2" aria-hidden="true"></i>Bản đồ điểm danh <small id="ccMapScope" class="text-muted font-weight-normal ml-1"></small></h2>
+                    <div class="btn-group btn-group-sm my-1 mr-2" role="group" aria-label="Chế độ bản đồ">
+                        <button type="button" class="btn btn-light border active" data-cc-map="in" aria-pressed="true">Vào ca</button>
+                        <button type="button" class="btn btn-light border" data-cc-map="out" aria-pressed="false">Ra ca</button>
+                        <button type="button" class="btn btn-light border" data-cc-map="route" aria-pressed="false" title="Đường đi từ điểm vào đến điểm ra, hoặc qua các điểm trong ngày">Lộ trình</button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-light border my-1" data-toggle="collapse" data-target="#ccMap" aria-label="Đóng bản đồ"><i class="fas fa-times" aria-hidden="true"></i></button>
+                </div>
+                <div class="cc-map">
+                    <div class="cc-map__list">
+                        <div class="input-group input-group-sm p-2">
+                            <input id="ccMapSearch" type="search" class="form-control" placeholder="Tìm nhân viên…" aria-label="Tìm nhân viên trên bản đồ" autocomplete="off" />
+                        </div>
+                        <div id="ccMapStatus" class="small text-muted px-3 pb-2" role="status" aria-live="polite"></div>
+                        <ul id="ccMapRows" class="list-unstyled mb-0"></ul>
+                    </div>
+                    <div class="cc-map__view">
+                        <div id="ccMapInfo" class="cc-map__info"></div>
+                        <div id="ccMapFrame" class="cc-map__frame"><div class="text-center text-muted"><i class="fas fa-map-marker-alt fa-2x d-block mb-2" aria-hidden="true"></i>Chọn một lượt điểm danh để xem vị trí</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <style>
+            .cc-map { display: grid; grid-template-columns: 290px minmax(0, 1fr); height: min(560px, 68vh); }
+            .cc-map__list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border-color); }
+            .cc-map__list > ul { flex: 1 1 auto; overflow-y: auto; }
+            .cc-map__row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--border-color-grid, var(--border-color)); background: transparent; color: var(--text-color); text-align: left; }
+            .cc-map__row:hover { background: var(--primary-color-soft); }
+            .cc-map__row[aria-current="true"] { background: var(--primary-color-soft-2); }
+            .cc-map__row:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+            .cc-map__row > i { width: 10px; height: 10px; border-radius: 50%; background: var(--border-color); }
+            .cc-map__row[data-geo="yes"] > i { background: var(--color-success); }
+            .cc-map__row[data-geo="no"] > i { background: var(--color-warning); }
+            .cc-map__row b { display: block; color: var(--text-title-color); font-weight: 600; overflow-wrap: anywhere; }
+            .cc-map__row small { color: var(--text-color-1); }
+            .cc-map__row em { font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
+            .cc-map__view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+            .cc-map__info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); }
+            .cc-map__info:empty { display: none; }
+            .cc-map__info b { color: var(--text-title-color); }
+            .cc-map__frame { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 0; background: var(--bg-color); }
+            .cc-map__frame iframe { width: 100%; height: 100%; border: 0; }
+            .cc-map__frame { position: relative; }
+            .cc-map__frame > .cc-map__ban { position: absolute !important; inset: 0; height: auto !important; }
+            @@media (max-width: 991.98px) {
+                .cc-map { grid-template-columns: minmax(0, 1fr); height: auto; }
+                .cc-map__list { max-height: 413px; border-right: 0; border-bottom: 1px solid var(--border-color); }
+                .cc-map__frame { height: 60vh; min-height: 320px; }
+                .cc-map__list .form-control { font-size: 16px; }
+            }
+        </style>
+
+        @* ===== Vùng làm việc: cây đơn vị / phòng ban | danh sách ===== *@
+        <div class="row flex-lg-nowrap mb-3">
+            @* 06/12 (lượt 2): bỏ cột cây đơn vị (và nút «Cây») — thay bằng ô chọn «Đơn vị / phòng ban» trên thanh lọc *@
+            <div id="ccMainPanel" class="col-12 col-lg overflow-hidden" data-no-panel>@* 06/12 (lượt 2): tắt khung «Lọc nhanh» chung của site.js (trước bị cây cũ chặn) — màn đã có thẻ số + đơn vị / ca *@
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="ccListCard">
+                    @* 03/12/2026: đầu thẻ GỌN (như QuanLyTamUng): 1 hàng lọc — [Cây] Chấm công · từ–đến · ca · chọn nhanh … tìm · bản đồ · đặt lại · [Thống kê]. Nút ẩn/hiện 2 cột ở 2 đầu, mỗi nút về phía cột nó điều khiển *@
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex flex-wrap align-items-center" style="gap:8px 10px" id="ccQuick" role="group" aria-label="Lọc nhanh">
+                            @* 06/12 (lượt 2): bỏ nút «Cây», tiêu đề trùng và dòng «Tất cả đơn vị · Đã chọn n» (số đã chọn hiện trên nút Xóa) *@
+                            @* 06/12: «Từ ngày → Đến ngày» chung một nhóm → không bị tách mỗi ô một dòng trên điện thoại (hook sb-hang-tron) *@
+                            <style>.card-header .cc-khoang-ngay span.k-widget.k-datepicker.form-control{max-width:none !important;width:100% !important}@@media (min-width:768px){.cc-khoang-ngay > div{max-width:150px}}</style>
+                            <div class="d-flex align-items-center cc-khoang-ngay" style="gap:6px;flex:0 1 auto" role="group" aria-label="Khoảng ngày">
+                            <div style="flex:1 1 140px;min-width:130px" title="Từ ngày">@(Html.Kendo().DatePicker().Name("fromDate").Value(DauThang).Format("dd/MM/yyyy")
+                                                                                .Events(e => e.Change("ccDateChanged")).HtmlAttributes(new { @class = "form-control w-100" }))</div>
+                            <span class="text-muted" aria-hidden="true">→</span>
+                            <div style="flex:1 1 140px;min-width:130px" title="Đến ngày">@(Html.Kendo().DatePicker().Name("toDate").Value(HomNay).Format("dd/MM/yyyy")
+                                                                                .Events(e => e.Change("ccDateChanged")).HtmlAttributes(new { @class = "form-control w-100" }))</div>
+                            </div>
+                            <div class="cc-ky d-flex align-items-center" role="group" aria-label="Chọn nhanh khoảng thời gian">
+                                <button type="button" class="btn btn-sm btn-light border cc-ky-lui" onclick="ccDoiKy(-1)" title="Kỳ trước (Alt+←)" aria-label="Kỳ trước"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+                                <div id="ccPresets" class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-light border" data-period="today" aria-pressed="false" onclick="ccPreset('today')">Hôm nay</button>
+                                    <button type="button" class="btn btn-light border" data-period="yesterday" aria-pressed="false" onclick="ccPreset('yesterday')">Hôm qua</button>
+                                    <button type="button" class="btn btn-light border" data-period="week" aria-pressed="false" onclick="ccPreset('week')">Tuần</button>
+                                    <button type="button" class="btn btn-light border active" data-period="month" aria-pressed="true" onclick="ccPreset('month')">Tháng</button>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-light border cc-ky-toi" onclick="ccDoiKy(1)" title="Kỳ sau (Alt+→)" aria-label="Kỳ sau"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="cc-o cc-o-dv" title="Đơn vị / phòng ban"><input id="ccDonViLoc" aria-label="Đơn vị / phòng ban" /></div>
+                            <div class="cc-o cc-o-ca" title="Ca làm việc">@(Html.Kendo().DropDownList().Name("ddlCaLamViecFilter")
+                                                                                .DataTextField("Text").DataValueField("Value").OptionLabel("Tất cả ca")
+                                                                                .Filter(FilterType.Contains).Events(e => e.Change("refreshGridData"))
+                                                                                .DataSource(source => source.Read(read => read.Action("GetList_Combobox", "CaLamViec")).ServerFiltering(false))
+                                                                                .HtmlAttributes(new { @class = "form-control w-100" }))</div>
+                            <div class="cc-o cc-o-tim input-group input-group-sm" title="Gõ để tìm ngay · phím / để tới ô tìm">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input id="TextSearch" type="search" class="form-control border-left-0" placeholder="Mã hoặc tên nhân viên" autocomplete="off" aria-label="Tìm nhân viên" onkeydown="textSearch_onKeyPress(event)" />
+                            </div>
+                            <button type="button" id="ccLocChip" class="btn btn-sm cc-chip d-none" onclick="ccShowAlerts('all')" title="Bỏ lọc tình trạng"><span id="ccLocChipText"></span><i class="fas fa-times ml-2" aria-hidden="true"></i></button>
+                            <div class="cc-cong d-flex align-items-center ml-auto" style="gap:8px">
+                                <button type="button" class="btn btn-sm btn-light border" data-toggle="collapse" data-target="#ccMap" aria-expanded="false" aria-controls="ccMap" title="Bản đồ điểm danh" aria-label="Bản đồ điểm danh"><i class="fas fa-map-marked-alt text-primary" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border" data-toggle="collapse" data-target="#ccAnalysis" aria-expanded="false" aria-controls="ccAnalysis" title="Phân tích theo nhân viên / phòng ban / ngày / ca" aria-label="Phân tích"><i class="fas fa-chart-bar text-primary" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border" id="ccNutThongKe" onclick="ccToggleSide()" aria-controls="ccSidePanel" aria-pressed="false" title="Thống kê điểm danh: đi trễ / về sớm / không điểm danh" aria-label="Thống kê điểm danh"><i class="fas fa-chart-pie text-primary" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border" onclick="ccXuatExcel()" title="Xuất Excel toàn bộ kết quả lọc (theo tình trạng đang chọn)" aria-label="Xuất Excel"><i class="fas fa-file-excel text-success" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border" onclick="ccReset()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo text-muted" aria-hidden="true"></i></button>
+                                @if (Model.IsXoa)
+                                {
+                                    <button type="button" id="btnXoaThongTin" class="btn btn-sm btn-light border text-danger d-none" onclick="xoaThongTin()" title="Xóa các dòng đã chọn"><i class="fas fa-trash-alt mr-2" aria-hidden="true"></i>Xóa <strong id="ccSelected">0</strong></button>
+                                }
+                                else
+                                {
+                                    <span id="ccSelected" class="d-none">0</span>
+                                }
+                                @if (Model.IsThem)
+                                {
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="themThongTin()" title="Thêm chấm công (phím N)"><i class="fas fa-plus mr-2" aria-hidden="true"></i>Thêm</button>
+                                }
+                            </div>
+                        </div>
+                        <div id="divFilter" class="d-none" aria-hidden="true"></div>   @* giữ id cho mã cũ (sự kiện collapse) *@
+                    </div>
+
+                    @(Html.Kendo().Grid<MODELS.NGHIEPVU.NHOMQUANLYNHANSU.CHAMCONG.Dtos.MODELChamCongGetListPaging>()
+                                        .Name("gridData")
+                                        .AutoBind(false)
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select().HeaderHtmlAttributes(new { @class = "text-center" }).HtmlAttributes(new { @class = "text-center" }).Width(46);
+                                            columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Thao tác")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .HtmlAttributes(new { @class = "text-center text-nowrap" }).Hidden(SoLuongNut == 0).Width(Math.Max(80, SoLuongNut * 44 + 60));
+                                            columns.Bound(c => c.MaNV).Title("Mã NV").ClientTemplate("#= ccRenderMaNV(data) #").Width(120);
+                                            columns.Bound(c => c.HoTen).Title("Nhân viên").ClientTemplate("#= ccRenderNhanVien(data) #").Width(220);
+                                            columns.Bound(c => c.NgayThang).Title("Ngày").ClientTemplate("#= ccRenderNgay(data) #")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" }).HtmlAttributes(new { @class = "text-center" }).Width(115);
+                                            columns.Bound(c => c.DonVi).Title("Đơn vị").ClientTemplate("#= ccRenderMeta(DonVi, 'far fa-building') #").Width(180);
+                                            columns.Bound(c => c.PhongBan).Title("Phòng ban").ClientTemplate("#= ccRenderMeta(PhongBan, 'fas fa-users') #").Width(180);
+                                            columns.Bound(c => c.CaLamViec).Title("Ca làm việc").ClientTemplate("#= ccRenderCa(data) #").Width(160);
+                                            columns.Bound(c => c.GioVao).Title("Giờ vào").ClientTemplate("#= ccRenderGio(data, 'GioVao') #")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" }).HtmlAttributes(new { @class = "text-center" }).Width(100);
+                                            columns.Bound(c => c.GioRa).Title("Giờ ra").ClientTemplate("#= ccRenderGio(data, 'GioRa') #")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" }).HtmlAttributes(new { @class = "text-center" }).Width(100);
+                                            columns.Bound(c => c.GioVao).Title("Tình trạng").ClientTemplate("#= ccStatusCell(data) #")
+                                            .HeaderHtmlAttributes(new { @class = "text-center" }).HtmlAttributes(new { @class = "text-center" }).Sortable(false).Width(160);
+                                        })
+                                        .Resizable(x => x.Columns(true)).EnableCustomBinding(true).PersistSelection().Scrollable()
+                                        .DataSource(dataSource => dataSource.Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "QuanLyChamCong").Data("gridDataFilterCa"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e.Error("ccDataError")))
+                                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").DataBound("ccDataBound").Change("onGridChange"))
+                                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .NoRecords(n => n.Template("<div class='text-muted py-4'><i class='far fa-calendar-times fa-2x d-block mb-2'></i>Không có dữ liệu chấm công phù hợp</div>")))
+                </div>
+            </div>
+
+            @* ----- Cột phải: thống kê nhân viên điểm danh / đi trễ / về sớm / không điểm danh. Nút » ẩn về mép phải ----- *@
+            <aside id="ccSidePanel" class="col-12 col-lg-auto mt-3 mt-lg-0" data-fixed-col="side" aria-label="Thống kê điểm danh">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="ccSideCard">
+                    <div class="card-header bg-transparent d-flex align-items-center py-2">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Thống kê điểm danh</h2>
+                            <small class="text-muted text-truncate d-block" id="ccSideScope">Theo dữ liệu đang thống kê</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="ccToggleSide(false)" title="Thu gọn thành cột icon" aria-label="Thu gọn thống kê điểm danh" aria-controls="ccSidePanel" aria-expanded="true">
+                            <i class="fas fa-angle-double-right" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-3 py-3" data-text="sm">
+                        @* 1. Số nhân viên theo 4 nhóm (một người có thể thuộc nhiều nhóm) *@
+                        <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-users text-primary mr-2" aria-hidden="true"></i>Nhân viên trong kỳ <span class="badge badge-pill badge-light border text-primary ml-1" id="ccSideStaff">0</span></h3>
+                        <div class="mb-3" id="ccSideGroups"></div>
+
+                        @* 2. Biểu đồ vòng: tỷ lệ bản ghi theo kết quả điểm danh *@
+                        <h3 class="h6 font-weight-bold text-body border-top pt-3 mb-2"><i class="fas fa-chart-pie text-primary mr-2" aria-hidden="true"></i>Kết quả điểm danh</h3>
+                        <div class="d-flex align-items-center mb-3">
+                            <div class="flex-shrink-0 mr-3" id="ccSideDonut" role="img" aria-label="Biểu đồ tỷ lệ kết quả điểm danh"></div>
+                            <ul class="list-unstyled small mb-0 flex-grow-1 overflow-hidden" id="ccSideLegend"></ul>
+                        </div>
+
+                        @* 3. Theo ngày: cột chồng *@
+                        <h3 class="h6 font-weight-bold text-body border-top pt-3 mb-2"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Theo ngày <small class="text-muted font-weight-normal">(số nhân viên)</small></h3>
+                        <div class="mb-3" id="ccSideDays"></div>
+
+                        @* 4. Xếp hạng *@
+                        <div class="d-flex align-items-center justify-content-between border-top pt-3 mb-2">
+                            <h3 class="h6 font-weight-bold text-body mb-0"><i class="fas fa-sort-amount-down text-primary mr-2" aria-hidden="true"></i>Xếp hạng</h3>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Xếp hạng theo">
+                                <button type="button" class="btn btn-light border active" data-cc-rank="late" aria-pressed="true">Đi trễ</button>
+                                <button type="button" class="btn btn-light border" data-cc-rank="early" aria-pressed="false">Về sớm</button>
+                                <button type="button" class="btn btn-light border" data-cc-rank="absent" aria-pressed="false">Không ĐD</button>
+                            </div>
+                        </div>
+                        <ol class="list-unstyled mb-3" id="ccSideRank"></ol>
+
+                        @* 5. Quy tắc tính *@
+                        <div class="border rounded-lg bg-light px-3 py-2">
+                            <div class="small font-weight-bold text-muted mb-2"><i class="fas fa-cog text-primary mr-2" aria-hidden="true"></i>Quy tắc khi ca không có giờ chuẩn</div>
+                            <div class="form-row">
+                                <div class="col-4">
+                                    <label class="small text-muted mb-1" for="ccRuleIn">Vào ca</label>
+                                    <input type="time" id="ccRuleIn" class="form-control form-control-sm" value="08:00" />
+                                </div>
+                                <div class="col-4">
+                                    <label class="small text-muted mb-1" for="ccRuleOut">Ra ca</label>
+                                    <input type="time" id="ccRuleOut" class="form-control form-control-sm" value="17:00" />
+                                </div>
+                                <div class="col-4">
+                                    <label class="small text-muted mb-1" for="ccRuleGrace">Cho phép (phút)</label>
+                                    <input type="number" id="ccRuleGrace" class="form-control form-control-sm" value="5" min="0" max="120" step="1" />
+                                </div>
+                            </div>
+                            <small class="d-block text-muted mt-2">Nếu dữ liệu có giờ bắt đầu / kết thúc của ca thì dùng giờ đó. "Không điểm danh" là bản ghi ngày đã qua không có cả giờ vào lẫn giờ ra.</small>
+                        </div>
+                    </div>
+                </div>
+
+                @* Dạng thu gọn: cột icon hẹp bên phải – bấm để mở lại *@
+                <div class="card h-100 mb-0 d-none" data-panel id="ccSideRail">
+                    <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                        <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="ccToggleSide(true)" title="Mở thống kê điểm danh" aria-label="Mở thống kê điểm danh" aria-controls="ccSidePanel" aria-expanded="false">
+                            <i class="fas fa-angle-double-left" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="ccToggleSide(true)" title="Thống kê điểm danh" aria-label="Thống kê điểm danh">
+                            <span data-card-icon="sm"><i class="fas fa-chart-pie" aria-hidden="true"></i></span>
+                        </button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="ccToggleSide(true)" title="Đi trễ" aria-label="Đi trễ">
+                            <span class="badge badge-pill badge-warning" id="ccRailLate" title="Nhân viên đi trễ">0</span>
+                        </button>
+                        <button type="button" class="btn btn-link p-0 mr-2 mr-lg-0" onclick="ccToggleSide(true)" title="Không điểm danh" aria-label="Không điểm danh">
+                            <span class="badge badge-pill badge-danger" id="ccRailAbsent" title="Nhân viên không điểm danh">0</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+    </div>
+</section>
+
+<script>
+    /* ===== Bản đồ điểm danh ===== */
+    (function () {
+        // 17/12/2026: vẽ bằng bản đồ OSM chung SBBanDo (P1 «một cách vẽ» — RaSoat_BanDo_17-12.md), bỏ khung Google / khoá GoogleMapsApiKey
+        var LIMIT = 200, rows = [], points = {}, current = null, mode = "in", loadedKey = null, token = 0;
+
+        function n(v) { var x = v === "" || v == null ? NaN : Number(v); return Number.isFinite(x) ? x : null; }
+        function ok(p) { return p && p.lat != null && p.lon != null && !(p.lat === 0 && p.lon === 0) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180; }
+        function at(p) { return p.lat + "," + p.lon; }
+        function km(a, b) {
+            var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+            var h = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.pow(Math.sin(dLon / 2), 2);
+            return 12742 * Math.asin(Math.sqrt(h));
+        }
+
+        // Toạ độ lấy từ popup chi tiết có sẵn, mỗi lượt chỉ tải một lần
+        function point(row) {
+            if (points[row.Id]) return points[row.Id];
+            var req = $.ajax({ url: '@Url.Action("ShowViewPopupChiTiet", "CHAMCONGTAIHIENTRUONG")', data: { id: row.Id }, global: false }).then(function (html) {
+                var el = new DOMParser().parseFromString(html, "text/html").querySelector("[data-map-point]");
+                if (!el) return $.Deferred().reject();
+                var d = el.dataset;
+                return { vao: { lat: n(d.latVao), lon: n(d.lonVao) }, ra: { lat: n(d.latRa), lon: n(d.lonRa) }, anhVao: d.anhVao, anhRa: d.anhRa };
+            });
+            points[row.Id] = req;
+            req.fail(function () { delete points[row.Id]; });
+            return req;
+        }
+
+        function load() {
+            if (!ccValidDates()) return;
+            var filter = gridDataFilterCa(), key = JSON.stringify(filter);
+            if (key === loadedKey) return;
+            var t = ++token;
+            $("#ccMapStatus").text("Đang tải danh sách…");
+            $("#ccMapRows").empty();
+            ccFetchAll(filter, LIMIT).done(function (r) {
+                if (t !== token) return;
+                loadedKey = key;
+                rows = r.rows.filter(function (x) { return x.Id && x.Id !== CC_EMPTY_GUID; });
+                rows.sort(function (a, b) { return (ccParse(b.GioVao || b.NgayThang) || 0) - (ccParse(a.GioVao || a.NgayThang) || 0); });
+                $("#ccMapScope").text(kendo.toString(rows.length, "n0") + " lượt" + (r.total > rows.length ? " mới nhất trong " + kendo.toString(r.total, "n0") : ""));
+                render();
+            }).fail(function () { if (t === token) $("#ccMapStatus").text("Không tải được danh sách điểm danh. Bấm Bản đồ để thử lại."); });
+        }
+
+        function render() {
+            var q = ccNormalize($("#ccMapSearch").val() || ""), ul = document.getElementById("ccMapRows");
+            var list = rows.filter(function (x) { return !q || ccNormalize((x.HoTen || "") + " " + (x.MaNV || "")).indexOf(q) >= 0; });
+            ul.textContent = "";
+            $("#ccMapStatus").text(list.length ? "" : "Không có lượt điểm danh phù hợp.");
+            list.forEach(function (row) {
+                var b = document.createElement("button"), li = document.createElement("li");
+                b.type = "button";
+                b.className = "cc-map__row";
+                b.setAttribute("aria-current", String(current === row));
+                if (row.ccGeo) b.setAttribute("data-geo", row.ccGeo);
+                b.innerHTML = "<i aria-hidden='true'></i><span><b>" + ccEnc(row.HoTen || row.MaNV) + "</b><small>" + ccEnc(ccDateText(row.NgayThang)) + (row.PhongBan ? " · " + ccEnc(row.PhongBan) : "") + "</small></span><em>" + ccEnc(ccTime(row.GioVao)) + "<br>" + ccEnc(ccTime(row.GioRa)) + "</em>";
+                b.addEventListener("click", function () { select(row); });
+                li.appendChild(b);
+                ul.appendChild(li);
+                row.ccEl = b;
+            });
+        }
+
+        function khung() {
+            var $m = $("<div class='cc-map__ban'></div>");
+            $("#ccMapFrame").empty().append($m);
+            return $m;
+        }
+
+        function empty(text) {
+            $("#ccMapFrame").html("<div class='text-center text-muted'><i class='fas fa-map-marker-slash fa-2x d-block mb-2' aria-hidden='true'></i></div>").children().append(document.createTextNode(text));
+        }
+
+        function place(p) {
+            SBBanDo.mot(khung(), { lat: p.lat, lon: p.lon, z: 16, ten: "Vị trí điểm danh" });
+        }
+
+        // Lộ trình: đường nối theo giờ (đường chim bay) + ghim đánh số thứ tự
+        function route(list) {
+            var $m = khung(), mau = (getComputedStyle(document.documentElement).getPropertyValue("--primary-color") || "").trim() || "#3166b3";
+            var duong = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: list.map(function (p) { return [p.lon, p.lat]; }) } }] };
+            var map = SBBanDo.tao($m, {
+                lop: [{ type: "shape", dataSource: { type: "geojson", transport: { read: function (o) { o.success(duong); } } }, style: { stroke: { color: mau, width: 3, dashType: "dash" }, fill: { opacity: 0 } } },
+                      SBBanDo.lopGhim(list.map(function (p, i) { return { vt: [p.lat, p.lon], i: i + 1 }; }))],
+                markerActivate: function (e) { SBBanDo.ghim(e.marker).attr("title", "Điểm " + e.marker.dataItem.i).html("<b>" + e.marker.dataItem.i + "</b>"); }
+            });
+            setTimeout(function () { if (!map.element) return; map.resize(true); SBBanDo.vua(map, list.map(function (p) { return { Lat: p.lat, Lon: p.lon }; }), { z: 17 }); }, 60);
+        }
+
+        function info(row, pt, extra) {
+            var $i = $("#ccMapInfo").empty();
+            $("<b>").text(row.HoTen || row.MaNV || "").appendTo($i);
+            $("<span>").text(ccDateText(row.NgayThang) + " · vào " + ccTime(row.GioVao) + " · ra " + ccTime(row.GioRa)).appendTo($i);
+            if (extra) $("<span class='text-muted'>").text(extra).appendTo($i);
+            var p = mode === "out" ? pt.ra : pt.vao;
+            if (ok(p)) $("<a target='_blank' rel='noopener' class='ml-auto'>").attr("href", "https://maps.google.com/?q=" + at(p)).html("<i class='fas fa-external-link-alt mr-1' aria-hidden='true'></i>Mở Google Maps").appendTo($i);
+            $("<button type='button' class='btn btn-sm btn-light border'>").html("<i class='fas fa-image mr-1' aria-hidden='true'></i>Ảnh chụp")
+                .on("click", function () { showModal('@Url.Action("ShowViewPopupChiTiet", "CHAMCONGTAIHIENTRUONG")' + "?id=" + encodeURIComponent(row.Id), "lg"); }).appendTo($i);
+        }
+
+        function select(row) {
+            current = row;
+            var t = ++token;
+            $(".cc-map__row").attr("aria-current", "false");
+            if (row.ccEl) row.ccEl.setAttribute("aria-current", "true");
+            empty("Đang lấy vị trí…");
+            point(row).done(function (pt) {
+                if (t !== token) return;
+                row.ccGeo = ok(pt.vao) || ok(pt.ra) ? "yes" : "no";
+                if (row.ccEl) row.ccEl.setAttribute("data-geo", row.ccGeo);
+                if (mode === "route") return showRoute(row, pt, t);
+                var p = mode === "out" ? pt.ra : pt.vao;
+                info(row, pt, ok(pt.vao) && ok(pt.ra) ? "Cách nhau " + distance(km(pt.vao, pt.ra)) : "");
+                if (ok(p)) place(p); else empty(mode === "out" ? "Lượt này chưa có toạ độ ra ca." : "Lượt này không có toạ độ vào ca (chấm công tại máy hoặc chưa cho phép định vị).");
+            }).fail(function () { if (t === token) empty("Không lấy được vị trí của lượt này."); });
+        }
+
+        function distance(v) { return v < 1 ? Math.round(v * 1000) + " m" : kendo.toString(v, "n1") + " km"; }
+
+        // Lộ trình: nối các điểm điểm danh trong ngày của nhân viên (tối đa 10 điểm)
+        function showRoute(row, pt, t) {
+            var day = ccDateText(row.NgayThang), who = ccEmpKey(row);
+            var same = rows.filter(function (x) { return ccEmpKey(x) === who && ccDateText(x.NgayThang) === day; }).slice(0, 8);
+            $.when.apply($, same.map(function (x) { return point(x).then(null, function () { return $.Deferred().resolve(null); }); })).done(function () {
+                if (t !== token) return;
+                var list = [];
+                Array.prototype.forEach.call(same.length === 1 ? [arguments[0]] : arguments, function (p, i) {
+                    if (!p) return;
+                    if (ok(p.vao)) list.push({ lat: p.vao.lat, lon: p.vao.lon, at: ccParse(same[i].GioVao) || 0 });
+                    if (ok(p.ra)) list.push({ lat: p.ra.lat, lon: p.ra.lon, at: ccParse(same[i].GioRa) || 0 });
+                });
+                list.sort(function (a, b) { return a.at - b.at; });
+                list = list.slice(0, 10);
+                var sum = 0;
+                for (var i = 1; i < list.length; i++) sum += km(list[i - 1], list[i]);
+                info(row, pt, list.length > 1 ? list.length + " điểm trong ngày, tổng cách nhau " + distance(sum) + " (đường chim bay)" : "");
+                if (list.length > 1) route(list); else if (list.length === 1) place(list[0]); else empty("Không có toạ độ để vẽ lộ trình.");
+            });
+        }
+
+        $("#ccMap").on("shown.bs.collapse", function (e) {
+            if (e.target !== this) return;
+            load();
+            this.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        });
+        $("#ccMapSearch").on("input", render);
+        $("#ccMap").on("click", "[data-cc-map]", function () {
+            mode = this.getAttribute("data-cc-map");
+            $("#ccMap [data-cc-map]").removeClass("active").attr("aria-pressed", "false");
+            $(this).addClass("active").attr("aria-pressed", "true");
+            if (current) select(current);
+        });
+        // Đổi bộ lọc khi bản đồ đang mở: tải lại theo bộ lọc mới
+        $(function () {
+            var g = ccGrid();
+            if (g) g.bind("dataBound", function () { if ($("#ccMap").hasClass("show")) load(); });
+        });
+        window.ccMapOpen = function (id) {
+            $("#ccMap").collapse("show");
+            var row = (ccGrid() && ccGrid().dataSource.get(id)) || null;
+            if (row) select(row.toJSON ? row.toJSON() : row);
+        };
+    })();
+</script>
+
+<style>
+    /* 06/12 — thẻ dòng điện thoại gọn: hàng 1 = chọn · ảnh + tên · tình trạng; dưới tên 2–3 dòng phụ (ccThePhu);
+       các ô Mã NV / Ngày / Đơn vị / Phòng ban / Ca / Giờ vào / Giờ ra ẩn (đã có trong dòng phụ); thanh nút cuối thẻ */
+    .cc-the-phu { display: none; }
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { grid-template-columns: 24px minmax(0, 1fr) auto !important; gap: 0 10px !important; align-items: start; padding: 12px 12px 0 !important; margin-bottom: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label]:not([data-title-cell]):not([data-status]) { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-check] { grid-column: 1; grid-row: 1; order: 0; position: static !important; width: 24px !important; padding-top: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-title-cell] { grid-column: 2 / -1; grid-row: 1; order: 0; padding-right: 0 !important; font-size: 15px !important; }   /* dòng phụ dùng cả bề ngang; chỉ dòng tên chừa chỗ nhãn tình trạng (--st do site.js đo) */
+        html body #idpagebodywrapper #gridData .cc-nv__ten > .d-block:first-child { padding-right: calc(var(--st, 110px) + 6px); line-height: 36px; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-status] { grid-column: 3; grid-row: 1; order: 0; justify-self: end; max-width: none !important; padding-top: 5px !important; position: relative; z-index: 1; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] { grid-column: 1 / -1; grid-row: 2; margin: 10px -12px 0 !important; padding: 0 !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] :is(.btn, button) { height: 42px !important; }
+        html body #idpagebodywrapper #gridData .cc-nv { align-items: flex-start !important; }
+        html body #idpagebodywrapper #gridData .cc-nv [data-avatar] { width: 36px !important; height: 36px !important; flex: 0 0 36px !important; font-size: 13px !important; }
+        html body #idpagebodywrapper #gridData .cc-nv__ten { min-width: 0; padding-top: 1px; }
+        html body #idpagebodywrapper #gridData .cc-the-phu { display: block; margin-top: 2px; }
+        html body #idpagebodywrapper #gridData .cc-the-phu > span { display: block; color: var(--font-color) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 1.5 !important; overflow-wrap: anywhere; }
+        html body #idpagebodywrapper #gridData .cc-the-phu b { color: var(--text-title-color); font-weight: 600 !important; }
+        html body #idpagebodywrapper #gridData .cc-the-phu b.text-warning { color: var(--color-warning-text, #b7791f) !important; }
+        html body #idpagebodywrapper #gridData .cc-the-phu b.text-danger { color: var(--color-danger) !important; }
+    }
+</style>
+
+@* =====================================================================
+   06/12/2026 (lượt 2) — NÂNG CẤP XEM / THAO TÁC NHANH (yêu cầu chủ dự án: «bỏ dư thừa, bỏ nút cây,
+   bổ sung tính năng để xem, thao tác nhanh dữ liệu nhất»):
+   - Thẻ số lọc thẳng bảng chính theo tình trạng (chip ✕ bỏ lọc) · tỷ lệ đủ vào/ra ngay trên thẻ
+   - Ô «Đơn vị / phòng ban» thay cột cây · tìm nhân viên gõ là lọc · ‹ › đổi kỳ (Alt+←/→)
+   - Ô «Thiếu giờ …» bấm là mở Sửa để bổ sung giờ · Xuất Excel toàn bộ kết quả lọc · phím / (tìm), N (thêm)
+   ===================================================================== *@
+<style>
+    html body #ccQuick { gap: 8px 8px !important; }
+    html body #ccQuick .cc-ky { gap: 6px; flex-wrap: nowrap; }
+    html body #ccQuick .cc-ky > .btn { width: 41px; padding: 0 !important; justify-content: center; }
+    html body #ccQuick .cc-o-dv { flex: 0 1 230px; min-width: 170px; }
+    html body #ccQuick .cc-o-ca { flex: 0 1 170px; min-width: 140px; }
+    html body #ccQuick .cc-o-tim { flex: 1 1 200px; min-width: 180px; max-width: 300px; width: auto; flex-wrap: nowrap; }
+    html body #ccQuick .cc-o .k-dropdown { width: 100% !important; }
+    html body #ccQuick .btn, html body #ccQuick #ccPresets > .btn { min-height: 41px !important; white-space: nowrap; }
+    html body #ccQuick .cc-chip { min-height: 41px; border-radius: 999px !important; white-space: nowrap; background: var(--primary-color-soft-2, #e8eefb) !important; color: var(--primary-color) !important; border: 1px solid var(--primary-color) !important; font-weight: 600; }
+    html body #ccQuick #ccLocChip.d-none, html body #ccQuick #btnXoaThongTin.d-none { display: none !important; }
+    html body .cc-kpi [data-cc-kpi][aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor !important; }
+    html body #gridData .cc-bosung { border: 0; background: none; padding: 0; cursor: pointer; white-space: nowrap; }
+    html body #gridData .cc-bosung:hover .badge { filter: brightness(.92); text-decoration: underline; }
+    .cc-dv-con { padding-left: 18px; }
+    .cc-dv-cha { font-weight: 600; }
+    @@media (max-width: 767.98px) {
+        /* 2 id để thắng quy tắc chung «div có .k-widget.w-100 → đủ hàng» của sb-chuan-giao-dien.css */
+        html body #idpagebodywrapper #ccQuick > .cc-ky, html body #idpagebodywrapper #ccQuick > .cc-o-tim { flex: 1 1 100% !important; max-width: none !important; min-width: 0 !important; }
+        html body #idpagebodywrapper #ccQuick > div.cc-o-dv, html body #idpagebodywrapper #ccQuick > div.cc-o-ca { flex: 1 1 calc(50% - 4px) !important; max-width: calc(50% - 4px) !important; min-width: 0 !important; }   /* đơn vị + ca chung một hàng, chia đều */
+        html body #idpagebodywrapper #ccQuick > .cc-ky { display: grid !important; grid-template-columns: 41px minmax(0, 1fr) 41px; gap: 6px; }
+        html body #idpagebodywrapper #ccQuick > .cc-ky > .btn { width: 41px !important; min-width: 41px !important; }
+        html body #idpagebodywrapper #ccQuick #ccPresets { display: flex !important; min-width: 0 !important; width: 100%; gap: 6px; }
+        html body #idpagebodywrapper #ccQuick #ccPresets > .btn { flex: 1 1 0 !important; min-width: 0 !important; padding: 0 4px !important; font-size: 12.5px; margin: 0 !important; border-radius: var(--sb-bo-o, 8px) !important; }
+        html body #idpagebodywrapper #ccQuick #ccPresets > [data-period="yesterday"] { display: none !important; }   /* điện thoại: «Hôm nay» + ‹ = hôm qua → bớt 1 nút cho chữ không sát */
+        /* công cụ: 5 nút biểu tượng chia đều + «Thêm» cùng một hàng (có «Xóa n» thì xuống hàng) */
+        html body #idpagebodywrapper #ccQuick > .cc-cong { margin-left: 0 !important; flex: 1 1 100% !important; flex-wrap: wrap !important; gap: 6px !important; }
+        html body #idpagebodywrapper #ccQuick > .cc-cong > .btn { flex: 1 1 41px !important; min-width: 41px !important; width: auto !important; padding: 0 !important; justify-content: center; }
+        html body #idpagebodywrapper #ccQuick > .cc-cong > .btn-primary, html body #idpagebodywrapper #ccQuick > .cc-cong > #btnXoaThongTin { flex: 1 0 auto !important; padding: 0 14px !important; }
+        html body #ccQuick .cc-o-tim .form-control { font-size: 16px; }
+    }
+</style>
+<script>
+    // Ô «Tình trạng»: thiếu giờ → bấm mở Sửa để bổ sung (chỉ khi có quyền cập nhật)
+    function ccStatusCell(d) {
+        var st = ccStatus(d), badge = ccStatusBadge(d);
+        if ($("#ccCanEdit").length && d.Id && (st.key === "in" || st.key === "out" || st.key === "both"))
+            return "<button type='button' class='cc-bosung' data-id='" + ccEnc(d.Id) + "' title='Bấm để bổ sung giờ chấm công'>" + badge + "<i class='fas fa-pen ml-1 small text-muted' aria-hidden='true'></i></button>";
+        return badge;
+    }
+
+    // ‹ › đổi kỳ: đang xem trọn tháng → lùi/tiến 1 tháng; khác → lùi/tiến đúng số ngày đang xem
+    function ccDoiKy(n) {
+        var f = ccDate("#fromDate"), t = ccDate("#toDate");
+        if (!f || !t) return;
+        var nf, nt, cuoiThang = new Date(f.getFullYear(), f.getMonth() + 1, 0);
+        var homNay = new Date(); homNay.setHours(0, 0, 0, 0);
+        var trongThang = f.getDate() === 1 && t > f && t.getFullYear() === f.getFullYear() && t.getMonth() === f.getMonth() && (t.getDate() === cuoiThang.getDate() || +t === +homNay);
+        if (trongThang) { nf = new Date(f.getFullYear(), f.getMonth() + n, 1); nt = new Date(nf.getFullYear(), nf.getMonth() + 1, 0); }
+        else { var d = Math.round((t - f) / 864e5) + 1; nf = new Date(f); nf.setDate(nf.getDate() + n * d); nt = new Date(t); nt.setDate(nt.getDate() + n * d); }
+        ccWidget("#fromDate", "kendoDatePicker").value(nf);
+        ccWidget("#toDate", "kendoDatePicker").value(nt);
+        ccDateChanged();
+    }
+
+    // Ô chọn Đơn vị / phòng ban (thay cột cây): dùng đúng 2 API combobox của cây cũ
+    function ccTaoOLocDonVi() {
+        var $o = $("#ccDonViLoc");
+        if (!$o.length || $o.data("kendoDropDownList")) return;
+        var dd = $o.kendoDropDownList({
+            dataTextField: "text", dataValueField: "id", filter: "contains", optionLabel: { text: "Tất cả đơn vị", id: "" },
+            dataSource: { data: [] }, autoWidth: true, height: 360,
+            template: "<span class='#= dept ? \"cc-dv-con\" : \"cc-dv-cha\" #'>#: text #</span>",
+            noDataTemplate: "Đang tải / không có đơn vị",
+            change: function () {
+                var it = this.dataItem();
+                if (!it || !it.id) ccSelectScope("", "", "Tất cả đơn vị");
+                else ccSelectScope(it.unit, it.dept, it.text);
+            }
+        }).data("kendoDropDownList");
+        $.ajax({ url: '@Url.Action("GetList_Combobox_QuanLy", "DonVi")', type: "GET", dataType: "json" }).done(function (res) {
+            var units = ccItems(res).map(function (u) { return { id: String(u.Value || u.value || ""), text: String(u.Text || u.text || "") }; }).filter(function (u) { return u.id; });
+            var depts = {};
+            var reqs = units.map(function (u) {
+                return $.ajax({ url: '@Url.Action("GetList_Combobox_QuanLy", "PhongBan")', type: "GET", dataType: "json", data: { donViId: u.id } })
+                    .then(function (r) { depts[u.id] = ccItems(r); }, function () { return $.Deferred().resolve(); });
+            });
+            $.when.apply($, reqs).always(function () {
+                var list = [];
+                units.forEach(function (u) {
+                    list.push({ id: u.id + "|", unit: u.id, dept: "", text: u.text });
+                    (depts[u.id] || []).forEach(function (p) {
+                        var id = String(p.Value || p.value || ""); if (!id) return;
+                        list.push({ id: u.id + "|" + id, unit: u.id, dept: id, text: String(p.Text || p.text || "") });
+                    });
+                });
+                dd.setDataSource(new kendo.data.DataSource({ data: list }));
+                if (ccScope.unit) dd.value(ccScope.unit + "|" + (ccScope.department || ""));
+            });
+        });
+    }
+
+    // Xuất Excel: toàn bộ kết quả lọc đã tổng hợp (≤5.000 dòng), theo tình trạng đang chọn
+    function ccXuatExcel() {
+        if (!ccAuditComplete) { showErrorNotify("Đang tổng hợp dữ liệu theo bộ lọc, vui lòng bấm lại sau giây lát."); if (!ccAuditRequest) ccAuditAll(); return; }
+        var rows = ccLocTT ? ccSummaryRows.filter(function (r) { return ccStatus(r).key === ccLocTT; }) : ccSummaryRows.slice();
+        if (!rows.length) { showErrorNotify("Không có dữ liệu để xuất."); return; }
+        rows.sort(function (a, b) { return (ccParse(a.NgayThang) || 0) - (ccParse(b.NgayThang) || 0) || String(a.HoTen || "").localeCompare(String(b.HoTen || ""), "vi"); });
+        var cot = [["Mã NV", function (r) { return r.MaNV || ""; }], ["Họ tên", function (r) { return r.HoTen || ""; }],
+            ["Ngày", function (r) { return ccDateText(r.NgayThang); }], ["Đơn vị", function (r) { return r.DonVi || ""; }], ["Phòng ban", function (r) { return r.PhongBan || ""; }],
+            ["Ca làm việc", function (r) { return r.CaLamViec || ""; }], ["Giờ vào", function (r) { var t = ccTime(r.GioVao); return t === "—" ? "" : t; }],
+            ["Giờ ra", function (r) { var t = ccTime(r.GioRa); return t === "—" ? "" : t; }], ["Tình trạng", function (r) { return ccStatus(r).label; }]];
+        var dau = { bold: true, background: "#eef2f8" };
+        var wb = new kendo.ooxml.Workbook({ sheets: [{
+            title: "Cham cong", frozenRows: 1, filter: { from: 0, to: cot.length - 1 },
+            columns: cot.map(function () { return { autoWidth: true }; }),
+            rows: [{ cells: cot.map(function (c) { return $.extend({ value: c[0] }, dau); }) }].concat(rows.map(function (r) { return { cells: cot.map(function (c) { return { value: c[1](r) }; }) }; }))
+        }] });
+        var ten = "ChamCong_" + kendo.toString(ccDate("#fromDate"), "ddMMyyyy") + "-" + kendo.toString(ccDate("#toDate"), "ddMMyyyy") + (ccLocTT ? "_" + ccLocTT : "") + ".xlsx";
+        kendo.saveAs({ dataURI: wb.toDataURL(), fileName: ten });
+    }
+
+    $(function () {
+        ccTaoOLocDonVi();
+        // Gõ là tìm (chờ 450ms); Enter tìm ngay như cũ
+        var hen;
+        $("#TextSearch").on("input", function () { clearTimeout(hen); hen = setTimeout(function () { refreshGridData(); }, 450); })
+            .on("keydown", function (e) { if (e.key === "Enter") clearTimeout(hen); });
+        $("#gridData").on("click", ".cc-bosung", function (e) { e.stopPropagation(); suaThongTin(this.getAttribute("data-id")); });
+        $(document).on("keydown.ccnhanh", function (e) {
+            if ($(".modal.show, .k-window:visible").length) return;
+            var tag = (e.target.tagName || "").toLowerCase(), dangGo = tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable;
+            if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ccDoiKy(e.key === "ArrowLeft" ? -1 : 1); return; }
+            if (dangGo || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === "/" && $("#TextSearch").is(":visible")) { e.preventDefault(); $("#TextSearch").trigger("focus").select(); }
+            else if ((e.key === "n" || e.key === "N") && $("#ccQuick [onclick='themThongTin()']").length) { e.preventDefault(); themThongTin(); }
+        });
+    });
+</script>
+
+<script>
+    function xemThongTin() {
+        var ids = getListIdSelected();
+        if (checkMultiSelectInGrid(ids)) xemThongTinNew(ids[0]);
+    }
+    function xemThongTinNew(id) {
+        if (id) showModal('@Url.Action("ShowViewPopup", "QuanLyChamCong")' + "?id=" + encodeURIComponent(id), "lg");
+    }
+    function themThongTin() {
+        showModal('@Url.Action("ShowInsertPopup", "QuanLyChamCong")', "lg");
+    }
+    function suaThongTin(id) {
+        if (id) showModal('@Url.Action("ShowUpdatePopup", "QuanLyChamCong")' + "?id=" + encodeURIComponent(id), "lg");
+    }
+    function xoaThongTin() { ccDelete(getListIdSelected()); }
+    function xoaThongTinNew(id) { if (id) ccDelete([id]); }
+    function ccDelete(ids) {
+        if (!ids.length) { showErrorNotify(noDataMessage); return; }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyChamCong")', type: "POST", dataType: "json",
+                data: { listSelectedId: ids },
+                success: function (data) {
+                    if (data.IsSuccess) { showSuccessNotify(deleteSuccess); refreshGridData(); }
+                    else showErrorNotify(data.Message);
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        });
+    }
+    function DonViIdFilter_onChange() { refreshGridData(); }
+</script>
+<script>
+    // 10/12/2026: nhãn «NV» (ngoài khối IsXem — không có thanh tab thì gắn đầu hàng nút công cụ) — cùng dữ liệu với tab Hôm nay / Bảng công NV công ty ở màn Chấm công sản lượng
+        $(function () { setTimeout(function () { var a = document.querySelector(".sb-tabthem [data-tt='']"); if (!window.sbCungGan) return; if (!a) { var noi = document.querySelector(".cc-cong"); if (!noi) return; a = document.createElement("span"); noi.insertBefore(a, noi.firstChild); }   /* không có thanh tab → đứng đầu hàng nút công cụ */
+            a.setAttribute("data-sb-cung", "nv"); sbCungGan(a.parentNode); }, 0); });
+</script>
+@if (Model.IsXem)
+{
+    <script>
+        $(function () { sbTabThem($("section.content > .container-fluid").first(), ["Bảng chấm công", "table"], [["ban-do", "Bản đồ chấm công", "map-marked-alt", function ($o) { sbBanDo($o, { loai: "CHAMCONG" }); }]]); });
+    </script>
+}

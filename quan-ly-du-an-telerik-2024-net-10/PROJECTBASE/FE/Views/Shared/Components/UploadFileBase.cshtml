@@ -1,0 +1,201 @@
+﻿@model MODELS.BASE.MODELUploadFileBase;
+
+<style>
+    #uploadFileBase .k-icon, .k-tool-icon {
+        overflow: hidden !important;
+    }
+
+    .k-upload-status .k-button {
+        width: auto !important;
+    }
+
+    .portlet-title {
+        display: none
+    }
+
+    /* === Nâng cấp UX đính kèm (SmartBee 360) — dùng chung, đẹp + mobile; chỉ bổ sung, không đổi hàm === */
+    .sb-attach { --sbk: var(--hn-primary,#d99214); --sbk-soft: var(--hn-primary-soft,#faf3e4); --sbk-on: var(--hn-on-primary,#2a2008);
+        --sbln: var(--hn-line,var(--hn-card-line,#e7e1d4)); --sbmut: var(--hn-muted,#7c7566);
+        --sbr: var(--hn-r-lg,12px); --sbtap: 42px; border:0; background:transparent; box-shadow:none; margin-bottom:0; }
+    .sb-attach .portlet-body { padding:10px 0 0; }
+    /* Vùng thả (Kendo Upload) */
+    .sb-attach .k-upload { border:0; background:transparent; }
+    .sb-attach .k-upload .k-dropzone { display:flex; flex-direction:column; align-items:center; gap:10px;
+        padding:20px 14px; border:2px dashed var(--sbln); border-radius:var(--sbr); background:var(--hn-primary-soft,#faf7f0);
+        text-align:center; transition:border-color .15s, background .15s; }
+    .sb-attach .k-upload .k-dropzone.k-dropzone-hovered, .sb-attach .k-upload .k-dropzone:hover { border-color:var(--sbk); }
+    .sb-attach .k-upload .k-dropzone .k-upload-button { display:inline-flex; align-items:center; justify-content:center; gap:8px;
+        min-height:var(--sbtap); padding:0 18px; border-radius:10px; background:var(--sbk); color:var(--sbk-on); border:0; font-weight:600; box-shadow:none; }
+    .sb-attach .k-upload .k-dropzone .k-upload-button:hover { filter:brightness(1.05); }
+    .sb-attach .k-upload .k-dropzone .k-dropzone-hint { display:block !important; order:-1; color:var(--sbmut); font-style:normal; font-size:0; }
+    .sb-attach .k-upload .k-dropzone .k-dropzone-hint::before { content:"Kéo thả tệp vào đây, hoặc chạm nút bên dưới để chọn / chụp ảnh"; font-size:.82rem; }
+    .sb-attach .k-upload .k-upload-files { border-color:var(--sbln); }
+    /* Lưới tệp đính kèm — nút chạm to, gọn */
+    .sb-attach .k-grid { border:1px solid var(--sbln); border-radius:var(--sbr); overflow:hidden; }
+    .sb-attach .k-grid td, .sb-attach .k-grid th { border-color:var(--sbln); }
+    .sb-attach .btnTDK { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; margin:0 2px;
+        border-radius:9px; border:1px solid var(--sbln); color:var(--sbmut) !important; text-decoration:none; }
+    .sb-attach .btnTDK:hover { color:var(--sbk) !important; border-color:var(--sbk); }
+    .sb-attach .btnTDK i { color:inherit !important; }
+    /* 06/12/2026 — Tệp đã xoá + Phục hồi ngay tại màn gốc */
+    .sb-attach .sb-tdx { margin-top:10px; }
+    .sb-attach .sb-tdx-mo { display:inline-flex; align-items:center; gap:8px; min-height:41px; padding:0 14px; border-radius:var(--sb-bo-o,8px);
+        border:1px solid var(--sbln); background:var(--bg-card, #fff); color:var(--sbmut); }
+    .sb-attach .sb-tdx-mo:hover { color:var(--sbk); border-color:var(--sbk); }
+    .sb-attach .sb-tdx-ds { margin-top:8px; }
+    .sb-attach .sb-tdx-dong { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; margin-bottom:6px;
+        border:1px dashed var(--sbln); border-radius:var(--sb-bo-o,8px); }
+    .sb-attach .sb-tdx-dong .ten { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sb-attach .sb-tdx-dong small { color:var(--sbmut); }
+    .sb-attach .sb-tdx-dong .btn { flex:0 0 auto; min-height:41px; min-width:max-content; }
+    @@media (max-width:560px) {
+        .sb-attach .k-grid .k-grid-header { display:none; }
+        .sb-attach .k-grid tr { display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+            padding:10px 12px; border:1px solid var(--sbln); border-radius:12px; margin:8px; background:var(--hn-primary-soft,#faf7f0); }
+        .sb-attach .k-grid td { display:block; border:0 !important; padding:0; white-space:normal !important; }
+        .sb-attach .k-grid td:first-child { flex:1 1 60%; min-width:0; font-weight:500; word-break:break-word; }
+        .sb-attach .k-grid td:last-child { margin-left:auto; white-space:nowrap !important; }
+    }
+</style>
+
+@await Html.PartialAsync("~/Views/Shared/Components/_TepDaXoa.cshtml")
+<script>
+    sbTdxGiu('gridDinhKemBase', true);   // 06/12/2026: tệp vừa phục hồi tại màn gốc — xem _TepDaXoa.cshtml
+
+    function onFileUploadError(e) {
+        var files = e.files;
+        for (var i = 0; i < files.length; i++) {
+            if (files[i].validationErrors) {
+                showErrorNotify("Tệp không đúng định dạng");
+                e.preventDefault();
+            }
+        }
+    }
+
+    function uploadFile() {
+        //UPLOAD FILE
+        var upload = $("#uploadFileBase").data("kendoUpload");
+        var files = upload.getFiles();
+
+        if (files.length > 0) {
+            if (window.FormData !== undefined) {
+                var data = new FormData();
+                data.append("FolderName", $("#FolderUpload").val());
+                if (files.length > 0) {
+                    for (var x = 0; x < files.length; x++) {
+                        data.append("file", files[x].rawFile);
+                    }
+                }
+
+                return $.ajax({
+                    type: "POST",
+                    url: '/Home/UploadFile',
+                    contentType: false,
+                    processData: false,
+                    data: data,
+                    success: function (data) {
+                        return;
+                    }
+                });
+            } else {
+                showErrorNotify("Vui lòng cập nhật trình duyệt web của bạn!");
+            }
+        }
+    }
+
+    //Hàm lấy tất cả record trên lưới tệp đính kèm, gán cho trường ẩn TepDinhKemIDs
+    function getAttachments() {
+
+        var arrIDs = new Array();
+        var grid = $('#gridDinhKemBase').data();
+        if (grid != undefined) {
+            var gridData = grid.kendoGrid;
+            $.each(gridData.dataSource.view(), function () {
+                arrIDs.push(this['Id']);
+            });
+        }
+        // 06/12/2026: tệp vừa phục hồi tại màn gốc — giữ lại khi Lưu
+        (window.__sbTepPhucHoi || []).forEach(function (x) { if (arrIDs.indexOf(x) < 0) arrIDs.push(x); });
+
+        document.getElementById('TepDinhKemIDs').value = JSON.stringify(arrIDs);
+        // alert("Dữ liệu TepDinhKemIDs: " + tepDinhKemJson);
+    }
+
+    function xoaTepDinhKemPopup(element) {
+        grid = $("#gridDinhKemBase").data("kendoGrid");
+        var dongXoa = grid.dataItem($(element).closest("tr"));   // 06/12/2026: xoá lại tệp vừa phục hồi → bỏ khỏi danh sách giữ
+        if (dongXoa && window.__sbTepPhucHoi) window.__sbTepPhucHoi = window.__sbTepPhucHoi.filter(function (x) { return x !== dongXoa.Id; });
+        grid.removeRow($(element).closest("tr"));
+    }
+</script>
+
+<div class="portlet box blue sb-attach">
+    <div class="portlet-title">
+        <div class="caption">
+            <i class="fa fa-paperclip"></i>
+            TỆP ĐÍNH KÈM
+        </div>
+        <div class="tools">
+            <a href="javascript:;" class="collapse" data-original-title="" title=""> </a>
+        </div>
+    </div>
+    <div class="portlet-body">
+        <div class="row">
+            @if (Model.ListTepDinhKem != null && Model.ListTepDinhKem.Count > 0)
+            {
+                <div class="col-md-12" id="attachment">
+                    @(Html.Kendo().Grid(Model.ListTepDinhKem)
+                        .Name("gridDinhKemBase")
+                        .HtmlAttributes(new { @class = "table table-hover table-striped", style = "border-top:0px;cursor:pointer; border:1px var(--border-color-second, #ccc) solid;" })
+                        .Columns(columns =>
+                        {
+                        columns.Bound(o => o.Url).Title("Tên File").Filterable(false).ClientTemplate(
+                        "<a title='Tải tệp đính kèm' onclick='taiTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\")'>#=TenTapTinFull#</a>");
+                        columns.Bound(o => o.Url).Title("Chức năng").Filterable(false).HtmlAttributes(new { style = "text-align: end" }).ClientTemplate(
+                        "<a class='btnTDK' title='Xem tệp đính kèm' onclick='xemTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\", \"#= TenMoRong #\")'><i style='font-size:15.3px;' class='fa fa-search' aria-hidden='true'></i></a>" +
+                        "<a class='btnTDK' title='Tải tệp đính kèm' onclick='taiTepDinhKemPopup(\"#= encodeURI(Url) #\", \"#= TenTapTinFull #\")'><i style='font-size:15.3px;' class='fa fa-download' aria-hidden='true'></i></a>" +
+                            (!Model.IsView ? "<a class='btnTDK' title='Xóa tệp đính kèm' onclick='xoaTepDinhKemPopup(this)' style='color:darkslategrey!important;'><i style='font-size:15.3px;' class='fal fa-trash-alt' aria-hidden='true'></i></a>" : "")
+
+                        ).Width(140);
+            })
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .ServerOperation(false)
+                        ))
+                </div>
+            }
+        </div>
+        @if (!Model.IsView)
+        {
+            <div class="row">
+                <div class="col-md-12">
+                    @(Html.Kendo().Upload()
+                .Name("uploadFileBase")
+                .HtmlAttributes(new { @class = "input" })
+                .Multiple(Model.MultiFile)
+                .Messages(m => m.Select("Chọn tệp tin..."))
+                .Messages(m => m.InvalidFileExtension("Tệp không đúng định dạng"))
+                .Messages(m => m.InvalidMaxFileSize("Tệp vượt quá kích thước quy định"))
+                .Messages(m => m.StatusFailed("Đã xảy ra lỗi khi tải lên"))
+                .Messages(m => m.StatusUploaded("Hoàn thành"))
+                .Messages(m => m.StatusUploading("Đang tải lên"))
+                .Messages(m => m.HeaderStatusUploaded("Hoàn thành"))
+                .Messages(m => m.HeaderStatusUploading("Đang tải lên"))
+                .Events(events => events
+                .Select("onFileUploadError")
+                )
+                .Validation(validation => validation.AllowedExtensions(Model.FileValidate).MaxFileSize(Model.FileSizeLimit * 1048576)))
+                    <div class="sb-tdx"><button type="button" class="sb-tdx-mo"><i class="fas fa-trash-restore"></i> Tệp đã xoá…</button><div class="sb-tdx-ds"></div></div>
+                    <blockquote>
+                        <small>Bạn chỉ có thể tải lên tệp có định dạng <cite title="Source Title"><b>@Model.FileValidateText</b></cite> và kích thước không quá <cite title="Source Title"><b>@(Model.FileSizeLimit.ToString())MB</b></cite></small>
+                    </blockquote>
+                </div>
+            </div>
+        }
+        else
+        {
+            @* 06/12/2026: popup Xem — vẫn cho xem/phục hồi tệp đã xoá (phục hồi ghi thẳng, không cần Lưu) *@
+            <div class="row"><div class="col-md-12"><div class="sb-tdx"><button type="button" class="sb-tdx-mo"><i class="fas fa-trash-restore"></i> Tệp đã xoá…</button><div class="sb-tdx-ds"></div></div></div></div>
+        }
+    </div>
+</div>

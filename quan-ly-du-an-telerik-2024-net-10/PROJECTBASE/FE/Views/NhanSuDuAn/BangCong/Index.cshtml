@@ -1,0 +1,794 @@
+﻿@using MODELS.COMMON
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+@* 10/12/2026 (chủ dự án bỏ mục 1): bỏ thanh «Các bước» — nhóm chỉ còn 2 màn, đã có ở menu. @await Html.PartialAsync("_BuocCCSL", "bangcong") *@
+<style>
+    .table>:not(caption)>*>*{
+        border-bottom-width: 0px !important
+    }
+
+    /* Cho phép header xuống dòng */
+    #gridData .k-grid-header th,
+    #gridData .k-grid-header th .k-cell-inner,
+    #gridData .k-grid-header th .k-link {
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        word-break: break-word;
+        text-align: center;
+    }
+
+    /* Căn giữa nội dung header theo chiều dọc */
+    #gridData .k-grid-header th {
+        vertical-align: middle;
+    }
+
+    #gridData td {
+        white-space: pre-line;
+    }
+</style>
+
+<script>
+    var isFilterLoaded = false;
+
+    // =====================================================
+    // 1. DỰ ÁN LOAD XONG -> CHỌN DỰ ÁN ĐẦU TIÊN
+    // =====================================================
+    function onDuAnDataBound() {
+        var duAn = $("#DuAnIdFilter").data("kendoDropDownList");
+        if (!duAn) return;
+
+        var data = duAn.dataSource.data();
+
+        if (data.length > 0) {
+            duAn.value(data[0].Value);
+        } else {
+            duAn.value("");
+        }
+
+        loadNoiLamViecByDuAn();
+    }
+
+    // Khi thay đổi dự án
+    function duAnId_onChange() {
+        loadNoiLamViecByDuAn();
+    }
+
+    // =====================================================
+    // 2. LOAD NƠI LÀM VIỆC THEO DỰ ÁN
+    // =====================================================
+    function loadNoiLamViecByDuAn() {
+        isFilterLoaded = false;
+
+        var duAn = $("#DuAnIdFilter").data("kendoDropDownList");
+        var noiLamViec = $("#NoiLamViecIdFilter").data("kendoDropDownList");
+        var nhanSu = $("#NhanSuIdFilter").data("kendoDropDownList");
+
+        if (!duAn || !noiLamViec || !nhanSu) return;
+
+        // Xóa lựa chọn cũ
+        noiLamViec.value("");
+        nhanSu.value("");
+
+        var duAnId = duAn.value();
+
+        if (!duAnId) {
+            noiLamViec.dataSource.data([]);
+            nhanSu.dataSource.data([]);
+
+            isFilterLoaded = true;
+            refreshGrid();
+            return;
+        }
+
+        // Đọc lại nơi làm việc theo dự án
+        noiLamViec.dataSource.read();
+    }
+
+    // =====================================================
+    // 3. NƠI LÀM VIỆC LOAD XONG -> CHỌN ĐẦU TIÊN
+    // =====================================================
+    function onNoiLamViecDataBound() {
+        var noiLamViec = $("#NoiLamViecIdFilter").data("kendoDropDownList");
+        if (!noiLamViec) return;
+
+        var data = noiLamViec.dataSource.data();
+
+        if (data.length > 0) {
+            noiLamViec.value(data[0].Value);
+        } else {
+            noiLamViec.value("");
+        }
+
+        loadNhanSuByNoiLamViec();
+    }
+
+    // Khi thay đổi nơi làm việc
+    function noiLamViecId_onChange() {
+        loadNhanSuByNoiLamViec();
+    }
+
+    // =====================================================
+    // 4. LOAD NHÂN SỰ THEO NƠI LÀM VIỆC
+    // =====================================================
+    function loadNhanSuByNoiLamViec() {
+        isFilterLoaded = false;
+
+        var noiLamViec = $("#NoiLamViecIdFilter").data("kendoDropDownList");
+        var nhanSu = $("#NhanSuIdFilter").data("kendoDropDownList");
+
+        if (!noiLamViec || !nhanSu) return;
+
+        // Xóa nhân sự đã chọn
+        nhanSu.value("");
+
+        var noiLamViecId = noiLamViec.value();
+
+        if (!noiLamViecId) {
+            nhanSu.dataSource.data([]);
+
+            isFilterLoaded = true;
+            refreshGrid();
+            return;
+        }
+
+        // Đọc lại nhân sự theo nơi làm việc
+        nhanSu.dataSource.read();
+    }
+
+    // =====================================================
+    // 5. NHÂN SỰ LOAD XONG -> CHỌN ĐẦU TIÊN -> LOAD GRID
+    // =====================================================
+    function onNhanSuDataBound() {
+        var nhanSu = $("#NhanSuIdFilter").data("kendoDropDownList");
+        if (!nhanSu) return;
+
+        var data = nhanSu.dataSource.data();
+
+        if (data.length > 0) {
+            nhanSu.value(data[0].Value);
+        } else {
+            nhanSu.value("");
+        }
+
+        isFilterLoaded = true;
+        refreshGrid();
+    }
+
+    // =====================================================
+    // 6. LOAD GRID
+    // =====================================================
+    function refreshGrid() {
+        if (!isFilterLoaded) return;
+
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (grid) {
+            grid.clearSelection();
+            grid.dataSource.page(1);
+        }
+    }
+
+
+    function gridDataFilter() {
+        return {
+            DuAnId: $("#DuAnIdFilter").data("kendoDropDownList").value(),
+            NoiLamViecId: $("#NoiLamViecIdFilter").data("kendoDropDownList").value(),
+            NhanSuId: $("#NhanSuIdFilter").data("kendoDropDownList").value(),
+            TuNgay: (function () { var dp = $("#tuNgayFilter").data("kendoDatePicker"); return dp ? dp.value() : null; })(),
+            DenNgay: (function () { var dp = $("#denNgayFilter").data("kendoDatePicker"); return dp ? dp.value() : null; })()
+        };
+    }
+
+    function getKendoDropDownValue(selector) {
+        var ddl = $(selector).data("kendoDropDownList");
+        return ddl ? ddl.value() : $(selector).val();
+    }
+
+    function tinhTongThanhTien() {
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (!grid) return;
+
+        var data = grid.dataSource.view();
+
+        var tongTien = 0;
+
+        for (var i = 0; i < data.length; i++) {
+            tongTien += Number(data[i].ThanhTien) || 0;
+        }
+
+        $("#lblTongThanhTien").text(
+            kendo.toString(tongTien, "#,##0.##")
+        );
+        sbbcDanhDau(grid, data);
+    }
+
+    // 07/12/2026 («giao diện còn xấu quá»): đánh dấu dòng để điện thoại vẽ gọn — ngày CHƯA có công = một dòng mảnh chỉ còn nút Chấm công,
+    // ngày có công = thẻ nổi (viền màu + số dạng chip), Chủ nhật tô nhạt; + một dòng tóm tắt «x/y ngày có công · giờ · khối lượng».
+    function sbbcDanhDau(grid, data) {
+        var coCong = 0, gio = 0, kl = 0;
+        for (var i = 0; i < data.length; i++) {
+            var r = data[i], co = (Number(r.TGian) || 0) !== 0 || (Number(r.KLuong) || 0) !== 0 || (Number(r.ThanhTien) || 0) !== 0;
+            var d = r.NgayChamCong instanceof Date ? r.NgayChamCong : kendo.parseDate(r.NgayChamCong);
+            grid.tbody.find("tr[data-uid='" + r.uid + "']").toggleClass("sbbc-trong", !co).toggleClass("sbbc-co", co).toggleClass("sbbc-cn", !!d && d.getDay() === 0)
+                .toggleClass("sbbc-homnay", !!d && kendo.toString(d, "yyyyMMdd") === kendo.toString(new Date(), "yyyyMMdd"))
+                .find(".sbbc-tt").text(co ? "Đã chấm" : "Chưa chấm");
+            if (co) { coCong++; gio += Number(r.TGian) || 0; kl += Number(r.KLuong) || 0; }
+        }
+        var $tt = $("#sbbcTomTat");
+        if (!$tt.length) $tt = $("<div id='sbbcTomTat' class='sbbc-tomtat'></div>").insertBefore(grid.element.find(".k-grid-header").first());
+        $tt.html(data.length ? "<b>" + coCong + "</b>/" + data.length + " ngày có công" + (gio ? " · <b>" + kendo.toString(gio, "#,##0.##") + "</b> giờ" : "") + (kl ? " · KL <b>" + kendo.toString(kl, "#,##0.##") + "</b>" : "") : "");
+    }
+
+    function xuatExcel() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+
+        var dpTu = $("#tuNgayFilter").data("kendoDatePicker"), dpDen = $("#denNgayFilter").data("kendoDatePicker");
+        var tu = dpTu ? dpTu.value() : null, den = dpDen ? dpDen.value() : null;
+        var fileName = "BangCongNhanSuDuAn";
+
+        if (tu || den) {
+            fileName += "_" + (tu ? kendo.toString(tu, "ddMMyyyy") : "") + "-" + (den ? kendo.toString(den, "ddMMyyyy") : "");
+        }
+
+        grid.options.excel.fileName = fileName + ".xlsx";
+        grid.saveAsExcel();
+    }
+
+    function onExcelExport(e) {
+        var sheet = e.workbook.sheets[0];
+
+        // Index các cột cần định dạng
+        var dateColumnIndex = 0;
+        var numberColumnIndexes = [1, 2, 3];
+
+        // Lưu tổng 3 cột số
+        var totals = [0, 0, 0];
+
+        // Định dạng dữ liệu và tính tổng
+        for (var i = 0; i < sheet.rows.length; i++) {
+            var row = sheet.rows[i];
+
+            if (!row.cells) continue;
+
+            // Bỏ qua header
+            if (row.type === "header") {
+                row.height = 35;
+
+                row.cells.forEach(function (cell) {
+                    cell.bold = true;
+                    cell.hAlign = "center";
+                    cell.vAlign = "center";
+                    cell.wrap = true;
+                    cell.color = "#000000";
+                    cell.background = "#D9EAF7";
+                });
+
+            } else {
+                // Định dạng từng ô
+                for (var j = 0; j < row.cells.length; j++) {
+                    var cell = row.cells[j];
+
+                    // Wrap text
+                    cell.wrap = true;
+
+                    // Căn giữa theo chiều dọc
+                    cell.vAlign = "center";
+
+                    // Border
+                    cell.borderBottom = {
+                        color: "#000000",
+                        size: 1
+                    };
+
+                    cell.borderTop = {
+                        color: "#000000",
+                        size: 1
+                    };
+
+                    cell.borderLeft = {
+                        color: "#000000",
+                        size: 1
+                    };
+
+                    cell.borderRight = {
+                        color: "#000000",
+                        size: 1
+                    };
+
+                    // Cột ngày
+                    if (j === dateColumnIndex) {
+                        cell.hAlign = "center";
+                        cell.format = "dd/MM/yyyy";
+                    }
+
+                    // 3 cột số
+                    if (numberColumnIndexes.includes(j)) {
+                        cell.hAlign = "right";
+                        cell.format = "#,##0.00";
+
+                        // Tính tổng các dòng dữ liệu
+                        if (row.type === "data") {
+                            totals[numberColumnIndexes.indexOf(j)] +=
+                                Number(cell.value) || 0;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tạo dòng tổng tiền
+        var totalRow = {
+            type: "data",
+            height: 30,
+            cells: []
+        };
+
+        // Khởi tạo định dạng cho tất cả các cột
+        for (var j = 0; j < sheet.rows[0].cells.length; j++) {
+            totalRow.cells[j] = {
+                value: "",
+                bold: true,
+                hAlign: "center",
+                vAlign: "center",
+                wrap: true,
+                background: "#D9EAF7",
+                borderBottom: { color: "#000000", size: 1 },
+                borderTop: { color: "#000000", size: 1 },
+                borderLeft: { color: "#000000", size: 1 },
+                borderRight: { color: "#000000", size: 1 }
+            };
+        }
+
+        // Ghi nội dung tổng
+        totalRow.cells[0].value = "TỔNG";
+
+        // Gán tổng cho 3 cột số
+        numberColumnIndexes.forEach(function (colIndex, index) {
+            totalRow.cells[colIndex].value = totals[index];
+            totalRow.cells[colIndex].hAlign = "right";
+            totalRow.cells[colIndex].format = "#,##0.00";
+        });
+
+        // Thêm dòng tổng vào cuối Excel
+        sheet.rows.push(totalRow);
+    }
+</script>
+
+<!-- Main content -->
+@* 06/12/2026 THIẾT KẾ LẠI (quy trình chi phí — nhóm Chấm công): bộ lọc MỘT hàng không nhãn (nhãn → chú thích khi rê chuột), nút sát lưới, bỏ khung/đệm thừa, tiêu đề ngắn. Chỉ CSS trong view (lớp .sbcl). *@
+<style>
+    .sbcl > .card { border-top-width: 1px !important; }
+    html body #idpagebodywrapper .sbcl .card .k-grid { margin-bottom: 0 !important; }   /* bảng nằm trong thẻ: lề 26px chung cộng thêm đáy thẻ → cách chân trang 53px; bỏ để layout-2 lấp đầy đúng 26px */
+    .sbcl .sbcl-loc { padding: 10px !important; }
+    .sbcl .sbcl-loc .form-row { display: flex !important; flex-wrap: wrap; gap: 8px; margin: 0 !important; align-items: center !important; }
+    .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 200px; max-width: none !important; width: auto !important; padding: 0 !important; margin: 0 !important; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 0 1 160px; min-width: 140px; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    .sbcl .sbcl-loc .form-row > .form-group > label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .sbcl .sbcl-loc .form-row > .form-group .k-widget, .sbcl .sbcl-loc .form-row > .form-group .form-control { width: 100% !important; max-width: none !important; }
+    .sbcl .sbcl-loc .btn { min-height: 41px; min-width: 44px; }
+    .sbcl .k-grid-toolbar { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px !important; }
+    .sbcl .k-grid-toolbar > div { gap: 8px; }
+    .sbcl .k-grid-toolbar .btn, .sbcl .k-grid-toolbar .b12-mo, .sbcl .k-grid-toolbar .cn-mo { min-height: 41px; margin: 0 !important; white-space: nowrap; }
+    @@media (max-width: 767.98px) {
+        .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 100%; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 1 1 0; min-width: 0; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    }
+</style>
+@* 06/12: thẻ điện thoại gọn — hàng 1: chọn · «T2 01/12/2026» · nút Xem/Chấm công; dòng 2: Giờ · KL · tiền (chỉ ô có số); ghi chú cuối *@
+<script>
+    function sbbcNgay(v) {
+        var d = v instanceof Date ? v : (v ? kendo.parseDate(v) : null);
+        if (!d) return "";
+        // 07/12: điện thoại vẽ như tờ lịch — ô số ngày + thứ (trái), «Thứ Hai · 07/12» + chip trạng thái (do sbbcDanhDau đặt); máy tính giữ «dd/MM/yyyy»
+        var thu = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][d.getDay()], thuDai = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"][d.getDay()];
+        var homNay = kendo.toString(d, "yyyyMMdd") === kendo.toString(new Date(), "yyyyMMdd");
+        return "<span class='sbbc-pc'><span class='sbbc-thu'>" + thu + " </span>" + kendo.toString(d, "dd/MM/yyyy") + "</span>" +
+            "<span class='sbbc-lich'><span class='sbbc-o'><b>" + kendo.toString(d, "dd") + "</b><small>" + thu + "</small></span>" +
+            "<span class='sbbc-ten'>" + (homNay ? "Hôm nay · " : "") + thuDai + " · " + kendo.toString(d, "dd/MM") + "<i class='sbbc-tt'></i></span></span>";
+    }
+</script>
+<style>
+    .sbbc-thu { display: none; }
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { display: flex !important; flex-wrap: wrap; align-items: center; gap: 2px 12px !important; padding: 6px 6px 6px 12px !important; margin-bottom: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td { order: 3; flex: 0 1 auto; width: auto !important; font-size: 13px !important; font-weight: 400 !important; color: var(--font-color) !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td::before { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-check] { order: 0; flex: 0 0 auto; position: static !important; width: auto !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid]::after { content: ""; order: 3; flex: 0 0 100%; height: 0; }   /* ngắt dòng: số liệu luôn xuống hàng 2 */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ngày"] { order: 1; flex: 1 1 auto; min-width: 0; font-size: 15px !important; font-weight: 600 !important; color: var(--text-title-color) !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ngày"] .sbbc-thu { display: inline; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] { order: 2; flex: 0 0 auto; display: flex !important; gap: 4px !important; margin: 0 !important; padding: 0 !important; border: 0 !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] :is(.btn, a) { flex: 0 0 42px !important; width: 42px !important; height: 42px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td:is([data-label="Tổng thời gian"], [data-label="Tổng Khối lượng"], [data-label="Thành tiền"]) { order: 4; font-weight: 600 !important; color: var(--text-title-color) !important; padding-bottom: 4px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Tổng thời gian"]::before { content: "Giờ " !important; display: inline !important; font-weight: 400; color: var(--font-color); font-size: 13px; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Tổng Khối lượng"]::before { content: "KL " !important; display: inline !important; font-weight: 400; color: var(--font-color); font-size: 13px; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Thành tiền"]::before { content: "Tiền " !important; display: inline !important; font-weight: 400; color: var(--font-color); font-size: 13px; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Tổng thời gian"]:empty { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ghi chú"] { order: 5; flex: 1 1 100%; padding: 0 0 4px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { padding-left: 12px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td:is([data-empty], [data-label="STT"]) { display: none !important; }
+    }
+</style>
+@* 06/12 («không đều»): điện thoại — hàng lọc cùng cao 45px thẳng hàng; thanh nút 2 cột đều, cùng kiểu nút trắng, nút lẻ trải đủ hàng *@
+<style>
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row { align-items: center !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group { margin: 0 !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut .btn { width: 45px !important; min-width: 45px !important; height: 45px !important; min-height: 45px !important; margin: 0 !important; }
+        html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group:is(.sbcl-ngay) .k-widget { height: 45px !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div, html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div > div { display: flex !important; flex-wrap: wrap; gap: 8px !important; width: 100% !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar > div > small { display: none !important; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar :is(.btn, button):not(.d-none):not([style*="display:none"]):not([style*="display: none"]) { flex: 1 1 calc(50% - 4px); display: inline-flex !important; align-items: center; justify-content: center; gap: 6px; width: 100% !important; min-width: 0 !important; height: 44px !important; min-height: 44px !important; margin: 0 !important; padding: 0 8px !important; border: 1px solid var(--border-color) !important; border-radius: var(--sb-bo-o, 8px) !important; background: var(--color-white) !important; box-shadow: none !important; color: var(--primary-color) !important; font-size: 14px !important; font-weight: 500 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        html body #idpagebodywrapper .sbcl #gridData .k-grid-toolbar :is(.btn, button) i { margin: 0 !important; color: inherit !important; }
+    }
+</style>
+@* 07/12 («giao diện còn xấu quá»): nhãn ô lọc nổi trên viền (không thêm chiều cao, ô trống vẫn biết là ô gì); tóm tắt ngày có công;
+   điện thoại: ngày chưa có công = dòng mảnh liền nhau chỉ còn nút ✎ Chấm, ngày có công = thẻ viền màu + chip Giờ/KL/Tiền, Chủ nhật nhạt *@
+<style>
+    .sbcl .sbcl-loc .form-row { row-gap: 14px !important; padding-top: 4px; }
+    .sbcl .sbcl-loc .form-row > .form-group { position: relative; }
+    html body #idpagebodywrapper .sbcl .sbcl-loc .form-row > .form-group:not(.sbcl-nut) > label { position: absolute !important; top: -8px; left: 10px; z-index: 2; width: auto; height: auto; overflow: visible; clip: auto;
+        margin: 0 !important; padding: 0 4px; line-height: 14px; font-size: 12px !important; color: var(--font-color); background: var(--color-white); border-radius: 4px; pointer-events: none; }
+    .sbbc-tomtat { padding: 8px 12px; font-size: 13px; color: var(--font-color); border-bottom: 1px solid var(--border-color); }
+    .sbbc-tomtat:empty { display: none; }
+    .sbcl .hn-tong { display: none !important; }   /* trùng «Tổng tiền» của thanh công cụ màn này */
+    .sbbc-tomtat b { color: var(--text-title-color); }
+    #gridData tbody > tr.sbbc-trong > td { color: var(--font-color); }
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody { display: flex; flex-direction: column; }
+        /* ngày chưa có công: dòng mảnh liền nhau, không bóng */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong { margin: 0 !important; padding: 2px 6px 2px 12px !important; border-radius: 0 !important; box-shadow: none !important; border: 0 !important; border-bottom: 1px solid var(--border-color) !important; background: transparent !important; min-height: 46px; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong::after { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-label="Ngày"] { font-size: 14px !important; font-weight: 500 !important; color: var(--font-color) !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-actions] a:not(.btn-capnhat) { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-actions] a.btn-capnhat { background: transparent !important; border-color: transparent !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td:is([data-label="Tổng thời gian"], [data-label="Tổng Khối lượng"], [data-label="Thành tiền"], [data-label="Ghi chú"]) { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-cn > td[data-label="Ngày"] .sbbc-thu { color: var(--danger, #dc3545); }
+        /* ngày có công: thẻ nổi viền trái màu chủ đạo, số liệu dạng chip */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co { margin: 8px 0 !important; border-left: 4px solid var(--primary-color) !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td:is([data-label="Tổng thời gian"], [data-label="Tổng Khối lượng"], [data-label="Thành tiền"]) { padding: 3px 10px !important; margin: 2px 0 6px; border-radius: 999px; background: var(--bg-hover, rgba(0,0,0,.04)); font-size: 13px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td:is([data-label="Tổng thời gian"], [data-label="Tổng Khối lượng"], [data-label="Thành tiền"]):empty { display: none !important; }
+    }
+</style>
+<style>
+    .sbbc-lich, .sbbc-nhan { display: none; }
+    @@media (max-width: 767.98px) {
+        /* 07/12 («trình bày dễ hiểu, dễ nhận dạng, dễ thao tác»): thẻ ngày như tờ lịch + nút có chữ */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-pc { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-lich { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-o { flex: 0 0 44px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 10px;
+            background: var(--bg-primary-light, rgba(37, 99, 235, .08)); color: var(--primary-color); line-height: 1.05; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-o b { font-size: 18px; font-weight: 700; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-o small { font-size: 11px; font-weight: 600; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tr.sbbc-cn .sbbc-o { background: rgba(220, 53, 69, .08); color: var(--danger, #dc3545); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tr.sbbc-homnay .sbbc-o { background: var(--primary-color); color: #fff; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-ten { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 15px; font-weight: 600; color: var(--text-title-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] .sbbc-tt { align-self: flex-start; font-style: normal; font-size: 12px; font-weight: 500; line-height: 18px; padding: 0 8px; border-radius: 999px; background: rgba(108, 117, 125, .12); color: var(--font-color); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tr.sbbc-co .sbbc-tt { background: rgba(25, 135, 84, .12); color: var(--success, #198754); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ngày"] { font-size: inherit !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-label="Ngày"]::after { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-label="Ngày"] .sbbc-ten { font-weight: 500; color: var(--font-color); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-label="Ngày"] { flex: 1 1 0 !important; min-width: 0 !important; overflow: hidden; }
+        /* ngày trống: bỏ ô chọn (không có gì để chọn), một nút «Chấm công» có chữ */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-check] { display: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong { padding: 6px 8px 6px 12px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-actions] a.btn-capnhat { flex: 0 0 auto !important; width: auto !important; height: 40px !important; padding: 0 12px !important; display: inline-flex !important; align-items: center; gap: 6px;
+            border: 1px solid var(--border-color) !important; border-radius: var(--sb-bo-o, 8px) !important; background: var(--color-white) !important; color: var(--primary-color) !important; font-size: 13px; font-weight: 500; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-actions] .sbbc-nhan { display: inline; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-trong > td[data-actions] a.btn-capnhat i::before { content: "\f067"; }   /* «＋ Chấm công» */
+        /* ngày có công: số kèm đơn vị, hàng nút có chữ chia đều ở cuối thẻ */
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co { padding: 10px 10px 10px 12px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Ngày"] { flex: 1 1 0 !important; min-width: 0 !important; overflow: hidden; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Tổng thời gian"]::before, html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Thành tiền"]::before { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Tổng thời gian"]::after { content: " giờ"; font-weight: 400; color: var(--font-color); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Thành tiền"]::after { content: " đ"; font-weight: 400; color: var(--font-color); }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-label="Ghi chú"] { order: 5; color: var(--font-color) !important; font-style: italic; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-actions] { order: 6; flex: 1 1 100% !important; display: flex !important; gap: 8px !important; margin-top: 6px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-actions] > .sb-act { display: flex !important; flex: 1 1 100%; width: 100% !important; gap: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid].sbbc-co > td[data-actions] :is(.btn, a) { flex: 1 1 auto !important; width: auto !important; min-width: max-content !important; height: 40px !important; margin: 0 !important; padding: 0 10px !important; display: inline-flex !important; align-items: center; justify-content: center; gap: 5px;
+            border: 1px solid var(--border-color) !important; border-radius: var(--sb-bo-o, 8px) !important; background: var(--color-white) !important; color: var(--primary-color) !important; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+    }
+</style>
+<script>$(function () { $(".sbcl .sbcl-loc .form-group > label").each(function () { var t = $(this).text().trim(); if (t) $(this).parent().attr("title", t); }); });</script>
+
+<section class="content sbcl" data-haicot="1" data-haicot-nhansu="1">
+    <h1 class="header-title" data-sb-kynhan="">Bảng công dự án</h1>
+    @* 09/12/2026 (chủ dự án): hiện rõ thời gian đang chấm trên tiêu đề (helper tự nhận #tuNgayFilter/#denNgayFilter) *@
+    <script src="~/js/sb-ky-nhan.js?v=20261209"></script>
+    @* 09/12/2026 (chủ dự án): lọc nhanh «Kỳ» — helper tự nhận #tuNgayFilter/#denNgayFilter (lọc từ–đến bất kỳ) *@
+    <div data-sb-kyloc></div>
+    <script src="~/js/sb-ky-loc.js?v=20261209c"></script>
+
+    @if (Model.IsXem)
+    {
+        <div class="card mb-0">
+            <!-- Bộ lọc -->
+            <div class="sbcl-loc">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="small" for="DuAnIdFilter">Dự án</label>
+                        @(Html.Kendo().DropDownList()
+                          .Name("DuAnIdFilter")
+                          .DataTextField("Text")
+                          .DataValueField("Value")
+                          .Filter(FilterType.Contains)
+                          //.OptionLabel("-- Dự án (tất cả) --")
+                          .NoDataTemplate("Không có dữ liệu")
+                          .DataSource(source => source
+                          .Custom()
+                          .Transport(t => t.Read(r => r.Action("GetListDuAnByNhanSuChinhLyId_Combobox", "ChamCongNhanSuDuAn")))
+                          )
+                          .HtmlAttributes(new { @class = "form-control", style = "width:100%;" })
+                          .Events(e => e
+                              .DataBound("onDuAnDataBound")
+                              .Change("duAnId_onChange"))
+                          )
+                    </div>
+                    <div class="form-group">
+                        <label class="small" for="NoiLamViecIdFilter">Nơi làm việc</label>
+                        @(Html.Kendo().DropDownList()
+                              .Name("NoiLamViecIdFilter")
+                              .DataTextField("Text")
+                              .DataValueField("Value")
+                              //.OptionLabel("-- Nơi làm việc (tất cả) --")
+                              .NoDataTemplate("Không có dữ liệu")
+                              .Filter(FilterType.Contains)
+                              .AutoBind(false)
+                              .DataSource(source => source
+                                  .Custom()
+                                  .Transport(t => t.Read(r =>
+                                      r.Action("GetListNoiLamViecByDuAnId_Combobox", "ChamCongNhanSuDuAn").Data(@<text>
+                                         function() {
+                                             return {
+                                                 Id: getKendoDropDownValue("#DuAnIdFilter")
+                                             };
+                                         }
+                                      </text>)))
+                              )
+                              .HtmlAttributes(new {
+                                  @class = "form-control",
+                                  style = "width:100%;"
+                              })
+                              .Events(e => e
+                                  .DataBound("onNoiLamViecDataBound")
+                                  .Change("noiLamViecId_onChange")
+                              )
+                          )
+                    </div>
+                    <div class="form-group">
+                        <label class="small" for="NhanSuIdFilter">Nhân sự</label>
+                        @(Html.Kendo().DropDownList()
+                             .Name("NhanSuIdFilter")
+                             .AutoBind(false)
+                             .DataTextField("Text")
+                             .DataValueField("Value")
+                             .Filter(FilterType.Contains)
+                             .NoDataTemplate("Không có dữ liệu")
+                             .DataSource(source => source
+                                 .Custom()
+                                 .Transport(t => t.Read(r =>
+                                     r.Action("GetListNhanSuByNoiLamViecId_Combobox", "BangCong")
+                                      .Data(@<text>
+                                         function() {
+                                             return {
+                                                 NoiLamViecId: getKendoDropDownValue("#NoiLamViecIdFilter")
+                                             };
+                                         }
+                                      </text>)
+                                 ))
+                             )
+                             .Events(e => e
+                                 .DataBound("onNhanSuDataBound")
+                                 .Change("refreshGrid")
+                             )
+                             .HtmlAttributes(new {
+                                 @class = "form-control",
+                                 style = "width:100%;"
+                             })
+                         )
+                    </div>
+                    @* 09/12/2026 (chủ dự án): lọc TỪ–ĐẾN bất kỳ thay ô «Tháng» (một bộ lọc thời gian dùng chung, thanh «Kỳ» điều khiển chính 2 ô này) *@
+                    <div class="form-group sbcl-ngay">
+                        <label class="small" for="tuNgayFilter">Từ ngày</label>
+                        @(Html.Kendo().DatePicker()
+                             .Name("tuNgayFilter")
+                             .Format("dd/MM/yyyy")
+                             .Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1))
+                             .HtmlAttributes(new
+                             {
+                                 @class = "form-control",
+                                 @style = "width:100%;max-width:none;",
+                                 @placeholder = "Từ ngày"
+                             })
+                             .Events(e => e.Change("refreshGrid"))
+                         )
+                    </div>
+                    <div class="form-group sbcl-ngay">
+                        <label class="small" for="denNgayFilter">Đến ngày</label>
+                        @(Html.Kendo().DatePicker()
+                             .Name("denNgayFilter")
+                             .Format("dd/MM/yyyy")
+                             .Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(1).AddDays(-1))
+                             .HtmlAttributes(new
+                             {
+                                 @class = "form-control",
+                                 @style = "width:100%;max-width:none;",
+                                 @placeholder = "Đến ngày"
+                             })
+                             .Events(e => e.Change("refreshGrid"))
+                         )
+                    </div>
+                    <div class="form-group sbcl-nut">
+                        <button type="button" id="btnTimKiem" class="btn btn-primary" onclick="refreshGrid()" title="Tải lại" aria-label="Tải lại">
+                            <i class="fas fa-search"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <!-- Bảng công -->
+            <div class="card-body p-0 border-top">
+                @(Html.Kendo().Grid<MODELS.QUANLYNHANSUCHINHLY.BANGCONG.Dtos.MODELBangCong>()
+                 .Name("gridData")
+                 .AutoBind(false)
+                 .HtmlAttributes(new { @class = "table table-hover" })
+                 .Columns(columns =>
+                 {
+                     columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(50);
+                     columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Thao tác")
+                     .HtmlAttributes(new { style = "text-align:center;white-space:nowrap" })
+                     .Hidden(SoLuongNut > 0 ? false : true)
+                     .Width(Model.IsCapNhat ? (SoLuongNut >= 2 ? 160 : 112) : 64);   @* 06/12: 2 nút 41px + khe — trước 80px bị cắt; 07/12: + nút ⚡ sửa tại chỗ *@
+                     columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60).Filterable(false).Sortable(false).HtmlAttributes(new { @style = "text-align: center !important;" });
+
+                     columns.Bound(c => c.NgayChamCong).Title("Ngày").Width(120).Format("{0:dd/MM/yyyy}").ClientTemplate("#= sbbcNgay(NgayChamCong) #").HtmlAttributes(new { @class = "text-center" });
+                     columns.Bound(c => c.TGian).Title("Tổng thời gian").Format("{0:#,##0.##}").Width(90).HtmlAttributes(new { @class = "text-right font-weight-bold text-primary" });
+                     columns.Bound(c => c.KLuong).Title("Tổng Khối lượng").Format("{0:#,##0.##}").Width(90).HtmlAttributes(new { @class = "text-right font-weight-bold text-primary" });
+                     columns.Bound(c => c.ThanhTien).Title("Thành tiền").Format("{0:n0}").Width(150).HtmlAttributes(new { @class = "text-right font-weight-bold text-primary" });
+                     columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(300).HtmlAttributes(new { @class = "text-left" });
+                 })
+                 .Sortable()
+                 .ToolBar(toolbar =>
+                 {
+                     toolbar.ClientTemplateId("GridToolbarTemplate");
+                 })
+                 .Resizable(x => x.Columns(true))
+                 .Pageable()
+                 .EnableCustomBinding(true)
+                 .PersistSelection()
+                 .Scrollable()
+                 .DataSource(dataSource => dataSource
+                 .Ajax()
+                 //.Model(model => model.Id(p => p.Id))
+                 .Read(read => read.Action("GetList", "BangCong").Data("gridDataFilter"))
+                 .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                 .Events(e => e
+                     .Error("xoFunc.onErrorGrid")
+                 )
+                 )
+                 .Events(e => {
+                     e.DataBinding("xoFunc.onDataBindingGrid");
+                     e.DataBound("tinhTongThanhTien");
+                 })
+                 .Pageable(pager => pager
+                 .Refresh(true).Input(true).Numeric(false)
+                 .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                 .NoRecords(n => n.Template("Không có dữ liệu"))
+                 .Events(e => {
+                     e.DataBinding("xoFunc.onDataBindingGrid");
+                     e.DataBound("tinhTongThanhTien");
+                     e.ExcelExport("onExcelExport");
+                 })
+                 )
+            </div>
+        </div>
+    }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="d-flex flex-wrap align-items-center w-100">
+        <div>
+            @if (Model.IsCapNhat)
+            {
+                <button type="button" class="btn btn-sm btn-light border mr-2" onclick="sbbcSuaHangLoat()" title="Sửa &amp; lưu HÀNG LOẠT giờ / khối lượng theo ngày: chọn ngày · nơi làm việc · người (cả tổ) trong cửa sổ, sửa nhiều dòng rồi Lưu một lần. Tháng đã chi vẫn sửa được, cần lý do, lưu lịch sử, phục hồi được.">
+                    <i class="fas fa-bolt text-warning mr-1" aria-hidden="true"></i>Sửa &amp; lưu hàng loạt
+                </button>
+            }
+            <button type="button" class="btn btn-sm btn-light border" onclick="xuatExcel()" id="btnBangCong">
+                <i class="fas fa-file-excel text-success mr-1" aria-hidden="true"></i>Xuất Excel
+            </button>
+        </div>
+
+        <div class="font-weight-bold text-primary ml-auto text-nowrap" style="font-size:16px;">
+            Tổng tiền:
+            <span id="lblTongThanhTien">0</span> VNĐ
+        </div>
+
+    </div>
+</script>
+
+@*ROWDATA TEMPLATE*@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    <a class="btn btn-light border mr-1" onclick="xemThongTin('#= kendo.toString(NgayChamCong, 'yyyy-MM-dd') || '' #')" title="Xem chấm công"><i class="fas fa-eye text-info"></i><span class="sbbc-nhan">Xem</span></a>
+    @if (Model.IsCapNhat)
+    {
+        <text>
+        @* 07/12/2026: sửa giờ / khối lượng ngay trên dòng (sb-cc-suanhanh.js) — tháng đã chi vẫn sửa được kèm lý do, giữ số đã chi, lưu lịch sử *@
+        <a class="btn btn-light border mr-1" onclick="sbbcSuaNhanh(this, '#= kendo.toString(NgayChamCong, 'yyyy-MM-dd') || '' #')" title="Sửa nhanh giờ / khối lượng ngày này (tháng đã chi: cần lý do, lưu lịch sử)" aria-label="Sửa nhanh"><i class="fas fa-bolt text-warning"></i><span class="sbbc-nhan">Sửa</span></a>
+        # if (IsDieuChinh !== false && IsDieuChinh !== "false" && IsDieuChinh !== 0) { #
+        <a class="btn btn-light border mr-1 btn-capnhat" onclick="suaThongTinNew('#= kendo.toString(NgayChamCong, 'yyyy-MM-dd') || '' #')" title="Chấm công"><i class="fas fa-pen text-primary"></i><span class="sbbc-nhan">Chấm công</span></a>
+        # } #
+        </text>
+    }
+</script>
+
+<script>
+    // Sửa thông tin
+    function suaThongTinNew(ngaychamcong) {
+        var duAnId = $("#DuAnIdFilter").data("kendoDropDownList").value();
+        var noiLamViecId = $("#NoiLamViecIdFilter").data("kendoDropDownList").value();
+        var nhanSuId = $("#NhanSuIdFilter").data("kendoDropDownList").value();
+
+        var params = {
+            NhanSuId: nhanSuId,
+            DuAnId: duAnId,
+            NoiLamViecId: noiLamViecId,
+            NgayChamCong: ngaychamcong
+        };
+
+        var url = '@Url.Action("ShowUpdatePopup", "ChamCongNhanSuDuAn")'
+            + "?" + $.param(params);
+
+        showModal(url, "ls");
+    }
+
+    // 08/12/2026 — mở EDITOR HÀNG LOẠT theo ngày (SBCcSua): dùng lại cửa sổ sửa nhanh (đổi ngày/nơi/người ngay trong cửa sổ,
+    //   sửa nhiều dòng rồi Lưu một lần; tháng đã chi cần lý do + lưu lịch sử + phục hồi). Mặc định ngày = ngày dòng đầu đang xem, không có thì hôm nay.
+    function sbbcSuaHangLoat() {
+        var da = $("#DuAnIdFilter").data("kendoDropDownList");
+        if (!da || !da.value()) { if (window.showErrorNotify) showErrorNotify("Chọn dự án trước."); else alert("Chọn dự án trước."); return; }
+        var ngay = "";
+        try { var g = $("#gridData").data("kendoGrid"); var d0 = g && g.dataSource.data()[0]; if (d0 && d0.NgayChamCong) ngay = kendo.toString(d0.NgayChamCong, "yyyy-MM-dd") || ""; } catch (e) { }
+        sbbcSuaNhanh(null, ngay);
+    }
+
+    // 07/12/2026 — sửa công tại chỗ (không mở popup); xong thì tải lại bảng công
+    function sbbcSuaNhanh(neo, ngaychamcong) {
+        if (!window.sbCcSuaNhanh) { suaThongTinNew(ngaychamcong); return; }
+        var da = $("#DuAnIdFilter").data("kendoDropDownList"), nlv = $("#NoiLamViecIdFilter").data("kendoDropDownList"), ns = $("#NhanSuIdFilter").data("kendoDropDownList");
+        var nsItem = ns && ns.dataItem();
+        sbCcSuaNhanh({
+            duAnId: da && da.value(), tenDuAn: da && da.text(), noiLamViecId: nlv && nlv.value(), ngay: ngaychamcong,
+            nhanSuId: ns && ns.value(), hoTen: nsItem ? (nsItem.Text || "") : "", neo: neo,
+            xong: function () { var g = $("#gridData").data("kendoGrid"); if (g) g.dataSource.read(); }
+        });
+    }
+
+    // Xem thông tin
+    function xemThongTin(ngaychamcong) {
+        var duAnId = $("#DuAnIdFilter").data("kendoDropDownList").value();
+        var noiLamViecId = $("#NoiLamViecIdFilter").data("kendoDropDownList").value();
+        var nhanSuId = $("#NhanSuIdFilter").data("kendoDropDownList").value();
+        
+        var params = {
+            NhanSuId: nhanSuId,
+            DuAnId: duAnId || null,
+            NoiLamViecId: noiLamViecId,
+            NgayChamCong: ngaychamcong
+        };
+
+        var url = '@Url.Action("ShowViewPopup", "ChamCongNhanSuDuAn")'
+            + "?" + $.param(params);
+
+        showModal(url, "ls");
+    }
+</script>

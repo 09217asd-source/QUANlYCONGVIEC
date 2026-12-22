@@ -1,0 +1,1449 @@
+@using System
+@using System.Linq
+@using System.Text.Json
+@model MODELS.DUAN.QUANLYCONGVIEC.Dtos.TepCongViecDuAnVm
+
+@{
+    var instanceId = "pmFiles_" + Guid.NewGuid().ToString("N");
+
+    // Giữ encoder mặc định khi nhúng JSON vào script.
+    var treeJson = JsonSerializer.Serialize(Model.TreeNodes);
+
+    var folders = Model.Files
+        .GroupBy(x => x.CongViecId)
+        .ToList();
+}
+
+<style>
+    .pm-files {
+        color: var(--hn-text);
+        font-family: var(--bs-font-second, Inter), Arial, sans-serif;
+    }
+
+        .pm-files *,
+        .pm-files *::before,
+        .pm-files *::after {
+            box-sizing: border-box;
+        }
+
+        .pm-files [hidden] {
+            display: none !important;
+        }
+
+        .pm-files .pm-files-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .pm-files .pm-files-title {
+            margin: 0;
+            color: var(--hn-title);
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        .pm-files .pm-files-total {
+            flex: 0 0 auto;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: var(--hn-primary-soft-2);
+            color: var(--hn-primary-ink);
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .pm-files .pm-explorer {
+            display: grid;
+            grid-template-columns: minmax(0, var(--pm-tree-width, 340px)) 6px minmax(0, 1fr);
+            min-height: 440px;
+            overflow: hidden;
+            border: 1px solid var(--hn-line);
+            border-radius: 12px;
+            background: var(--hn-surface);
+        }
+
+        .pm-files .pm-tree {
+            min-width: 0;
+            max-height: 72vh;
+            padding: 12px 8px;
+            overflow: auto;
+            background: var(--hn-surface-2);
+        }
+
+        .pm-files .pm-tree-row {
+            display: flex;
+            align-items: flex-start;
+            min-width: 0;
+        }
+
+        .pm-files .pm-tree-toggle {
+            display: inline-flex;
+            flex: 0 0 22px;
+            width: 22px;
+            height: 38px;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border: 0;
+            border-radius: 5px;
+            background: transparent;
+            color: color-mix(in srgb, var(--hn-muted) 75%, var(--hn-surface));
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+            .pm-files .pm-tree-toggle:hover:not(:disabled) {
+                background: var(--hn-primary-soft-2);
+                color: var(--hn-primary-ink);
+            }
+
+            .pm-files .pm-tree-toggle:disabled {
+                cursor: default;
+            }
+
+        .pm-files .pm-tree-node {
+            display: flex;
+            flex: 1;
+            align-items: flex-start;
+            gap: 8px;
+            min-width: 0;
+            min-height: 38px;
+            margin-bottom: 3px;
+            padding: 9px 8px;
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--hn-text);
+            text-align: left;
+            cursor: pointer;
+        }
+
+            .pm-files .pm-tree-node:hover {
+                background: var(--hn-row-hover);
+            }
+
+            .pm-files .pm-tree-node.is-active {
+                background: var(--hn-primary-soft-2);
+                color: var(--hn-primary-ink);
+                font-weight: 700;
+            }
+
+            .pm-files .pm-tree-node:focus-visible,
+            .pm-files .pm-tree-toggle:focus-visible {
+                outline: 2px solid var(--hn-focus-line);
+                outline-offset: -2px;
+            }
+
+        .pm-files .pm-tree-icon {
+            flex: 0 0 16px;
+            margin-top: 3px;
+            color: var(--hn-primary);
+            text-align: center;
+        }
+
+        .pm-files .pm-tree-node[data-kind="phase"] .pm-tree-icon {
+            color: var(--hn-primary-ink);
+        }
+
+        .pm-files .pm-tree-node[data-kind="catalog"] .pm-tree-icon {
+            color: var(--hn-warning-ink);
+        }
+
+        .pm-files .pm-tree-node[data-kind="file"] .pm-tree-icon {
+            color: var(--hn-muted);
+        }
+
+        .pm-files .pm-tree-label {
+            flex: 1;
+            min-width: 0;
+            font-size: 12px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        .pm-files .pm-tree-node[data-kind="file"] .pm-tree-label {
+            font-size: 12px;
+        }
+
+        .pm-files .pm-tree-count {
+            flex: 0 0 auto;
+            min-width: 22px;
+            padding: 2px 5px;
+            border-radius: 5px;
+            background: var(--hn-bg);
+            color: var(--hn-muted);
+            font-size: 12px;
+            text-align: center;
+        }
+
+        .pm-files .is-active .pm-tree-count {
+            background: color-mix(in srgb, var(--hn-primary) 16%, var(--hn-surface));
+            color: var(--hn-primary-ink);
+        }
+
+        .pm-files .pm-tree-resizer {
+            background: var(--hn-line-soft);
+            cursor: col-resize;
+            touch-action: none;
+        }
+
+            .pm-files .pm-tree-resizer:hover,
+            .pm-files .pm-tree-resizer:focus-visible {
+                background: color-mix(in srgb, var(--hn-primary) 40%, var(--hn-surface));
+            }
+
+        .pm-files .pm-explorer-content {
+            min-width: 0;
+            padding: 18px;
+        }
+
+        .pm-files .pm-explorer-title {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            margin: 0 0 16px;
+            color: var(--hn-title);
+            font-size: 15px;
+            font-weight: 700;
+            line-height: 1.5;
+        }
+
+            .pm-files .pm-explorer-title i {
+                margin-top: 3px;
+                color: var(--hn-primary-ink);
+            }
+
+        .pm-files .pm-folder {
+            margin-bottom: 16px;
+        }
+
+        .pm-files .pm-folder-name {
+            margin-bottom: 8px;
+            color: var(--hn-muted);
+            font-size: 12px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        .pm-files .pm-attachment-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+            gap: 10px;
+        }
+
+        .pm-files .pm-attachment-item {
+            --file-color: var(--hn-head);
+            --file-soft: color-mix(in srgb, var(--file-color) 10%, var(--hn-surface));
+            min-width: 0;
+            border: 1px solid var(--hn-line);
+            border-radius: 10px;
+            background: var(--hn-surface);
+        }
+
+            .pm-files .pm-attachment-item:hover,
+            .pm-files .pm-attachment-item.is-viewing {
+                border-color: color-mix(in srgb, var(--hn-primary) 40%, var(--hn-surface));
+                background: var(--hn-primary-soft);
+            }
+
+        .pm-files .pm-attachment-link {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            min-height: 82px;
+            height: 100%;
+            padding: 12px;
+            color: var(--hn-text);
+            text-decoration: none;
+        }
+
+            .pm-files .pm-attachment-link:hover {
+                color: var(--hn-text);
+                text-decoration: none;
+            }
+
+        .pm-files .pm-file-icon {
+            display: inline-flex;
+            flex: 0 0 38px;
+            width: 38px;
+            height: 42px;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            background: color-mix(in srgb, var(--file-color) 10%, var(--hn-surface));
+            color: var(--file-color);
+            font-size: 23px;
+        }
+
+        .pm-files .pm-file-info {
+            display: flex;
+            flex: 1;
+            min-width: 0;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .pm-files .pm-file-name {
+            display: -webkit-box;
+            overflow: hidden;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+        }
+
+        .pm-files .pm-file-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+        }
+
+        .pm-files .pm-file-extension {
+            color: var(--file-color);
+            font-size: 12px;
+            font-weight: 800;
+        }
+
+        .pm-files .pm-file-updated {
+            color: color-mix(in srgb, var(--hn-muted) 75%, var(--hn-surface));
+            font-size: 12px;
+        }
+
+        .pm-files .pm-file-action {
+            flex: 0 0 auto;
+            color: var(--hn-muted);
+            font-size: 12px;
+        }
+
+        .pm-files .is-word {
+            --file-color: var(--hn-info);
+        }
+
+        .pm-files .is-excel {
+            --file-color: var(--hn-success);
+        }
+
+        .pm-files .is-powerpoint {
+            --file-color: color-mix(in srgb, var(--hn-danger) 55%, var(--hn-warning));
+        }
+
+        .pm-files .is-pdf {
+            --file-color: var(--hn-danger);
+        }
+
+        .pm-files .is-image {
+            --file-color: var(--color-purple);
+        }
+
+        .pm-files .is-archive {
+            --file-color: var(--hn-warning-ink);
+        }
+
+        .pm-files .pm-empty {
+            padding: 36px 12px;
+            color: color-mix(in srgb, var(--hn-muted) 75%, var(--hn-surface));
+            font-size: 12px;
+            text-align: center;
+        }
+
+        .pm-files .pm-viewer-shell {
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+        }
+
+        .pm-files .pm-viewer-backdrop {
+            position: absolute;
+            inset: 0;
+            background: color-mix(in srgb, var(--color-dark) 36%, transparent);
+        }
+
+        .pm-files .pm-files-viewer {
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            flex-direction: column;
+            width: min(var(--pm-viewer-width, 900px), 100vw);
+            background: var(--hn-surface);
+            box-shadow: -14px 0 35px color-mix(in srgb, var(--hn-title) 16%, transparent);
+        }
+
+        .pm-files .pm-viewer-resizer {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: -4px;
+            z-index: 2;
+            width: 8px;
+            background: transparent;
+            cursor: ew-resize;
+            touch-action: none;
+        }
+
+            .pm-files .pm-viewer-resizer:hover {
+                background: color-mix(in srgb, var(--hn-primary) 25%, transparent);
+            }
+
+        .pm-files .pm-viewer-toolbar {
+            display: flex;
+            flex: 0 0 auto;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            min-height: 68px;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--hn-line);
+        }
+
+        .pm-files .pm-viewer-name {
+            min-width: 0;
+            overflow: hidden;
+            color: var(--hn-text);
+            font-size: 14px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .pm-files .pm-viewer-actions {
+            display: flex;
+            flex: 0 0 auto;
+            gap: 6px;
+        }
+
+            .pm-files .pm-viewer-actions .btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                min-width: 38px;
+                height: 38px;
+                padding: 0 10px;
+                border: 1px solid var(--hn-line);
+                border-radius: 8px;
+                background: var(--hn-surface);
+                color: var(--hn-head);
+                text-decoration: none;
+            }
+
+                .pm-files .pm-viewer-actions .btn:hover {
+                    background: var(--hn-primary-soft-2);
+                    color: var(--hn-primary-ink);
+                }
+
+        .pm-files .pm-viewer-content {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+        }
+
+            .pm-files .pm-viewer-content iframe {
+                display: block;
+                width: 100%;
+                height: 100%;
+                min-height: 100%;
+                border: 0;
+            }
+
+    @@media (max-width: 767px) {
+        .pm-files .pm-explorer {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .pm-files .pm-tree {
+            max-height: 280px;
+            border-bottom: 1px solid var(--hn-line);
+        }
+
+        .pm-files .pm-tree-resizer {
+            display: none;
+        }
+
+        .pm-files .pm-explorer-content {
+            padding: 12px;
+        }
+    }
+
+    @@media (max-width: 480px) {
+        .pm-files .pm-viewer-toolbar {
+            align-items: stretch;
+            flex-direction: column;
+        }
+
+        .pm-files .pm-viewer-actions {
+            justify-content: flex-end;
+        }
+
+        .pm-files .pm-viewer-resizer {
+            display: none;
+        }
+    }
+</style>
+
+<section id="@instanceId"
+         class="pm-files"
+         aria-label="Tệp đính kèm dự án">
+
+    <div class="pm-files-head">
+        <h3 class="pm-files-title">
+            Tệp đính kèm dự án
+        </h3>
+
+        <span class="pm-files-total">
+            @Model.Files.Count tệp
+        </span>
+    </div>
+
+    <div class="pm-explorer">
+
+        <nav class="pm-tree"
+             aria-label="Cây thư mục công việc">
+        </nav>
+
+        <div class="pm-tree-resizer"
+             role="separator"
+             tabindex="0"
+             aria-label="Thay đổi chiều rộng cây thư mục"
+             aria-orientation="vertical">
+        </div>
+
+        <div class="pm-explorer-content">
+
+            <h4 class="pm-explorer-title">
+                <i class="fas fa-folder-open"
+                   aria-hidden="true"></i>
+
+                <span class="pm-explorer-title-text"
+                      aria-live="polite">
+                    Tất cả tệp trong dự án
+                </span>
+            </h4>
+
+            @foreach (var folder in folders)
+            {
+                var taskName = folder.First().TenCongViec;
+
+                <div class="pm-folder"
+                     data-task-id="@folder.Key"
+                     data-task-name="@taskName">
+
+                    <div class="pm-folder-name">
+                        <i class="fas fa-tasks mr-1"
+                           aria-hidden="true"></i>
+                        @taskName
+                    </div>
+
+                    <div class="pm-attachment-grid">
+
+                        @foreach (var file in folder)
+                        {
+                            var extension = (file.TenMoRong ?? "")
+                            .Trim()
+                            .TrimStart('.')
+                            .ToLowerInvariant();
+
+                            var fileType = extension switch
+                            {
+                                "doc" or "docx" or "odt" => "word",
+                                "xls" or "xlsx" or "csv" => "excel",
+                                "ppt" or "pptx" => "powerpoint",
+                                "pdf" => "pdf",
+                                "jpg" or "jpeg" or "png" or "gif"
+                                or "webp" => "image",
+                                "zip" or "rar" or "7z" => "archive",
+                                "mp4" or "avi" or "mov" => "video",
+                                "mp3" or "wav" => "audio",
+                                "txt" or "md" => "text",
+                                _ => "file"
+                            };
+
+                            var icon = fileType switch
+                            {
+                                "word" => "fa-file-word",
+                                "excel" => "fa-file-excel",
+                                "powerpoint" => "fa-file-powerpoint",
+                                "pdf" => "fa-file-pdf",
+                                "image" => "fa-file-image",
+                                "archive" => "fa-file-archive",
+                                "video" => "fa-file-video",
+                                "audio" => "fa-file-audio",
+                                "text" => "fa-file-alt",
+                                _ => "fa-file"
+                            };
+
+                            <div class="pm-attachment-item is-@fileType">
+
+                                <a class="pm-attachment-link"
+                                   href="@Url.Action("Download", "Home", new { filePath = file.Url })"
+                                   data-file-url="@file.Url"
+                                   data-file-name="@file.TenTapTinFull"
+                                   data-file-icon="@icon"
+                                   title="Đọc @file.TenTapTinFull">
+
+                                    <span class="pm-file-icon">
+                                        <i class="fas @icon"
+                                           data-sb-tep="@file.Url" data-sb-tep-ten="@file.TenTapTinFull"
+                                           aria-hidden="true"></i>
+                                    </span>
+
+                                    <span class="pm-file-info">
+
+                                        <span class="pm-file-name">
+                                            @file.TenFile
+                                        </span>
+
+                                        <span class="pm-file-meta">
+
+                                            <span class="pm-file-extension">
+                                                @(string.IsNullOrEmpty(extension)
+                                                                                        ? "FILE"
+                                                                                        : extension.ToUpperInvariant())
+                                    </span>
+
+                                            <span class="pm-file-updated">
+                                                @(file.NgayCapNhatMoiNhat?.ToString("dd/MM/yyyy HH:mm"))
+                                            </span>
+
+                                        </span>
+                                    </span>
+
+                                    <span class="pm-file-action">
+                                        <i class="fas fa-book-open"
+                                           aria-hidden="true"></i>
+                                    </span>
+
+                                </a>
+                            </div>
+                                        }
+
+                    </div>
+                </div>
+            }
+
+            <div class="pm-empty" hidden>
+                <i class="far fa-folder-open mr-1"
+                   aria-hidden="true"></i>
+                Không có tệp trong nhánh đang chọn.
+            </div>
+
+        </div>
+    </div>
+
+    <div class="pm-viewer-shell" hidden>
+
+        <div class="pm-viewer-backdrop"
+             aria-hidden="true"></div>
+
+        <aside class="pm-files-viewer"
+               role="dialog"
+               aria-modal="true"
+               aria-label="Đọc tệp đính kèm"
+               tabindex="-1">
+
+            <div class="pm-viewer-resizer"
+                 role="separator"
+                 tabindex="0"
+                 aria-label="Thay đổi chiều rộng cửa sổ đọc"
+                 aria-orientation="vertical">
+            </div>
+
+            <div class="pm-viewer-toolbar">
+
+                <strong class="pm-viewer-name"></strong>
+
+                <div class="pm-viewer-actions">
+
+                    <button type="button"
+                            class="btn pm-viewer-shrink"
+                            title="Thu nhỏ"
+                            aria-label="Thu nhỏ">
+                        <i class="fas fa-search-minus"
+                           aria-hidden="true"></i>
+                    </button>
+
+                    <button type="button"
+                            class="btn pm-viewer-expand"
+                            title="Phóng to"
+                            aria-label="Phóng to">
+                        <i class="fas fa-search-plus"
+                           aria-hidden="true"></i>
+                    </button>
+
+                    <a class="btn pm-viewer-download"
+                       href="#">
+                        <i class="fas fa-download"
+                           aria-hidden="true"></i>
+                        Tải xuống
+                    </a>
+
+                    <button type="button"
+                            class="btn pm-viewer-close"
+                            title="Đóng"
+                            aria-label="Đóng trình đọc">
+                        <i class="fas fa-times"
+                           aria-hidden="true"></i>
+                    </button>
+
+                </div>
+            </div>
+
+            <div class="pm-viewer-content"></div>
+
+        </aside>
+    </div>
+
+</section>
+
+<script>
+    (function () {
+        "use strict";
+
+        var root = document.getElementById("@instanceId");
+
+        if (!root) return;
+
+        var $root = $(root);
+        var $tree = $root.find(".pm-tree");
+
+        var rawNodes = @Html.Raw(treeJson);
+
+        var rootKey = "root";
+
+        var nodes = new Map();
+        var children = new Map();
+        var buttons = new Map();
+        var rows = new Map();
+        var toggles = new Map();
+        var counts = new Map();
+
+        var collapsed = new Set();
+
+        var panels = $root.find("[data-task-id]").toArray();
+
+        var fileLinks = new Map();
+        var fileKeyByLink = new Map();
+
+        var selectedKey = rootKey;
+
+        var viewerRequest = null;
+        var viewerVersion = 0;
+        var lastFocusElement = null;
+
+        var viewerShell = $root.find(".pm-viewer-shell")[0];
+        var viewer = $root.find(".pm-files-viewer")[0];
+        var $viewerContent = $root.find(".pm-viewer-content");
+
+        function normalizeKey(value) {
+            return String(value || "").trim().toLowerCase();
+        }
+
+        function getPanelKey(panel) {
+            return "task:" +
+                normalizeKey(panel.getAttribute("data-task-id"));
+        }
+
+        function nodeKind(key) {
+            if (key === rootKey) return "root";
+            if (key.indexOf("phase:") === 0) return "phase";
+            if (key.indexOf("catalog:") === 0) return "catalog";
+            if (key.indexOf("file:") === 0) return "file";
+
+            return "task";
+        }
+
+        function ensureNode(key, parentKey, text) {
+            if (!nodes.has(key)) {
+                nodes.set(key, {
+                    Key: key,
+                    ParentKey: parentKey,
+                    Text: text
+                });
+            }
+        }
+
+        function ensureUnclassifiedPhase() {
+            var key = "phase:unclassified";
+
+            ensureNode(
+                key,
+                rootKey,
+                "Chưa phân loại giai đoạn"
+            );
+
+            return key;
+        }
+
+        function ensureUnclassifiedCatalog(phaseKey) {
+            var key = "catalog:fallback:" + phaseKey;
+
+            ensureNode(
+                key,
+                phaseKey,
+                "Chưa phân loại công việc"
+            );
+
+            return key;
+        }
+
+        nodes.set(rootKey, {
+            Key: rootKey,
+            ParentKey: null,
+            Text: "Tất cả tệp trong dự án"
+        });
+
+        // Metadata do backend trả về.
+        (rawNodes || []).forEach(function (item) {
+            var key = normalizeKey(item.Key);
+
+            if (!key || key === rootKey || nodes.has(key))
+                return;
+
+            // Chỉ nhận ba loại metadata của cây thư mục.
+            if (
+                key.indexOf("phase:") !== 0 &&
+                key.indexOf("catalog:") !== 0 &&
+                key.indexOf("task:") !== 0
+            ) return;
+
+            nodes.set(key, {
+                Key: key,
+                ParentKey: normalizeKey(item.ParentKey) || rootKey,
+                Text: String(item.Text || "Chưa có tên")
+            });
+        });
+
+        // Bổ sung node công việc bị thiếu metadata để không mất tệp.
+        panels.forEach(function (panel) {
+            var key = getPanelKey(panel);
+
+            if (!nodes.has(key)) {
+                var phaseKey = ensureUnclassifiedPhase();
+                var catalogKey = ensureUnclassifiedCatalog(phaseKey);
+
+                ensureNode(
+                    key,
+                    catalogKey,
+                    panel.getAttribute("data-task-name")
+                        || "Công việc chưa có tên"
+                );
+            }
+        });
+
+        // Chuẩn hóa về đúng cấu trúc:
+        // root -> phase -> catalog -> task.
+        Array.from(nodes.values()).forEach(function (node) {
+            if (nodeKind(node.Key) === "phase") {
+                node.ParentKey = rootKey;
+            }
+        });
+
+        Array.from(nodes.values()).forEach(function (node) {
+            if (nodeKind(node.Key) !== "catalog") return;
+
+            var parent = nodes.get(node.ParentKey);
+
+            if (!parent || nodeKind(parent.Key) !== "phase") {
+                node.ParentKey = ensureUnclassifiedPhase();
+            }
+        });
+
+        Array.from(nodes.values()).forEach(function (node) {
+            if (nodeKind(node.Key) !== "task") return;
+
+            var parent = nodes.get(node.ParentKey);
+
+            if (parent && nodeKind(parent.Key) === "catalog")
+                return;
+
+            var phaseKey = parent && nodeKind(parent.Key) === "phase"
+                ? parent.Key
+                : ensureUnclassifiedPhase();
+
+            node.ParentKey = ensureUnclassifiedCatalog(phaseKey);
+        });
+
+        // Tệp là cấp cuối; key riêng cho từng bản ghi hiển thị.
+        var fileIndex = 0;
+
+        panels.forEach(function (panel) {
+            var taskKey = getPanelKey(panel);
+
+            $(panel).find(".pm-attachment-link").each(function () {
+                var link = this;
+                var $link = $(link);
+                var key = "file:" + (++fileIndex);
+
+                nodes.set(key, {
+                    Key: key,
+                    ParentKey: taskKey,
+                    Text: $link.attr("data-file-name")
+                        || $link.find(".pm-file-name").text().trim()
+                        || "Tệp đính kèm",
+                    Icon: $link.attr("data-file-icon") || "fa-file"
+                });
+
+                fileLinks.set(key, link);
+                fileKeyByLink.set(link, key);
+            });
+        });
+
+        // Tạo danh sách con.
+        nodes.forEach(function (node, key) {
+            counts.set(key, 0);
+
+            if (key === rootKey) return;
+
+            if (!children.has(node.ParentKey))
+                children.set(node.ParentKey, []);
+
+            children.get(node.ParentKey).push(key);
+        });
+
+        // Mỗi tệp cộng 1 vào chính nó và các tổ tiên.
+        fileLinks.forEach(function (_, fileKey) {
+            var current = fileKey;
+
+            while (current && nodes.has(current)) {
+                counts.set(
+                    current,
+                    (counts.get(current) || 0) + 1
+                );
+
+                current = nodes.get(current).ParentKey;
+            }
+        });
+
+        function getBranchKeys(key) {
+            var result = new Set();
+            var stack = [key];
+
+            while (stack.length > 0) {
+                var current = stack.pop();
+
+                if (result.has(current)) continue;
+
+                result.add(current);
+
+                (children.get(current) || []).forEach(function (child) {
+                    stack.push(child);
+                });
+            }
+
+            return result;
+        }
+
+        function nodeIcon(key) {
+            var node = nodes.get(key);
+
+            switch (nodeKind(key)) {
+                case "root":
+                    return "fa-folder-open";
+
+                case "phase":
+                    return "fa-layer-group";
+
+                case "catalog":
+                    return "fa-list-alt";
+
+                case "file":
+                    return node.Icon || "fa-file";
+
+                default:
+                    return "fa-folder";
+            }
+        }
+
+        function markSelected(key) {
+            selectedKey = key;
+
+            buttons.forEach(function ($button, buttonKey) {
+                var active = buttonKey === key;
+
+                $button
+                    .toggleClass("is-active", active)
+                    .attr("aria-current", String(active));
+
+                if (nodeKind(buttonKey) === "task") {
+                    $button.find(".pm-tree-icon")
+                        .toggleClass("fa-folder-open", active)
+                        .toggleClass("fa-folder", !active);
+                }
+            });
+        }
+
+        function updateToggle(key) {
+            var $toggle = toggles.get(key);
+
+            if (!$toggle) return;
+
+            var isCollapsed = collapsed.has(key);
+
+            $toggle
+                .attr("aria-expanded", String(!isCollapsed))
+                .attr(
+                    "aria-label",
+                    (isCollapsed ? "Mở nhánh " : "Thu gọn nhánh ")
+                        + nodes.get(key).Text
+                );
+
+            $toggle.find("i")
+                .toggleClass("fa-chevron-right", isCollapsed)
+                .toggleClass("fa-chevron-down", !isCollapsed);
+        }
+
+        function updateTreeVisibility() {
+            rows.forEach(function (row, key) {
+                var parent = nodes.get(key).ParentKey;
+                var hidden = false;
+
+                while (parent) {
+                    if (collapsed.has(parent)) {
+                        hidden = true;
+                        break;
+                    }
+
+                    var parentNode = nodes.get(parent);
+                    parent = parentNode ? parentNode.ParentKey : null;
+                }
+
+                row.hidden = hidden;
+            });
+        }
+
+        function revealNode(key) {
+            var parent = nodes.get(key).ParentKey;
+
+            while (parent) {
+                collapsed.delete(parent);
+                updateToggle(parent);
+
+                var parentNode = nodes.get(parent);
+                parent = parentNode ? parentNode.ParentKey : null;
+            }
+
+            updateTreeVisibility();
+        }
+
+        function selectBranch(key) {
+            if (!nodes.has(key) || nodeKind(key) === "file")
+                return;
+
+            closeViewer(false);
+
+            var branch = getBranchKeys(key);
+
+            panels.forEach(function (panel) {
+                panel.hidden = !branch.has(getPanelKey(panel));
+            });
+
+            markSelected(key);
+
+            var count = counts.get(key) || 0;
+
+            $root.find(".pm-explorer-title-text").text(
+                nodes.get(key).Text + " (" + count + " tệp)"
+            );
+
+            $root.find(".pm-empty").prop("hidden", count !== 0);
+        }
+
+        // Render đầy đủ các cấp cây.
+        var stack = [{ key: rootKey, depth: 0 }];
+        var fragment = document.createDocumentFragment();
+
+        while (stack.length > 0) {
+            var entry = stack.pop();
+            var key = entry.key;
+            var node = nodes.get(key);
+
+            var hasChildren = (children.get(key) || []).length > 0;
+
+            var $row = $("<div>")
+                .addClass("pm-tree-row")
+                .css("padding-left", (entry.depth * 16) + "px");
+
+            var $toggle = $("<button>", {
+                type: "button"
+            })
+                .addClass("pm-tree-toggle")
+                .prop("disabled", !hasChildren);
+
+            if (hasChildren) {
+                $toggle
+                    .attr({
+                        "aria-expanded": "true",
+                        "aria-label": "Thu gọn nhánh " + node.Text
+                    })
+                    .append(
+                        $("<i>")
+                            .addClass("fas fa-chevron-down")
+                            .attr("aria-hidden", "true")
+                    );
+
+                toggles.set(key, $toggle);
+            }
+
+            var $button = $("<button>", {
+                type: "button"
+            })
+                .addClass("pm-tree-node")
+                .attr({
+                    "data-kind": nodeKind(key),
+                    "aria-current": "false",
+                    "title": node.Text
+                });
+
+            $button.append(
+                $("<i>")
+                    .addClass("fas pm-tree-icon " + nodeIcon(key))
+                    .attr("aria-hidden", "true")
+            );
+
+            $button.append(
+                $("<span>")
+                    .addClass("pm-tree-label")
+                    .text(node.Text)
+            );
+
+            if (nodeKind(key) !== "file") {
+                $button.append(
+                    $("<span>")
+                        .addClass("pm-tree-count")
+                        .text(counts.get(key) || 0)
+                );
+            }
+
+            (function (nodeKey, $nodeToggle) {
+                $button.on("click", function () {
+                    if (nodeKind(nodeKey) === "file") {
+                        var link = fileLinks.get(nodeKey);
+
+                        if (link)
+                            openFile(link, this);
+
+                        return;
+                    }
+
+                    selectBranch(nodeKey);
+                });
+
+                if (hasChildren) {
+                    $nodeToggle.on("click", function () {
+                        if (collapsed.has(nodeKey))
+                            collapsed.delete(nodeKey);
+                        else
+                            collapsed.add(nodeKey);
+
+                        updateToggle(nodeKey);
+                        updateTreeVisibility();
+                    });
+                }
+            })(key, $toggle);
+
+            $row.append($toggle, $button);
+
+            rows.set(key, $row[0]);
+            buttons.set(key, $button);
+
+            fragment.appendChild($row[0]);
+
+            (children.get(key) || [])
+                .slice()
+                .reverse()
+                .forEach(function (childKey) {
+                    stack.push({
+                        key: childKey,
+                        depth: entry.depth + 1
+                    });
+                });
+        }
+
+        $tree[0].appendChild(fragment);
+
+        function closeViewer(restoreFocus) {
+            viewerVersion++;
+
+            if (viewerRequest) {
+                viewerRequest.abort();
+                viewerRequest = null;
+            }
+
+            viewerShell.hidden = true;
+            $viewerContent.empty();
+
+            $root.find(".pm-attachment-item")
+                .removeClass("is-viewing");
+
+            if (
+                restoreFocus &&
+                lastFocusElement &&
+                document.contains(lastFocusElement)
+            ) {
+                lastFocusElement.focus();
+            }
+        }
+
+        function openFile(link, focusSource) {
+            var $link = $(link);
+            var url = $link.attr("data-file-url");
+            var fileKey = fileKeyByLink.get(link);
+            if (url && window.sbXemTepUrl) return window.sbXemTepUrl(url, $link.attr("data-file-name") || null);   // 06/12/2026: trình xem tệp chung
+
+            if (!url || !fileKey) return;
+
+            var taskKey = nodes.get(fileKey).ParentKey;
+
+            // Bên phải hiển thị các tệp của công việc chứa tệp này.
+            selectBranch(taskKey);
+
+            revealNode(fileKey);
+            markSelected(fileKey);
+
+            lastFocusElement = focusSource || link;
+
+            var requestVersion = ++viewerVersion;
+
+            $link.closest(".pm-attachment-item")
+                .addClass("is-viewing");
+
+            $root.find(".pm-viewer-name").text(
+                $link.attr("data-file-name") || "Tệp đính kèm"
+            );
+
+            $root.find(".pm-viewer-download")
+                .attr("href", $link.attr("href"));
+
+            viewerShell.hidden = false;
+
+            $viewerContent.html(
+                '<div class="p-4 text-muted">' +
+                '<i class="fas fa-circle-notch fa-spin mr-2"></i>' +
+                'Đang mở tài liệu...</div>'
+            );
+
+            $root.find(".pm-viewer-close").trigger("focus");
+
+            viewerRequest = $.get(
+                '@Url.Action("ShowPopupDocumentReader", "Home")',
+                {
+                    documentUrl: url
+                }
+            )
+            .done(function (html) {
+                if (
+                    requestVersion !== viewerVersion ||
+                    !document.contains(root) ||
+                    viewerShell.hidden
+                ) return;
+
+                $viewerContent.html(html);
+
+                $viewerContent.find("iframe").attr(
+                    "title",
+                    $link.attr("data-file-name") || "Tệp đính kèm"
+                );
+            })
+            .fail(function (_, status) {
+                if (
+                    status === "abort" ||
+                    requestVersion !== viewerVersion ||
+                    !document.contains(root)
+                ) return;
+
+                $viewerContent.html(
+                    '<div class="p-4 text-danger">' +
+                    'Không thể đọc tài liệu này.</div>'
+                );
+            })
+            .always(function () {
+                if (requestVersion === viewerVersion)
+                    viewerRequest = null;
+            });
+        }
+
+        $root.on("click", ".pm-attachment-link", function (event) {
+            event.preventDefault();
+            openFile(this, this);
+        });
+
+        $root.on(
+            "click",
+            ".pm-viewer-close, .pm-viewer-backdrop",
+            function () {
+                closeViewer(true);
+            }
+        );
+
+        function setViewerWidth(width) {
+            var available = document.documentElement.clientWidth;
+            var minimum = Math.min(420, available);
+
+            var value = Math.round(
+                Math.max(minimum, Math.min(width, available))
+            );
+
+            viewer.style.setProperty(
+                "--pm-viewer-width",
+                value + "px"
+            );
+
+            viewerResizer.setAttribute("aria-valuemin", String(minimum));
+            viewerResizer.setAttribute("aria-valuemax", String(available));
+            viewerResizer.setAttribute("aria-valuenow", String(value));
+        }
+
+        $root.on("click", ".pm-viewer-expand", function () {
+            setViewerWidth(
+                viewer.getBoundingClientRect().width + 160
+            );
+        });
+
+        $root.on("click", ".pm-viewer-shrink", function () {
+            setViewerWidth(
+                viewer.getBoundingClientRect().width - 160
+            );
+        });
+
+        $root.on("keydown", ".pm-viewer-shell", function (event) {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                closeViewer(true);
+                return;
+            }
+
+            if (event.key !== "Tab") return;
+
+            var focusable = $(viewer).find(
+                'a[href], button:not(:disabled), ' +
+                'input:not(:disabled), select:not(:disabled), ' +
+                'textarea:not(:disabled), iframe, [tabindex="0"]'
+            )
+            .filter(":visible")
+            .toArray();
+
+            if (!focusable.length) {
+                event.preventDefault();
+                viewer.focus();
+                return;
+            }
+
+            var first = focusable[0];
+            var last = focusable[focusable.length - 1];
+            var current = document.activeElement;
+
+            if (
+                event.shiftKey &&
+                (current === first || current === viewer)
+            ) {
+                event.preventDefault();
+                last.focus();
+            }
+            else if (!event.shiftKey && current === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+
+        function bindResizer(handle, onMove, onKey) {
+            if (!handle) return;
+
+            handle.addEventListener("pointerdown", function (event) {
+                if (event.button !== 0) return;
+
+                event.preventDefault();
+                handle.setPointerCapture(event.pointerId);
+            });
+
+            handle.addEventListener("pointermove", function (event) {
+                if (handle.hasPointerCapture(event.pointerId))
+                    onMove(event);
+            });
+
+            function release(event) {
+                if (handle.hasPointerCapture(event.pointerId))
+                    handle.releasePointerCapture(event.pointerId);
+            }
+
+            handle.addEventListener("pointerup", release);
+            handle.addEventListener("pointercancel", release);
+
+            handle.addEventListener("keydown", function (event) {
+                if (
+                    event.key !== "ArrowLeft" &&
+                    event.key !== "ArrowRight"
+                ) return;
+
+                event.preventDefault();
+                onKey(event.key);
+            });
+        }
+
+        var explorer = $root.find(".pm-explorer")[0];
+        var treeResizer = $root.find(".pm-tree-resizer")[0];
+        var viewerResizer = $root.find(".pm-viewer-resizer")[0];
+
+        function setTreeWidth(width) {
+            var maximum = Math.max(
+                180,
+                Math.min(700, explorer.clientWidth * 0.65)
+            );
+
+            var value = Math.round(
+                Math.max(180, Math.min(width, maximum))
+            );
+
+            explorer.style.setProperty(
+                "--pm-tree-width",
+                value + "px"
+            );
+
+            treeResizer.setAttribute("aria-valuemin", "180");
+            treeResizer.setAttribute("aria-valuemax", String(maximum));
+            treeResizer.setAttribute("aria-valuenow", String(value));
+        }
+
+        bindResizer(
+            treeResizer,
+
+            function (event) {
+                var bounds = explorer.getBoundingClientRect();
+                setTreeWidth(event.clientX - bounds.left);
+            },
+
+            function (key) {
+                setTreeWidth(
+                    $tree[0].getBoundingClientRect().width +
+                    (key === "ArrowRight" ? 24 : -24)
+                );
+            }
+        );
+
+        bindResizer(
+            viewerResizer,
+
+            function (event) {
+                setViewerWidth(
+                    document.documentElement.clientWidth -
+                    event.clientX
+                );
+            },
+
+            function (key) {
+                setViewerWidth(
+                    viewer.getBoundingClientRect().width +
+                    (key === "ArrowLeft" ? 40 : -40)
+                );
+            }
+        );
+
+        selectBranch(rootKey);
+    })();
+</script>

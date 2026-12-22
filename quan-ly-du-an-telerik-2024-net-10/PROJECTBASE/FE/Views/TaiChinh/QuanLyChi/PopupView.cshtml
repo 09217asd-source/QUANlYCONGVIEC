@@ -1,0 +1,1821 @@
+﻿@model MODELS.TAICHINH.QUANLYCHI.Requests.PostQuanLyChiRequest
+@using MODELS.TAICHINH.QUANLYCHI.Dtos
+
+@{
+    var listDinhKhoanGrid = (Model.ListDinhKhoan ?? new List<MODELS.TAICHINH.QUANLYCHI.Requests.PostQuanLyChiDinhKhoanRequest>())
+        .Select(item => new MODELQuanLyChiDinhKhoan
+        {
+            Id = item.Id,
+            PhieuChiId = item.PhieuChiId,
+            STT = item.STT,
+            TaiKhoanNoId = item.TaiKhoanNoId,
+            TaiKhoanNo = item.TaiKhoanNo,
+            TenTaiKhoanNo = item.TenTaiKhoanNo,
+            ClientTaiKhoanNo = new MODELS.BASE.MODELCombobox
+            {
+                Value = item.TaiKhoanNoId.ToString(),
+                Text = string.IsNullOrWhiteSpace(item.TaiKhoanNo)
+                    ? ""
+                    : item.TaiKhoanNo + (string.IsNullOrWhiteSpace(item.TenTaiKhoanNo) ? "" : " - " + item.TenTaiKhoanNo)
+            },
+            TaiKhoanCoId = item.TaiKhoanCoId,
+            TaiKhoanCo = item.TaiKhoanCo,
+            TenTaiKhoanCo = item.TenTaiKhoanCo,
+            ClientTaiKhoanCo = new MODELS.BASE.MODELCombobox
+            {
+                Value = item.TaiKhoanCoId.ToString(),
+                Text = string.IsNullOrWhiteSpace(item.TaiKhoanCo)
+                    ? ""
+                    : item.TaiKhoanCo + (string.IsNullOrWhiteSpace(item.TenTaiKhoanCo) ? "" : " - " + item.TenTaiKhoanCo)
+            },
+            SoTien = item.SoTien,
+            DienGiai = item.DienGiai
+        })
+        .ToList();
+}
+
+<style>
+    /* Tổng thể layout phiếu chi */
+    .phieu-chi-container {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        color: var(--primary-color, #2b3674);
+        background-color: var(--bg-body, #f8fafd);
+    }
+
+    .modal-content.phieu-chi-modal {
+        border-radius: 14px;
+        border: none;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+        background: var(--bg-card, #ffffff);
+    }
+
+    .k-window.phieu-chi-window {
+        height: calc(100vh - 24px) !important;
+        max-height: calc(100vh - 24px) !important;
+    }
+
+    .k-window.phieu-chi-window > .k-window-titlebar {
+        display: flex !important;
+    }
+
+    .k-window.phieu-chi-window > .k-window-titlebar .k-window-title,
+    .k-window.phieu-chi-window > .k-window-titlebar .js-project-window-title {
+        visibility: visible !important;
+        display: inline-block !important;
+    }
+
+    .phieu-chi-window-content > #modalLoading {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+        box-sizing: border-box;
+        overflow: hidden !important;
+    }
+
+    .phieu-chi-window-content #frmQuanLyChiNew {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+        width: 100%;
+        overflow: hidden;
+    }
+
+    .phieu-chi-window-content .phieu-chi-container {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .phieu-chi-window-content .modal-footer {
+        flex: 0 0 auto;
+        position: relative;
+        z-index: 2;
+        margin-top: 0;
+        background: var(--bg-card, #fff);
+        border-top: 1px solid var(--border-color, #edf2f7);
+    }
+
+    /* Modal header được nhận diện bởi moveProjectTitleToKendoWindow. */
+    .phieu-chi-header.modal-header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border-color, #edf2f7);
+        background: var(--bg-card, #ffffff);
+    }
+
+    .phieu-chi-icon-box {
+        width: 48px;
+        height: 48px;
+        background: var(--primary-color, #2b59ff);
+        color: white;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
+        flex-shrink: 0;
+    }
+
+    .phieu-chi-title-area h3 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--primary-on-light, #1b2559);
+    }
+
+    .phieu-chi-title-area p {
+        margin: 3px 0 0 0;
+        font-size: 13px;
+        color: #a3aed0;
+    }
+
+    /* Radio Card: Loại phiếu chi */
+    .loai-phieu-wrapper {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 20px;
+    }
+
+    .loai-phieu-label {
+        font-weight: 600;
+        font-size: 13.5px;
+        color: var(--primary-on-light, #1b2559);
+        white-space: nowrap;
+    }
+
+    .loai-phieu-cards {
+        display: flex;
+        gap: 14px;
+        flex: 1;
+    }
+
+    .radio-card {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        border: 1.5px solid var(--border-color, #e2e8f0);
+        border-radius: 10px;
+        background: var(--bg-card, #fff);
+        cursor: pointer;
+        transition: all 0.2s ease;
+        position: relative;
+    }
+
+    .radio-card:hover {
+        border-color: #90cdf4;
+        background-color: var(--bg-body, #f7fafc);
+    }
+
+    .radio-card.active {
+        border-color: var(--primary-color, #2b59ff);
+        background-color: #f0f4ff;
+    }
+
+    .radio-card input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        accent-color: #2b59ff;
+        cursor: pointer;
+    }
+
+    .radio-card-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        flex-shrink: 0;
+    }
+
+    .icon-thuc-chi {
+        background-color: #e6f0ff;
+        color: var(--primary-color, #2b59ff);
+    }
+
+    .icon-tam-ung {
+        background-color: #f3e8ff;
+        color: #8b5cf6;
+    }
+
+    .icon-tt-tam-ung {
+        background-color: #e0f2fe;
+        color: var(--primary-color, #0284c7);
+    }
+
+    .radio-card-info {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .radio-card-title {
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--primary-on-light, #1b2559);
+    }
+
+    .radio-card-desc {
+        font-size: 11.5px;
+        color: #8a99ad;
+        margin-top: 1px;
+    }
+
+    /* Các Card thông tin */
+    .card-box {
+        border: 1px solid var(--border-color, #e6edf5);
+        border-radius: 10px;
+        background: var(--bg-card, #ffffff);
+        padding: 16px 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 6px rgba(112, 144, 176, 0.04);
+    }
+
+    .card-box-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #f1f5f9;
+    }
+
+    .card-box-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 14.5px;
+        color: var(--primary-on-light, #1b2559);
+    }
+
+    .card-box-title i {
+        font-size: 16px;
+        color: var(--primary-color, #2b59ff);
+    }
+
+    .form-group-custom {
+        margin-bottom: 12px;
+    }
+
+    .form-group-custom label {
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--primary-color, #2b3674);
+        margin-bottom: 5px;
+        display: block;
+    }
+
+    /* Tùy chỉnh placeholder nhạt màu, thanh thoát */
+    .phieu-chi-modal ::placeholder,
+    .phieu-chi-modal input::placeholder,
+    .phieu-chi-modal textarea::placeholder,
+    .phieu-chi-modal .k-input-inner::placeholder,
+    .phieu-chi-modal .form-control::placeholder {
+        color: #a0aec0 !important;
+        opacity: 0.75 !important;
+        font-weight: 400 !important;
+    }
+
+    .phieu-chi-modal ::-webkit-input-placeholder,
+    .phieu-chi-modal input::-webkit-input-placeholder,
+    .phieu-chi-modal textarea::-webkit-input-placeholder,
+    .phieu-chi-modal .k-input-inner::-webkit-input-placeholder,
+    .phieu-chi-modal .form-control::-webkit-input-placeholder {
+        color: #a0aec0 !important;
+        opacity: 0.75 !important;
+        font-weight: 400 !important;
+    }
+
+    .phieu-chi-modal ::-moz-placeholder,
+    .phieu-chi-modal input::-moz-placeholder,
+    .phieu-chi-modal textarea::-moz-placeholder,
+    .phieu-chi-modal .k-input-inner::-moz-placeholder,
+    .phieu-chi-modal .form-control::-moz-placeholder {
+        color: #a0aec0 !important;
+        opacity: 0.75 !important;
+        font-weight: 400 !important;
+    }
+
+    .phieu-chi-modal :-ms-input-placeholder,
+    .phieu-chi-modal input:-ms-input-placeholder,
+    .phieu-chi-modal textarea:-ms-input-placeholder,
+    .phieu-chi-modal .k-input-inner:-ms-input-placeholder,
+    .phieu-chi-modal .form-control:-ms-input-placeholder {
+        color: #a0aec0 !important;
+        opacity: 0.75 !important;
+        font-weight: 400 !important;
+    }
+
+    .char-count {
+        float: right;
+        font-size: 11px;
+        color: #a0aec0;
+        font-weight: normal;
+    }
+
+    .btn-refresh-code {
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-card, #fff);
+        color: #718096;
+        border-radius: 6px;
+        padding: 5px 9px;
+        cursor: pointer;
+        transition: 0.2s;
+    }
+
+    .btn-refresh-code:hover {
+        background: #edf2f7;
+        color: var(--primary-color, #2b59ff);
+    }
+
+    /* Table Toolbar Buttons */
+    .btn-toolbar-custom {
+        background-color: var(--primary-color, #2b59ff);
+        color: #fff !important;
+        border: none;
+        border-radius: 6px;
+        padding: 6px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: background-color 0.2s;
+    }
+
+    .btn-toolbar-custom:hover {
+        background-color: var(--primary-color, #1e40af);
+    }
+
+    .btn-toolbar-light {
+        background-color: #edf2f7;
+        color: var(--color-label, #4a5568) !important;
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+    }
+
+    .btn-toolbar-light:hover {
+        background-color: #e2e8f0;
+        color: var(--primary-color, #2b59ff) !important;
+    }
+
+    /* Toggle switch */
+    .toggle-wrapper {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--color-label, #4a5568);
+        margin-right: 12px;
+    }
+
+    .switch {
+        position: relative;
+        display: inline-block;
+        width: 36px;
+        height: 20px;
+    }
+
+    .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+    .slider {
+        position: absolute;
+        cursor: pointer;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background-color: #cbd5e1;
+        transition: .3s;
+        border-radius: 20px;
+    }
+
+    .slider:before {
+        position: absolute;
+        content: "";
+        height: 14px;
+        width: 14px;
+        left: 3px;
+        bottom: 3px;
+        background-color: white;
+        transition: .3s;
+        border-radius: 50%;
+    }
+
+    input:checked + .slider {
+        background-color: var(--primary-color, #2b59ff);
+    }
+
+    input:checked + .slider:before {
+        transform: translateX(16px);
+    }
+
+    /* Định dạng Kendo Grid */
+    .k-grid.custom-table {
+        border-radius: 8px;
+        border: 1px solid var(--border-color, #e2e8f0);
+        overflow: hidden;
+    }
+
+    .k-grid.custom-table th.k-header {
+        background: var(--bg-body, #f1f5f9);
+        color: var(--text-main, #1e293b);
+        font-weight: 700;
+        font-size: 12px;
+        padding: 8px 10px;
+        border-bottom: 1px solid #cbd5e1;
+    }
+
+    .k-grid.custom-table td {
+        padding: 7px 10px;
+        font-size: 13px;
+        color: var(--text-main, #334155);
+        border-color: #f1f5f9;
+    }
+
+    .k-grid.custom-table td.amount-after-tax-cell {
+        color: var(--text-main, #1e293b);
+        font-weight: 700;
+    }
+
+    /* Tệp đính kèm do UploadFileBase render */
+    .formTepDinhKem .portlet,
+    .phieu-chi-attachments .portlet {
+        margin-bottom: 0;
+        border: 0;
+        box-shadow: none;
+    }
+
+    .phieu-chi-attachments .portlet-body {
+        padding: 0;
+    }
+
+    .phieu-chi-attachments blockquote {
+        margin: 8px 0 0;
+        padding: 6px 12px;
+        border-left-color: #cbd5e1;
+        color: var(--text-muted, #64748b);
+    }
+
+    .action-icon-btn {
+        background: none;
+        border: none;
+        color: var(--text-muted, #64748b);
+        cursor: pointer;
+        padding: 4px;
+        font-size: 13px;
+    }
+
+    .action-icon-btn.delete {
+        color: #ef4444;
+    }
+
+    .action-icon-btn:hover {
+        opacity: 0.8;
+    }
+
+    /* Card Tổng giá trị phiếu chi */
+    .summary-card {
+        background: var(--bg-card, #fff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 10px;
+        padding: 16px 20px;
+    }
+
+    .summary-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        font-size: 13px;
+        color: var(--color-label, #475569);
+    }
+
+    .summary-row.total-pay {
+        background-color: #eeebff;
+        margin: 10px -20px -16px -20px;
+        padding: 12px 20px;
+        border-bottom-left-radius: 9px;
+        border-bottom-right-radius: 9px;
+        font-weight: 700;
+        font-size: 14.5px;
+        color: #4318ff;
+    }
+
+    /* Footer Buttons */
+    .phieu-chi-footer {
+        gap: 12px;
+        background: var(--bg-card, #fff);
+        border-bottom-left-radius: 14px;
+        border-bottom-right-radius: 14px;
+    }
+
+    .btn-back-link {
+        background: var(--bg-body, #f1f5f9);
+        color: var(--color-label, #475569);
+        border: none;
+        border-radius: 8px;
+        padding: 9px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .btn-back-link:hover {
+        background: #e2e8f0;
+        color: var(--text-main, #1e293b);
+    }
+
+    .btn-cancel-custom {
+        background: var(--bg-card, #fff);
+        color: var(--text-muted, #64748b);
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 9px 18px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .btn-cancel-custom:hover {
+        background: var(--bg-body, #f8fafc);
+    }
+
+    .btn-draft-custom {
+        background: var(--bg-card, #fff);
+        color: var(--primary-color, #2b59ff);
+        border: 1.5px solid var(--primary-color, #2b59ff);
+        border-radius: 8px;
+        padding: 9px 18px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .btn-draft-custom:hover {
+        background: #eff4ff;
+    }
+
+    .btn-save-approve-custom {
+        background: #4318ff;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 9px 22px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .btn-save-approve-custom:hover {
+        background: #3311db;
+    }
+
+    #gridChiTietChiPhi .k-grid-content.k-auto-scrollable,
+    #gridDinhKhoanKeToan .k-grid-content.k-auto-scrollable {
+        height: 200px !important
+    }
+
+    /* 04/12/2026 — điện thoại: thẻ «Loại phiếu chi» xếp dọc đủ rộng (không bóp chữ), hàng tiêu đề khối xuống dòng gọn */
+    .switch { flex: 0 0 auto; }
+    @@media (max-width: 767.98px) {
+        .loai-phieu-wrapper { flex-direction: column; align-items: stretch; gap: 8px; }
+        .loai-phieu-label { text-align: left; }
+        .loai-phieu-cards { flex-direction: column; gap: 8px; }
+        .radio-card { flex: 1 1 auto; width: 100%; padding: 10px 12px; }
+        .radio-card-info { flex: 1 1 auto; min-width: 0; }
+        .card-box-header { flex-wrap: wrap; gap: 8px; }
+        .card-box-header > .card-box-title { flex: 1 1 100%; }
+        .card-box-header > .d-flex { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+        .card-box-header > .d-flex > .mr-2 { margin-right: 0 !important; }
+        .card-box-header .toggle-wrapper { flex: 1 1 100%; justify-content: space-between; margin: 0; }
+        .card-box-header :is(.btn-toolbar-custom, .btn-toolbar-light) { white-space: nowrap; }
+    }
+</style>
+
+<script>
+    function HangMucChiPhiId_Data() {
+        return {
+            IsSoHoaChinhLy: true
+        }
+    }
+
+    function DuAnId_Change() {
+        var duAnId = $("#DuAnId").data("kendoDropDownList").value()
+
+        if (duAnId) {
+            showLoadingElement(true, 'modalLoading');
+            $.ajax({
+                url: '/QuanLyDuAn/GetById',
+                data: {
+                    id: duAnId
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        $("#SoHopDong").data("kendoTextBox").value(data.Data.SoHopDong)
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (err) {
+                    showErrorNotify("Lỗi xử lý: " + (err.statusText || err));
+                },
+                complete: function () {
+                    showLoadingElement(false, 'modalLoading');
+                }
+            });
+        }
+    }
+</script>
+
+<script>
+    // Thay đổi chỉ áp dụng trên popup Quản lý chi, không sửa script dùng chung.
+    (function configurePhieuChiPopup() {
+        var header = document.getElementById("phieuChiPopupHeader");
+        if (!header) return;
+
+        var windowElement = $(header).closest(".k-window");
+        var contentElement = $(header).closest(".k-window-content");
+        if (windowElement.length) {
+            windowElement.addClass("phieu-chi-window");
+        }
+        if (contentElement.length) {
+            contentElement.addClass("phieu-chi-window-content");
+        }
+
+        var title = header.querySelector(".modal-title");
+        var titlebar = windowElement.find(".k-window-titlebar");
+        if (title && titlebar.length) {
+            var kendoTitle = titlebar.find(".k-window-title, .js-project-window-title").first();
+            if (!kendoTitle.length) {
+                kendoTitle = $("<span class='k-window-title'></span>").prependTo(titlebar);
+            }
+            kendoTitle.text(title.textContent.trim());
+            titlebar.css("display", "flex");
+            header.style.display = "none";
+        }
+    })();
+
+    $(document).ready(function () {
+        // Khởi tạo loại phiếu chi
+        var currentLoai = '@(Model.LoaiPhieuChiId ?? 1)';
+        selectLoaiPhieuChi(currentLoai);
+
+        updateSummaryDinhKhoan();
+
+        updateSummaryAmounts();
+
+        // Đếm ký tự diễn giải ban đầu
+        var txtDienGiai = $("#NoiDungChi");
+        if (txtDienGiai.length) {
+            enforceDienGiaiLimit(txtDienGiai[0]);
+        }
+
+        // Chặn submit mặc định của form để tránh tải lại trang
+        $("#frmQuanLyChiNew").on("submit", function (e) {
+            e.preventDefault();
+            submitForm();
+            return false;
+        });
+
+        $("#btnLuu").on("click", function (e) {
+            e.preventDefault();
+            submitForm();
+        });
+
+        $("#btnLuuTiep").on("click", function (e) {
+            e.preventDefault();
+            submitForm(true);
+        });
+    });
+
+    // Chọn loại phiếu chi (Thực chi, Tạm ứng, Thanh toán tạm ứng)
+    function selectLoaiPhieuChi(val, el) {
+        $(".radio-card").removeClass("active");
+        if (el) {
+            $(el).addClass("active");
+            $(el).find("input[type='radio']").prop("checked", true);
+        } else {
+            var target = $(".radio-card[data-val='" + val + "']");
+            target.addClass("active");
+            target.find("input[type='radio']").prop("checked", true);
+        }
+        $("#LoaiPhieuChiId").val(val);
+    }
+
+    // Cắt giá trị quá giới hạn ngay trên UI và đồng bộ bộ đếm.
+    function enforceDienGiaiLimit(el) {
+        var maxLength = 500;
+        var value = el.value || "";
+
+        if (value.length > maxLength) {
+            el.value = value.substring(0, maxLength);
+        }
+
+        updateCharCount(el);
+    }
+
+    function updateCharCount(el) {
+        var len = el && el.value ? el.value.length : 0;
+        $("#dienGiaiCount").text(len + "/500");
+    }
+
+    // Sinh số phiếu chi ngẫu nhiên/tự động
+    function generateSoPhieuChi() {
+        var now = new Date();
+        var yyyy = now.getFullYear();
+        var rand = Math.floor(1000 + Math.random() * 9000);
+        $("#SoPhieu").val("PC" + yyyy + "-" + rand);
+    }
+
+    // Bật/tắt tự động lấy giá trị từ chi tiết chi phí xuống định khoản
+    function toggleAutoLayGiaTri(el) {
+        var isChecked = $(el).is(":checked");
+        if (isChecked) {
+            syncTongTienToDinhKhoan();
+        }
+    }
+
+    // Tính toán tổng số tiền
+    function updateSummaryAmounts() {
+        var gridChiPhi = $("#gridChiTietChiPhi").data("kendoGrid");
+        if (!gridChiPhi) return;
+
+        var data = gridChiPhi.dataSource.data();
+        var tongTruocThue = 0;
+        var tongSauThue = 0;
+
+        for (var i = 0; i < data.length; i++) {
+            tongTruocThue += (data[i].SoTien != null ? Number(data[i].SoTien) : (Number(data[i].ThanhTien) || 0));
+            tongSauThue += (Number(data[i].ThanhTienSauThue) || 0);
+        }
+
+        var tienThue = tongSauThue - tongTruocThue;
+
+        $("#lblTongTienTruocThue").text(kendo.toString(tongTruocThue, "n0") + " đ");
+        $("#lblTienThueVAT").text(kendo.toString(tienThue, "n0") + " đ");
+        $("#lblTongThanhToan").text(kendo.toString(tongSauThue, "n0") + " đ");
+
+        // Nếu bật switch tự động thì đồng bộ sang định khoản
+        if ($("#chkAutoLayGiaTri").is(":checked")) {
+            syncTongTienToDinhKhoan();
+        }
+    }
+
+    // Đồng bộ tiền sang dòng định khoản
+    function syncTongTienToDinhKhoan() {
+        var gridDinhKhoan = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (!gridDinhKhoan) return;
+
+        var dataDinhKhoan = gridDinhKhoan.dataSource.data();
+        var gridChiPhi = $("#gridChiTietChiPhi").data("kendoGrid");
+        var dataChiPhi = gridChiPhi ? gridChiPhi.dataSource.data() : [];
+
+        var tongSauThue = 0;
+        for (var i = 0; i < dataChiPhi.length; i++) {
+            tongSauThue += (Number(dataChiPhi[i].ThanhTienSauThue) || 0);
+        }
+
+        if (dataDinhKhoan.length > 0) {
+            dataDinhKhoan[0].set("SoTien", tongSauThue);
+        }
+        updateSummaryDinhKhoan();
+    }
+
+    // Gợi ý định khoản: Đưa toàn bộ tổng tiền từ chi tiết chi phí xuống dòng 1 của định khoản
+    function suggestDinhKhoan() {
+        var gridDinhKhoan = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        var gridChiPhi = $("#gridChiTietChiPhi").data("kendoGrid");
+        if (!gridDinhKhoan) return;
+
+        var tongSauThue = 0;
+        if (gridChiPhi) {
+            var dataChiPhi = gridChiPhi.dataSource.data();
+            for (var i = 0; i < dataChiPhi.length; i++) {
+                tongSauThue += (Number(dataChiPhi[i].ThanhTienSauThue) || 0);
+            }
+        }
+
+        var dataDinhKhoan = gridDinhKhoan.dataSource.data();
+
+        if (dataDinhKhoan.length === 0) {
+            // Chưa có dòng nào -> thêm 1 dòng mới với số tiền là tổng thanh toán
+            gridDinhKhoan.dataSource.add({
+                STT: 1,
+                TaiKhoanNoId: "",
+                TaiKhoanNo: "",
+                TenTaiKhoanNo: "",
+                ClientTaiKhoanNo: null,
+                TaiKhoanCoId: "",
+                TaiKhoanCo: "",
+                TenTaiKhoanCo: "",
+                ClientTaiKhoanCo: null,
+                SoTien: tongSauThue,
+                DienGiai: ""
+            });
+        } else {
+            // Đã có dòng -> giữ nguyên các tài khoản, đưa tổng thanh toán vào dòng 1
+            dataDinhKhoan[0].set("SoTien", tongSauThue);
+        }
+
+        updateSummaryDinhKhoan();
+        showSuccessNotify("Đã cập nhật số tiền (" + kendo.toString(tongSauThue, "n0") + " đ) từ chi tiết chi phí xuống định khoản!");
+    }
+
+    // Thêm dòng và mở ngay editor đầu tiên.
+    function addRowChiTietChiPhi() {
+        var grid = $("#gridChiTietChiPhi").data("kendoGrid");
+        if (!grid) return;
+
+        var nextStt = grid.dataSource.data().reduce(function (max, item) {
+            return Math.max(max, Number(item.STT) || 0);
+        }, 0) + 1;
+
+        grid.dataSource.add({
+            Id: kendo.guid(),
+            STT: nextStt,
+            NoiDungChiPhi: "",
+            DonViTinh: "",
+            DonViTinhText: "",
+            KhoiLuong: 1,
+            DonGia: 0,
+            SoTien: 0,
+            ThanhTien: 0,
+            PhanTramThueVAT: 8,
+            TienThueVAT: 0,
+            ThanhTienSauThue: 0
+        });
+
+        var newRow = grid.tbody.children("tr").filter(function () {
+            return grid.dataItem(this).STT === nextStt;
+        }).last();
+        if (newRow.length) {
+            grid.editCell(newRow.children("td").eq(2));
+        }
+    }
+
+    function onChiTietChiPhiEdit(e) {
+        var field = e.container.find("input[name]").attr("name")
+            || e.container.attr("data-container-for")
+            || (e.sender && e.sender.columns[e.container.index()] ? e.sender.columns[e.container.index()].field : null);
+
+        if (!field || !["KhoiLuong", "DonGia", "PhanTramThueVAT"].includes(field)) {
+            return;
+        }
+
+        var row = e.container.closest("tr");
+        var model = e.model;
+
+        function recalculateCurrentRow() {
+            var numBox = e.container.find("input[data-role='numerictextbox']").data("kendoNumericTextBox");
+            var val = null;
+            if (numBox) {
+                val = numBox.value();
+            }
+            if (val === null || val === undefined) {
+                var raw = e.container.find("input:visible").val() || e.container.find("input").val();
+                if (raw !== null && raw !== undefined && raw !== "") {
+                    var clean = String(raw).replace(/,/g, "").replace(/\s/g, "");
+                    val = Number(clean);
+                }
+            }
+
+            var currentNum = (val !== null && !isNaN(val)) ? Number(val) : 0;
+
+            var quantity = field === "KhoiLuong" ? currentNum : (Number(model.KhoiLuong) || 0);
+            var unitPrice = field === "DonGia" ? currentNum : (Number(model.DonGia) || 0);
+            var vatPercent = field === "PhanTramThueVAT" ? currentNum : (Number(model.PhanTramThueVAT) || 0);
+
+            var beforeTax = quantity * unitPrice;
+            var vatAmount = beforeTax * vatPercent / 100;
+            var afterTax = beforeTax + vatAmount;
+
+            model.SoTien = beforeTax;
+            model.ThanhTien = beforeTax;
+            model.TienThueVAT = vatAmount;
+            model.ThanhTienSauThue = afterTax;
+
+            var elBefore = row.find(".cell-so-tien");
+            if (elBefore.length) {
+                elBefore.text(kendo.toString(beforeTax, "n0"));
+            } else {
+                row.find(".amount-before-tax-cell").text(kendo.toString(beforeTax, "n0"));
+            }
+
+            var elAfter = row.find(".cell-after-tax");
+            if (elAfter.length) {
+                elAfter.text(kendo.toString(afterTax, "n0"));
+            } else {
+                row.find(".amount-after-tax-cell").text(kendo.toString(afterTax, "n0"));
+            }
+
+            updateSummaryAmounts();
+        }
+
+        e.container.find("input").on("input keyup paste change", function () {
+            setTimeout(recalculateCurrentRow, 10);
+        });
+
+        var numWidget = e.container.find("input[data-role='numerictextbox']").data("kendoNumericTextBox");
+        if (numWidget) {
+            numWidget.bind("spin", function () {
+                setTimeout(recalculateCurrentRow, 10);
+            });
+            numWidget.bind("change", function () {
+                setTimeout(recalculateCurrentRow, 10);
+            });
+        }
+    }
+
+    function onChiTietChiPhiSave(e) {
+        var quantity = Number(e.model.KhoiLuong) || 0;
+        var unitPrice = Number(e.model.DonGia) || 0;
+        var vatPercent = Number(e.model.PhanTramThueVAT) || 0;
+
+        if (e.values) {
+            if (e.values.KhoiLuong !== undefined) quantity = Number(e.values.KhoiLuong) || 0;
+            if (e.values.DonGia !== undefined) unitPrice = Number(e.values.DonGia) || 0;
+            if (e.values.PhanTramThueVAT !== undefined) vatPercent = Number(e.values.PhanTramThueVAT) || 0;
+        }
+
+        var beforeTax = quantity * unitPrice;
+        var vatAmount = beforeTax * vatPercent / 100;
+        var afterTax = beforeTax + vatAmount;
+
+        e.model.SoTien = beforeTax;
+        e.model.ThanhTien = beforeTax;
+        e.model.TienThueVAT = vatAmount;
+        e.model.ThanhTienSauThue = afterTax;
+
+        var row = e.container.closest("tr");
+        setTimeout(function () {
+            var elBefore = row.find(".cell-so-tien");
+            if (elBefore.length) {
+                elBefore.text(kendo.toString(beforeTax, "n0"));
+            } else {
+                row.find(".amount-before-tax-cell").text(kendo.toString(beforeTax, "n0"));
+            }
+
+            var elAfter = row.find(".cell-after-tax");
+            if (elAfter.length) {
+                elAfter.text(kendo.toString(afterTax, "n0"));
+            } else {
+                row.find(".amount-after-tax-cell").text(kendo.toString(afterTax, "n0"));
+            }
+
+            updateSummaryAmounts();
+        }, 0);
+    }
+
+    function onChiTietChiPhiChange(e) {
+        var calculateFields = [
+            "KhoiLuong",
+            "DonGia",
+            "PhanTramThueVAT"
+        ];
+
+        if (e.action === "itemchange" &&
+            calculateFields.includes(e.field)) {
+
+            (e.items || []).forEach(function (item) {
+                recalculateChiPhiItem(item);
+            });
+        }
+
+        updateSummaryAmounts();
+    }
+
+    function renderTaiKhoanNo(data) {
+        if (!data) return "";
+        if (data.ClientTaiKhoanNo && data.ClientTaiKhoanNo.Text) {
+            return data.ClientTaiKhoanNo.Text;
+        }
+        if (data.TaiKhoanNo) {
+            return data.TaiKhoanNo + (data.TenTaiKhoanNo ? " - " + data.TenTaiKhoanNo : "");
+        }
+        return "";
+    }
+
+    function renderTaiKhoanCo(data) {
+        if (!data) return "";
+        if (data.ClientTaiKhoanCo && data.ClientTaiKhoanCo.Text) {
+            return data.ClientTaiKhoanCo.Text;
+        }
+        if (data.TaiKhoanCo) {
+            return data.TaiKhoanCo + (data.TenTaiKhoanCo ? " - " + data.TenTaiKhoanCo : "");
+        }
+        return "";
+    }
+
+    // Thêm dòng định khoản
+    function addRowDinhKhoan() {
+        var grid = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (!grid) return;
+
+        var nextStt = grid.dataSource.data().reduce(function (max, item) {
+            return Math.max(max, Number(item.STT) || 0);
+        }, 0) + 1;
+
+        var defaultAmount = 0;
+        if ($("#chkAutoLayGiaTri").is(":checked") && grid.dataSource.data().length === 0) {
+            var gridChiPhi = $("#gridChiTietChiPhi").data("kendoGrid");
+            if (gridChiPhi) {
+                defaultAmount = gridChiPhi.dataSource.data().reduce(function (sum, it) {
+                    return sum + (Number(it.ThanhTienSauThue) || 0);
+                }, 0);
+            }
+        }
+
+        grid.dataSource.add({
+            Id: kendo.guid(),
+            STT: nextStt,
+            TaiKhoanNoId: "",
+            TaiKhoanNo: "",
+            TenTaiKhoanNo: "",
+            ClientTaiKhoanNo: null,
+            TaiKhoanCoId: "",
+            TaiKhoanCo: "",
+            TenTaiKhoanCo: "",
+            ClientTaiKhoanCo: null,
+            SoTien: defaultAmount,
+            DienGiai: ""
+        });
+
+        updateSummaryDinhKhoan();
+
+        var newRow = grid.tbody.children("tr").filter(function () {
+            return grid.dataItem(this).STT === nextStt;
+        }).last();
+        if (newRow.length) {
+            grid.editCell(newRow.children("td").eq(2));
+        }
+    }
+
+    function onDinhKhoanGridSave(e) {
+        var model = e.model;
+        var row = e.container.closest("tr");
+
+        if (e.values.ClientTaiKhoanNo !== undefined) {
+            var tkNo = e.values.ClientTaiKhoanNo;
+            if (tkNo && tkNo.Value) {
+                model.TaiKhoanNoId = tkNo.Value;
+                var parts = (tkNo.Text || "").split(" - ");
+                model.TaiKhoanNo = parts[0] ? parts[0].trim() : "";
+                model.TenTaiKhoanNo = parts.length > 1 ? parts.slice(1).join(" - ").trim() : "";
+            } else {
+                model.TaiKhoanNoId = "";
+                model.TaiKhoanNo = "";
+                model.TenTaiKhoanNo = "";
+            }
+            setTimeout(function () {
+                row.find(".ten-tk-no-cell").text(model.TenTaiKhoanNo || "");
+            }, 0);
+        }
+
+        if (e.values.ClientTaiKhoanCo !== undefined) {
+            var tkCo = e.values.ClientTaiKhoanCo;
+            if (tkCo && tkCo.Value) {
+                model.TaiKhoanCoId = tkCo.Value;
+                var partsCo = (tkCo.Text || "").split(" - ");
+                model.TaiKhoanCo = partsCo[0] ? partsCo[0].trim() : "";
+                model.TenTaiKhoanCo = partsCo.length > 1 ? partsCo.slice(1).join(" - ").trim() : "";
+            } else {
+                model.TaiKhoanCoId = "";
+                model.TaiKhoanCo = "";
+                model.TenTaiKhoanCo = "";
+            }
+            setTimeout(function () {
+                row.find(".ten-tk-co-cell").text(model.TenTaiKhoanCo || "");
+            }, 0);
+        }
+
+        if (e.values.SoTien !== undefined) {
+            model.SoTien = Number(e.values.SoTien) || 0;
+        }
+
+        setTimeout(updateSummaryDinhKhoan, 0);
+    }
+
+    function onDinhKhoanGridChange(e) {
+        if (e.action === "itemchange") {
+            if (e.field === "ClientTaiKhoanNo") {
+                var item = e.items && e.items[0];
+                if (item && item.ClientTaiKhoanNo) {
+                    item.TaiKhoanNoId = item.ClientTaiKhoanNo.Value || "";
+                    var p = (item.ClientTaiKhoanNo.Text || "").split(" - ");
+                    item.TaiKhoanNo = p[0] ? p[0].trim() : "";
+                    item.TenTaiKhoanNo = p.length > 1 ? p.slice(1).join(" - ").trim() : "";
+                }
+            } else if (e.field === "ClientTaiKhoanCo") {
+                var item = e.items && e.items[0];
+                if (item && item.ClientTaiKhoanCo) {
+                    item.TaiKhoanCoId = item.ClientTaiKhoanCo.Value || "";
+                    var pCo = (item.ClientTaiKhoanCo.Text || "").split(" - ");
+                    item.TaiKhoanCo = pCo[0] ? pCo[0].trim() : "";
+                    item.TenTaiKhoanCo = pCo.length > 1 ? pCo.slice(1).join(" - ").trim() : "";
+                }
+            }
+            setTimeout(updateSummaryDinhKhoan, 0);
+        }
+    }
+
+    function validateDinhKhoanGrid() {
+        var grid = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (!grid) return true;
+
+        var rows = grid.dataSource.data();
+        for (var i = 0; i < rows.length; i++) {
+            var item = rows[i];
+            var taiKhoanNoId = item.TaiKhoanNoId || (item.ClientTaiKhoanNo && item.ClientTaiKhoanNo.Value);
+            var taiKhoanCoId = item.TaiKhoanCoId || (item.ClientTaiKhoanCo && item.ClientTaiKhoanCo.Value);
+            var emptyGuid = "00000000-0000-0000-0000-000000000000";
+            var hasTaiKhoanNo = taiKhoanNoId && String(taiKhoanNoId) !== emptyGuid;
+            var hasTaiKhoanCo = taiKhoanCoId && String(taiKhoanCoId) !== emptyGuid;
+
+            if (!hasTaiKhoanNo || !hasTaiKhoanCo) {
+                showErrorNotify("Dòng định khoản " + (item.STT || (i + 1)) + ": vui lòng chọn đầy đủ tài khoản Nợ và tài khoản Có.");
+                var row = grid.tbody.children("tr").eq(i);
+                var columnIndex = !hasTaiKhoanNo ? 2 : 4;
+                if (row.length) {
+                    grid.editCell(row.children("td").eq(columnIndex));
+                }
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    function resequenceGridStt(grid) {
+        if (!grid) return;
+
+        grid.dataSource.data().forEach(function (item, index) {
+            var nextStt = index + 1;
+            if (Number(item.STT) !== nextStt) {
+                item.set("STT", nextStt);
+            }
+        });
+    }
+
+    function updateSummaryDinhKhoan() {
+        var gridDinhKhoan = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (!gridDinhKhoan) return;
+        var data = gridDinhKhoan.dataSource.data();
+        var tong = 0;
+        for (var i = 0; i < data.length; i++) {
+            tong += Number(data[i].SoTien) || 0;
+        }
+        $("#lblTongTienDinhKhoan").text(kendo.toString(tong, "n0") + " đ");
+    }
+
+    function editRowChiTiet(btn) {
+        var grid = $("#gridChiTietChiPhi").data("kendoGrid");
+        var row = $(btn).closest("tr");
+        if (grid && row.length) {
+            grid.editCell(row.children("td").eq(2));
+        }
+    }
+
+    function editRowDinhKhoan(btn) {
+        showSuccessNotify("Chức năng sửa dòng định khoản đang mở");
+    }
+
+    function deleteRowDinhKhoan(btn) {
+        var grid = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (!grid) return;
+
+        var row = $(btn).closest("tr");
+        var item = grid.dataItem(row);
+        if (!item) return;
+
+        grid.dataSource.remove(item);
+        grid.dataSource.data().forEach(function (detail, index) {
+            detail.set("STT", index + 1);
+        });
+
+        updateSummaryDinhKhoan();
+    }
+
+    // Submit form (Lưu / Lưu và thêm)
+    async function submitForm(isLuuTiep) {
+        // Đóng các ô grid đang mở chỉnh sửa InCell để dữ liệu được lưu vào model
+        var gridChiPhi = $("#gridChiTietChiPhi").data("kendoGrid");
+        if (gridChiPhi) {
+            gridChiPhi.closeCell();
+            resequenceGridStt(gridChiPhi);
+        }
+        var gridDinhKhoan = $("#gridDinhKhoanKeToan").data("kendoGrid");
+        if (gridDinhKhoan) {
+            gridDinhKhoan.closeCell();
+            resequenceGridStt(gridDinhKhoan);
+        }
+
+        var validator = $("#frmQuanLyChiNew").kendoValidator().data("kendoValidator");
+        if (validator && !validator.validate()) {
+            return;
+        }
+        if (!validateDinhKhoanGrid()) {
+            return;
+        }
+
+        // Lấy dữ liệu 2 grid gán vào JsonChiTiet & JsonDinhKhoan để gửi lên controller
+        var dataChiPhi = gridChiPhi ? gridChiPhi.dataSource.data().toJSON() : [];
+        $("#JsonChiTiet").val(JSON.stringify(dataChiPhi));
+
+        var dataDinhKhoan = [];
+        if (gridDinhKhoan) {
+            var rawDinhKhoan = gridDinhKhoan.dataSource.data().toJSON();
+            for (var k = 0; k < rawDinhKhoan.length; k++) {
+                var dk = rawDinhKhoan[k];
+                var tkNoId = dk.TaiKhoanNoId || (dk.ClientTaiKhoanNo ? dk.ClientTaiKhoanNo.Value : "");
+                var tkCoId = dk.TaiKhoanCoId || (dk.ClientTaiKhoanCo ? dk.ClientTaiKhoanCo.Value : "");
+                dataDinhKhoan.push({
+                    Id: dk.Id,
+                    PhieuChiId: dk.PhieuChiId,
+                    STT: dk.STT || (k + 1),
+                    TaiKhoanNoId: tkNoId,
+                    TaiKhoanNo: dk.TaiKhoanNo || "",
+                    TenTaiKhoanNo: dk.TenTaiKhoanNo || "",
+                    TaiKhoanCoId: tkCoId,
+                    TaiKhoanCo: dk.TaiKhoanCo || "",
+                    TenTaiKhoanCo: dk.TenTaiKhoanCo || "",
+                    SoTien: Number(dk.SoTien) || 0,
+                    DienGiai: dk.DienGiai || ""
+                });
+            }
+        }
+        $("#JsonDinhKhoan").val(JSON.stringify(dataDinhKhoan));
+
+        // Cập nhật số tiền tổng
+        var tongTruocThue = 0;
+        var tongSauThue = 0;
+        for (var i = 0; i < dataChiPhi.length; i++) {
+            tongTruocThue += (dataChiPhi[i].SoTien != null ? Number(dataChiPhi[i].SoTien) : (Number(dataChiPhi[i].ThanhTien) || 0));
+            tongSauThue += (Number(dataChiPhi[i].ThanhTienSauThue) || 0);
+        }
+        var tienThue = tongSauThue - tongTruocThue;
+        $("#TongTienTruocThue").val(tongTruocThue);
+        $("#TienThueVAT").val(tienThue);
+        $("#TongTien").val(tongSauThue);
+
+        showLoadingElement(true, 'modalLoading');
+        try {
+            if (typeof uploadFile === 'function') {
+                await uploadFile();
+            }
+            if (typeof getAttachments === 'function') {
+                getAttachments();
+            }
+
+            $.ajax({
+                url: '/QuanLyChi/Post',
+                type: "POST",
+                data: $("#frmQuanLyChiNew").serialize(),
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        var msg = data.Data ? "Cập nhật thành công!" : "Thêm mới thành công!";
+                        showSuccessNotify(msg);
+                        if (isLuuTiep) {
+                            var url = '@Url.Action("ShowInsertPopup", "QuanLyChi")';
+                            if (typeof reloadModal === "function") {
+                                reloadModal(url);
+                            }
+                        } else {
+                            closePopUp();
+                        }
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (err) {
+                    showErrorNotify("Lỗi xử lý: " + (err.statusText || err));
+                },
+                complete: function () {
+                    showLoadingElement(false, 'modalLoading');
+                }
+            });
+        } catch (err) {
+            showLoadingElement(false, 'modalLoading');
+            showErrorNotify("Lỗi khi xử lý dữ liệu: " + err);
+        }
+    }
+
+    function closePopUp() {
+        if (typeof refreshGrid === "function") {
+            refreshGrid();
+        }
+        if (typeof hideModal === "function") {
+            hideModal();
+        }
+    }
+
+    function chiPhiCellReadOnly() {
+        return false;
+    }
+
+    function chiPhiToNumber(value) {
+        if (value == null || value === "") return 0;
+
+        if (typeof value === "number") {
+            return Number.isFinite(value) ? value : 0;
+        }   
+
+        // Parse theo culture mà Kendo đang sử dụng.
+        var parsed = kendo.parseFloat(String(value));
+
+        return parsed != null && Number.isFinite(parsed)
+            ? parsed
+            : 0;
+    }
+
+    function calculateChiPhi(item) {
+        var quantity = chiPhiToNumber(item.KhoiLuong);
+        var unitPrice = chiPhiToNumber(item.DonGia);
+        var vatPercent = chiPhiToNumber(item.PhanTramThueVAT);
+
+        var beforeTax = quantity * unitPrice;
+        var vatAmount = beforeTax * vatPercent / 100;
+        var afterTax = beforeTax + vatAmount;
+
+        return {
+            SoTien: beforeTax,
+            ThanhTien: beforeTax,
+            TienThueVAT: vatAmount,
+            ThanhTienSauThue: afterTax
+        };
+    }
+
+    function recalculateChiPhiItem(item) {
+        var amounts = calculateChiPhi(item);
+
+        Object.keys(amounts).forEach(function (field) {
+            var newValue = amounts[field];
+
+            if (item.get(field) !== newValue) {
+                item.set(field, newValue);
+            }
+        });
+    }
+
+    function sttColumnEditable(dataItem) {
+        return false;
+    }
+
+    function deleteRowFromGrid(btn, gridSelector, afterDelete) {
+        var grid = $(gridSelector).data("kendoGrid");
+        if (!grid) return;
+
+        var row = $(btn).closest("tr");
+        var item = grid.dataItem(row);
+        if (!item) return;
+
+        // 1. Xóa dòng
+        grid.dataSource.remove(item);
+
+        // 2. Đánh lại STT từ 1
+        resequenceGridStt(grid);
+
+        // 3. Cập nhật tổng tiền
+        if (typeof afterDelete === "function") {
+            afterDelete();
+        }
+    }
+
+    function deleteRowChiTiet(btn) {
+        deleteRowFromGrid(
+            btn,
+            "#gridChiTietChiPhi",
+            updateSummaryAmounts
+        );
+    }
+</script>
+
+<div class="modal-content phieu-chi-modal" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmQuanLyChiNew", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(model => model.IsEdit)
+        @Html.HiddenFor(model => model.Id)
+        @Html.HiddenFor(model => model.FolderUpload)
+        @Html.HiddenFor(model => model.TepDinhKemIDs)
+        @Html.HiddenFor(model => model.LoaiPhieuChiId)
+        @Html.HiddenFor(model => model.TongTienTruocThue)
+        @Html.HiddenFor(model => model.TienThueVAT)
+        @Html.HiddenFor(model => model.TongTien)
+        @Html.HiddenFor(model => model.IsDraft)
+        @Html.HiddenFor(model => model.JsonChiTiet)
+        @Html.HiddenFor(model => model.JsonDinhKhoan)
+
+        <!-- Header source: view-local script chuyển title lên titlebar của Kendo Window. -->
+        <div class="phieu-chi-header modal-header" id="phieuChiPopupHeader">
+            <div class="phieu-chi-icon-box">
+                <i class="fas fa-file-invoice-dollar"></i>
+            </div>
+            <h3 class="modal-title">Phiếu chi</h3>
+        </div>
+
+        <div class="phieu-chi-container">
+            <!-- 2. LOẠI PHIẾU CHI -->
+            <div class="loai-phieu-wrapper">
+                <span class="loai-phieu-label">Loại phiếu chi <span class="text-danger">*</span></span>
+                <div class="loai-phieu-cards">
+                    <!-- Thực chi -->
+                    <label class="radio-card active" data-val="1" onclick="selectLoaiPhieuChi(1, this)">
+                        <input type="radio" name="LoaiPhieuChiRadio" value="1" checked />
+                        <div class="radio-card-icon icon-thuc-chi">
+                            <i class="fas fa-money-bill-wave"></i>
+                        </div>
+                        <div class="radio-card-info">
+                            <span class="radio-card-title">Thực chi</span>
+                            <span class="radio-card-desc">Chi trả trực tiếp cho nhà cung cấp/chi phí dự án</span>
+                        </div>
+                    </label>
+
+                    <!-- Tạm ứng -->
+                    <label class="radio-card" data-val="2" onclick="selectLoaiPhieuChi(2, this)">
+                        <input type="radio" name="LoaiPhieuChiRadio" value="2" />
+                        <div class="radio-card-icon icon-tam-ung">
+                            <i class="fas fa-coins"></i>
+                        </div>
+                        <div class="radio-card-info">
+                            <span class="radio-card-title">Tạm ứng</span>
+                            <span class="radio-card-desc">Ứng trước kinh phí để thực hiện công việc</span>
+                        </div>
+                    </label>
+
+                    <!-- Thanh toán tạm ứng -->
+                    <label class="radio-card" data-val="3" onclick="selectLoaiPhieuChi(3, this)">
+                        <input type="radio" name="LoaiPhieuChiRadio" value="3" />
+                        <div class="radio-card-icon icon-tt-tam-ung">
+                            <i class="fas fa-sync-alt"></i>
+                        </div>
+                        <div class="radio-card-info">
+                            <span class="radio-card-title">Thanh toán tạm ứng</span>
+                            <span class="radio-card-desc">Thanh toán, quyết toán khoản tạm ứng</span>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 3. KHỐI THÔNG TIN 2 CỘT -->
+            <div class="row">
+                <!-- Cột trái: Thông tin phiếu chi -->
+                <div class="col-md-6">
+                    <div class="card-box">
+                        <div class="card-box-header">
+                            <div class="card-box-title">
+                                <i class="fas fa-file-invoice"></i> Thông tin phiếu chi
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 form-group-custom">
+                                <label>Số phiếu chi <span class="text-danger">*</span></label>
+                                <div class="d-flex align-items-center gap-2">
+                                    @(Html.Kendo().TextBoxFor(m => m.SoPhieu)
+                                        .Readonly()
+                                        .HtmlAttributes(new {
+                                            style = "width: 100%;",
+                                            @class = "form-control",
+                                            placeholder = "PC2026-0001",
+                                            @data_val = "true",
+                                            @data_val_required = "Vui lòng nhập số phiếu chi."
+                                        })
+                                    )
+                                </div>
+                                @Html.ValidationMessageFor(model => model.SoPhieu, "", new { @class = "text-danger" })
+                            </div>
+
+                            <div class="col-md-6 form-group-custom">
+                                <label>Ngày hạch toán <span class="text-danger">*</span></label>
+                                @(Html.Kendo().DatePickerFor(m => m.NgayChungTu)
+                                    .Format("dd/MM/yyyy").Enable(false)
+                                    .Value(Model.NgayChungTu ?? DateTime.Now)
+                                    .HtmlAttributes(new {
+                                        style = "width: 100%;",
+                                        @class = "form-control",
+                                        @data_val = "true",
+                                        @data_val_required = "Vui lòng chọn ngày hạch toán."
+                                    })
+                                )
+                                @Html.ValidationMessageFor(model => model.NgayChungTu, "", new { @class = "text-danger" })
+                            </div>
+
+                            <div class="col-md-12 form-group-custom">
+                                <label>
+                                    Diễn giải <span class="text-danger">*</span>
+                                    <span class="char-count" id="dienGiaiCount">0/500</span>
+                                </label>
+                                @(Html.Kendo().TextBoxFor(m => m.NoiDungChi).Readonly()
+                                    .HtmlAttributes(new {
+                                        style = "width: 100%;",
+                                        @class = "form-control",
+                                        placeholder = "Nhập diễn giải chi...",
+                                        maxlength = "500",
+                                        @data_val = "true",
+                                        @data_val_required = "Vui lòng nhập diễn giải.",
+                                        oninput = "enforceDienGiaiLimit(this)"
+                                    })
+                                )
+                                @Html.ValidationMessageFor(model => model.NoiDungChi, "", new { @class = "text-danger" })
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Thông tin dự án & nguồn chi -->
+                <div class="col-md-6">
+                    <div class="card-box">
+                        <div class="card-box-header">
+                            <div class="card-box-title">
+                                <i class="fas fa-layer-group"></i> Thông tin dự án & nguồn chi
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 form-group-custom">
+                                <label>Dự án <span class="text-danger">*</span></label>
+                                @(Html.Kendo().DropDownListFor(m => m.DuAnId)
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .Filter(FilterType.Contains)
+                                    .OptionLabel("-- Chọn dự án --")
+                                    .DataSource(source => source
+                                        .Custom()
+                                        .Transport(transport => transport
+                                            .Read(read => read.Action("GetAllComboBox", "QuanLyDuAn"))
+                                        )
+                                    )
+                                    .Events(e => e.Change("DuAnId_Change")).Enable(false)
+                                    .HtmlAttributes(new { style = "width: 100%;", @class = "form-control" })
+                                )
+                                @Html.ValidationMessageFor(model => model.DuAnId, "", new { @class = "text-danger" })
+                            </div>
+
+                            <div class="col-md-6 form-group-custom">
+                                <label>Hợp đồng (nếu có)</label>
+                                @(Html.Kendo().TextBoxFor(m => m.SoHopDong).Readonly()
+                                    .HtmlAttributes(new { style = "width: 100%;", @class = "form-control" })
+                                )
+                            </div>
+
+                            <div class="col-md-6 form-group-custom">
+                                <label>Hạng mục chi phí <span class="text-danger">*</span></label>
+                                @(Html.Kendo().DropDownListFor(m => m.HangMucChiPhiId)
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .Filter(FilterType.Contains)
+                                    .OptionLabel("-- Chọn hạng mục chi phí --")
+                                    .DataSource(source => source
+                                        .Custom()
+                                        .Transport(transport => transport
+                                            .Read(read => read.Action("GetCongViecGiaiDoan", "CongViecTrongGiaiDoan").Data("HangMucChiPhiId_Data"))
+                                        )
+                                    ).Enable(false)
+                                    .HtmlAttributes(new { style = "width: 100%;", @class = "form-control" })
+                                )
+                                @Html.ValidationMessageFor(model => model.HangMucChiPhiId, "", new { @class = "text-danger" })
+                            </div>
+
+                            <div class="col-md-6 form-group-custom">
+                                <label>Nguồn chi <span class="text-danger">*</span></label>
+                                @(Html.Kendo().DropDownListFor(m => m.NguonChiId)
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .OptionLabel("-- Chọn nguồn chi --")
+                                    .DataSource(source => source
+                                        .Custom()
+                                        .Transport(transport => transport
+                                            .Read(read => read.Action("GetAllComboboxNguonChi", "QuanLyChi"))
+                                        )
+                                    ).Enable(false)
+                                    .HtmlAttributes(new { style = "width: 100%;", @class = "form-control" })
+                                )
+                                @Html.ValidationMessageFor(model => model.NguonChiId, "", new { @class = "text-danger" })
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. KHỐI CHI TIẾT CHI PHÍ -->
+            <div class="card-box">
+                <div class="card-box-header">
+                    <div class="card-box-title">
+                        <i class="fas fa-list-ul"></i> Chi tiết chi phí
+                    </div>
+                </div>
+
+                @(Html.Kendo().Grid<MODELS.TAICHINH.QUANLYCHI.Requests.PostQuanLyChiChiTietRequest>()
+                    .Name("gridChiTietChiPhi")
+                    .Columns(columns =>
+                    {
+                        columns.Bound(c => c.STT)
+                        .Title("STT")
+                        .Width(55)
+                        .Editable("sttColumnEditable")
+                        .HtmlAttributes(new { style = "text-align: center;" });
+                        columns.Bound(c => c.NoiDungChiPhi).Title("Nội dung chi phí *").Width(260);
+                        columns.Bound(c => c.DonViTinh).Title("Đơn vị tính").Width(120);
+                        columns.Bound(c => c.KhoiLuong).Title("Khối lượng").Width(110).Format("{0:n1}").HtmlAttributes(new { style = "text-align: right;" });
+                        columns.Bound(c => c.DonGia).Title("Đơn giá (đ)").Width(130).Format("{0:n0}").HtmlAttributes(new { style = "text-align: right;" });
+                        columns.Bound(c => c.SoTien)
+                        .Title("Thành tiền (đ)")
+                        .Width(150)
+                        .Format("{0:n0}")
+                        .ClientTemplate(
+                            "<span class='cell-so-tien'>" +
+                            "#= kendo.toString(SoTien || 0, 'n0') #" +
+                            "</span>"
+                        )
+                        .Editable("chiPhiCellReadOnly")
+                        .HtmlAttributes(new {
+                            @class = "amount-before-tax-cell",
+                            style = "text-align: right; font-weight: 600;"
+                        });
+                        columns.Bound(c => c.PhanTramThueVAT).Title("Thuế VAT (%)").Width(100).Format("{0:n0}").HtmlAttributes(new { style = "text-align: center;" });
+                        columns.Bound(c => c.ThanhTienSauThue)
+                        .Title("Thành tiền sau thuế (đ)")
+                        .Width(170)
+                        .Format("{0:n0}")
+                        .ClientTemplate(
+                            "<span class='cell-after-tax'>" +
+                            "#= kendo.toString(ThanhTienSauThue || 0, 'n0') #" +
+                            "</span>"
+                        )
+                        .Editable("chiPhiCellReadOnly")
+                        .HtmlAttributes(new {
+                            @class = "amount-after-tax-cell",
+                            style = "text-align: right;"
+                        });
+                    })
+                    .HtmlAttributes(new { @class = "custom-table" })
+                    .Navigatable()
+                    .Scrollable()
+                    .BindTo(Model.ListChiTiet)
+                    .Resizable(x => x.Columns(true))
+                    .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Batch(true)
+                        .ServerOperation(false)
+                        .Model(model =>
+                        {
+                            model.Id(p => p.Id);
+                            @* model.Field(p => p.STT).Editable(false); *@
+                        })
+                        // Giữ nguyên Model vừa chỉnh sửa ở bước 1
+                        .Events(events =>
+                            events.Change("onChiTietChiPhiChange")
+                        )
+                    )
+                )
+            </div>
+
+            <!-- 5. KHỐI ĐỊNH KHOẢN KẾ TOÁN (NỢ / CÓ) -->
+            <div class="card-box">
+                <div class="card-box-header">
+                    <div class="card-box-title">
+                        <i class="fas fa-balance-scale"></i> Định khoản kế toán (Nợ / Có)
+                    </div>
+                    <div class="d-flex align-items-center">
+                    </div>
+                </div>
+
+                @(Html.Kendo().Grid<MODELQuanLyChiDinhKhoan>()
+                    .Name("gridDinhKhoanKeToan")
+                    .Columns(columns =>
+                    {
+                        columns.Bound(c => c.STT)
+                        .Title("STT")
+                        .Width(80)
+                        .Editable("sttColumnEditable")
+                        .HtmlAttributes(new { style = "text-align: center;" });
+                        columns.Bound(c => c.ClientTaiKhoanNo)
+                            .Title("TK Nợ *")
+                            .Width(150)
+                            .ClientTemplate("#= renderTaiKhoanNo(data) #");
+                        columns.Bound(c => c.TenTaiKhoanNo)
+                            .Title("Tên tài khoản Nợ")
+                            .Width(220)
+                            .HtmlAttributes(new { @class = "ten-tk-no-cell" });
+                        columns.Bound(c => c.ClientTaiKhoanCo)
+                            .Title("TK Có *")
+                            .Width(150)
+                            .ClientTemplate("#= renderTaiKhoanCo(data) #");
+                        columns.Bound(c => c.TenTaiKhoanCo)
+                            .Title("Tên tài khoản Có")
+                            .Width(200)
+                            .HtmlAttributes(new { @class = "ten-tk-co-cell" });
+                        columns.Bound(c => c.SoTien)
+                            .Title("Số tiền (đ)")
+                            .Width(150)
+                            .Format("{0:n0}")
+                            .HtmlAttributes(new { style = "text-align: right; font-weight: 700;" });
+                        columns.Bound(c => c.DienGiai).Title("Diễn giải").Width(300);
+                    })
+                    .HtmlAttributes(new { @class = "custom-table" })
+                    .Navigatable()
+                    .Scrollable()
+                    .BindTo(listDinhKhoanGrid)
+                    .Resizable(x => x.Columns(true))
+                    .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .Batch(true)
+                        .ServerOperation(false)
+                        .Model(model =>
+                        {
+                            model.Id(p => p.Id);
+                            @* model.Field(p => p.STT).Editable(false); *@
+                            model.Field(p => p.TenTaiKhoanNo).Editable(false);
+                            model.Field(p => p.TenTaiKhoanCo).Editable(false);
+                        })
+                        .Events(events => events.Change("onDinhKhoanGridChange"))
+                    )
+                    .Events(events => events.Save("onDinhKhoanGridSave"))
+                )
+
+                <!-- Chân bảng tổng tiền định khoản -->
+                <div class="d-flex justify-content-end align-items-center mt-2 pr-3 py-1 font-weight-bold" style="font-size: 13px; color: var(--text-main, #1e293b);">
+                    <span class="mr-3">Tổng số tiền:</span>
+                    <span id="lblTongTienDinhKhoan" style="color: var(--primary-color, #2b59ff); font-size: 15px;">0 đ</span>
+                </div>
+            </div>
+
+            <!-- 6. TỆP ĐÍNH KÈM & TỔNG GIÁ TRỊ PHIẾU CHI -->
+            <div class="row">
+                <div class="col-md-7 phieu-chi-attachments">
+                    <div class="card-box">
+                        <div class="card-box-header">
+                            <div class="card-box-title">
+                                <i class="fas fa-paperclip"></i> Tệp đính kèm
+@* 11/12/2026: xem mọi tệp của phiếu (popup, không mở Hồ sơ dùng chung) *@
+@{ var sbTepId = Model != null && Model.Id != Guid.Empty ? Model.Id : (Guid.TryParse(Context.Request.Query["id"], out var sbTepG) ? sbTepG : Guid.Empty); }
+@if (sbTepId != Guid.Empty) { <button type="button" class="btn btn-sm btn-light border ml-2 sb-tepphieu-nut" data-sb-tepphieu="QuanLyChi" data-id="@sbTepId" title="Xem tất cả tệp đính kèm của phiếu"><i class="fas fa-paperclip mr-1"></i>Xem tất cả tệp</button> }
+                            </div>
+                        </div>
+                        @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                            new MODELS.BASE.MODELUploadFileBase
+                            {
+                                FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit,
+                                FileValidate = MODELS.COMMON.CommonConst._fileValid,
+                                FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                                MultiFile = true,
+                                ListTepDinhKem = Model.ListTepDinhKem,
+                                IsView = true
+                            })
+                    </div>
+                </div>
+
+                <!-- Tổng giá trị phiếu chi -->
+                <div class="col-md-5">
+                    <div class="summary-card">
+                        <div class="card-box-header">
+                            <div class="card-box-title">
+                                <i class="fas fa-calculator text-primary"></i> Tổng giá trị phiếu chi
+                            </div>
+                        </div>
+
+                        <div class="summary-row">
+                            <span>Tổng tiền trước thuế</span>
+                            <span class="font-weight-bold" id="lblTongTienTruocThue">0 đ</span>
+                        </div>
+
+                        <div class="summary-row">
+                            <span>Thuế VAT</span>
+                            <span class="font-weight-bold" id="lblTienThueVAT">0 đ</span>
+                        </div>
+
+                        <div class="summary-row total-pay">
+                            <span>Tổng thanh toán</span>
+                            <span id="lblTongThanhToan">0 đ</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+            <div>
+            </div>
+        </div>
+    }
+</div>

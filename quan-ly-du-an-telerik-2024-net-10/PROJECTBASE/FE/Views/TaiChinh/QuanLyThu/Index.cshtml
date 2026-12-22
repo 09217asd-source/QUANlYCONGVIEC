@@ -1,0 +1,448 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  04/12/2026 — THU TIỀN (phiếu thu) theo mẫu QuanLyTamUng:
+  thẻ số liệu 1 dòng (bấm để lọc) · hàng lọc nhanh luôn hiện (dự án · phương thức · kỳ 1 chạm; trạng thái = thẻ Nháp / Chờ duyệt / Đã duyệt) ·
+  cột «Dự án» (trái) và «Biểu đồ» (phải) ẨN mặc định, nút ở 2 đầu hàng lọc · biểu đồ chia tab · bảng lấp đầy màn hình.
+  Giữ đủ chức năng màn cũ: tab Phương án, quy chế / Sổ theo dõi (sbTabTaiChinh), gửi duyệt · duyệt · bỏ duyệt (/QuanLyThu/TrangThai, cả duyệt hàng loạt),
+  dòng chân «Tổng thu» (số dưới từng cột — tính trên toàn bộ dữ liệu đang lọc), thẻ phiếu trên điện thoại (sbTheLuoi).
+  Dữ liệu: /QuanLyThu/GetList (endpoint gốc, đọc hết theo kỳ — lọc kỳ ở máy chủ, lọc khác tại trình duyệt). Thêm / xem / sửa / xoá: popup + endpoint gốc.
+  Dùng chung: ~/css/sb-mau-ds.css + ~/js/sb-mau-ds.js (SBMau). Cũng là view gốc của phân hệ Kế toán /KeToan/QuyTienMat.
+  Bản cũ (lưới máy chủ, giao diện receipt-*): scratchpad qlthu_truoc_mau.cshtml / git.
+*@
+@if (!Model.IsXem)
+{
+    <section class="content"><div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div></section>
+}
+else
+{
+<link rel="stylesheet" href="~/css/sb-mau-ds.css" asp-append-version="true" />
+<script src="~/js/sb-mau-ds.js" asp-append-version="true"></script>
+@* 13/12/2026 — tab Tổng quan · Kế hoạch thu · Thu thực tế (DeXuat_ThuChi_PhanThu_5Hinh_13-12.md, Đợt A) *@
+<link rel="stylesheet" href="~/css/sb-tc-thu.css" asp-append-version="true" />
+<script src="~/js/sb-tc-thu.js" asp-append-version="true"></script>
+<style>
+    #tcTab { gap: 6px; }
+    #tcTab .nav-link { padding: 6px 12px; font-size: 13px; }
+    /* Dòng chân «Tổng thu» (hình Drive #72, #155): số nằm dưới đúng cột */
+    #gridData .k-grid-footer td { background: color-mix(in srgb, var(--primary-color, #107c41) 7%, var(--color-white, #fff)); border-top: 2px solid var(--primary-color, #107c41); color: var(--text-title-color, #1f2937); font-weight: 600; vertical-align: top; white-space: normal; }
+    #gridData .qt-tt-nhan { color: var(--primary-color, #107c41); font-weight: 700; }
+    #gridData .qt-tt-so { display: block; text-align: right; color: var(--primary-color, #107c41); font-size: 14px; font-variant-numeric: tabular-nums; }
+    #gridData .k-grid-footer small { font-weight: 400; font-size: 11.5px; color: var(--font-color, #8a94a3); white-space: nowrap; }
+    #gridData .k-grid-footer td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; padding-top: 8px !important; padding-bottom: 8px !important; height: auto !important; }   /* 04/12: dòng Tổng thu chỉ 1 dòng */
+    #gridData.is-the .k-grid-footer { display: none !important; }
+</style>
+
+<section class="content">
+    <div class="container-fluid pt-0 pb-0">
+
+        <ul class="nav nav-pills mb-2" id="tcTab" role="tablist" aria-label="Nội dung quản lý thu">
+            <li class="nav-item"><a class="nav-link" data-tc="tong-quan" href="#tong-quan" role="tab" aria-selected="false"><i class="fas fa-coins mr-2" aria-hidden="true"></i>Tổng quan</a></li>
+            <li class="nav-item"><a class="nav-link" data-tc="ke-hoach-thu" href="#ke-hoach-thu" role="tab" aria-selected="false"><i class="fas fa-clipboard-check mr-2" aria-hidden="true"></i>Kế hoạch thu</a></li>
+            <li class="nav-item"><a class="nav-link" data-tc="thu-thuc-te" href="#thu-thuc-te" role="tab" aria-selected="false"><i class="fas fa-file-invoice-dollar mr-2" aria-hidden="true"></i>Thu thực tế</a></li>
+            <li class="nav-item"><a class="nav-link active" data-tc="danh-sach" href="#danh-sach" role="tab" aria-selected="true"><i class="fas fa-list mr-2" aria-hidden="true"></i>Phiếu thu</a></li>
+            @* 17/12 — bỏ tab «Phương án, quy chế» (chủ dự án «tab trùng thì bỏ»): cùng nguồn PhuongAnHopDong đã có ở Quản lý dự án › Phương án (sửa được); link cũ #phuong-an tự chuyển sang đó *@
+            <li class="nav-item"><a class="nav-link" data-tc="so-theo-doi" href="#so-theo-doi" role="tab" aria-selected="false"><i class="fas fa-table mr-2" aria-hidden="true"></i>Sổ theo dõi</a></li>
+            @* 06/12 — Google Sheet «HS thu chi tiền»/«Hồ sơ về»: theo dõi khoản thu theo người + bước + bản lưu (sửa được, có lịch sử) *@
+            <li class="nav-item"><a class="nav-link" data-tc="theo-doi-thu" href="#theo-doi-thu" role="tab" aria-selected="false"><i class="fas fa-hand-holding-usd mr-2" aria-hidden="true"></i>Công nợ phải thu</a></li>
+        </ul>
+        <div class="tc-pane d-none" id="tcTongQuanThu"></div>
+        <div class="tc-pane d-none" id="tcKeHoachThu"></div>
+        <div class="tc-pane d-none" id="tcThuThucTe"></div>
+        <div class="tc-pane d-none" id="tcSo"></div>
+        <div class="tc-pane d-none" id="tcTheoDoi"></div>
+
+        <div id="tcDanhSach">
+            @* ===== Thẻ thống kê 1 dòng (theo kỳ + bộ lọc đang chọn): bấm để lọc, bấm lại để bỏ ===== *@
+            <section class="sbm-kpi row align-items-stretch mx-n1" id="qtKpi" aria-label="Thống kê phiếu thu" style="margin-bottom:6px !important">
+                @{
+                    var the = new[] {
+                        new { K = "all", Mau = "success", Ic = "fa-arrow-down", Ten = "Tổng thu" },
+                        new { K = "tm", Mau = "info", Ic = "fa-money-bill-wave", Ten = "Tiền mặt" },
+                        new { K = "ck", Mau = "secondary", Ic = "fa-university", Ten = "Chuyển khoản" },
+                        new { K = "NHAP", Mau = "primary", Ic = "fa-pencil-alt", Ten = "Nháp" },
+                        new { K = "CHO", Mau = "warning", Ic = "fa-hourglass-half", Ten = "Chờ duyệt" },
+                        new { K = "DUYET", Mau = "success", Ic = "fa-check-circle", Ten = "Đã duyệt" }
+                    };
+                }
+                @foreach (var t in the)
+                {
+                    <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                        <button type="button" class="alert alert-@t.Mau h-100 mb-0" data-kpi="sm" data-qt-kpi="@t.K" aria-pressed="false">
+                            <span class="sbm-k-ic bg-@t.Mau"><i class="fas @t.Ic fa-fw" aria-hidden="true"></i></span>
+                            <span class="d-block" style="flex:1;min-width:0">
+                                <span class="d-block font-weight-bold text-@t.Mau text-truncate sbm-k-t">@t.Ten</span>
+                                <small class="d-block text-muted text-truncate sbm-k-n" data-qt-note="@t.K">—</small>
+                            </span>
+                            <strong class="font-weight-bold text-@t.Mau flex-shrink-0 sbm-k-s" data-qt-stat="@t.K">—</strong>
+                        </button>
+                    </div>
+                }
+            </section>
+
+            <div class="row flex-lg-nowrap mb-0" style="margin-bottom:0 !important">
+
+                @* ----- Cột trái: dự án (ẩn mặc định) ----- *@
+                <aside id="qtTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0 d-none" data-fixed-col="tree" aria-label="Thu theo dự án">
+                    <div class="card h-100 mb-0 d-flex flex-column" data-panel>
+                        <div class="card-header bg-transparent py-2">
+                            <div class="d-flex align-items-center">
+                                <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-project-diagram"></i></span>
+                                <div class="flex-grow-1 overflow-hidden">
+                                    <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Dự án</h2>
+                                    <small class="text-muted text-truncate d-block">Tổng thu trong kỳ</small>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="qtToggleTree()" title="Thu gọn" aria-label="Thu gọn cột dự án"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="input-group input-group-sm mt-2">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input type="search" id="qtTreeTim" class="form-control border-left-0" placeholder="Tìm dự án..." autocomplete="off" aria-label="Tìm dự án" />
+                            </div>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-2 py-2"><ul id="qtDuAnDs" class="sbm-ds"></ul></div>
+                    </div>
+                </aside>
+
+                @* ----- Cột giữa: danh sách ----- *@
+                <div class="col-12 col-lg overflow-hidden">
+                    <div class="card h-100 mb-0" data-panel data-text="sm" id="qtListCard" style="margin-bottom:0 !important">
+                        <div class="card-header bg-transparent pt-2 pb-2">
+                            <div class="sbm-quick d-flex flex-wrap align-items-center" style="gap:8px 10px" id="qtQuick" role="group" aria-label="Lọc nhanh">
+                                <button type="button" class="btn btn-sm btn-light border" id="qtNutCay" onclick="qtToggleTree()" aria-controls="qtTreeCol" aria-pressed="false" title="Ẩn / hiện cột Dự án" style="white-space:nowrap"><i class="fas fa-project-diagram mr-1" aria-hidden="true"></i><span class="sbm-chu">Dự án</span></button>
+                                <i class="fas fa-circle-notch fa-spin text-primary d-none" id="qtLoading" aria-hidden="true"></i>
+                                <div class="sbm-q-da" style="flex:1 1 170px;max-width:200px;min-width:140px"><input id="qtLocDuAn" aria-label="Lọc theo dự án" /></div>
+                                <div class="sbm-q-dd" style="flex:0 1 130px;min-width:115px"><input id="qtLocPT" aria-label="Lọc theo phương thức" /></div>
+                                <div class="sbm-q-ky btn-group btn-group-sm flex-wrap" role="group" aria-label="Kỳ" id="qtKy">
+                                    <button type="button" class="btn btn-light border" data-qt-ky="tatca" title="Mọi lúc">Mọi lúc</button>
+                                    <button type="button" class="btn btn-light border" data-qt-ky="thang" title="Tháng này">Tháng</button>
+                                    <button type="button" class="btn btn-light border" data-qt-ky="thangtruoc" title="Tháng trước">Th.trước</button>
+                                    <button type="button" class="btn btn-light border" data-qt-ky="quy" title="Quý này">Quý</button>
+                                    <button type="button" class="btn btn-light border" data-qt-ky="nam" title="Năm nay">Năm</button>
+                                </div>
+                                <div class="input-group input-group-sm w-auto" style="min-width:190px">
+                                    <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                    <input id="TextSearch" type="search" class="form-control border-left-0" placeholder="Số phiếu, dự án, nội dung..." autocomplete="off" aria-label="Tìm phiếu thu" />
+                                </div>
+                                <button type="button" class="btn btn-sm btn-light border" onclick="resetFilter()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                <span class="ml-auto d-flex align-items-center" style="gap:8px">
+                                    <a class="btn btn-sm btn-light border" href="@Url.Action("Index", "QuanLyChi")" title="Chuyển sang Quản lý chi" aria-label="Chuyển sang Quản lý chi"><i class="fas fa-wallet" aria-hidden="true"></i></a>
+                                    @if (Model.IsDuyet)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-light border d-none" id="qtDuyetChon" onclick="doiTrangThai('DUYET', getListIdSelected())" title="Duyệt các phiếu đã chọn" style="white-space:nowrap"><i class="fas fa-check mr-1" aria-hidden="true"></i>Duyệt (<span data-qt-sochon>0</span>)</button>
+                                    }
+                                    @if (Model.IsXoa)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-light border d-none" id="btnXoaThongTin" onclick="xoaThongTin()" title="Xoá các phiếu đã chọn" style="white-space:nowrap"><i class="fas fa-trash-alt mr-1" aria-hidden="true"></i>Xoá (<span data-qt-sochon>0</span>)</button>
+                                    }
+                                    @if (Model.IsThem)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-light border" onclick="themThongTin()" title="Thêm phiếu thu" style="white-space:nowrap"><i class="fas fa-plus mr-1" aria-hidden="true"></i><span class="sbm-chu">Thêm</span></button>
+                                    }
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="sbMoSoQuy('/QuanLyThu/SoQuy')" title="Sổ quỹ tiền mặt / tiền gửi ngân hàng: thu · chi · tồn quỹ" style="white-space:nowrap"><i class="fas fa-book mr-1" aria-hidden="true"></i><span class="sbm-chu">Sổ quỹ</span></button>
+                                    <button type="button" class="btn btn-sm btn-light border" id="qtNutBieuDo" onclick="qtToggleSide()" aria-controls="qtSideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i><span class="sbm-chu">Biểu đồ</span></button>
+                                </span>
+                            </div>
+                        </div>
+                        <div id="gridData" class="sbm-luoi" data-nhom-luoi="TrangThai:Trạng thái:nhan,DuAn:Dự án,PhanLoai:Phân loại thu,NguoiNop:Người nộp,PhuongThucText:Phương thức thanh toán,Ngay:Tháng thu:thang" data-nhom-tien="Tien"></div>
+                    </div>
+                </div>
+
+                @* ----- Cột phải: biểu đồ (ẩn mặc định), chia tab ----- *@
+                <aside id="qtSideCol" class="col-12 col-lg-auto mt-3 mt-lg-0 d-none" data-fixed-col="side" aria-label="Biểu đồ phiếu thu">
+                    <div class="card h-100 mb-0 d-flex flex-column" data-panel>
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ</h2>
+                                <small class="text-muted text-truncate d-block" id="qtSideNote">Theo dữ liệu đang lọc</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="qtToggleSide()" title="Thu gọn" aria-label="Thu gọn biểu đồ"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto py-2">
+                            <div class="sbm-ctabs btn-group btn-group-sm d-flex flex-nowrap mb-2" role="tablist" id="qtCTabs">
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" data-qt-ctab-nut="thang">Theo tháng</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" data-qt-ctab-nut="tt">Trạng thái</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" data-qt-ctab-nut="hang">Dự án</button>
+                            </div>
+                            <div data-qt-ctab="thang" role="tabpanel"><div id="qtChartThang" style="height:280px"></div><small class="text-muted">Triệu đồng — tổng thu theo tháng</small></div>
+                            <div data-qt-ctab="tt" role="tabpanel" class="d-none"><div id="qtChartTT" style="height:280px"></div></div>
+                            <div data-qt-ctab="hang" role="tabpanel" class="d-none"><ul id="qtHang" class="sbm-hang"></ul></div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </div>
+</section>
+
+<script>
+(function () {
+    "use strict";
+    var LS = "smartbee.qt.";
+    var Q = { sua: @(Model.IsCapNhat ? "true" : "false"), duyet: @(Model.IsDuyet ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+    var tatCa = [], tong = null, loc = { kpi: "", duAn: "", pt: "", ky: "tatca", tim: "" }, napSo = 0;
+    var M = SBMau, esc = M.esc, tien = M.tien, tienGon = M.tienGon, ngay = M.ngay, dmy = M.dmy, iso = M.iso, khongDau = M.khongDau, nutBat = M.nutBat, khoangKy = M.khoangKy;
+    var cot = M.cotBen({ ls: LS, tree: "#qtTreeCol", side: "#qtSideCol", nutTree: "#qtNutCay", nutSide: "#qtNutBieuDo", grid: "#gridData",
+        coLoc: function () { return !!loc.duAn; }, moTree: function () { veCay(); }, moSide: function () { apLoc(); } });
+    var TT = { NHAP: ["Nháp", ""], CHO: ["Chờ duyệt", "w"], DUYET: ["Đã duyệt", "g"] };
+    window.trangThaiPhieu = function (t) { var s = TT[t] || TT.NHAP; return "<span class='sbm-pill " + s[1] + "'>" + s[0] + "</span>"; };
+
+    // Tiền mặt / chuyển khoản: theo số tiền tách trên phiếu nếu có, không thì theo phương thức
+    function phanTien(x, tongThu) {
+        var tm = Number(x.SoTienMat) || 0, ck = Number(x.SoTienChuyenKhoan) || 0;
+        if (tm || ck) return { tm: tm, ck: ck };
+        var t = khongDau(x.PhuongThucThanhToanText);
+        if (x.IsChuyenKhoan || /chuyen khoan|ngan hang/.test(t)) return { tm: 0, ck: tongThu };
+        if (x.IsTienMat || /tien mat/.test(t)) return { tm: tongThu, ck: 0 };
+        return { tm: 0, ck: 0 };
+    }
+
+    /* ---------- nạp: endpoint gốc, lọc kỳ ở máy chủ ---------- */
+    function napLai() {
+        var so = ++napSo, kk = khoangKy(loc.ky);
+        $("#qtLoading").removeClass("d-none");
+        $.ajax({ url: "@Url.Action("GetList", "QuanLyThu")", type: "POST", dataType: "json", data: { page: 1, pageSize: 5000, TuNgay: kk[0] ? iso(kk[0]) : null, DenNgay: kk[1] ? iso(kk[1]) : null, TextSearch: "" } }).then(function (j) {
+            if (so !== napSo) return;
+            if (j && j.Errors) throw new Error(typeof j.Errors === "string" ? j.Errors : "Lỗi tải danh sách phiếu thu");
+            tatCa = ((j && j.Data) || []).map(function (x) {
+                var t = Number(x.TongThu) || 0, p = phanTien(x, t);
+                return {
+                    Id: x.Id, SoPhieu: x.SoPhieu || "", Ngay: ngay(x.NgayChungTu || x.NgayTao), DuAnId: x.DuAnId ? String(x.DuAnId) : "", DuAn: x.DuAn || "",
+                    NoiDung: x.NoiDungThu || x.LyDo || x.MoTaChiTiet || "", NguoiNop: x.NguoiNopTienText || x.NguoiNopTien || "", PhanLoai: x.PhanLoaiThuChiText || "",
+                    PhuongThucText: x.PhuongThucThanhToanText || "", Tien: t, TM: p.tm, CK: p.ck, SoHopDong: x.SoHopDong || "",
+                    TrangThai: TT[x.TrangThai] ? x.TrangThai : (x.IsDuyet ? "DUYET" : "NHAP")
+                };
+            }).sort(function (a, b) { return (b.Ngay || 0) - (a.Ngay || 0); });
+            taoDropDown(); apLoc();
+        }).fail(function (e) { if (window.showErrorNotify) showErrorNotify((e && (e.message || e.statusText)) || "Không tải được danh sách phiếu thu"); })
+            .always(function () { if (so === napSo) $("#qtLoading").addClass("d-none"); });
+    }
+    // Popup gốc (thêm / sửa) gọi refreshGrid() sau khi lưu
+    window.refreshGrid = function () { napLai(); };
+
+    /* ---------- lọc ---------- */
+    function quaLoc(r, boKpi) {
+        if (loc.duAn && r.DuAnId !== loc.duAn) return false;
+        if (loc.pt && (r.PhuongThucText || "(chưa rõ)") !== loc.pt) return false;
+        if (!M.khopTim(loc.tim, [r.SoPhieu, r.DuAn, r.NoiDung, r.NguoiNop, r.PhanLoai, r.PhuongThucText, r.SoHopDong])) return false;
+        if (!boKpi && loc.kpi) {
+            if (loc.kpi === "tm" && !r.TM) return false;
+            if (loc.kpi === "ck" && !r.CK) return false;
+            if (TT[loc.kpi] && r.TrangThai !== loc.kpi) return false;
+        }
+        return true;
+    }
+    function cong(a, f) { return a.reduce(function (s, r) { return s + (Number(f(r)) || 0); }, 0); }
+    function apLoc() {
+        loc.tim = ($("#TextSearch").val() || "").trim();   // ô tìm có thể do thanh Tìm chung điền rồi gọi refreshGrid()
+        var nen = tatCa.filter(function (r) { return quaLoc(r, true); }), ds = nen.filter(function (r) { return quaLoc(r, false); });
+        var da = {}; ds.forEach(function (r) { if (r.DuAnId) da[r.DuAnId] = 1; });
+        tong = { so: ds.length, tien: cong(ds, function (r) { return r.Tien; }), duAn: Object.keys(da).length,
+            tm: cong(ds, function (r) { return r.TM; }), ck: cong(ds, function (r) { return r.CK; }),
+            soTM: ds.filter(function (r) { return r.TM; }).length, soCK: ds.filter(function (r) { return r.CK; }).length };
+        var g = $("#gridData").data("kendoGrid"); if (g) { g.clearSelection(); g.dataSource.data(ds); }
+        onGridChange(); veKpi(nen); veCay(); if (!cot.sideAn) veBieuDo(ds);
+        M.nho(LS + "loc", JSON.stringify({ ky: loc.ky }));
+    }
+    function veKpi(ds) {
+        var tm = ds.filter(function (r) { return r.TM; }), ck = ds.filter(function (r) { return r.CK; });
+        var by = function (t) { return ds.filter(function (r) { return r.TrangThai === t; }); };
+        var v = {
+            all: [tienGon(cong(ds, function (r) { return r.Tien; })), ds.length + " phiếu thu"],
+            tm: [tienGon(cong(tm, function (r) { return r.TM; })), tm.length + " phiếu"],
+            ck: [tienGon(cong(ck, function (r) { return r.CK; })), ck.length + " phiếu"]
+        };
+        Object.keys(TT).forEach(function (k) { var a = by(k); v[k] = [a.length, tienGon(cong(a, function (r) { return r.Tien; }))]; });
+        Object.keys(v).forEach(function (k) { $('[data-qt-stat="' + k + '"]').text(v[k][0]); $('[data-qt-note="' + k + '"]').text(v[k][1]); });
+        $("[data-qt-kpi]").each(function () { this.setAttribute("aria-pressed", this.getAttribute("data-qt-kpi") === loc.kpi ? "true" : "false"); });
+    }
+
+    /* ---------- cột dự án ---------- */
+    function nhomDuAn(ds) {
+        var nh = {};
+        ds.forEach(function (r) { var k = r.DuAnId; var g = nh[k] || (nh[k] = { id: k, ten: r.DuAn || "(không gắn dự án)", tien: 0, n: 0 }); g.tien += r.Tien; g.n++; });
+        return Object.keys(nh).map(function (k) { return nh[k]; }).sort(function (a, b) { return b.tien - a.tien; });
+    }
+    function veCay() {
+        if (cot.treeAn) return;
+        var tim = khongDau($("#qtTreeTim").val());
+        var ds = nhomDuAn(tatCa).filter(function (g) { return !tim || khongDau(g.ten).indexOf(tim) >= 0; });
+        $("#qtDuAnDs").html('<li><a href="#" data-qt-da="" class="' + (loc.duAn ? "" : "active") + '"><span>Tất cả dự án</span><span class="badge badge-pill badge-light border">' + tatCa.length + '</span></a></li>' +
+            ds.map(function (g) { return '<li><a href="#" data-qt-da="' + esc(g.id) + '" class="' + (loc.duAn === g.id ? "active" : "") + '" title="' + esc(g.ten) + ' — ' + tien(g.tien) + ' ₫"><span>' + esc(g.ten) + '</span><small class="sbm-thu">' + tienGon(g.tien) + '</small><span class="badge badge-pill badge-light border">' + g.n + '</span></a></li>'; }).join(""));
+    }
+    function chonDuAn(id) { loc.duAn = id || ""; var dd = $("#qtLocDuAn").data("kendoDropDownList"); if (dd) dd.value(loc.duAn); cot.nutTree(); apLoc(); }
+
+    /* ---------- biểu đồ ---------- */
+    function veBieuDo(ds) {
+        if (!window.kendo || !kendo.dataviz) return;
+        $("#qtSideNote").text(ds.length + " phiếu đang lọc");
+        var thang = {}, kk = khoangKy(loc.ky);
+        ds.forEach(function (r) { if (!r.Ngay) return; var k = r.Ngay.getFullYear() + "-" + ("0" + (r.Ngay.getMonth() + 1)).slice(-2); thang[k] = (thang[k] || 0) + r.Tien; });
+        if (kk[0]) for (var d = new Date(kk[0].getFullYear(), kk[0].getMonth(), 1); d <= kk[1]; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) { var k = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2); if (!(k in thang)) thang[k] = 0; }
+        var ks = Object.keys(thang).sort();
+        var c1 = $("#qtChartThang").data("kendoChart"); if (c1) c1.destroy();
+        $("#qtChartThang").kendoChart({ legend: { visible: false }, chartArea: { background: "" }, seriesDefaults: { type: "column", gap: 0.6 },
+            series: [{ name: "Thu", data: ks.map(function (k) { return Math.round(thang[k] / 1e5) / 10; }), color: "var(--success-color, #1e8e3e)" }],
+            categoryAxis: { categories: ks.map(function (k) { return k.slice(5) + "/" + k.slice(2, 4); }), labels: { font: "10px sans-serif", rotation: ks.length > 6 ? -45 : 0 } }, valueAxis: { labels: { format: "n0" } },
+            tooltip: { visible: true, template: "#= category #: #= kendo.toString(value,'n1') # triệu" } });
+        var c2 = $("#qtChartTT").data("kendoChart"); if (c2) c2.destroy();
+        var mau = { NHAP: "var(--primary-color)", CHO: "var(--warning-color, #f0a500)", DUYET: "var(--success-color, #1e8e3e)" };
+        $("#qtChartTT").kendoChart({ legend: { position: "bottom" }, chartArea: { background: "" },
+            series: [{ type: "donut", holeSize: 55, data: Object.keys(TT).map(function (k) { return { category: TT[k][0], value: ds.filter(function (r) { return r.TrangThai === k; }).length, color: mau[k] }; }).filter(function (x) { return x.value; }) }],
+            tooltip: { visible: true, template: "#= category #: #= value # phiếu" } });
+        var nh = nhomDuAn(ds).slice(0, 10), max = nh.length ? nh[0].tien || 1 : 1;
+        $("#qtHang").html(nh.length ? nh.map(function (g) {
+            return '<li data-qt-hang-da="' + esc(g.id) + '" title="Lọc: ' + esc(g.ten) + '"><div class="d-flex justify-content-between" style="gap:8px"><span class="text-truncate">' + esc(g.ten) + '</span><small class="text-nowrap">' + g.n + ' phiếu · <span class="sbm-thu">' + tienGon(g.tien) + '</span></small></div><div class="sbm-prog"><i style="width:' + Math.round(g.tien / max * 100) + '%"></i></div></li>';
+        }).join("") : '<li class="text-muted font-italic">Chưa có dữ liệu</li>');
+    }
+    function chonCTab(k) { M.chonCTab("qt", LS, "#qtChartThang, #qtChartTT", k); }
+
+    window.qtToggleTree = function () { cot.toggleTree(); };
+    window.qtToggleSide = function () { cot.toggleSide(); };
+    function chonKy(k, khongNap) { loc.ky = k || "tatca"; $("[data-qt-ky]").each(function () { nutBat(this, this.getAttribute("data-qt-ky") === loc.ky); }); if (!khongNap) napLai(); }
+    window.resetFilter = function () {
+        var kyCu = loc.ky; loc = { kpi: "", duAn: "", pt: "", ky: "tatca", tim: "" }; $("#TextSearch").val("");
+        ["#qtLocDuAn", "#qtLocPT"].forEach(function (s) { var dd = $(s).data("kendoDropDownList"); if (dd) dd.value(""); });
+        cot.nutTree();
+        if (kyCu !== "tatca") chonKy("tatca"); else { chonKy("tatca", true); apLoc(); }
+    };
+
+    /* ---------- thêm / xem / sửa / xoá / trạng thái: popup + endpoint gốc ---------- */
+    function popup(url) { showModal(url, $(window).width() < 1024 ? "full" : "lg"); }
+    window.getListIdSelected = function () { var g = $("#gridData").data("kendoGrid"); return g ? g.selectedKeyNames() : []; };
+    window.onGridChange = function () { var n = getListIdSelected().length; $("[data-qt-sochon]").text(n); $("#btnXoaThongTin, #qtDuyetChon").toggleClass("d-none", !n); };
+    window.xemThongTinNew = function (id) { if (id) showModal("@Url.Action("ShowViewPopup", "QuanLyThu")" + "?id=" + id, "ls"); };
+    // 13/12 — Đợt B: thêm / sửa phiếu thu mở trong trang /QuanLyThu/LapPhieu (không popup); dot / duAn điền sẵn theo đợt thu
+    window.suaThongTinNew = function (id) { if (id) location.href = "@Url.Action("LapPhieu", "QuanLyThu")" + "?id=" + id; };
+    window.themThongTin = function (dot, duAn) { location.href = "@Url.Action("LapPhieu", "QuanLyThu")" + (dot ? "?dot=" + dot : duAn ? "?duAn=" + duAn : ""); };
+    window.xemThongTin = function () { var ids = getListIdSelected(); if (!checkMultiSelectInGrid(ids)) return; popup("@Url.Action("ShowViewPopup", "QuanLyThu")" + "?id=" + ids[0]); };
+    window.suaThongTin = function () { var ids = getListIdSelected(); if (!checkMultiSelectInGrid(ids)) return; suaThongTinNew(ids[0]); };
+    window.xoaThongTin = function () { var ids = getListIdSelected(); if (!ids.length) { showErrorNotify(noDataMessage); return; } xoaPhieu(ids); };
+    window.xoaThongTinNew = function (id) { if (id) xoaPhieu([id]); };
+    function xoaPhieu(ids) {
+        return xoFunc.confirmDialogYesNo(ids.length > 1 ? "Xoá " + ids.length + " phiếu thu đã chọn?" : deleteContent, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({ url: "@Url.Action("Delete", "QuanLyThu")", type: "POST", dataType: "json", data: { listSelectedId: ids } })
+                .done(function (d) { if (d && d.IsSuccess) { showSuccessNotify(deleteSuccess); napLai(); } else showErrorNotify((d && d.Message) || errorMessage); })
+                .fail(function () { showErrorNotify(errorMessage); }).always(function () { showLoading(false); });
+        });
+    }
+    // Gửi duyệt / Duyệt / Bỏ duyệt (một phiếu hoặc nhiều phiếu đã chọn) — như màn cũ
+    window.doiTrangThai = function (loai, ids) {
+        if (!ids || !ids.length) return showErrorNotify(noDataMessage);
+        var ten = { GUI: "Gửi duyệt", DUYET: "Duyệt", BODUYET: "Bỏ duyệt" }[loai];
+        xoFunc.confirmDialogYesNo(ten + " " + ids.length + " phiếu thu?", titleConfirm, function () {
+            showLoading(true);
+            $.ajax({ url: "@Url.Action("TrangThai", "QuanLyThu")", type: "POST", dataType: "json", data: { loai: loai, listSelectedId: ids } })
+                .done(function (r) { r && r.IsSuccess ? showSuccessNotify("Đã " + ten.toLowerCase()) : showErrorNotify(kendo.htmlEncode((r && r.Message) || errorMessage)); napLai(); })
+                .fail(function () { showErrorNotify(errorMessage); })
+                .always(function () { showLoading(false); });
+        });
+    };
+
+    /* ---------- lưới (dòng chân «Tổng thu» tính trên toàn bộ dữ liệu đang lọc) ---------- */
+    function chan(f) { return function () { return tong ? f(tong) : ""; }; }
+    function taoLuoi() {
+        var cols = [];
+        if (Q.xoa || Q.duyet) cols.push({ selectable: true, width: 42, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } });
+        cols.push(
+            { title: "STT", width: 55, template: "<span class='qt-stt text-muted'></span>", attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+            { field: "SoPhieu", title: "Số phiếu", width: 125, template: function (r) { return "<span class='font-weight-bold'>" + esc(r.SoPhieu) + "</span>" + (r.SoHopDong ? "<div class='sbm-phu' title='Số hợp đồng'>HĐ " + esc(r.SoHopDong) + "</div>" : ""); },
+                footerTemplate: chan(function () { return "<b class='qt-tt-nhan'>Tổng thu</b>"; }) },
+            { field: "Ngay", title: "Ngày thu", width: 100, template: function (r) { return dmy(r.Ngay); }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" },
+                footerTemplate: chan(function (t) { return t.so + " phiếu"; }) },
+            { field: "NoiDung", title: "Nội dung thu", width: 260, template: function (r) { return "<div class='text-truncate' title='" + esc(r.NoiDung) + "'>" + esc(r.NoiDung) + "</div><div class='sbm-phu'>" + esc([r.PhanLoai, r.NguoiNop].filter(Boolean).join(" · ")) + "</div>"; } },
+            { field: "DuAn", title: "Dự án", width: 220, template: function (r) { return "<div class='text-truncate' title='" + esc(r.DuAn) + "'>" + esc(r.DuAn) + "</div><div class='sbm-phu'>" + esc(r.PhuongThucText) + "</div>"; },
+                footerTemplate: chan(function (t) { return "<span class='qt-tt-pt' title='Tiền mặt (" + t.soTM + " phiếu): " + tien(t.tm) + " đ · Chuyển khoản (" + t.soCK + " phiếu): " + tien(t.ck) + " đ'>" + t.duAn + " dự án<small> · TM " + M.tienGon(t.tm) + " · CK " + M.tienGon(t.ck) + "</small></span>"; }) },   // 04/12: gọn 1 dòng (số đầy đủ ở tooltip)
+            { field: "Tien", title: "Tổng thu (₫)", width: 135, template: function (r) { return "<span class='sbm-thu'>" + tien(r.Tien) + "</span>"; }, attributes: { "class": "text-right" }, headerAttributes: { "class": "text-right" },
+                footerTemplate: chan(function (t) { return "<b class='qt-tt-so'>" + tien(t.tien) + " đ</b>"; }) },
+            { field: "TrangThai", title: "Trạng thái", width: 105, template: function (r) { return trangThaiPhieu(r.TrangThai); }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+            { title: "Thao tác", width: 42 + (Q.sua ? 34 : 0) + (Q.xoa ? 34 : 0) + (Q.sua || Q.duyet ? 34 : 0), template: function (r) {
+                var b = function (fn, ic, ten) { return " <button type='button' class='btn btn-sm btn-light border' onclick=\"event.stopPropagation();" + fn + "\" title='" + ten + "'><i class='fas " + ic + "'></i></button>"; };
+                var s = b("xemThongTinNew('" + r.Id + "')", "fa-eye", "Xem phiếu");
+                if (Q.sua && r.TrangThai === "NHAP") s += b("doiTrangThai('GUI',['" + r.Id + "'])", "fa-paper-plane", "Gửi duyệt");
+                if (Q.duyet && r.TrangThai === "CHO") s += b("doiTrangThai('DUYET',['" + r.Id + "'])", "fa-check", "Duyệt");
+                else if (Q.duyet && r.TrangThai === "DUYET") s += b("doiTrangThai('BODUYET',['" + r.Id + "'])", "fa-undo", "Bỏ duyệt");
+                if (Q.sua) s += b("suaThongTinNew('" + r.Id + "')", "fa-pen", "Cập nhật");
+                if (Q.xoa) s += b("xoaThongTinNew('" + r.Id + "')", "fa-trash-alt", "Xoá");
+                return s.trim();
+            }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } });
+        $("#gridData").kendoGrid({
+            dataSource: { data: [], pageSize: 50, schema: { model: { id: "Id", fields: { Ngay: { type: "date" }, Tien: { type: "number" } } } } },
+            sortable: true, resizable: true, scrollable: true, persistSelection: true,
+            pageable: { refresh: false, pageSizes: [20, 50, 100, "all"], numeric: false, input: true },
+            excel: { fileName: "PhieuThu.xlsx", allPages: true },
+            noRecords: { template: "<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có phiếu thu phù hợp</div>" },
+            change: onGridChange,
+            dataBound: M.sttLuoi("qt-stt"),
+            columns: cols,
+            excelExport: function (e) {
+                var rows = e.workbook.sheets[0].rows, f0 = (Q.xoa || Q.duyet) ? 1 : 0, ten = ["", "SoPhieu", "Ngay", "NoiDung", "DuAn", "Tien", "TrangThai", ""], data = e.data || [], k = 0;
+                rows.forEach(function (row) {
+                    row.cells.splice(0, f0); if (row.type !== "data") return; var r = data[k++]; if (!r) return;
+                    row.cells.forEach(function (c, j) { var f = ten[j]; if (!f) { c.value = j === 0 ? k : ""; return; } var v = r[f]; c.value = f === "Ngay" ? dmy(v) : f === "TrangThai" ? (TT[v] || TT.NHAP)[0] : v; });
+                });
+            }
+        });
+        // Bấm vào dòng: sửa (nếu có quyền) như màn cũ, không thì xem
+        $("#gridData").on("click", "tbody tr", function (e) {
+            if ($(e.target).closest("a,button,input,.k-checkbox,.k-checkbox-label,.sbt-act").length) return;
+            var r = $("#gridData").data("kendoGrid").dataItem(this); if (!r) return;
+            if (Q.sua) suaThongTinNew(r.Id); else xemThongTinNew(r.Id);
+        });
+        // Điện thoại: mỗi phiếu một thẻ (như màn cũ)
+        if (window.sbTheLuoi) sbTheLuoi("#gridData", function (x, $row) {
+            return "<div class='sbt-row' style='margin-top:0'><span class='sbt-tien'>" + tien(x.Tien) + " đ</span><small>" + dmy(x.Ngay) + "</small></div>" + trangThaiPhieu(x.TrangThai) +
+                "<span class='sbt-ten'>" + esc(x.NoiDung || "Phiếu thu " + x.SoPhieu) + "</span>" +
+                "<div class='sbt-dl'>" + (x.SoPhieu ? "<div><i class='fas fa-hashtag' aria-hidden='true'></i><span>" + esc(x.SoPhieu) + (x.PhuongThucText ? " · " + esc(x.PhuongThucText) : "") + "</span></div>" : "") +
+                (x.DuAn ? "<div><i class='fas fa-briefcase' aria-hidden='true'></i><span>" + esc(x.DuAn) + "</span></div>" : "") + "</div>" +
+                "<div class='sbt-act'>" + (window.sbNutDong ? sbNutDong($row) : "") + "</div>";
+        });
+    }
+    function taoDropDown() {
+        var da = {}, pt = {}; tatCa.forEach(function (r) { if (r.DuAnId) da[r.DuAnId] = r.DuAn || "(không tên)"; pt[r.PhuongThucText || "(chưa rõ)"] = 1; });
+        if (loc.duAn && !da[loc.duAn]) loc.duAn = "";
+        var dsDa = Object.keys(da).map(function (x) { return { Text: da[x], Value: x }; }).sort(function (a, b) { return a.Text.localeCompare(b.Text, "vi"); });
+        var dsPt = Object.keys(pt).sort().map(function (x) { return { Text: x, Value: x }; });
+        var w = $("#qtLocDuAn").data("kendoDropDownList");
+        if (w) { w.setDataSource(dsDa); w.value(loc.duAn); }
+        else $("#qtLocDuAn").kendoDropDownList({ optionLabel: "Tất cả dự án", dataTextField: "Text", dataValueField: "Value", filter: "contains", dataSource: dsDa, value: loc.duAn, change: function () { chonDuAn(this.value()); } });
+        var w2 = $("#qtLocPT").data("kendoDropDownList");
+        if (w2) { w2.setDataSource(dsPt); w2.value(loc.pt); }
+        else $("#qtLocPT").kendoDropDownList({ optionLabel: "Mọi phương thức", dataTextField: "Text", dataValueField: "Value", dataSource: dsPt, value: loc.pt, change: function () { loc.pt = this.value() || ""; apLoc(); } });
+    }
+
+    $(function () {
+        try { var l = JSON.parse(M.nho(LS + "loc") || "{}"); loc.ky = l.ky || "tatca"; } catch (e) { }
+        taoLuoi();
+        $("[data-qt-kpi]").on("click", function () { var k = this.getAttribute("data-qt-kpi"); loc.kpi = (k === "all" || loc.kpi === k) ? "" : k; apLoc(); });
+        $("[data-qt-ky]").on("click", function () { chonKy(this.getAttribute("data-qt-ky")); });
+        var hen; $("#TextSearch").on("input", function () { clearTimeout(hen); hen = setTimeout(apLoc, 200); });
+        $("#qtTreeTim").on("input", veCay);
+        $("#qtDuAnDs").on("click", "[data-qt-da]", function (e) { e.preventDefault(); chonDuAn(this.getAttribute("data-qt-da")); });
+        $("#qtCTabs").on("click", "[data-qt-ctab-nut]", function () { chonCTab(this.getAttribute("data-qt-ctab-nut")); });
+        $("#qtHang").on("click", "li[data-qt-hang-da]", function () { chonDuAn(this.getAttribute("data-qt-hang-da")); });
+        chonCTab(M.nho(LS + "ctab") || "thang");
+        cot.capNhat();
+        chonKy(loc.ky);
+        // Phương án hợp đồng, sổ theo dõi nhúng ngay trong màn hình (như màn cũ)
+        // 13/12 — 3 tab Thu (sb-tc-thu.js); không có #… trên địa chỉ thì mở «Tổng quan»
+        var tcQ = { sua: @(Model.IsCapNhat ? "true" : "false"), duyet: @(Model.IsDuyet ? "true" : "false"), moTab: function (t) { if (tcTabs) tcTabs.mo({ tq: "tong-quan", kh: "ke-hoach-thu", tt: "thu-thuc-te", ds: "danh-sach", cn: "theo-doi-thu" }[t] || t, true); } };
+        // 17/12 — tab «Phương án, quy chế» đã bỏ: link cũ /QuanLyThu/Index#phuong-an chuyển sang màn gốc Quản lý dự án › Phương án
+        function tcVePhuongAn() { if (location.hash !== "#phuong-an") return false; var u = "@Url.Action("Index", "QuanLyDuAn")#phuong-an", w = (window.top && window.top !== window) ? window.top : window; try { w.location.replace(u); } catch (eTc) { location.replace(u); } return true; }
+        if (tcVePhuongAn()) return;
+        $(window).on("hashchange.tcPhuongAn", tcVePhuongAn);
+        var tcTabs = null;
+        if (window.sbTabTaiChinh) tcTabs = sbTabTaiChinh($("#tcTab"), {
+            "tong-quan": { o: "#tcTongQuanThu", tai: function ($o) { return window.SBTcThu ? SBTcThu.khoi($o, "tq", tcQ) : null; } },
+            "ke-hoach-thu": { o: "#tcKeHoachThu", tai: function ($o) { return window.SBTcThu ? SBTcThu.khoi($o, "kh", tcQ) : null; } },
+            "thu-thuc-te": { o: "#tcThuThucTe", tai: function ($o) { return window.SBTcThu ? SBTcThu.khoi($o, "tt", tcQ) : null; } },
+            "danh-sach": { o: "#tcDanhSach" },
+            "so-theo-doi": { o: "#tcSo", tai: function ($o) { return sbSoTheoDoi($o, { url: "@Url.Action("SoTheoDoi", "QuanLyThu")", trang: ["HSTHU", "HOPDONG", "TONGTHU", "THUKT", "THUCHI", "SOQUY", "KIEMTHANG"], mo: "HSTHU", ten: "SoTheoDoiThu" }); } },
+            // 13/12 Đợt C — «Công nợ phải thu» gộp «Theo dõi thu & hồ sơ lưu» (sổ cũ vẫn mở ở nút gạt trong tab); giữ khoá #theo-doi-thu cho link cũ
+            "theo-doi-thu": { o: "#tcTheoDoi", tai: function ($o) { return window.SBTcThu ? SBTcThu.khoi($o, "cn", tcQ) : null; } }
+        });
+        if (tcTabs && !location.hash) setTimeout(function () { tcTabs.mo("tong-quan"); }, 0);
+    });
+})();
+</script>
+}

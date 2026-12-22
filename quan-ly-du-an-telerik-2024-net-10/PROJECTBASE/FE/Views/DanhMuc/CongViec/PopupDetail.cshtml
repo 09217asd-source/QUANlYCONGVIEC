@@ -1,0 +1,247 @@
+@model MODELS.DANHMUC.CONGVIEC.Requests.PostCongViecRequest
+<script>
+    // Tự động tính Lương 01h = Mức công tối thiểu / 8 khi nhập Mức công tối thiểu
+    function onMucCongMinChange() {
+        var mucCong = $("#MucCongMin").data("kendoNumericTextBox").value();
+        var theo01hInput = $("#Theo01h").data("kendoNumericTextBox");
+        if (mucCong && theo01hInput) {
+            var currentTheo01h = theo01hInput.value();
+            if (!currentTheo01h || currentTheo01h === 0) {
+                theo01hInput.value(Math.round(mucCong / 8));
+            }
+        }
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmCongViec", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm công việc</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa công việc</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body shadow">
+            @Html.HiddenFor(model => model.IsEdit)
+            @Html.HiddenFor(model => model.Id)
+
+            @* 06/12/2026 (thiết kế lại): gọn 3 hàng — thông tin · định mức & đơn giá · CN/sai sót/yêu cầu; bỏ khoảng trống thừa giữa các hàng.
+               Ô «Khoán trọn gói» giữ (ẩn) để tương thích — nay chọn bằng thẻ «Khoán trọn gói / người» trong khối Cách quy đổi. *@
+            <style>
+                #frmCongViec .modal-body > .row { margin-bottom: 0 !important; }
+                #frmCongViec .modal-body > .row > [class*="col"] { margin-bottom: 12px !important; }
+                #frmCongViec .modal-body label { margin-bottom: 4px; }
+                #frmCongViec .cv-goiy { color: var(--primary-color); cursor: help; margin-left: 4px; }
+                #frmCongViec #cvQuyDoi { border: 1px solid var(--border-color, #e5e7eb); border-radius: var(--sb-bo-khung, 10px); padding: 10px; }
+                @@media (max-width: 767.98px) { #frmCongViec #cvQuyDoi { padding: 8px; } }
+            </style>
+            <div class="row">
+                <div class="col-md-3">
+                    <label>Mã <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().TextBoxFor(model => model.Ma)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Ví dụ: pt, hd, ghi…" }))
+                    @Html.ValidationMessageFor(model => model.Ma, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6">
+                    <label>Tên công việc <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().TextBoxFor(model => model.TenGoi)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Ví dụ: Dán nhãn, đóng hộp…" }))
+                    @Html.ValidationMessageFor(model => model.TenGoi, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-3">
+                    <label>Loại chấm công</label>
+                    @(Html.Kendo().DropDownListFor(model => model.LoaiChamCongId)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .BindTo(SYS_CONFIG.DM_CONGVIEC_LOAICHAMCONG)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                </div>
+            </div>
+
+            @* 05/12/2026 — KHOÁN TRỌN GÓI (giữ id cvKhoanGoi cho mã cũ; sb-quydoi.js ẩn hàng này) *@
+            <div class="row" style="display:none">
+                <div class="col-md-12">
+                    <label class="d-inline-flex align-items-center mb-0" style="gap:8px;cursor:pointer;min-height:41px">
+                        <input type="checkbox" id="cvKhoanGoi" style="width:20px;height:20px">
+                        <span><b>Khoán trọn gói</b></span>
+                    </label>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-6 col-md-3">
+                    <label>Đơn vị tính</label>
+                    @(Html.Kendo().TextBoxFor(model => model.DinhMuc)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Hồ sơ, hộp, tập…" }))
+                </div>
+                <div class="col-6 col-md-3">
+                    <label>Định mức / ngày</label>
+                    @(Html.Kendo().IntegerTextBoxFor(model => model.DonVi)
+                        .Min(0)
+                        .Format("n2")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @title = "Số lượng sản phẩm định mức trong 1 ngày công" }))
+                </div>
+                <div class="col-6 col-md-3">
+                    <label title="Định mức tham khảo — mỗi dự án điều chỉnh đơn giá theo thời điểm ở Nhân lực dự án &amp; phân bổ › Phân bổ nhanh («Áp đơn giá»)">Mức công / ngày (đ)</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.MucCongMin)
+                        .Min(0)
+                        .Format("n2")
+                        .Events(e => e.Change("onMucCongMinChange"))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Mức công 8 tiếng" }))
+                </div>
+                <div class="col-6 col-md-3">
+                    <label>Lương 1 giờ (đ)</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.Theo01h)
+                        .Min(0)
+                        .Format("n2")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "= Mức công / 8" }))
+                </div>
+                <div class="col-6 col-md-3">
+                    <label>Mức công CN (đ)</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.MucCongMinCN)
+                        .Min(0)
+                        .Format("n2")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Ngày chủ nhật" }))
+                </div>
+                <div class="col-6 col-md-3">
+                    <label>Sai sót cho phép (%)</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.DinhMucSaiSot)
+                        .Min(0)
+                        .Max(100)
+                        .Format("n2")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "2, 5…" }))
+                </div>
+                <div class="col-md-6">
+                    <label>Yêu cầu sản phẩm</label>
+                    @(Html.Kendo().TextAreaFor(model => model.YeuCauSp)
+                        .Rows(1)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none; min-height:41px; resize:vertical;", @placeholder = "Quy cách, tiêu chuẩn nghiệm thu…" }))
+                </div>
+            </div>
+
+            @* 05/12/2026 — CÁCH QUY ĐỔI ra chi phí – nhân công (giờ, sản lượng, khoán gói, theo kỳ, lũy tiến, %, khoán cả dự án, khoản chi phí):
+               mọi định nghĩa ở đây; lưu cùng nút Lưu (wwwroot/js/sb-quydoi.js → /CongViec/QuyDoiApi → dbo.sp_DM_CONGVIEC_QUYDOI). *@
+            <div class="row">
+                <div class="col-md-12">
+                    <div id="cvQuyDoi"></div>
+                </div>
+            </div>
+            <script src="~/js/sb-quydoi.js?v=20261210h"></script>
+            <script>SBQuyDoi.ganPopup(document.getElementById("cvQuyDoi"), { id: "@Model.Id", form: "#frmCongViec" });</script>
+
+        </div>
+
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i> Đóng</button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                @if (!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fad fa-save"></i> Lưu và thêm </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    $(document).ready(function () {
+        $("#frmCongViec").find("span.field-validation-valid").hide();
+
+        // 05/12/2026 — Khoán trọn gói = loại Sản lượng, định mức 1 «Gói (trọn gói)», mức công = tiền khoán / 1 gói
+        (function () {
+            var $ck = $("#cvKhoanGoi"), $nhanMuc = $("#MucCongMin").closest("[class^='col']").find("label").first(), nhanGoc = $nhanMuc.text();
+            function w(id, kieu) { return $("#" + id).data(kieu); }
+            function laKhoan() { var l = w("LoaiChamCongId", "kendoDropDownList"), d = w("DonVi", "kendoNumericTextBox"); return l && String(l.value()) === "2" && d && Number(d.value()) === 1 && /^gói/i.test($("#DinhMuc").val() || ""); }
+            function hien(on) {
+                $nhanMuc.text(on ? "Tiền khoán / 1 gói (đ)" : nhanGoc);
+                [["DonVi", "kendoNumericTextBox"], ["LoaiChamCongId", "kendoDropDownList"]].forEach(function (x) { var k = w(x[0], x[1]); if (k) k.enable(!on); });
+                $("#DinhMuc").prop("readonly", on);
+            }
+            $ck.prop("checked", laKhoan()); hien($ck.prop("checked"));
+            $ck.on("change", function () {
+                var on = this.checked, l = w("LoaiChamCongId", "kendoDropDownList"), d = w("DonVi", "kendoNumericTextBox");
+                if (on) { $("#DinhMuc").val("Gói (trọn gói)"); if (d) d.value(1); if (l) l.value("2"); }
+                hien(on);
+            });
+            // ô bị khoá (disabled) không gửi khi lưu → bật lại ngay trước khi gửi
+            $("#frmCongViec").on("submit", function () { hien(false); if ($ck.prop("checked")) setTimeout(function () { hien(true); }, 0); });
+            $("#btnLuuTiep").on("mousedown keydown", function () { hien(false); });
+        })();
+        var validator = $("#frmCongViec").kendoValidator().data("kendoValidator");
+
+        // Nút Lưu và thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "CongViec")',
+                    type: "POST",
+                    data: $("#frmCongViec").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "CongViec")';
+                            reloadModal(url);
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Nút Lưu
+        $("#frmCongViec").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "CongViec")',
+                    type: "POST",
+                    data: $("#frmCongViec").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data)
+                                showSuccessNotify(updateSuccess);
+                            else
+                                showSuccessNotify(addSuccess);
+                            closePopUp();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+    });
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>

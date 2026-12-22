@@ -1,0 +1,4 @@
+/* «Có gì mới» — đợt C + D: nhắc «Có lỗi», thống kê giờ theo dự án (chủ dự án «Ghi đi», 16/12/2026). ĐÃ CHẠY DEV + PROD 16/12/2026. Chạy lại không thêm trùng. */
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay = 'v2026.12.06-b26', @Muc = N'Công việc',
+  @NoiDung = N'**Nhắc «Có lỗi» và thống kê giờ theo dự án đúng hơn**: nhắc việc, biểu đồ chỉ đếm lỗi còn phải xử lý, lỗi kiểm thử đã đạt không còn bị đếm; lỗi bị trả lại giữ đúng trạng thái «chờ sửa», không tự thành đã đóng; dòng thời gian không hiện lượt kiểm thử đã đạt; thống kê giờ theo dự án không còn cộng lặp giờ công và giờ dự kiến (giờ dự kiến giảm nhiều so với trước, báo cáo đã chép số cũ nên lấy lại); bảng dự án theo bước đúng số giờ; cảnh báo cho lãnh đạo có lại danh sách người, dự án, giai đoạn trễ — [/ThongKeSoGioCongTheoDuAn](/ThongKeSoGioCongTheoDuAn)',
+  @Nguoi = 'claude:rasoat-isdeleted';

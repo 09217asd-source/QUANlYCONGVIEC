@@ -1,0 +1,125 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  Ma trận kỹ năng nhân sự (Giai đoạn 3, 30/11/2026) — DM_KYNANG × THONGTINNHANSU → NHANSU_KYNANG (cấp 1–5).
+  Bấm ô: tăng cấp 1→5, bấm tiếp về 0 (bỏ). Độ phủ = số người đạt cấp ≥ 3; kỹ năng < 2 người là rủi ro phụ thuộc.
+*@
+@{ ViewData["Title"] = "Ma trận kỹ năng"; }
+<partial name="~/Views/QuanLyNhanSu/GiaiDoan3/_G3.cshtml" />
+<style>
+    .kn-bang{overflow:auto;max-height:calc(100vh - 215px)}
+    .kn-bang table{border-collapse:separate;border-spacing:0;font-size:13px}
+    .kn-bang th{position:sticky;top:0;z-index:2;background:var(--bg-body, #f7f8fa);color:var(--color-label, #4b5563);font-size:11px;font-weight:600;padding:5px 3px;border-bottom:1px solid var(--g3-bd);white-space:nowrap}
+    .kn-bang thead tr:nth-child(2) th{top:25px}
+    .kn-bang th.kn-ten-kn{writing-mode:vertical-rl;transform:rotate(180deg);height:118px;text-align:left;font-weight:500;padding:6px 3px;cursor:default;max-width:28px}
+    .kn-bang th.nhom{background:#eef2ff;color:var(--primary-color, #3730a3);text-align:center;border-left:2px solid #fff;max-width:0;overflow:hidden;text-overflow:ellipsis}
+    .kn-bang th:first-child,.kn-bang td:first-child{position:sticky;left:0;z-index:1;background:var(--bg-card, #fff);text-align:left;padding:5px 10px;min-width:190px;max-width:220px;border-right:1px solid var(--g3-bd)}
+    .kn-bang thead th:first-child{z-index:3;background:var(--bg-body, #f7f8fa)}
+    .kn-bang td{padding:2px;border-bottom:1px solid var(--border-color, #f3f4f6);text-align:center}
+    .kn-bang td:first-child b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+    .kn-bang td:first-child small{color:var(--g3-mu);font-size:11px;white-space:nowrap}
+    .kn-o{display:inline-flex;align-items:center;justify-content:center;width:26px;height:24px;border-radius:6px;font-size:11.5px;font-weight:600;cursor:default;user-select:none}
+    .kn-sua .kn-o{cursor:pointer}
+    .kn-sua .kn-o:hover{outline:2px solid #a5b4fc}
+    .kn-o.c0{color:#e5e7eb}.kn-o.c1{background:#eef2ff;color:#6366f1}.kn-o.c2{background:var(--primary-light, #c7d2fe);color:var(--primary-color, #3730a3)}.kn-o.c3{background:#818cf8;color:#fff}.kn-o.c4{background:var(--primary-color, #4f46e5);color:#fff}.kn-o.c5{background:var(--primary-color, #312e81);color:#fff}
+    /* 05/12/2026: hàng nhóm (sb-nhomds.js) chỉ ở cột Nhân sự, dính trái khi cuộn ngang */
+    .kn-bang tr.sb-nhomds-hang > th{position:sticky;top:auto;left:0;z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .kn-bang tfoot td{position:sticky;bottom:0;background:var(--bg-body, #f7f8fa);border-top:1px solid var(--g3-bd);font-size:11px;font-weight:600}
+    .kn-bang tfoot td.rui{color:var(--color-danger-text, #b91c1c)}
+    .kn-chu{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--g3-mu);padding:6px 2px}
+</style>
+<section class="content g3" id="kn" style="--g3-nen:rgba(99,102,241,.12);--g3-mau:#4f46e5">
+    <div class="g3-bar">
+        <h1 class="g3-ten"><i class="fas fa-user-graduate"></i>Ma trận kỹ năng</h1>
+        <div class="g3-phai">
+            <input type="search" id="kTim" placeholder="Tìm nhân sự…" autocomplete="off" />
+            <select id="kPB"><option value="">Tất cả phòng ban</option></select>
+            <select id="kNhom"><option value="">Tất cả nhóm kỹ năng</option></select>
+            <label style="font-size:12px;color:var(--text-muted, #6b7280);margin:0;display:flex;gap:5px;align-items:center"><input type="checkbox" id="kCoKN" /> Chỉ người đã khai</label>
+            @if (Model.IsThem || Model.IsCapNhat)
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" id="kThemKN"><i class="fas fa-plus"></i> Kỹ năng</button>
+            }
+        </div>
+    </div>
+    <div class="g3-kpi">
+        <div><b id="sNS">0</b><small>Nhân sự</small></div>
+        <div><b id="sKN">0</b><small>Kỹ năng</small></div>
+        <div><b id="sDaKhai">0</b><small>Người đã khai kỹ năng</small></div>
+        <div style="color:var(--color-danger-text, #b91c1c)"><b id="sRuiRo">0</b><small title="Kỹ năng có dưới 2 người đạt cấp 3 trở lên">Kỹ năng rủi ro (&lt;2 người)</small></div>
+    </div>
+    <div class="g3-the kn-bang" id="kBang"><div class="g3-rong"><i class="fas fa-spinner fa-spin"></i> Đang tải…</div></div>
+    <div class="kn-chu">Cấp: <span class="kn-o c1">1</span> biết cơ bản <span class="kn-o c2">2</span> làm có hướng dẫn <span class="kn-o c3">3</span> làm độc lập <span class="kn-o c4">4</span> thành thạo, kèm người khác <span class="kn-o c5">5</span> chuyên gia · Dòng cuối: số người cấp ≥ 3 (đỏ = rủi ro phụ thuộc)@(Model.IsThem || Model.IsCapNhat ? " · Bấm ô để đổi cấp" : "")</div>
+</section>
+<div class="g3-hop" id="kHop"><div>
+    <b>Thêm kỹ năng</b>
+    <div class="g3-luoi">
+        <div class="g3-f ca"><label>Tên kỹ năng *</label><input id="hTen" maxlength="200" placeholder="VD: ReactJS" /></div>
+        <div class="g3-f"><label>Nhóm</label><input id="hNhom" list="hNhomDs" maxlength="100" /></div>
+        <div class="g3-f"><label>Mã (tự sinh nếu trống)</label><input id="hMa" maxlength="20" /></div>
+    </div>
+    <datalist id="hNhomDs"></datalist>
+    <div class="g3-chan"><button type="button" class="btn btn-light btn-sm" id="hHuy">Hủy</button><button type="button" class="btn btn-primary btn-sm" id="hOk">Thêm</button></div>
+</div></div>
+<script src="~/js/sb-nhomds.js" asp-append-version="true"></script>
+<script>
+(function () {
+    var SUA = @((Model.IsThem || Model.IsCapNhat) ? "true" : "false"), KN = [], NS = [], MAP = {};
+    function $i(x) { return document.getElementById(x); }
+    var e = g3e;
+    function k(ns, kn) { return String(ns).toLowerCase() + "|" + String(kn).toLowerCase(); }
+    function tai() {
+        Promise.all([g3("kynang-danhmuc"), g3("kynang-matran")]).then(function (r) {
+            KN = r[0] || []; NS = r[1].NhanSu || []; MAP = {};
+            (r[1].KyNang || []).forEach(function (x) { MAP[k(x.NhanSuId, x.KyNangId)] = x.CapDo; });
+            var pb = {}; NS.forEach(function (x) { if (x.PhongBan) pb[x.PhongBan] = 1; });
+            var cu = $i("kPB").value; $i("kPB").innerHTML = '<option value="">Tất cả phòng ban</option>' + Object.keys(pb).sort().map(function (p) { return "<option" + (p === cu ? " selected" : "") + ">" + e(p) + "</option>"; }).join("");
+            var nh = {}; KN.forEach(function (x) { nh[x.NhomKyNang || "Khác"] = 1; });
+            var cn = $i("kNhom").value; $i("kNhom").innerHTML = '<option value="">Tất cả nhóm kỹ năng</option>' + Object.keys(nh).map(function (p) { return "<option" + (p === cn ? " selected" : "") + ">" + e(p) + "</option>"; }).join("");
+            $i("hNhomDs").innerHTML = Object.keys(nh).map(function (p) { return '<option value="' + e(p) + '">'; }).join("");
+            ve();
+        }).catch(function (m) { $i("kBang").innerHTML = '<div class="g3-rong">' + e(m.message) + "</div>"; });
+    }
+    // 05/12/2026: gom nhóm người trong ma trận theo phòng ban / chức vụ
+    var knNH = null;
+    function knNhom() {
+        if (!knNH && window.sbNhomDs) {
+            knNH = sbNhomDs({ khoa: "knNhom", dat: $i("kBang"), ve: function () { ve(); },
+                chon: { pb: ["Phòng ban", function (x) { return x.PhongBan; }], cv: ["Chức vụ", function (x) { return x.ChucVu; }] } });
+            knNH.gan($i("kBang"));
+        }
+        return knNH;
+    }
+    function ve() {
+        var NH = knNhom();
+        var q = g3boDau($i("kTim").value.trim()), pb = $i("kPB").value, nhom = $i("kNhom").value, coKN = $i("kCoKN").checked;
+        var kn = KN.filter(function (x) { return !nhom || (x.NhomKyNang || "Khác") === nhom; });
+        var daKhai = {}; Object.keys(MAP).forEach(function (key) { if (MAP[key] > 0) daKhai[key.split("|")[0]] = 1; });
+        var ns = NS.filter(function (x) { return (!pb || x.PhongBan === pb) && (!q || g3boDau([x.HoTen, x.MaNhanSu, x.ChucVu].join(" ")).indexOf(q) >= 0) && (!coKN || daKhai[String(x.Id).toLowerCase()]); });
+        $i("sNS").textContent = NS.length; $i("sKN").textContent = KN.length; $i("sDaKhai").textContent = Object.keys(daKhai).length;
+        if (!kn.length) { $i("kBang").innerHTML = '<div class="g3-rong">Chưa có kỹ năng trong danh mục.' + (SUA ? " Bấm <b>+ Kỹ năng</b>." : "") + "</div>"; return; }
+        var nhomThuTu = [], demNhom = {};
+        kn.forEach(function (x) { var g = x.NhomKyNang || "Khác"; if (!demNhom[g]) { demNhom[g] = 0; nhomThuTu.push(g); } demNhom[g]++; });
+        var phu = kn.map(function (x) { return NS.filter(function (n) { return (MAP[k(n.Id, x.Id)] || 0) >= 3; }).length; });
+        $i("sRuiRo").textContent = phu.filter(function (p) { return p < 2; }).length;
+        var h = '<table class="' + (SUA ? "kn-sua" : "") + '"><thead><tr><th rowspan="2">Nhân sự (' + ns.length + ")</th>" + nhomThuTu.map(function (g) { return '<th class="nhom" colspan="' + demNhom[g] + '" title="' + e(g) + '">' + e(g) + "</th>"; }).join("") + "</tr><tr>" +
+            kn.map(function (x) { return '<th class="kn-ten-kn" title="' + e(x.TenKyNang + " (" + x.MaKyNang + ")") + '">' + e(x.TenKyNang) + "</th>"; }).join("") + "</tr></thead><tbody>";
+        h += (function (dongHtml) { return NH ? NH.html(ns, dongHtml, 1) : ns.map(dongHtml).join(""); })(function (n) {
+            return '<tr><td><b title="' + e(n.HoTen) + '">' + e(n.HoTen) + "</b><small>" + e([n.ChucVu, n.PhongBan].filter(Boolean).join(" · ")) + "</small></td>" +
+                kn.map(function (x) { var c = MAP[k(n.Id, x.Id)] || 0; return '<td><span class="kn-o c' + c + '" data-ns="' + n.Id + '" data-kn="' + x.Id + '" title="' + e(n.HoTen + " — " + x.TenKyNang) + '">' + (c || "·") + "</span></td>"; }).join("") + "</tr>";
+        });
+        h += "</tbody><tfoot><tr><td>Số người cấp ≥ 3</td>" + phu.map(function (p) { return '<td class="' + (p < 2 ? "rui" : "") + '">' + p + "</td>"; }).join("") + "</tr></tfoot></table>";
+        $i("kBang").innerHTML = ns.length ? h : '<div class="g3-rong">Không có nhân sự khớp bộ lọc.</div>';
+    }
+    $i("kBang").addEventListener("click", function (ev) {
+        if (!SUA) return; var o = ev.target.closest(".kn-o"); if (!o) return;
+        var ns = o.getAttribute("data-ns"), kn = o.getAttribute("data-kn"), key = k(ns, kn), cu = MAP[key] || 0, moi = (cu + 1) % 6;
+        MAP[key] = moi; o.className = "kn-o c" + moi; o.textContent = moi || "·";
+        g3("kynang-luu", { NhanSuId: ns, KyNangId: kn, CapDo: moi }).then(function () { clearTimeout(ve.t); ve.t = setTimeout(ve, 600); }).catch(function (m) { MAP[key] = cu; ve(); g3bao(m.message); });
+    });
+    ["kTim", "kPB", "kNhom", "kCoKN"].forEach(function (id) { $i(id).addEventListener(id === "kTim" ? "input" : "change", ve); });
+    var bt = $i("kThemKN"); if (bt) bt.onclick = function () { $i("hTen").value = $i("hMa").value = ""; $i("hNhom").value = $i("kNhom").value; $i("kHop").classList.add("hien"); $i("hTen").focus(); };
+    $i("hHuy").onclick = function () { $i("kHop").classList.remove("hien"); };
+    $i("hOk").onclick = function () { g3("kynang-danhmuc-luu", { Ten: $i("hTen").value, Nhom: $i("hNhom").value, Ma: $i("hMa").value }).then(function () { $i("kHop").classList.remove("hien"); g3bao("Đã thêm kỹ năng"); tai(); }).catch(function (m) { g3bao(m.message); }); };
+    tai();
+})();
+</script>

@@ -1,0 +1,6 @@
+# Kiểm tra tiếp trước khi đưa vào vận hành
+
+1. Đối chiếu [ma trận](MA_TRAN.md) bằng tài khoản thử được phân quyền trên bản sao. 61 kiểm tra tự động ở tầng service và SQL chưa thay thế 28 ca nghiệm thu. Chưa có phiên đăng nhập FE → BE thật cho các vai trò. Kiểm tra form P17 và kế hoạch, trả kết quả khi gửi lại Id, xem trước khi đổi dự án hoặc loại, quyền sau khi thu hồi và cách hiển thị giờ theo múi giờ công ty.
+2. Thử đầy đủ 3 → 2 → 4 với dự án và loại tách biệt, bản thay thế, khôi phục, mốc tương lai, hai người chỉnh cùng bản gốc và tài khoản khác đơn vị. Bản thay thế hiện là sao chép cấu hình, không tự đồng bộ các sửa đổi về sau. Thử hồi quy P18, P19, P20 trên cả việc cũ và việc mới, gồm các lệnh nhanh ở ca 21, 28. Kiểm tra lỗi giữa giao dịch tạo và chốt.
+3. Đánh giá chính sách nếu công ty cần chọn theo vai trò tự động hoặc ủy quyền có thời hạn. Phiên bản này chỉ chọn tài khoản trực tiếp, chặn làm thay. Các lệnh nhanh cũ bị chặn khi đổi trạng thái duyệt của việc đã gắn. Cần thực hiện quyết định trong Việc theo quy trình.
+4. Đối chiếu sổ giờ thực duyệt với báo cáo kinh doanh. Chưa cộng vào KPI hay lương. Chỉ tích hợp hai nguồn khi có quy tắc loại trừ đếm trùng. Thử đồng thời nhiều việc sát trần giờ, hạn mức khoán và rà soát câu lệnh SQL tùy chỉnh trước khi áp dụng trên cơ sở dữ liệu khác.

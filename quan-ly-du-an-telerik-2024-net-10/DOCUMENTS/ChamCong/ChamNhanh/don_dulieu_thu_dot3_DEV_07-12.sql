@@ -1,0 +1,28 @@
+/* Dọn dữ liệu thử Đợt 3 người quản lý chấm công — CHỈ DEV (QUANLYDUAN_2024_DEV), 07/12/2026. KHÔNG chạy PROD.
+   Sao lưu trước vào _bk_dot3_<bảng>_20261207 rồi: xoá dòng thử (đề xuất/đăng ký/ngày/thẻ/ảnh/log/NHANSUCHINHLY của NGUYỄN VĂN THỬ),
+   xoá mềm hồ sơ NGUYỄN VĂN THỬ (696FB179…), thu hồi phân công demo sontc (claude:demo-dot3).
+   Phục hồi: INSERT lại từ các bảng _bk_dot3_*; UPDATE THONGTINNHANSU SET IsDeleted=0 WHERE Id='696FB179-721D-49F3-962B-39C1BFF9B338';
+             UPDATE CL_CHAMNHANH_QUANLY SET TrangThai=1, NgayThuHoi=NULL, NguoiThuHoi=NULL WHERE NguoiCap='claude:demo-dot3'.
+   Đã chạy: DEV 07/12 ✓ */
+IF DB_NAME() <> 'QUANLYDUAN_2024_DEV' THROW 50000, N'Chỉ chạy DEV.', 1;
+SET XACT_ABORT ON;
+DECLARE @ns UNIQUEIDENTIFIER = '696FB179-721D-49F3-962B-39C1BFF9B338';
+BEGIN TRAN;
+IF OBJECT_ID('dbo._bk_dot3_CL_DEXUAT_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_DEXUAT_20261207 FROM dbo.CL_DEXUAT WHERE NguoiGui LIKE 'claude:%dot3%';
+IF OBJECT_ID('dbo._bk_dot3_CL_CHAMNHANH_DANGKY_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_CHAMNHANH_DANGKY_20261207 FROM dbo.CL_CHAMNHANH_DANGKY WHERE NguoiDuyetTT LIKE 'claude:%dot3%' OR NhanSuId = @ns;
+IF OBJECT_ID('dbo._bk_dot3_CL_CHAMNHANH_NGAY_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_CHAMNHANH_NGAY_20261207 FROM dbo.CL_CHAMNHANH_NGAY WHERE NguoiDuyetTT LIKE 'claude:%dot3%';
+IF OBJECT_ID('dbo._bk_dot3_CL_CHAMNHANH_THE_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_CHAMNHANH_THE_20261207 FROM dbo.CL_CHAMNHANH_THE WHERE NhanSuId = @ns;
+IF OBJECT_ID('dbo._bk_dot3_CL_CHAMNHANH_ANH_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_CHAMNHANH_ANH_20261207 FROM dbo.CL_CHAMNHANH_ANH WHERE NhanSuId = @ns;
+IF OBJECT_ID('dbo._bk_dot3_CL_CHAMNHANH_LOG_20261207') IS NULL SELECT * INTO dbo._bk_dot3_CL_CHAMNHANH_LOG_20261207 FROM dbo.CL_CHAMNHANH_LOG WHERE NhanSuId = @ns;
+IF OBJECT_ID('dbo._bk_dot3_NHANSUCHINHLY_20261207') IS NULL SELECT * INTO dbo._bk_dot3_NHANSUCHINHLY_20261207 FROM dbo.NHANSUCHINHLY WHERE NhanSuId = @ns;
+DELETE dbo.CL_DEXUAT WHERE NguoiGui LIKE 'claude:%dot3%';
+DELETE dbo.CL_CHAMNHANH_DANGKY WHERE NguoiDuyetTT LIKE 'claude:%dot3%' OR NhanSuId = @ns;
+DELETE dbo.CL_CHAMNHANH_NGAY WHERE NguoiDuyetTT LIKE 'claude:%dot3%';
+DELETE dbo.CL_CHAMNHANH_THE WHERE NhanSuId = @ns;
+DELETE dbo.CL_CHAMNHANH_ANH WHERE NhanSuId = @ns;
+DELETE dbo.CL_CHAMNHANH_LOG WHERE NhanSuId = @ns;
+UPDATE dbo.NHANSUCHINHLY SET IsDeleted = 1, NgayXoa = GETDATE(), NguoiXoa = 'claude:don-dot3' WHERE NhanSuId = @ns;
+UPDATE dbo.THONGTINNHANSU SET IsDeleted = 1 WHERE Id = @ns;
+UPDATE dbo.CL_CHAMNHANH_QUANLY SET TrangThai = 0, NgayThuHoi = GETDATE(), NguoiThuHoi = 'claude:don-dot3' WHERE NguoiCap = 'claude:demo-dot3' AND TrangThai = 1;
+COMMIT;
+SELECT 'ok' kq;

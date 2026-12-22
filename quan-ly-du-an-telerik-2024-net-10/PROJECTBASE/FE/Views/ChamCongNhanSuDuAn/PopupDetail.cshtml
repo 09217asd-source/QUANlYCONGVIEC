@@ -1,0 +1,366 @@
+﻿@using MODELS.COMMON
+@model MODELS.QUANLYNHANSUCHINHLY.CHAMCONG.Requests.PostChamCongNhanSuDuAnRequest
+<style>
+    #gridDataCongViec .k-grid-content {
+        height: 282px !important;
+    }
+
+    /* Cho phép header xuống dòng */
+    #gridDataCongViec .k-grid-header th,
+    #gridDataCongViec .k-grid-header th .k-cell-inner,
+    #gridDataCongViec .k-grid-header th .k-link {
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        word-break: break-word;
+        text-align: center;
+    }
+
+    /* Căn giữa nội dung header theo chiều dọc */
+    #gridDataCongViec .k-grid-header th {
+        vertical-align: middle;
+    }
+
+    #gridDataCongViec td {
+        white-space: pre-line;
+    }
+    /* 07/12: điện thoại — đầu bảng gọn (nhóm Định mức / Thời gian không cao chót vót), cuộn ngang mượt */
+    @@media (max-width: 767.98px) {
+        #gridDataCongViec .k-grid-header th { padding: 6px 4px !important; font-size: 12px !important; line-height: 1.25; letter-spacing: 0 !important; text-transform: none !important; }
+        #gridDataCongViec td { padding: 6px !important; font-size: 13px; }
+        #gridDataCongViec .k-grid-content { height: auto !important; min-height: 220px; max-height: 50vh; -webkit-overflow-scrolling: touch; }
+    }
+</style>
+<script>
+    $(document).ready(function () {
+        
+    });
+
+    function luuThongTinChamCong(xoaKemCt, lyDoSauChi) {
+
+        var grid = $("#gridDataCongViec").data("kendoGrid");
+
+        if (!grid) {
+            showErrorNotify("Không tìm thấy danh sách công việc!");
+            return;
+        }
+
+        // Kết thúc chỉnh sửa ô hiện tại
+        grid.closeCell();
+
+        // Lấy toàn bộ dữ liệu công việc
+        var congViecs = [];
+
+        grid.dataSource.data().forEach(function (item) {
+            congViecs.push({
+                Id: item.Id,
+                ChamCongId: item.ChamCongId,
+                CongViecId: item.CongViecId,
+                CongViec: item.CongViec,
+
+                TGian: item.TGian,
+                Loai: item.Loai,
+                NoiDung: item.NoiDung,
+                KLuong: item.KLuong,
+
+                OT_TGian: item.OT_TGian,
+                OT_Loai: item.OT_Loai,
+                OT_NoiDung: item.OT_NoiDung,
+                OT_KLuong: item.OT_KLuong,
+
+                DinhMuc: item.DinhMuc,
+                DonVi: item.DonVi,
+                DonVi_GioCong: item.DonVi_GioCong,
+                TienThuongThem: item.TienThuongThem,
+                MucCong: item.MucCong
+            });
+        });
+
+        // Thông tin chấm công
+        var request = {
+            Id: $("#Id").val(),
+            DuAnId: $("#DuAnId").val(),
+            PhongBanId: $("#PhongBanId").val(),
+            NoiLamViecId: $("#NoiLamViecId").val(),
+            NhanSuId: $("#NhanSuId").val(),
+            NgayChamCong: $("#NgayChamCong").val(),
+            DataCongViecs: JSON.stringify(congViecs),
+            XoaKemChungTu: !!xoaKemCt,   // 06/12/2026 — đã xác nhận xoá số kèm chứng từ
+            LyDoSauChi: lyDoSauChi || null   // 07/12/2026 — lý do sửa tháng đã chốt / chi
+        };
+        showLoading(true);
+        $.ajax({
+            url: '@Url.Action("Post", "ChamCongNhanSuDuAn")',
+            type: "POST",
+            data: request,
+            success: function (response) {
+                showLoading(false);
+                if (response.Data) {
+                    showSuccessNotify("Cập nhật chấm công thành công!");
+                    hideModal();
+
+                    // Load lại Grid danh sách
+                    $("#gridData").data("kendoGrid").dataSource.read();
+                }
+                else if (/\[XOA_KEM_CHUNG_TU\]/.test(response.Message || "")) {
+                    // 06/12/2026 — xoá số mà dòng còn chứng từ: hỏi rồi lưu lại kèm xoá mềm tệp
+                    if (window.confirm(response.Message.replace(/^.*?\[XOA_KEM_CHUNG_TU\]\s*/, "") + "\n\nĐồng ý xoá số và xoá kèm chứng từ?")) luuThongTinChamCong(true, lyDoSauChi);
+                }
+                else if (/\[CAN_LY_DO_SAU_CHI\]/.test(response.Message || "") && window.SBCcSua && !lyDoSauChi) {
+                    // 07/12/2026 — tháng đã chốt / chi: hỏi lý do rồi lưu lại (số tiền đã chi giữ nguyên, ghi lịch sử)
+                    SBCcSua.lyDo({ khoa: SBCcSua.khoaThang($("#DuAnId").val(), $("#NoiLamViecId").val(), $("#NgayChamCong").val()), lyDoChot: (response.Message.replace(/^.*?\(/, "").split(")")[0]) }, function (ld) { if (ld) luuThongTinChamCong(xoaKemCt, ld); });
+                }
+                else {
+                    showErrorNotify(response.Message || "Cập nhật thất bại!");
+                }
+            },
+            error: function (xhr) {
+                showLoading(false);
+                console.error(xhr);
+                showErrorNotify("Có lỗi xảy ra khi cập nhật chấm công!");
+            }
+        });
+    }
+
+    function closePopUp() {
+        hideModal();
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmGhiNhanChiPhiThucTeDuAn", @class = "forms-sample", data_val = "false" }))
+    {
+        @Html.HiddenFor(m => m.Id)
+        @Html.HiddenFor(m => m.IsEdit)       
+        @Html.HiddenFor(m => m.DuAnId)   
+        @Html.HiddenFor(m => m.PhongBanId)  
+        @Html.HiddenFor(m => m.NoiLamViecId)  
+        @Html.HiddenFor(m => m.NhanSuId)  
+        @Html.HiddenFor(m => m.NgayChamCong)       
+            
+        <div class="modal-header">
+            <h4 class="modal-title font-weight-bold">
+                Chấm công dự án
+            </h4>
+            <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close" onclick="closePopUp();">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="modal-body shadow">
+            @* 07/12/2026 («màn hình xấu quá», «tiêu đề chỉnh lý → dự án»): thẻ người · ngày dễ nhận dạng — chữ cái đầu + họ tên to + mã, chip Dự án / Nơi làm việc / Thứ-ngày (ô trống ẩn), QR dự án (nguyên tắc QR luôn hiện, tự ẩn khi không có quyền) *@
+            @{
+                var sbccTen = (Model.HoTen ?? "").Trim();
+                var sbccChu = sbccTen.Length > 0 ? sbccTen.Split(' ', StringSplitOptions.RemoveEmptyEntries).Last().Substring(0, 1).ToUpper() : "?";
+                var sbccThu = Model.NgayChamCong.HasValue ? new[] { "Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy" }[(int)Model.NgayChamCong.Value.DayOfWeek] : "";
+            }
+            <div class="sbcc-the">
+                <span class="sbcc-chu" aria-hidden="true">@sbccChu</span>
+                <div class="sbcc-nguoi">
+                    <div class="sbcc-ten">@(string.IsNullOrEmpty(sbccTen) ? "Chưa chọn người lao động" : sbccTen)</div>
+                    @if (!string.IsNullOrEmpty(Model.MaNhanSu)) { <div class="sbcc-ma">@Model.MaNhanSu</div> }
+                </div>
+                @if (Model.DuAnId != null && Model.DuAnId != Guid.Empty) { <button type="button" class="sbqr-nho" data-sbqr-da="@Model.DuAnId"></button> }
+                <div class="sbcc-chip">
+                    @if (Model.NgayChamCong.HasValue) { <span class="sbcc-ngay"><i class="far fa-calendar-alt" aria-hidden="true"></i> @sbccThu · @Model.NgayChamCong?.ToString("dd/MM/yyyy")</span> }
+                    @if (!string.IsNullOrEmpty(Model.DuAn)) { <span title="Dự án"><i class="fas fa-folder" aria-hidden="true"></i> @Model.DuAn</span> }
+                    @if (!string.IsNullOrEmpty(Model.NoiLamViec)) { <span title="Nơi làm việc"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> @Model.NoiLamViec</span> }
+                </div>
+            </div>
+            <style>
+                .sbcc-the { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 12px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--border-color); border-radius: var(--sb-bo-khung, 10px); background: var(--color-white); }
+                .sbcc-chu { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; color: #fff; background: var(--primary-color); }
+                .sbcc-nguoi { min-width: 0; }
+                .sbcc-ten { font-size: 16px; font-weight: 700; color: var(--text-title-color); line-height: 1.3; overflow-wrap: anywhere; }
+                .sbcc-ma { font-size: 12px; color: var(--font-color); }
+                .sbcc-chip { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+                .sbcc-chip > span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 999px; font-size: 13px; color: var(--text-title-color); background: rgba(108, 117, 125, .10); overflow-wrap: anywhere; }
+                .sbcc-chip > span i { color: var(--primary-color); }
+                .sbcc-chip > span.sbcc-ngay { font-weight: 600; background: rgba(37, 99, 235, .10); }
+            </style>
+
+            <div class="khcp-box">
+                <div class="row">
+                    <div class="col-sm-12">
+                        <h6 class="mb-0 font-weight-bold text-slate-800">
+                            <i class="fas fa-list-alt text-primary mr-1"></i> Thông tin công việc
+                        </h6>
+                    </div>
+                    <div class="col-sm-12">
+                        @(Html.Kendo().Grid<MODELS.QUANLYNHANSUCHINHLY.CHAMCONG.Requests.PostChamCongNhanSuDuAn_CongViecRequest>()
+                            .Name("gridDataCongViec")
+                            .HtmlAttributes(new {
+                                @class = "table table-hover table-striped modal-grid mb-0"
+                            })
+                            .Columns(columns =>
+                            {
+                                columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(50).Hidden();
+
+                                columns.Bound(c => c.CongViec)
+                                    .Width(170)
+                                    .Title("Công việc")
+                                    .HtmlAttributes(new {
+                                        @style = "text-align: left;"
+                                    });
+
+                                columns.Group(group => group
+                                    .Title("Định mức")
+                                    .Columns(c =>
+                                    {
+                                        c.Bound(x => x.DinhMuc)
+                                            .Title("Đơn vị tính")
+                                            .Width(65)
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: left;"
+                                            });
+
+                                        c.Bound(x => x.DonVi)
+                                            .Title("Khối lượng")
+                                            .Width(75)
+                                            .HeaderHtmlAttributes(new { title = "Định mức sản lượng / ngày — sửa được cho từng dòng (danh mục chỉ là tham khảo)" })
+                                            .HtmlAttributes(new {
+                                                @style = "text-align: right;",
+                                                title = "Bấm để sửa định mức của dòng này"
+                                            }).Format("{0:n2}");
+
+                                        c.Bound(x => x.DonVi_GioCong)
+                                            .Title("Giờ công")
+                                            .Width(60)
+                                            .HeaderHtmlAttributes(new { title = "Số giờ của 1 công (mặc định 8) — sửa được cho từng dòng; việc theo giờ: tiền = giờ ÷ giờ công × mức công" })
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: right;"
+                                            })
+                                            .Format("{0:n2}");
+                                    })
+                                );
+                                columns.Group(group => group
+                                    .Title("Thời gian thường")
+                                    .Columns(c =>
+                                    {
+                                        c.Bound(x => x.TGian)
+                                            .Title("T.Gian")
+                                            .Width(70)
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: right!important;"
+                                            })
+                                            .Format("{0:n2}");
+
+                                        c.Bound(x => x.Loai)
+                                            .Title("Loại")
+                                            .Width(70)
+                                            .HtmlAttributes(new {
+                                                @style = "text-align: left;"
+                                            });
+
+                                        c.Bound(x => x.NoiDung)
+                                            .Title("Nội dung")
+                                            .Width(150)
+                                            .HtmlAttributes(new {
+                                                @style = "text-align: left;"
+                                            });
+
+                                        c.Bound(x => x.KLuong)
+                                            .Title("K.Lượng")
+                                            .Width(90)
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: right!important;"
+                                            })
+                                            .Format("{0:n2}");
+                                    })
+                                );
+
+                                columns.Group(group => group
+                                    .Title("Thời gian OT")
+                                    .Columns(c =>
+                                    {
+                                        c.Bound(x => x.OT_TGian)
+                                            .Title("T.Gian")
+                                            .Width(70)
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: right!important;"
+                                            })
+                                            .Format("{0:n2}");
+
+                                        c.Bound(x => x.OT_Loai)
+                                            .Title("Loại")
+                                            .Width(70)
+                                            .HtmlAttributes(new {
+                                                @style = "text-align: left;"
+                                            });
+
+                                        c.Bound(x => x.OT_NoiDung)
+                                            .Title("Nội dung")
+                                            .Width(150)
+                                            .HtmlAttributes(new {
+                                                @style = "text-align: left;"
+                                            });
+
+                                        c.Bound(x => x.OT_KLuong)
+                                            .Title("K.Lượng")
+                                            .Width(90)
+                                            .HtmlAttributes(new {
+                                                @class = "k-grid-custom",
+                                                @style = "text-align: right!important;"
+                                            })
+                                            .Format("{0:n2}");
+                                    })
+                                );
+                                columns.Bound(x => x.TienThuongThem)
+                                    .Title("Thưởng thêm")
+                                    .Width(100)
+                                    .HtmlAttributes(new {
+                                        @class = "k-grid-custom",
+                                        @style = "text-align: right!important;"
+                                    })
+                                    .Format("{0:n0}");
+                            })
+                            .Editable(editable =>
+                            {
+                                editable.Mode(GridEditMode.InCell)
+                                    .DisplayDeleteConfirmation(false);
+                            })
+                            .Resizable(x => x.Columns(true))
+                            .Scrollable()
+                            .Navigatable()
+                            .BindTo(Model.CongViecs)
+                            .DataSource(dataSource => dataSource
+                                .Ajax()
+                                .Model(model =>
+                                {
+                                    model.Id(p => p.Id);
+                                    model.Field(p => p.Id).Editable(false);
+                                    model.Field(p => p.ChamCongId).Editable(false);
+                                    model.Field(p => p.CongViecId).Editable(false);
+                                    model.Field(p => p.CongViec).Editable(false);
+                                    model.Field(p => p.TGian);
+                                    model.Field(p => p.Loai).Editable(false);
+                                    model.Field(p => p.NoiDung);
+                                    model.Field(p => p.KLuong);
+                                    model.Field(p => p.OT_TGian);
+                                    model.Field(p => p.OT_Loai).Editable(false);
+                                    model.Field(p => p.OT_NoiDung);
+                                    model.Field(p => p.OT_KLuong);
+
+                                    model.Field(p => p.DinhMuc);   // 05/12/2026: sửa được từng dòng — thành tiền tính theo cột của dòng
+                                    model.Field(p => p.DonVi);   // 05/12/2026: định mức tuỳ chỉnh từng lần nhập sản lượng
+                                    model.Field(p => p.DonVi_GioCong);   // 05/12/2026: sửa được từng dòng — thành tiền tính theo cột của dòng
+                                })
+                            )
+                        )
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light" data-dismiss="modal" onclick="hideModal()">Đóng</button>
+            <div>
+                <button type="button" onclick="luuThongTinChamCong()" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+            </div>
+        </div>
+    }
+</div>

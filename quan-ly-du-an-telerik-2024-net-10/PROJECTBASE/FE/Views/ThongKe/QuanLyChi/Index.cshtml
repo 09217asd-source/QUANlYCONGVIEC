@@ -1,0 +1,73 @@
+﻿@{
+    ViewBag.FullWidth = true;
+}
+@* Thống kê phiếu chi: toolbar lọc + báo cáo nhúng. Giao diện dùng lớp .tk-rp trong theme.css, giữ nguyên widget Kendo và luồng xuất báo cáo. *@
+<section class="content tk-rp">
+    <header class="tk-rp-dau">
+        <div class="tk-rp-ten">
+            <span data-card-icon aria-hidden="true"><i class="fas fa-file-invoice-dollar"></i></span>
+            <div><h1>Thống kê phiếu chi</h1><small>Lọc và xem báo cáo chi theo khoảng thời gian — theo mọi nguồn chi hoặc riêng phiếu chi</small></div>
+        </div>
+        @* 14/12 chủ dự án «Thống kê theo nguồn chi»: mặc định xem theo mọi nguồn chi (cùng số Tổng hợp), báo cáo phiếu chi cũ giữ ở «Phiếu chi» *@
+        <div class="tknc-gat" role="tablist" aria-label="Kiểu thống kê">
+            <button type="button" data-m="NGUON" role="tab"><i class="fas fa-layer-group mr-1" aria-hidden="true"></i>Theo nguồn chi</button>
+            <button type="button" data-m="PHIEU" role="tab"><i class="fas fa-receipt mr-1" aria-hidden="true"></i>Phiếu chi</button>
+        </div>
+    </header>
+
+    <div class="tk-rp-loc">
+        <label><span>Từ ngày</span>
+            @(Html.Kendo().DatePicker().Name("FilterTuNgay").Format("dd/MM/yyyy").Value(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).HtmlAttributes(new { @class = "form-control" }))
+        </label>
+        <label><span>Đến ngày</span>
+            @(Html.Kendo().DatePicker().Name("FilterDenNgay").Format("dd/MM/yyyy").Value(DateTime.Today).HtmlAttributes(new { @class = "form-control" }))
+        </label>
+        <label><span>Dự án</span>
+            @(Html.Kendo().DropDownList().Name("FilterDuAnId").DataTextField("Text").DataValueField("Value").OptionLabel("-- Tất cả dự án --").Filter(FilterType.Contains)
+                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetAllComboBox", "QuanLyDuAn"); }))).HtmlAttributes(new { @class = "form-control" }))
+        </label>
+        <label class="tknc-chiphieu"><span>Loại phiếu</span>
+            @(Html.Kendo().DropDownList().Name("FilterLoaiPhieuThuId").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                .BindTo(SYS_CONFIG.QUANLYCHI_LOAIPHIEUTHU).OptionLabel("-- Tất cả loại phiếu --").HtmlAttributes(new { @class = "form-control kendo-compact" }))
+        </label>
+        <label class="tknc-chiphieu"><span>Người chi</span>
+            @(Html.Kendo().DropDownList().Name("NguoiChiId").DataTextField("Text").DataValueField("Value").Filter(FilterType.Contains)
+                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetAllComBoBoxHoTen", "TaiKhoan"); }))).OptionLabel("-- Tất cả người chi --").HtmlAttributes(new { @class = "form-control kendo-compact" }))
+        </label>
+        <button type="button" id="btnLuu" class="btn btn-primary tk-rp-xem" onclick="btnXem_Click()"><i class="fas fa-eye mr-2" aria-hidden="true"></i>Xem báo cáo</button>
+    </div>
+
+    <section class="ln-card tk-rp-bc">
+        <iframe id="iframeShowReport" title="Báo cáo phiếu chi"></iframe>
+        <div class="tk-rp-trong"><i class="fas fa-file-invoice-dollar" aria-hidden="true"></i><p>Chọn bộ lọc rồi bấm <b>Xem báo cáo</b> để hiển thị kết quả.</p></div>
+    </section>
+    <section id="tkncKetQua" class="tknc-kq" aria-live="polite" style="display:none"></section>
+</section>
+<link rel="stylesheet" href="~/css/sb-tk-nguonchi.css?v=1414e" />
+<script src="~/js/sb-tk-nguonchi.js?v=1414e"></script>
+<script>
+    $(function () { SBTkNguonChi.init(); });
+    function btnXem_Click() {
+        if (window.SBTkNguonChi && SBTkNguonChi.xem()) return;
+        showLoading(true);
+        var params = {
+            TuNgay: $("#FilterTuNgay").val(),
+            DenNgay: $("#FilterDenNgay").val(),
+            DuAnId: $("#FilterDuAnId").data("kendoDropDownList").value(),
+            LoaiPhieuThuId: $("#FilterLoaiPhieuThuId").data("kendoDropDownList").value(),
+            NguoiChiId: $("#NguoiChiId").data("kendoDropDownList").value()
+        };
+        $.ajax({
+            type: 'POST', url: '@Url.Action("ExportExcel", "ThongKeQuanLyChi")', data: params,
+            success: function (data) {
+                if (data.Status) {
+                    var url = "@ViewBag.DocViewerUrl" + data.Data.DocumentUrl + "&host=" + data.Data.Host;
+                    $('#iframeShowReport').attr('src', url);
+                    $('.tk-rp-trong').addClass('d-none');
+                    showLoading(false);
+                } else { showLoading(false); showErrorNotify(data.Message); }
+            },
+            error: function (x, t, e) { showErrorNotify(e); showLoading(false); }
+        });
+    }
+</script>

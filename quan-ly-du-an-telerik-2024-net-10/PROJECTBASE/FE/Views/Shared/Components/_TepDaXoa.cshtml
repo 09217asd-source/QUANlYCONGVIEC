@@ -1,0 +1,76 @@
+@* 06/12/2026 — «Tệp đã xoá…» + Phục hồi ngay tại màn gốc (dùng chung: UploadFileBase, UploadFileBaseWithRefType, UploadFileBaseLoiCongViec).
+   Đặt nút: <div class="sb-tdx" data-grid="<tên lưới tệp>"><button type="button" class="sb-tdx-mo">…</button><div class="sb-tdx-ds"></div></div>
+   Tệp vừa phục hồi được giữ trong sbTdxGiu(<tên lưới>) — hàm getAttachments của khối gom thêm, kẻo Lưu lại xoá mất.
+   Tuỳ chọn: data-id="<Id bản ghi>" (khi popup không có input#Id), data-sau="<tên hàm>" (gọi sau khi phục hồi thay cho thêm dòng vào lưới — vd lưới đọc từ máy chủ). *@
+<style>
+    .sb-tdx { margin-top:10px; }
+    .sb-tdx .sb-tdx-mo { display:inline-flex; align-items:center; gap:8px; min-height:41px; min-width:max-content; padding:0 14px; border-radius:var(--sb-bo-o,8px);
+        border:1px solid var(--hn-line,#e7e1d4); background:var(--bg-card, #fff); color:var(--hn-muted,#7c7566); }
+    .sb-tdx .sb-tdx-mo:hover { color:var(--hn-primary,#d99214); border-color:var(--hn-primary,#d99214); }
+    .sb-tdx .sb-tdx-ds { margin-top:8px; }
+    .sb-tdx .sb-tdx-dong { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; margin-bottom:6px;
+        border:1px dashed var(--hn-line,#e7e1d4); border-radius:var(--sb-bo-o,8px); }
+    .sb-tdx .sb-tdx-dong .ten { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sb-tdx .sb-tdx-dong small { color:var(--hn-muted,#7c7566); }
+    .sb-tdx .sb-tdx-dong .btn { flex:0 0 auto; min-height:41px; min-width:max-content; }
+</style>
+<script>
+    window.__sbTepPhucHoi = window.__sbTepPhucHoi || [];
+    window.__sbTdxGiu = window.__sbTdxGiu || {};
+    function sbTdxGiu(grid, moi) {
+        if (!grid || grid === 'gridDinhKemBase') { if (moi) window.__sbTepPhucHoi = []; return window.__sbTepPhucHoi; }
+        if (moi || !window.__sbTdxGiu[grid]) window.__sbTdxGiu[grid] = [];
+        return window.__sbTdxGiu[grid];
+    }
+    function sbTdxBo(grid, id) {
+        var a = sbTdxGiu(grid), i = a.indexOf(id);
+        if (i >= 0) a.splice(i, 1);
+    }
+    function sbTdxId(el) {
+        var co = ($(el).closest('.sb-tdx').attr('data-id') || '').trim();
+        if (co) return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(co) && !/^0{8}-/.test(co) ? co : '';
+        var $v = $(el).closest('.k-window-content, .modal-content, .modal, form');
+        if (!$v.length) $v = $(document.body);
+        var id = ($v.find('input#Id, input[name="Id"]').first().val() || '').trim();
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && !/^0{8}-/.test(id) ? id : '';
+    }
+    function sbTdxEsc(s) { return (s == null ? '' : String(s)).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function sbTdxNgay(s) { var d = new Date(s); return isNaN(d) ? '' : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+    function sbTdxNap(el) {
+        var $w = $(el).closest('.sb-tdx'), $ds = $w.find('.sb-tdx-ds'), id = sbTdxId(el);
+        if (!id) { $ds.html('<small>Chứng từ chưa lưu — chưa có tệp đã xoá.</small>'); return; }
+        $ds.html('<small>Đang tải…</small>');
+        $.post('/QuanLyDuAn/TepDaXoaTheo', { id: id }).done(function (r) {
+            var rows = (r && r.IsSuccess && r.Data) || [];
+            if (r && !r.IsSuccess) { $ds.html('<small class="text-danger">' + sbTdxEsc(r.Message) + '</small>'); return; }
+            $ds.html(rows.length ? rows.map(function (x) {
+                return '<div class="sb-tdx-dong"><span class="ten"><i class="far fa-file"></i> ' + sbTdxEsc(x.TenFile || 'Tệp') + ' <small>· xoá ' + sbTdxNgay(x.NgayXoa) + ' bởi ' + sbTdxEsc(x.NguoiXoa || '?') + '</small></span>' +
+                    (x.DuocPhucHoi ? '<button type="button" class="btn btn-default sb-tdx-ph" data-id="' + sbTdxEsc(x.Id) + '"><i class="fas fa-undo"></i> Phục hồi</button>'
+                                   : '<small title="Chỉ người đã xoá, CEO hoặc người được CEO uỷ quyền">không có quyền phục hồi</small>') + '</div>';
+            }).join('') : '<small>Không có tệp đã xoá.</small>');
+        }).fail(function () { $ds.html('<small class="text-danger">Lỗi kết nối, hãy thử lại.</small>'); });
+    }
+    $(document).off('click.sbtdx').on('click.sbtdx', '.sb-tdx-mo', function () {
+        var $w = $(this).closest('.sb-tdx'), mo = !$w.hasClass('dang-mo');
+        $w.toggleClass('dang-mo', mo);
+        $(this).html(mo ? '<i class="fas fa-chevron-up"></i> Ẩn tệp đã xoá' : '<i class="fas fa-trash-restore"></i> Tệp đã xoá…');
+        if (mo) sbTdxNap(this); else $w.find('.sb-tdx-ds').empty();
+    }).on('click.sbtdx', '.sb-tdx-ph', function () {
+        var nut = this, $n = $(nut).prop('disabled', true), $w = $n.closest('.sb-tdx'), ten = $w.attr('data-grid') || 'gridDinhKemBase', sau = window[$w.attr('data-sau') || ''];
+        $.post('/QuanLyDuAn/TepPhucHoiGoc', { id: $n.data('id') }).done(function (r) {
+            if (!r || !r.IsSuccess) { showErrorNotify((r && r.Message) || 'Không phục hồi được.'); $n.prop('disabled', false); return; }
+            var t = r.Data || {};
+            if (typeof sau === 'function') {   // lưới đọc lại từ máy chủ: dòng đã có lại trong DB
+                try { sau(t); } catch (e) { }
+                showSuccessNotify('Đã phục hồi «' + (t.TenTapTinFull || 'tệp') + '»' + (t.CoTep === false ? ' (không còn tệp trên máy chủ, chỉ phục hồi dòng)' : '') + '.');
+                sbTdxNap(nut); return;
+            }
+            var giu = sbTdxGiu(ten);
+            if (t.Id && giu.indexOf(t.Id) < 0) giu.push(t.Id);
+            var g = $('#' + ten).data('kendoGrid');
+            if (g && t.Id) g.dataSource.add({ Id: t.Id, TenFile: t.TenFile, TenMoRong: t.TenMoRong, Url: t.Url || '', TenTapTinFull: t.TenTapTinFull || t.TenFile });
+            showSuccessNotify('Đã phục hồi «' + (t.TenTapTinFull || 'tệp') + '»' + (t.CoTep === false ? ' (không còn tệp trên máy chủ, chỉ phục hồi dòng)' : '') + (g ? '.' : ' — đóng và mở lại để thấy tệp.'));
+            sbTdxNap(nut);
+        }).fail(function () { showErrorNotify('Lỗi kết nối, hãy thử lại.'); $n.prop('disabled', false); });
+    });
+</script>

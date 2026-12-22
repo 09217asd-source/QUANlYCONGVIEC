@@ -1,0 +1,17 @@
+﻿using AutoMapper;
+using MODELS.DUAN.QUANLYDUAN_DIEUKIENTRIENKHAI.Dtos;
+using MODELS.DUAN.QUANLYDUAN_DIEUKIENTRIENKHAI.Requests;
+
+namespace REPONSITORY.DUAN.QUANLYDUAN_DIEUKIENTRIENKHAI
+{
+    public class QUANLYDUAN_DIEUKIENTRIENKHAIProfile : Profile
+    {
+        public QUANLYDUAN_DIEUKIENTRIENKHAIProfile()
+        {
+            CreateMap<ENTITIES.DBContent.DUAN_QUANLYDUAN_DIEUKIENTRIENKHAI, MODELDieuKienTrienKhai>();
+            CreateMap<MODELDieuKienTrienKhai, ENTITIES.DBContent.DUAN_QUANLYDUAN_DIEUKIENTRIENKHAI>();
+            CreateMap<ENTITIES.DBContent.DUAN_QUANLYDUAN_DIEUKIENTRIENKHAI, POSTDieuKienTrienKhaiRequest>();
+            CreateMap<POSTDieuKienTrienKhaiRequest, ENTITIES.DBContent.DUAN_QUANLYDUAN_DIEUKIENTRIENKHAI>();
+        }
+    }
+}

@@ -1,0 +1,5 @@
+-- 12/12/2026 — «Có gì mới»: Chấm công dự án quy mô lớn (Đợt 3 — Sản lượng theo tổ). Ghi chú DOCUMENTS/ClaudeMemory/nhanluc-chamcong-dot3-1212.md
+-- Chạy DEV ✓ 12/12. PROD ✓ 12/12 (chủ dự án «Chạy PROD»).
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Chấm công – Sản lượng dự án',
+  @NoiDung=N'**Nhập sản lượng cả tổ trong một màn**: tab mới **«Sản lượng theo tổ»** ở Chấm công sản lượng — một ngày, chọn tổ (hoặc tìm tên), bảng người × công việc 100 người / trang; **«Chép ngày trước»** điền ô trống theo ngày có sản lượng gần nhất, **«Chia đều»** một tổng số cho cả tổ (tuỳ chọn chỉ người có mặt), **dán khối số từ Excel** (Ctrl+V vào ô bắt đầu), Enter / mũi tên di chuyển ô; ô việc chưa phân công bị khoá. Bấm **Lưu một lần** cho cả trang — vẫn kiểm tháng đã duyệt cuối / sổ đã chốt và giữ lịch sử như Nhập nhanh. Dự án đã chia tổ hoặc từ 200 người tự mở tab này; lưới cũ vẫn ở «Quản lý sản lượng» để sửa chi tiết — [/ChamCongNhanSuDuAn](/ChamCongNhanSuDuAn)',
+  @Nguoi='claude:nhanluc-quymolon';

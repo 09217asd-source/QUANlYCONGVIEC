@@ -1,0 +1,207 @@
+@* XUẤT DANH SÁCH CHUYỂN KHOẢN THEO MẪU NGÂN HÀNG (01/12/2026) — gắn trong màn Chi lương tháng (Views/Luong/ChiLuongThang.cshtml).
+   Mẫu "DANH SÁCH GIAO DỊCH (LIST OF TRANSACTIONS)" của công ty (file ck lương / ck phụ cấp / ck lễ): STT · Số tài khoản · Tên thụ hưởng ·
+   Ngân hàng/Chi nhánh · Số tiền · Chi tiết thanh toán. Dữ liệu: /Luong/TncnApi/ck-* → BE api/thuetncn/ck-* → SP sp_HR_CHUYENKHOAN_*
+   (DOCUMENTS/NhanSu/Luong/chuyenkhoan_danhsach.sql).
+   Quy trình như công ty đang làm: lập lô "Khoản khác" (ứng trước chi phí dự án, lễ…) có đánh dấu "trừ vào lương" → lô "Lương tháng"
+   = thực lĩnh bảng lương + khoán CTV − các khoản đã chuyển riêng. Kỳ lấy theo ô Tháng/Năm của màn Chi lương. *@
+<style>
+    .ckx { margin: 0 0 var(--sb-cach-duoi, 26px); border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); }
+    .ckx > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 41px; padding: 8px 14px; font-weight: 600; }
+    .ckx > summary::-webkit-details-marker { display: none; }
+    .ckx > summary small { font-weight: 400; color: var(--font-color, #8a94a6); }
+    .ckx > summary .sp { flex: 1 1 auto; }
+    .ckx-than { padding: 4px 14px 14px; border-top: 1px dashed var(--border-color, #e3e6ee); }
+    .ckx-thanh { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; margin: 13px 0; }
+    .ckx-bang { width: 100%; border-collapse: collapse; font-size: var(--sb-bang-chu, 13px); }
+    .ckx-bang th { background: var(--bg-color-grid, #f3f6fe); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-color, #e3e6ee); white-space: nowrap; }
+    .ckx-bang td { padding: 6px 10px; border-bottom: 1px solid var(--border-color-grid, #edeff5); vertical-align: middle; }
+    .ckx-bang .so { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ckx-bang input.form-control { min-width: 0; }
+    .ckx-bang tr.is-thieu td { background: #fff7e6; }
+    .ckx-bang tr.is-bo td { opacity: .45; }
+    .ckx-cuon { max-height: calc(100vh - 320px); overflow: auto; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); }
+    .ckx-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-bottom: 13px; }
+    .ckx-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .ckx-form .hang { flex-direction: row; align-items: center; gap: 8px; }
+    .ckx-canh { padding: 10px 12px; border-radius: var(--sb-radius, 8px); background: #fff7e6; color: var(--color-warning-text, #8a5a00); font-size: 13px; margin-bottom: 13px; }
+    .ckx-nut { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 13px; margin-top: 13px; }
+    @@media (max-width: 575.98px) { .ckx-form { grid-template-columns: 1fr; } }
+</style>
+<details class="ckx" id="ckx">
+    <summary><i class="fas fa-file-export" aria-hidden="true"></i> Xuất danh sách chuyển khoản <small>— mẫu ngân hàng «Danh sách giao dịch»: lương tháng, ứng trước chi phí dự án, khoản khác</small><span class="sp"></span><i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
+    <div class="ckx-than">
+        <div class="ckx-thanh">
+            <span>Kỳ: <b id="ckxKy"></b></span><span style="flex:1"></span>
+            <button type="button" class="btn btn-outline-primary" id="ckxKhac"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i> Lập lô khoản khác</button>
+            <button type="button" class="btn btn-primary" id="ckxLuong"><i class="fas fa-money-check-alt" aria-hidden="true"></i> Lập lô lương tháng</button>
+        </div>
+        <div class="ckx-cuon"><table class="ckx-bang" id="ckxLo"><thead><tr><th>Lô</th><th>Loại</th><th class="so">Số dòng</th><th class="so">Tổng tiền</th><th>Người lập</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="small text-muted mt-3 mb-0">Lập lô <b>khoản khác</b> trước (ví dụ ứng trước chi phí dự án), đánh dấu «trừ vào lương» → lô <b>lương tháng</b> tự trừ phần đã chuyển, khớp cách chuyển 2 lần của công ty. Số tài khoản lấy từ hồ sơ nhân sự; sửa trên dòng và chọn «ghi về hồ sơ» để cập nhật hồ sơ.</p>
+    </div>
+</details>
+<div id="ckxWin" style="display:none"><div id="ckxWinBody"></div></div>
+<datalist id="ckxNh"></datalist>
+<script>
+(function () {
+    "use strict";
+    // Tên ngân hàng theo mẫu file chuyển khoản của công ty; nhận cả cách viết tự do trong hồ sơ ("MB Bank", "mbbank", "Techcombank"…)
+    var NH = [
+        ["MB - Ngan hang TMCP Quan Doi", /\bmb\b|mbbank|mb bank|quan doi|quân đội/i],
+        ["VIB - Ngan hang TMCP Quoc Te", /\bvib\b|quoc te|quốc tế/i],
+        ["ACB - Ngan hang TMCP A Chau", /\bacb\b|a chau|á châu/i],
+        ["TCB - Ngan hang TMCP Ky Thuong Viet Nam", /\btcb\b|techcom|ky thuong|kỹ thương/i],
+        ["VCB - Ngan hang TMCP Ngoai Thuong Viet Nam", /\bvcb\b|vietcom|ngoai thuong|ngoại thương/i],
+        ["BIDV - Ngan hang TMCP Dau Tu va Phat Trien Viet Nam", /\bbidv\b|dau tu va phat trien|đầu tư và phát triển/i],
+        ["CTG - Ngan hang TMCP Cong Thuong Viet Nam", /\bctg\b|vietin|cong thuong|công thương/i],
+        ["VBA - Ngan hang Nong nghiep va Phat trien Nong thon Viet Nam", /agri|nong nghiep|nông nghiệp/i],
+        ["TPB - Ngan hang TMCP Tien Phong", /\btpb\b|tp ?bank|tien phong|tiên phong/i],
+        ["STB - Ngan hang TMCP Sai Gon Thuong Tin", /\bstb\b|sacom|sai gon thuong tin|sài gòn thương tín/i],
+        ["VPB - Ngan hang TMCP Viet Nam Thinh Vuong", /\bvpb\b|vp ?bank|thinh vuong|thịnh vượng/i],
+        ["OCB - Ngan hang TMCP Phuong Dong", /\bocb\b|phuong dong|phương đông/i]
+    ];
+    function chuanNH(t) { t = String(t || "").trim(); if (!t) return ""; for (var i = 0; i < NH.length; i++) if (NH[i][1].test(t)) return NH[i][0]; return t; }
+    $("#ckxNh").html(NH.map(function (x) { return "<option value='" + x[0] + "'>"; }).join(""));
+    var E = function (s) { return $("<div>").text(s == null ? "" : String(s)).html(); };
+    var so = function (v) { return kendo.toString(Math.round(Number(v) || 0), "n0"); };
+    function ky() { var t = +$("#clThang").val() || (new Date().getMonth() + 1), n = +$("#clNam").val() || new Date().getFullYear(); return { Nam: n, Thang: t, nhan: ("0" + t).slice(-2) + "/" + n, ma: ("0" + t).slice(-2) + String(n).slice(-2) }; }
+    function goi(t, p) {
+        return $.ajax({ url: "/Luong/TncnApi/" + t, type: "POST", contentType: "application/json", dataType: "json", data: JSON.stringify(p || {}) })
+            .then(function (r) { if (!r || !r.IsSuccess) return $.Deferred().reject((r && r.Message) || "Không thực hiện được.").promise(); return r.Data; }, function () { return "Lỗi kết nối máy chủ."; });
+    }
+    function bao(m, loi) { if (window.toastr) toastr[loi ? "error" : "success"](m); else alert(m); }
+
+    // ---------- Danh sách lô của kỳ ----------
+    function taiLo() {
+        var k = ky(); $("#ckxKy").text(k.nhan);
+        goi("ck-lo", { Nam: k.Nam, Thang: k.Thang }).then(function (d) {
+            var ds = (d && d.Lo) || [];
+            $("#ckxLo tbody").html(ds.map(function (x) {
+                return "<tr><td><b>" + E(x.TenLo) + "</b><br><small class='text-muted'>" + E(x.NoiDung) + "</small></td><td>" + (x.Loai === "LUONG" ? "Lương tháng" : "Khoản khác" + (x.TruVaoLuong ? " · trừ vào lương" : "")) + "</td>" +
+                    "<td class='so'>" + x.SoDong + "</td><td class='so'><b>" + so(x.TongTien) + "</b></td><td>" + E(x.NguoiTao || "") + "<br><small class='text-muted'>" + (x.NgayTao ? kendo.toString(new Date(x.NgayTao), "dd/MM/yyyy HH:mm") : "") + "</small></td>" +
+                    "<td style='white-space:nowrap'><button type='button' class='btn btn-light border' data-ckx-mo='" + x.Id + "' title='Mở / sửa'><i class='fas fa-pen'></i></button> <button type='button' class='btn btn-light border' data-ckx-xuat='" + x.Id + "' title='Xuất Excel'><i class='fas fa-file-excel'></i></button> <button type='button' class='btn btn-light border' data-ckx-in='" + x.Id + "' title='In danh sách ký nhận'><i class='fas fa-signature'></i></button> <button type='button' class='btn btn-light border' data-ckx-xoa='" + x.Id + "' title='Xóa lô'><i class='fas fa-trash'></i></button></td></tr>";
+            }).join("") || "<tr><td colspan='6' class='text-center text-muted p-3'>Kỳ " + k.nhan + " chưa có lô chuyển khoản nào.</td></tr>");
+        }, function (m) { $("#ckxLo tbody").html("<tr><td colspan='6' class='text-danger p-3'>" + E(m) + "</td></tr>"); });
+    }
+    $("#ckx").on("toggle", function () { if (this.open) taiLo(); });
+    $(document).on("change", "#clThang, #clNam", function () { if ($("#ckx").prop("open")) taiLo(); });
+
+    // ---------- Cửa sổ lập / sửa lô ----------
+    var lo = null;   // { Id, Loai, TenLo, NoiDung, TruVaoLuong, Dong:[{NhanSuId, HoTen, SoTaiKhoan, TenThuHuong, NganHang, SoTien, NoiDung, Chon, Nguon, DaTru}] }
+    function moCuaSo(tieuDe, html) {
+        var $w = $("#ckxWin"), w = $w.data("kendoWindow");
+        if (!w) w = $w.kendoWindow({ modal: true, visible: false, resizable: true, actions: ["Maximize", "Close"], width: Math.min(1180, $(window).width() - 40), height: Math.min(760, $(window).height() - 60) }).data("kendoWindow");
+        w.setOptions({ title: tieuDe }); $("#ckxWinBody").html(html); w.center().open(); return w;
+    }
+    function dong() { var w = $("#ckxWin").data("kendoWindow"); if (w) w.close(); }
+    function veCuaSo() {
+        var k = ky(), khac = lo.Loai === "KHAC";
+        var thieu = lo.Dong.filter(function (x) { return x.Chon && (!x.SoTaiKhoan || !x.NganHang); }).length;
+        var html = "<div class='ckx-form'>" +
+            "<label>Tên lô<input class='form-control' id='ckxTen' maxlength='200' value='" + E(lo.TenLo) + "'></label>" +
+            "<label>Chi tiết thanh toán (mặc định mọi dòng)<input class='form-control' id='ckxND' maxlength='200' value='" + E(lo.NoiDung) + "'></label>" +
+            (khac ? "<label class='hang'><input type='checkbox' id='ckxTru'" + (lo.TruVaoLuong ? " checked" : "") + "> Trừ vào lô lương cùng kỳ (ứng trước chi phí dự án / phụ cấp chi trước)</label>" : "<label class='hang text-muted'>Thực lĩnh bảng lương + khoán CTV, đã trừ các lô khoản khác có đánh dấu «trừ vào lương».</label>") +
+            "<label class='hang'><input type='checkbox' id='ckxHoSo'> Ghi số tài khoản / ngân hàng đã sửa về hồ sơ nhân sự</label></div>" +
+            (thieu ? "<div class='ckx-canh'><b>" + thieu + "</b> người được chọn chưa có số tài khoản hoặc ngân hàng trong hồ sơ — nhập trên dòng (và chọn «ghi về hồ sơ» nếu muốn cập nhật hồ sơ).</div>" : "") +
+            "<div class='ckx-cuon'><table class='ckx-bang'><thead><tr><th><input type='checkbox' id='ckxTatCa' checked title='Chọn tất cả'></th><th>Nhân sự</th><th>Số tài khoản</th><th>Tên thụ hưởng</th><th>Ngân hàng thụ hưởng</th><th class='so'>Số tiền</th><th>Chi tiết thanh toán (để trống = mặc định)</th></tr></thead><tbody>" +
+            lo.Dong.map(function (x, i) {
+                return "<tr data-i='" + i + "' class='" + (!x.Chon ? "is-bo" : (!x.SoTaiKhoan || !x.NganHang) ? "is-thieu" : "") + "'><td><input type='checkbox' data-f='Chon'" + (x.Chon ? " checked" : "") + "></td>" +
+                    "<td><b>" + E(x.HoTen || x.TenThuHuong) + "</b>" + (x.Nguon ? "<br><small class='text-muted'>" + E(x.Nguon) + (x.DaTru ? " (đã trừ " + so(x.DaTru) + ")" : "") + "</small>" : "") + "</td>" +
+                    "<td><input class='form-control' data-f='SoTaiKhoan' value='" + E(x.SoTaiKhoan || "") + "' style='width:160px'></td>" +
+                    "<td><input class='form-control' data-f='TenThuHuong' value='" + E(x.TenThuHuong || "") + "' style='width:190px'></td>" +
+                    "<td><input class='form-control' data-f='NganHang' list='ckxNh' value='" + E(x.NganHang || "") + "' style='width:280px'></td>" +
+                    "<td><input class='form-control so' data-f='SoTien' type='number' min='0' step='1000' value='" + Math.round(x.SoTien || 0) + "' style='width:140px'></td>" +
+                    "<td><input class='form-control' data-f='NoiDung' value='" + E(x.NoiDung || "") + "' placeholder='" + E(lo.NoiDung) + "' style='width:240px'></td></tr>";
+            }).join("") + "</tbody><tfoot><tr><td></td><td colspan='4'><b>Tổng các dòng được chọn</b></td><td class='so'><b id='ckxTong'></b></td><td></td></tr></tfoot></table></div>" +
+            "<div class='ckx-nut'><button type='button' class='btn btn-light border' id='ckxDong'>Đóng</button><button type='button' class='btn btn-outline-primary' id='ckxXuatTam'><i class='fas fa-file-excel'></i> Xuất Excel (chưa lưu)</button><button type='button' class='btn btn-primary' id='ckxLuu'><i class='fas fa-save'></i> Lưu lô</button></div>";
+        moCuaSo((lo.Id ? "Sửa lô · " : (khac ? "Lô khoản khác · " : "Lô lương tháng · ")) + k.nhan, html);
+        tinhTong();
+    }
+    function tinhTong() { $("#ckxTong").text(so(lo.Dong.filter(function (x) { return x.Chon; }).reduce(function (t, x) { return t + (Number(x.SoTien) || 0); }, 0))); }
+    $(document).on("input change", "#ckxWin [data-f]", function () {
+        var $tr = $(this).closest("tr"), x = lo.Dong[+$tr.attr("data-i")], f = this.getAttribute("data-f");
+        x[f] = f === "Chon" ? this.checked : f === "SoTien" ? Number(this.value) || 0 : this.value;
+        if (f === "NganHang" && this.type !== "checkbox") { /* giữ nguyên chữ người dùng gõ; chuẩn hóa khi lưu */ }
+        $tr.toggleClass("is-bo", !x.Chon).toggleClass("is-thieu", x.Chon && (!x.SoTaiKhoan || !x.NganHang)); tinhTong();
+    });
+    $(document).on("change", "#ckxTatCa", function () { var c = this.checked; lo.Dong.forEach(function (x) { x.Chon = c; }); $("#ckxWin tbody [data-f='Chon']").prop("checked", c).closest("tr").toggleClass("is-bo", !c); tinhTong(); });
+    $(document).on("click", "#ckxDong", dong);
+    function docForm() { lo.TenLo = $("#ckxTen").val(); lo.NoiDung = $("#ckxND").val(); lo.TruVaoLuong = $("#ckxTru").is(":checked"); }
+    function dongXuat() {
+        return lo.Dong.filter(function (x) { return x.Chon && Number(x.SoTien) > 0; }).map(function (x) {
+            return { NhanSuId: x.NhanSuId, SoTaiKhoan: String(x.SoTaiKhoan || "").trim(), TenThuHuong: String(x.TenThuHuong || x.HoTen || "").trim(), NganHang: chuanNH(x.NganHang), SoTien: Math.round(Number(x.SoTien) || 0), NoiDung: String(x.NoiDung || "").trim() };
+        });
+    }
+    $(document).on("click", "#ckxLuu", function () {
+        docForm(); var k = ky(), $b = $(this).prop("disabled", true);
+        goi("ck-luu", { Id: lo.Id || null, Nam: k.Nam, Thang: k.Thang, Loai: lo.Loai, TenLo: lo.TenLo, NoiDung: lo.NoiDung, TruVaoLuong: lo.TruVaoLuong, GhiHoSo: $("#ckxHoSo").is(":checked"), Dong: dongXuat() })
+            .then(function (r) { lo.Id = r.Id; bao("Đã lưu lô: " + r.SoDong + " dòng, " + so(r.TongTien) + "đ" + (r.GhiHoSo ? "; cập nhật " + r.GhiHoSo + " hồ sơ" : "") + "."); dong(); taiLo(); }, function (m) { bao(m, true); })
+            .always(function () { $b.prop("disabled", false); });
+    });
+    $(document).on("click", "#ckxXuatTam", function () { docForm(); xuatExcel(lo.TenLo, lo.NoiDung, dongXuat()); });
+
+    function lapMoi(loai) {
+        var k = ky();
+        goi("ck-danh-sach", { Nam: k.Nam, Thang: k.Thang, Loai: loai }).then(function (d) {
+            var ds = (d && d.Dong) || [];
+            if (!ds.length) { bao(loai === "LUONG" ? "Kỳ " + k.nhan + " chưa có bảng lương / lương khoán để chuyển." : "Chưa có nhân sự nào có số tài khoản trong hồ sơ.", true); return; }
+            lo = { Id: null, Loai: loai,
+                TenLo: loai === "LUONG" ? "Lương và phụ cấp tháng " + k.nhan : "Ứng trước chi phí dự án tháng " + k.nhan,
+                NoiDung: loai === "LUONG" ? "chi luong va phu cap thang " + k.ma : "chi ung truoc chi phi du an thang " + k.ma,
+                TruVaoLuong: loai === "KHAC",
+                Dong: ds.map(function (x) { return { NhanSuId: x.NhanSuId, HoTen: x.HoTen, SoTaiKhoan: x.SoTaiKhoan || "", TenThuHuong: x.ChuTaiKhoan || x.HoTen, NganHang: chuanNH(x.NganHang), SoTien: Math.max(0, Math.round(x.SoTien || 0)), NoiDung: "", Chon: loai === "LUONG" ? x.SoTien > 0 : true, Nguon: x.Nguon, DaTru: x.DaTru }; }) };
+            veCuaSo();
+        }, function (m) { bao(m, true); });
+    }
+    $("#ckxLuong").on("click", function () { lapMoi("LUONG"); });
+    $("#ckxKhac").on("click", function () { lapMoi("KHAC"); });
+    $("#ckxLo").on("click", "[data-ckx-mo]", function () {
+        goi("ck-lo", { Id: this.getAttribute("data-ckx-mo") }).then(function (d) {
+            lo = { Id: d.Id, Loai: d.Loai, TenLo: d.TenLo, NoiDung: d.NoiDung, TruVaoLuong: d.TruVaoLuong,
+                   Dong: (d.Dong || []).map(function (x) { return { NhanSuId: x.NhanSuId, HoTen: x.TenThuHuong, SoTaiKhoan: x.SoTaiKhoan, TenThuHuong: x.TenThuHuong, NganHang: x.NganHang, SoTien: x.SoTien, NoiDung: x.NoiDung === d.NoiDung ? "" : x.NoiDung, Chon: true }; }) };
+            veCuaSo();
+        }, function (m) { bao(m, true); });
+    });
+    $("#ckxLo").on("click", "[data-ckx-xuat]", function () {
+        goi("ck-lo", { Id: this.getAttribute("data-ckx-xuat") }).then(function (d) { xuatExcel(d.TenLo, d.NoiDung, d.Dong || []); }, function (m) { bao(m, true); });
+    });
+    $("#ckxLo").on("click", "[data-ckx-xoa]", function () {
+        if (!confirm("Xóa lô chuyển khoản này? (Lô lương cùng kỳ sẽ không còn trừ các khoản của lô này.)")) return;
+        goi("ck-xoa", { Id: this.getAttribute("data-ckx-xoa") }).then(function () { bao("Đã xóa lô."); taiLo(); }, function (m) { bao(m, true); });
+    });
+
+    // ---------- In danh sách ký nhận (sheet KY NHAN / KY NHAN THUONG của mẫu): STT · Họ tên · Số tiền · Ký nhận ----------
+    $("#ckxLo").on("click", "[data-ckx-in]", function () {
+        goi("ck-lo", { Id: this.getAttribute("data-ckx-in") }).then(function (d) {
+            var ds = d.Dong || [], tong = ds.reduce(function (t, x) { return t + (Number(x.SoTien) || 0); }, 0), k = ky();
+            var html = "<!doctype html><html><head><meta charset='utf-8'><title>Danh sách ký nhận</title><style>body{font-family:'Times New Roman',serif;font-size:13pt;margin:24px}h2{text-align:center;margin:10px 0 2px}p.c{text-align:center;margin:0 0 14px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:6px 8px}th{background:#f2f2f2}td.so{text-align:right}td.ky{height:38px}.ky2{display:flex;justify-content:space-around;margin-top:28px;text-align:center}.ky2 div{width:30%}</style></head><body>" +
+                "<h2>DANH SÁCH KÝ NHẬN TIỀN</h2><p class='c'>" + E(d.TenLo) + " · Kỳ " + ("0" + d.Thang).slice(-2) + "/" + d.Nam + "</p><p>Đơn vị: đồng</p>" +
+                "<table><thead><tr><th>STT</th><th>Họ và tên</th><th>Số tiền</th><th>Nội dung</th><th style='width:22%'>Ký nhận</th></tr></thead><tbody>" +
+                ds.map(function (x, i) { return "<tr><td style='text-align:center'>" + (i + 1) + "</td><td>" + E(x.TenThuHuong) + "</td><td class='so'>" + so(x.SoTien) + "</td><td>" + E(x.NoiDung) + "</td><td class='ky'></td></tr>"; }).join("") +
+                "<tr><td></td><td><b>Tổng cộng</b></td><td class='so'><b>" + so(tong) + "</b></td><td></td><td></td></tr></tbody></table>" +
+                "<div class='ky2'><div><b>Người lập biểu</b><br><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br><i>(Ký, họ tên, đóng dấu)</i></div></div></body></html>";
+            var w = window.open("", "_blank"); if (!w) { bao("Trình duyệt chặn cửa sổ in — cho phép cửa sổ bật lên rồi thử lại.", true); return; }
+            w.document.write(html); w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
+        }, function (m) { bao(m, true); });
+    });
+
+    // ---------- Excel đúng mẫu "DANH SÁCH GIAO DỊCH" (Kendo ooxml, không gọi dịch vụ ngoài) ----------
+    function xuatExcel(ten, noiDung, ds) {
+        if (!ds.length) { bao("Không có dòng nào có số tiền để xuất.", true); return; }
+        var vien = { color: "#000000", size: 1 }, o = function (v, x) { return $.extend({ value: v, borderTop: vien, borderBottom: vien, borderLeft: vien, borderRight: vien, verticalAlign: "center", wrap: true }, x || {}); };
+        var hd = ["STT\n(Ord. No.)\n(1)", "Số tài khoản\n(Account No.)\n(2)", "Tên đơn vị thụ hưởng\n(Beneficiary Organization)\n(3)", "Ngân hàng thụ hưởng/Chi nhánh\n(Beneficiary Bank)\n(4)", "Số tiền\n(Amount)\n(5)", "Chi tiết thanh toán\n(Payment Detail)\n(6)"];
+        var rows = [
+            { height: 42, cells: [{ value: "" }, { value: "DANH SÁCH GIAO DỊCH\n(LIST OF TRANSACTIONS)", colSpan: 5, bold: true, fontSize: 12, textAlign: "center", verticalAlign: "center", wrap: true }] },
+            { height: 58, cells: hd.map(function (h) { return o(h, { bold: true, textAlign: "center" }); }) }
+        ];
+        var tong = 0;
+        ds.forEach(function (x, i) {
+            tong += Number(x.SoTien) || 0;
+            rows.push({ cells: [o(i + 1, { textAlign: "center" }), o(String(x.SoTaiKhoan)), o(x.TenThuHuong), o(chuanNH(x.NganHang)), o(Math.round(Number(x.SoTien) || 0), { format: "#,##0" }), o(x.NoiDung || noiDung)] });
+        });
+        // Như mẫu: chỉ công thức tổng ở cột Số tiền, không nhãn (file nộp ngân hàng)
+        rows.push({ cells: [{}, {}, {}, {}, { formula: "SUM(E3:E" + (2 + ds.length) + ")", value: tong, format: "#,##0", bold: true }] });
+        var wb = new kendo.ooxml.Workbook({ sheets: [{ name: "Sheet1", columns: [{ width: 45 }, { width: 165 }, { width: 205 }, { width: 245 }, { width: 115 }, { width: 200 }], rows: rows }] });
+        kendo.saveAs({ dataURI: wb.toDataURL(), fileName: "ck " + String(ten || "chuyen khoan").replace(/[\\\/:*?"<>|]/g, "-") + ".xlsx" });
+    }
+})();
+</script>

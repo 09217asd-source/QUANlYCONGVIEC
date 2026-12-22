@@ -1,0 +1,204 @@
+﻿@{
+    ViewData["Title"] = "Thang bảng lương";
+}
+
+<div class="salary-page">
+    <div class="py-2 px-3 mb-3" style="border-radius:8px; font-size:12px; line-height:1.55; background:var(--primary-color-soft,#fbf4f0); border:1px solid var(--border-color,#e7e2d9); color:var(--text-color,#5a4a42);">
+        <i class="fas fa-info-circle mr-1" style="color:var(--primary-color,#c15f3c);" aria-hidden="true"></i>
+        <b>Vai trò trong tính lương:</b> thang bảng lương định nghĩa <b>hệ số theo từng bậc</b> cho mỗi vị trí việc làm (VTVL). Mỗi <b>Chức vụ</b> nối tới một VTVL; nhân sự lấy hệ số theo bậc hiện hành ở <b>Quá trình tăng lương</b>. Lương cơ bản = <b>hệ số × lương tối thiểu vùng</b>.
+    </div>
+    <div class="d-none"
+         data-payroll-header
+         data-title="Hệ thống thang bảng lương"
+         data-description="Quản lý vị trí việc làm, bậc lương và mức tăng của từng bậc."
+         data-icon="fas fa-table"
+         aria-hidden="true">
+        <div data-payroll-actions>
+            <button type="button"
+                    class="btn btn-sm btn-success"
+                    onclick="themMoiVTVL()">
+                <i class="fas fa-plus mr-1"></i>
+                Thêm VTVL
+            </button>
+        </div>
+    </div>
+
+    <div id="boxThangBangLuong">
+        <div class="text-center text-muted p-4">
+            <i class="fas fa-spinner fa-spin mr-1"></i>
+            Đang tải dữ liệu...
+        </div>
+    </div>
+</div>
+
+<style>
+    .salary-page {
+        min-height: calc(100vh - 80px);
+        padding: 8px;
+        overflow-x: auto;
+        background: var(--bg-card, #fff);
+    }
+
+    #boxThangBangLuong {
+        min-height: 300px;
+    }
+
+    @@media print {
+        .no-print {
+            display: none !important;
+        }
+
+        .salary-page {
+            padding: 0 !important;
+            background: var(--bg-body, #f9f9f9) !important;
+        }
+    }
+</style>
+
+<script>
+    (function (window, $) {
+        "use strict";
+
+        var request = null;
+
+        function getFallbackApplyDate() {
+            var now = new Date();
+            var year = now.getFullYear();
+            var month = String(now.getMonth() + 1).padStart(2, "0");
+            var day = String(now.getDate()).padStart(2, "0");
+
+            return year + "-" + month + "-" + day;
+        }
+
+        function getApplyDate(period) {
+            if (period && period.ngayApDung) {
+                return period.ngayApDung;
+            }
+
+            if (typeof window.getPayrollApplyDateString === "function") {
+                return window.getPayrollApplyDateString();
+            }
+
+            return getFallbackApplyDate();
+        }
+
+        /**
+         * Hàm này chỉ thuộc View Thang bảng lương.
+         * View 2 chỉ gọi hàm khi tab hiện tại đúng là Thang bảng lương.
+         */
+        window.reloadThangBangLuongView = function (period) {
+            var $box = $("#boxThangBangLuong");
+
+            if (!$box.length) {
+                return;
+            }
+
+            var ngayApDung = getApplyDate(period);
+
+            if (!ngayApDung) {
+                $box.html(
+                    "<div class='alert alert-warning mb-0'>" +
+                    "   <i class='fas fa-exclamation-triangle mr-1'></i>" +
+                    "   Không xác định được ngày áp dụng." +
+                    "</div>"
+                );
+                return;
+            }
+
+            if (request && request.readyState !== 4) {
+                request.abort();
+            }
+
+            $box.html(
+                "<div class='text-center text-muted p-4'>" +
+                "   <i class='fas fa-spinner fa-spin mr-1'></i>" +
+                "   Đang tải dữ liệu..." +
+                "</div>"
+            );
+
+            request = $.ajax({
+                url: "/Luong/ThangBangLuongPartial",
+                type: "POST",
+                contentType: "application/json; charset=utf-8",
+                data: JSON.stringify({
+                    ngayApDung: ngayApDung
+                }),
+                success: function (html) {
+                    $box.html(html);
+
+                    if (
+                        typeof window.resizePayrollGridsInsideTab ===
+                        "function"
+                    ) {
+                        setTimeout(function () {
+                            window.resizePayrollGridsInsideTab();
+                        }, 80);
+                    }
+                },
+                error: function (xhr, status) {
+                    if (status === "abort") {
+                        return;
+                    }
+
+                    $box.html(
+                        "<div class='alert alert-danger mb-0'>" +
+                        "   <i class='fas fa-exclamation-triangle mr-1'></i>" +
+                        "   Không tải được dữ liệu thang bảng lương." +
+                        "</div>"
+                    );
+
+                    console.error("Lỗi tải thang bảng lương:", {
+                        status: xhr.status,
+                        responseText: xhr.responseText
+                    });
+                },
+                complete: function () {
+                    request = null;
+                }
+            });
+        };
+
+        window.themMoiVTVL = function () {
+            showModal("/Luong/GetVTVL", "lg");
+        };
+
+        window.suaVTVL = function (id) {
+            showModal(
+                "/Luong/GetVTVL?id=" + encodeURIComponent(id),
+                "lg"
+            );
+        };
+
+        window.xoaVTVL = function (id) {
+            if (!confirm("Bạn có chắc muốn xoá VTVL này không?")) {
+                return;
+            }
+
+            $.ajax({
+                url: "/Luong/DeleteVTVL",
+                type: "POST",
+                data: {
+                    id: id
+                },
+                success: function (res) {
+                    if (res && res.error) {
+                        toastr.error(res.message || "Xoá thất bại.");
+                        return;
+                    }
+
+                    toastr.success(
+                        (res && res.message) || "Xoá thành công."
+                    );
+
+                    window.reloadThangBangLuongView();
+                },
+                error: function () {
+                    toastr.error("Có lỗi khi xoá dữ liệu.");
+                }
+            });
+        };
+
+        /* View được nạp bằng AJAX nên tự tải đúng một lần tại đây. */
+        window.reloadThangBangLuongView();
+    })(window, jQuery);
+</script>

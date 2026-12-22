@@ -1,0 +1,564 @@
+﻿
+<script src="~/lib/sheetjs/xlsx.full.min.js" asp-append-version="true"></script>
+<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true"></script>
+<script src="~/lib/chartjs/chartjs-plugin-datalabels.min.js" asp-append-version="true"></script>
+
+<script>
+    // Đối tượng chứa các chart instance theo id
+    window.myCharts = window.myCharts || {};
+
+    // Hàm tiện ích tạo chart mới cho canvas có id canvasId
+    function createChart(canvasId, config) {
+        if (window.myCharts[canvasId] instanceof Chart) {
+            window.myCharts[canvasId].destroy();
+        }
+        let ctx = document.getElementById(canvasId).getContext("2d");
+        window.myCharts[canvasId] = new Chart(ctx, config);
+    }
+
+    function init() {
+        let currentYear = new Date().getFullYear();
+        let currentMonth = new Date().getMonth() + 1;
+
+        document.getElementById("yearPicker").value = currentYear;
+        document.querySelector(`.month-btn[data-month='${currentMonth}']`).classList.add("active");
+
+        function getRandomColor() {
+            let colors = [
+                "#13A319", "#F4A913", "#9D5FA3", "#39D951",
+                "#D91341", "#E95F31", "#E95FA9", "#A3A3A3",
+                "#3195A3", "#314919", "#315313"
+            ];
+            return colors[Math.floor(Math.random() * colors.length)];
+        }
+
+        // Hàm load chart cho canvas monthlyChart (ví dụ riêng)
+        function loadChart(selectedMonth, selectedYear) {
+            fetch(`/ThongKeKetQuaCongViec/GetKetQua?nam=${selectedYear}`)
+                .then(response => response.json())
+                .then(data => {
+                    let labels = data.map(d => d.NguoiThucHien);
+                    let values = selectedMonth === 0 ?
+                        data.map(d => d.TongSoGioNam) :
+                        data.map(d => d[`Thang${selectedMonth}`] || 0);
+
+                    let colors = labels.map(() => getRandomColor());
+
+                    let config = {
+                        type: "bar",
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: `Thống kê ${selectedMonth === 0 ? "Cả Năm" : "Tháng " + selectedMonth}`,
+                                backgroundColor: colors.map(color => `${color}80`),
+                                borderColor: colors,
+                                borderWidth: 2,
+                                data: values
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: { labels: { font: { size: 14 } } },
+                                tooltip: {
+                                    callbacks: {
+                                        label: function (tooltipItem) {
+                                            return `${tooltipItem.raw.toFixed(2)} giờ`;
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                y: {
+                                    beginAtZero: true,
+                                    ticks: {
+                                        callback: function (value) { return value.toFixed(2); }
+                                    }
+                                }
+                            }
+                        }
+                    };
+
+                    // Ví dụ: vẽ chart trên canvas "monthlyChart"
+                    createChart("monthlyChart", config);
+                })
+                .catch(error => console.error("Lỗi khi lấy dữ liệu:", error));
+        }
+
+        // Hàm load chartP sử dụng ChartDataLabels, vẽ trên canvas monthlyChartP hoặc totalChartP
+        function loadChartP(selectedMonth, selectedYear) {
+            fetch(`/ThongKeKetQuaCongViec/GetKetQuaP?nam=${selectedYear}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (!Array.isArray(data)) {
+                        console.error("API không trả về danh sách JSON hợp lệ.");
+                        return;
+                    }
+                    console.log(data);
+
+                    let labels = data.map(d => d.NguoiThucHien);
+                    let values = selectedMonth === 0 ?
+                        data.map(d => d.TongSoGioNam) :
+                        data.map(d => d[`Thang${selectedMonth}`] || 0);
+
+                    let colors = labels.map(() => getRandomColor());
+                    let labelColors = values.map(val => val === 0 ? "#E45252" : "#000");
+
+                    // Chọn canvas dựa trên điều kiện
+                    let canvasId = selectedMonth === 0 ? "totalChartP" : "monthlyChartP";
+
+                    // Set display cho canvas
+                    document.getElementById("monthlyChartP").style.display = selectedMonth === 0 ? "none" : "block";
+                    document.getElementById("totalChartP").style.display = selectedMonth === 0 ? "block" : "none";
+
+                    let config = {
+                        type: "bar",
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: `Thống kê ${selectedMonth === 0 ? "Cả Năm" : "Tháng " + selectedMonth}`,
+                                backgroundColor: colors.map(color => `${color}80`),
+                                borderColor: colors,
+                                borderWidth: 2,
+                                data: values
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: { labels: { font: { size: 14 } } },
+                                tooltip: {
+                                    callbacks: {
+                                        label: function (tooltipItem) {
+                                            return `${tooltipItem.raw.toFixed(2)} giờ`;
+                                        }
+                                    }
+                                },
+                                datalabels: {
+                                    anchor: "end",
+                                    align: "top",
+                                    formatter: (value) => value ? value.toFixed(2) : '',
+                                    font: { weight: "bold", size: 14 },
+                                    color: labelColors,
+                                    rotation: 13
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    ticks: {
+                                        font: { size: 12, weight: "bold" },
+                                        color: labelColors
+                                    }
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    ticks: {
+                                        font: { size: 12 },
+                                        callback: function (value) { return value.toFixed(2); }
+                                    }
+                                }
+                            },
+                            onClick: (event, elements) => {
+                                if (elements.length > 0) {
+                                    let index = elements[0].index;
+                                    let nguoiThucHien = labels[index];
+                                    let url = `/ThongKeKetQuaCongViec/indexT?nam=${selectedYear}&thang=${selectedMonth}&nguoiThucHien=${encodeURIComponent('')}`;
+                                    window.location.href = url;
+                                }
+                            }
+                        },
+                        plugins: [ChartDataLabels]
+                    };
+
+                    createChart(canvasId, config);
+                })
+                .catch(error => console.error("Lỗi khi lấy dữ liệu:", error));
+        }
+
+        // Gọi hàm loadChart và loadChartP với giá trị hiện tại
+        loadChart(currentMonth, currentYear);
+        loadChartP(currentMonth, currentYear);
+
+        document.querySelectorAll(".month-btn").forEach(item => {
+            item.addEventListener("click", function () {
+                document.querySelectorAll(".month-btn").forEach(el => el.classList.remove("active"));
+                this.classList.add("active");
+                loadChart(parseInt(this.getAttribute("data-month")), document.getElementById("yearPicker").value);
+                loadChartP(parseInt(this.getAttribute("data-month")), document.getElementById("yearPicker").value);
+            });
+        });
+
+        document.getElementById("yearPicker").addEventListener("change", function () {
+            loadChart(currentMonth, parseInt(this.value));
+            loadChartP(currentMonth, parseInt(this.value));
+        });
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+    } else {
+        init();
+    }
+</script>
+
+
+<style>
+    .container-fluid-tk {
+        height: calc(100vh - 131px);
+        display: flex;
+        flex-direction: column;
+        padding: 31px;
+    }
+
+    #infoAccordion {
+        height: 100%;
+    }
+
+    h2#headingZeroHours > button {
+        width: 100%;
+    }
+    /* Thanh timeline */
+    .horizontal-timeline {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        background: var(--bg-body, #f8f9fa);
+        padding: 10px;
+        border-radius: 10px;
+        justify-content: space-between;
+    }
+
+    /* Bộ chọn năm */
+    .year-picker-container {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: bold;
+    }
+
+        .year-picker-container input {
+            width: 90px;
+            text-align: center;
+        }
+
+    /* Nút chuyển trang */
+    .view-btn {
+        height: 35px;
+        font-size: 14px;
+        font-weight: bold;
+        border: 2px solid var(--border-color-second, #ccc);
+        background: linear-gradient(to bottom, #f1f1f1, #ddd);
+        color: var(--color-label, #555);
+        padding: 5px 15px;
+        transition: all 0.3s ease-in-out;
+        cursor: pointer;
+        border-radius: 5px;
+    }
+
+        .view-btn:hover {
+            background: linear-gradient(to bottom, #41B1E1, var(--primary-color, #2d78ba));
+            color: white;
+            border-color: #41B1E1;
+            transform: scale(1.05);
+        }
+
+    /* Nút tháng */
+    .month-btn {
+        height: 35px;
+        font-size: 15px;
+        font-weight: bold;
+        border: 2px solid var(--border-color-second, #ccc);
+        background: linear-gradient(to bottom, #f1f1f1, #ddd);
+        color: var(--color-label, #555);
+        transition: all 0.3s ease-in-out;
+        box-shadow: 2px 4px 3px rgba(0, 0, 0, 0.2);
+        position: relative;
+        cursor: pointer;
+    }
+
+        .month-btn:hover {
+            background: linear-gradient(to bottom, #41B1E1, var(--primary-color, #2d78ba));
+            color: white;
+            border-color: #41B1E1;
+            transform: scale(1.05);
+        }
+
+        .month-btn.active {
+            background: linear-gradient(to bottom, var(--danger-color, #E74C3C), var(--danger-color, #C0392B)) !important;
+            color: white !important;
+            border-color: var(--danger-color, #E74C3C) !important;
+            box-shadow: 0px 6px 13px rgba(231, 76, 60, 0.4);
+            transform: scale(1.1);
+        }
+
+    /* Biểu đồ */
+    .chart-container {
+        flex-grow: 1;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    canvas {
+        max-height: calc(78vh - 68px);
+        width: 100%;
+    }
+
+    /* Hiệu ứng bóng */
+    .chart-container .chartjs-render-monitor {
+        filter: drop-shadow(3px 3px 5px rgba(0, 0, 0, 0.2));
+    }
+
+    /* Nếu tổng giờ = 0, tô đỏ tên */
+    .text-red {
+        color: var(--status-overdue) !important;
+        font-weight: bold;
+        text-shadow: 1px 1px 4px rgba(228, 82, 82, 0.8);
+    }
+
+    .info-container {
+        margin-top: 20px;
+        padding: 10px;
+        border-radius: 5px;
+        border: 1px solid var(--border-color-second, #ccc);
+        background: white;
+        display: none;
+    }
+
+        .info-container h3 {
+            font-size: 15.3px;
+            margin-bottom: 10px;
+        }
+
+    .zero-hours h3, .zero-hours li {
+        color: red;
+    }
+
+    .below-avg h3, .below-avg li {
+        color: purple;
+    }
+
+    .info-container ul {
+        list-style-type: none;
+        padding: 0;
+    }
+
+    .info-container li {
+        font-weight: bold;
+        padding: 5px;
+    }
+
+    .accordion-button {
+        font-size: 15.3px;
+        font-weight: bold;
+    }
+
+    .accordion-body {
+        background-color: var(--bg-body, #f9f9f9);
+    }
+
+    .accordion-item {
+        border: 1px solid var(--border-color-second, #ccc);
+        margin-bottom: 5px;
+    }
+
+        .accordion-item h2 {
+            margin: 0;
+        }
+
+    #zeroHours li {
+        color: red;
+        font-weight: bold;
+    }
+
+    #belowAvg li {
+        color: purple;
+        font-weight: bold;
+    }
+    /* Accordion */
+    .accordion-button {
+        font-size: 15.3px;
+        font-weight: bold;
+    }
+
+    .accordion-body {
+        background-color: var(--bg-body, #f9f9f9);
+    }
+
+    .accordion-item {
+        border: 1px solid var(--border-color-second, #ccc);
+        margin-bottom: 5px;
+    }
+
+    /* Bảng hiệu suất */
+    .performance-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+    }
+
+        .performance-table th, .performance-table td {
+            border: 1px solid var(--border-color-second, #ddd);
+            padding: 8px;
+            text-align: center;
+        }
+
+        .performance-table th {
+            background-color: var(--bg-body, #f4f4f4);
+            font-weight: bold;
+        }
+
+    /* Nút Export */
+    .export-btn {
+        margin-top: 10px;
+    }
+
+
+    /* Accordion */
+    .accordion-button {
+        font-size: 15.3px;
+        font-weight: bold;
+    }
+
+    .accordion-body {
+        background-color: var(--bg-body, #f9f9f9);
+    }
+
+    .accordion-item {
+        border: 1px solid var(--border-color-second, #ccc);
+        margin-bottom: 5px;
+    }
+
+    /* Bảng hiệu suất */
+    .performance-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+    }
+
+        .performance-table th, .performance-table td {
+            border: 1px solid var(--border-color-second, #ddd);
+            padding: 8px;
+            text-align: center;
+        }
+
+        .performance-table th {
+            background-color: var(--bg-body, #f4f4f4);
+            font-weight: bold;
+        }
+
+    /* Nút Export */
+    .export-btn {
+        margin-top: 10px;
+    }
+
+    .quanly-thong-ke-congviec {
+        display: flex;
+        height: calc(78vh - 68px);
+        gap: 13px;
+    }
+
+    .quanly-thong-ke-congviec {
+    }
+
+        .quanly-thong-ke-congviec .chart-container {
+        }
+
+        .quanly-thong-ke-congviec #infoAccordion {
+            height: calc(100% - 94px);
+            overflow: auto;
+            min-width: 313px;
+        }
+
+    h2#headingBelowAvg button {
+        width: 100%;
+    }
+    #monthlyChartP, #totalChartP {
+    display: block;
+    width: 100%;
+    min-height: 300px;
+}
+</style>
+
+<section class="content">
+    <!-- Thanh timeline -->
+    <div class="horizontal-timeline">
+        <div class="year-picker-container">
+            <label for="yearPicker">Năm:</label>
+            <input type="number" id="yearPicker" class="form-control" min="2000" max="2100">
+        </div>
+
+        <div class="month-buttons">
+            <button class="btn month-btn" data-month="1">1</button>
+            <button class="btn month-btn" data-month="2">2</button>
+            <button class="btn month-btn" data-month="3">3</button>
+            <button class="btn month-btn" data-month="4">4</button>
+            <button class="btn month-btn" data-month="5">5</button>
+            <button class="btn month-btn" data-month="6">6</button>
+            <button class="btn month-btn" data-month="7">7</button>
+            <button class="btn month-btn" data-month="8">8</button>
+            <button class="btn month-btn" data-month="9">9</button>
+            <button class="btn month-btn" data-month="10">10</button>
+            <button class="btn month-btn" data-month="11">11</button>
+            <button class="btn month-btn" data-month="12">12</button>
+        </div>
+
+        
+    </div>
+    <div class="quanly-thong-ke-congviec">
+        <div class="chart-container">
+            <canvas id="monthlyChart"></canvas>
+           
+        </div>
+        <div class="accordion mt-4" id="infoAccordion">
+            <!-- Những người có tổng giờ công = 0 -->
+            <div class="card card-info">
+                <h2 class="accordion-header" id="headingZeroHours">
+                    <button class="accordion-button " type="button" data-toggle="collapse" data-target="#collapseZeroHours">
+                        Tổng giờ công = 0
+                    </button>
+                </h2>
+                <div id="collapseZeroHours" class="accordion-collapse" aria-labelledby="headingZeroHours" data-parent="#infoAccordion">
+                    <div class="accordion-body">
+                        <ul id="zeroHours"></ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Những người có tổng giờ công dưới mức bình quân -->
+            <div class="card card-info">
+                <h2 class="accordion-header" id="headingBelowAvg">
+                    <button class="accordion-button collapsed" type="button" data-toggle="collapse" data-target="#collapseBelowAvg">
+                        Đánh giá kết quả
+                    </button>
+                </h2>
+                <div id="collapseBelowAvg" class="accordion-collapse collapse show" aria-labelledby="headingBelowAvg" data-parent="#infoAccordion">
+                    <div class="accordion-body">
+                        <table id="performanceTable" class="performance-table">
+                            <thead>
+                                <tr>
+                                    <th>STT</th>
+                                    <th>Người thực hiện</th>
+                                    <th>Giờ công</th>
+                                    <th>Hiệu suất</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                        <button class="btn btn-success export-btn" id="exportPerformance">📥 Xuất Excel</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+   
+    <!-- Biểu đồ -->
+    <!-- Accordion -->
+    <canvas id="monthlyChartP"></canvas>
+    <canvas id="totalChartP"></canvas>
+</section>
+
+<!-- JavaScript -->
+
+

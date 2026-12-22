@@ -1,0 +1,233 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Bảo trì tài sản";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Bảo trì tài sản (Odoo Maintenance): kế hoạch định kỳ (TS_BAOTRI_KEHOACH) + phiếu bảo trì / sửa chữa (TS_BAOTRI_PHIEU).
+    // Xe là một loại tài sản → đăng kiểm, bảo dưỡng xe dùng chung kế hoạch định kỳ. Gọi /ThongTinTaiSan/BaoTriApi/{id} (kiểm quyền phân hệ Tài sản).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Bảo trì tài sản<span class="kt-sub">Kế hoạch bảo trì định kỳ, phiếu sửa chữa, chi phí và thời gian ngừng máy</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="bt-kpi" id="btKpi">
+            <div><span data-k="KeHoachQuaHan">–</span><small>Quá hạn bảo trì</small></div>
+            <div><span data-k="KeHoachSapDen">–</span><small>Đến hạn trong 7 ngày</small></div>
+            <div><span data-k="PhieuMo">–</span><small>Phiếu đang mở</small></div>
+            <div><span data-k="ChiPhiNam">–</span><small>Chi phí năm nay (đ)</small></div>
+            <div><span data-k="SoKeHoach">–</span><small>Kế hoạch đang chạy</small></div>
+        </div>
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" id="btTab">
+                        <button type="button" class="active" data-tab="can">Cần bảo trì</button>
+                        <button type="button" data-tab="phieu">Phiếu bảo trì</button>
+                        <button type="button" data-tab="kehoach">Kế hoạch định kỳ</button>
+                    </div>
+                    <select id="btLocTT" class="kt-input" hidden>
+                        <option value="9">Đang mở</option><option value="">Tất cả</option><option value="0">Mới</option><option value="1">Đang xử lý</option><option value="2">Xong</option><option value="3">Đã huỷ</option>
+                    </select>
+                    <div class="kt-spacer"></div>
+                    <input type="text" id="btTim" class="kt-input" style="min-width:220px" placeholder="🔍 Tìm tài sản, số phiếu…" />
+                    @if (Model.IsThem || Model.IsCapNhat)
+                    {
+                        <button type="button" class="kt-btn kt-btn-ghost" id="btThemKH"><i class="fas fa-calendar-plus"></i> Thêm kế hoạch</button>
+                        <button type="button" class="kt-btn kt-btn-primary" id="btThemPhieu"><i class="fas fa-tools"></i> Báo hỏng / tạo phiếu</button>
+                    }
+                    <button type="button" class="kt-btn kt-btn-ghost" id="btXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                </div>
+                <div id="btLuoi"></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <style>
+        .bt-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 13px; margin-bottom: 26px; }
+        .bt-kpi > div { background: var(--bg-card, #fff); border: 1px solid var(--border-color, #e5e9ef); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+        .bt-kpi span { font-size: 1.5rem; font-weight: 700; color: var(--primary-color, #3166B3); }
+        .bt-kpi > div:first-child span { color: var(--color-danger-text, #c5221f); }
+        .bt-kpi small { color: var(--text-muted, #6b778c); }
+        .bt-tt { font-size: .75rem; font-weight: 700; border-radius: 9px; padding: 2px 9px; white-space: nowrap; }
+        .bt-tt.t0 { background: #eef3fb; color: var(--primary-color, #3166B3); } .bt-tt.t1 { background: #fff4e5; color: var(--color-warning-text, #b26a00); } .bt-tt.t2 { background: #e6f4ea; color: var(--color-success-text, #1e8e3e); } .bt-tt.t3 { background: #f1f3f4; color: var(--text-muted, #80868b); }
+        .bt-han-qua { color: var(--color-danger-text, #c5221f); font-weight: 700; } .bt-han-gan { color: var(--color-warning-text, #b26a00); font-weight: 700; }
+        .bt-form .form-row > div { margin-bottom: 13px; }
+        .bt-act button { border: 0; background: transparent; color: var(--primary-color, #3166B3); padding: 2px 6px; min-height: 0 !important; cursor: pointer; }
+        /* 06/12 — điện thoại: ô số 2 cột (ô lẻ cuối trải hàng), tab chia đều, nút chính trải hàng + 2 nút phụ chia đôi */
+        @@media (max-width: 575.98px) {
+            .bt-kpi { grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+            .bt-kpi > div { padding: 10px 12px; }
+            .bt-kpi span { font-size: 1.25rem; }
+            .bt-kpi small { font-size: 12px; line-height: 1.3; }
+            .bt-kpi > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+            html body .kt-page .card > .card-body { padding: 10px; }
+            html body .kt-page .kt-toolbar.kt-toolbar { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0; }
+            html body .kt-page .kt-toolbar > .kt-spacer { display: none; }
+            html body .kt-page .kt-toolbar > .sb-tim-cho { position: absolute; }
+            html body .kt-page .kt-toolbar > #btLocTT { grid-column: 1 / -1; width: 100%; min-height: 41px; }
+            html body .kt-page .kt-toolbar > #btTab.kt-seg { grid-column: 1 / -1; display: flex; flex-wrap: wrap; width: 100%; max-width: 100%; }
+            html body .kt-page .kt-toolbar > #btTab.kt-seg > button { flex: 1 0 auto; white-space: nowrap; min-height: 41px; }
+            html body .kt-page .kt-toolbar > #btThemPhieu.kt-btn { grid-column: 1 / -1; order: 1; }
+            html body .kt-page .kt-toolbar > #btThemKH.kt-btn, html body .kt-page .kt-toolbar > #btXuat.kt-btn { order: 2; width: 100% !important; min-width: 0 !important; flex: none !important; padding: 0 8px; }
+            html body .kt-page .kt-toolbar > #btTim + #btXuat.kt-btn { grid-column: 1 / -1; }
+        }
+    </style>
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var Q = { ghi: @(Model.IsThem || Model.IsCapNhat ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+            var TAB = 'can', TT = ['Mới', 'Đang xử lý', 'Xong', 'Đã huỷ'], UT = ['', 'Thấp', 'Bình thường', 'Cao', 'Khẩn'];
+            function api(id, o) {
+                return fetch('/ThongTinTaiSan/BaoTriApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                    .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+            }
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+            function n0(v) { return v == null ? '' : kendo.toString(Number(v), 'n0'); }
+            function d(v) { return v ? kendo.toString(new Date(v), 'dd/MM/yyyy') : ''; }
+            function kpi() { api('tong-quan', {}).then(function (k) { $('#btKpi [data-k]').each(function () { var v = k[this.dataset.k]; this.textContent = this.dataset.k === 'ChiPhiNam' ? n0(v || 0) : (v == null ? 0 : v); }); }).catch(function () { }); }
+
+            var COT = {
+                can: [
+                    { field: 'TenTaiSan', title: 'Tài sản', width: 240, template: function (r) { return '<b>' + esc(r.TenTaiSan) + '</b><br><small class="text-muted">' + esc(r.MaTaiSan || '') + '</small>'; } },
+                    { field: 'NoiDung', title: 'Nội dung bảo trì', width: 240 },
+                    { field: 'NgayKeTiep', title: 'Đến hạn', width: 120, template: function (r) { var c = r.ConNgay < 0 ? 'bt-han-qua' : (r.ConNgay <= 7 ? 'bt-han-gan' : ''); return '<span class="' + c + '">' + d(r.NgayKeTiep) + '</span><br><small>' + (r.ConNgay < 0 ? 'quá ' + (-r.ConNgay) + ' ngày' : (r.ConNgay === 0 ? 'hôm nay' : 'còn ' + r.ConNgay + ' ngày')) + '</small>'; } },
+                    { field: 'NguoiPhuTrach', title: 'Phụ trách', width: 150 },
+                    { title: '', width: 170, attributes: { 'class': 'text-right' }, template: function (r) { return r.PhieuMo ? '<span class="bt-tt t1">Đang có phiếu</span>' : (Q.ghi ? '<button type="button" class="kt-btn kt-btn-soft bt-tao" data-id="' + r.Id + '"><i class="fas fa-tools"></i> Tạo phiếu</button>' : ''); } }
+                ],
+                phieu: [
+                    { title: '', width: 46, attributes: { 'class': 'text-center' }, template: function (r) { return SBHD.nut('BAOTRI', r.Id, r.SoPhieu + ' · ' + r.TenTaiSan, '/ThongTinTaiSan/BaoTri'); } },
+                    { field: 'SoPhieu', title: 'Số phiếu', width: 120 },
+                    { field: 'TenTaiSan', title: 'Tài sản', width: 210, template: function (r) { return '<b>' + esc(r.TenTaiSan) + '</b><br><small class="text-muted">' + esc(r.MaTaiSan || '') + '</small>'; } },
+                    { field: 'TieuDe', title: 'Nội dung', width: 230, template: function (r) { return esc(r.TieuDe) + '<br><small class="text-muted">' + (r.Loai === 'DINHKY' ? 'Định kỳ' : 'Sửa chữa') + ' · ưu tiên ' + UT[r.MucUuTien] + '</small>'; } },
+                    { field: 'TrangThai', title: 'Trạng thái', width: 110, template: function (r) { return '<span class="bt-tt t' + r.TrangThai + '">' + TT[r.TrangThai] + '</span>'; } },
+                    { field: 'NguoiXuLy', title: 'Xử lý', width: 140, template: function (r) { return esc(r.NguoiXuLy || r.DonViSuaChua || ''); } },
+                    { field: 'ChiPhi', title: 'Chi phí', width: 120, attributes: { 'class': 'text-right' }, template: function (r) { return n0(r.ChiPhi); } },
+                    { field: 'NgayYeuCau', title: 'Ngày yêu cầu', width: 115, template: function (r) { return d(r.NgayYeuCau); } },
+                    { title: '', width: 150, attributes: { 'class': 'text-right bt-act' }, template: function (r) {
+                        if (!Q.ghi) return '';
+                        var h = '';
+                        if (r.TrangThai === 0) h += '<button class="bt-chuyen" data-tt="1" data-id="' + r.Id + '" title="Bắt đầu xử lý"><i class="fas fa-play"></i></button>';
+                        if (r.TrangThai <= 1) h += '<button class="bt-chuyen" data-tt="2" data-id="' + r.Id + '" title="Hoàn thành"><i class="fas fa-check"></i></button>';
+                        if (r.TrangThai <= 1) h += '<button class="bt-sua" data-id="' + r.Id + '" title="Sửa"><i class="fas fa-pen"></i></button>';
+                        if (r.TrangThai <= 1) h += '<button class="bt-chuyen" data-tt="3" data-id="' + r.Id + '" title="Huỷ" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-ban"></i></button>';
+                        if (r.TrangThai >= 2) h += '<button class="bt-chuyen" data-tt="0" data-id="' + r.Id + '" title="Mở lại"><i class="fas fa-undo"></i></button>';
+                        return h;
+                    } }
+                ],
+                kehoach: [
+                    { field: 'TenTaiSan', title: 'Tài sản', width: 230, template: function (r) { return '<b>' + esc(r.TenTaiSan) + '</b><br><small class="text-muted">' + esc(r.MaTaiSan || '') + '</small>'; } },
+                    { field: 'NoiDung', title: 'Nội dung', width: 230 },
+                    { field: 'ChuKy', title: 'Chu kỳ', width: 100, template: function (r) { return r.ChuKy + (r.DonViChuKy === 'N' ? ' ngày' : ' tháng'); } },
+                    { field: 'NgayKeTiep', title: 'Kế tiếp', width: 110, template: function (r) { return '<span class="' + (r.ConNgay < 0 ? 'bt-han-qua' : '') + '">' + d(r.NgayKeTiep) + '</span>'; } },
+                    { field: 'NguoiPhuTrach', title: 'Phụ trách', width: 150 },
+                    { field: 'ChiPhiDuKien', title: 'Chi phí dự kiến', width: 130, attributes: { 'class': 'text-right' }, template: function (r) { return n0(r.ChiPhiDuKien); } },
+                    { field: 'IsActived', title: 'Đang chạy', width: 95, template: function (r) { return r.IsActived ? '✓' : '—'; } },
+                    { title: '', width: 90, attributes: { 'class': 'text-right bt-act' }, template: function (r) {
+                        return (Q.ghi ? '<button class="bt-suakh" data-id="' + r.Id + '" title="Sửa"><i class="fas fa-pen"></i></button>' : '') + (Q.xoa ? '<button class="bt-xoakh" data-id="' + r.Id + '" title="Xoá" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i></button>' : '');
+                    } }
+                ]
+            };
+            var DATA = [];
+            function doc() {
+                var tk = $('#btTim').val();
+                if (TAB === 'phieu') { var tt = $('#btLocTT').val(); return api('phieu', { TrangThai: tt === '' ? null : Number(tt), TuKhoa: tk }); }
+                return api('ke-hoach', {}).then(function (rows) {
+                    rows = (rows || []).filter(function (r) { return !tk || sbCo((r.TenTaiSan + ' ' + (r.MaTaiSan || '') + ' ' + r.NoiDung), tk.toLowerCase()); });
+                    return TAB === 'can' ? rows.filter(function (r) { return r.IsActived && r.ConNgay <= 7; }) : rows;
+                });
+            }
+            function veLuoi() {
+                var g = $('#btLuoi').data('kendoGrid'); if (g) { g.destroy(); $('#btLuoi').empty(); }
+                // 05/12/2026: gom nhóm theo tab (sbNhomCucBo) — lưới dựng lại mỗi tab nên gắn lại bộ chọn nhóm
+                $('#btLuoi').prev('.sb-nhomcb').remove(); $('#btLuoi')[0].__sbNhomCB = false;
+                $('#btLuoi').attr('data-nhom-luoi', TAB === 'phieu' ? 'TrangThai:Trạng thái:nhan,TenTaiSan:Tài sản,Loai:Loại:map=DINHKY=Định kỳ|SUACHUA=Sửa chữa,NguoiXuLy:Người xử lý,NgayYeuCau:Tháng yêu cầu:thang' : 'TenTaiSan:Tài sản,NguoiPhuTrach:Phụ trách,NgayKeTiep:Tháng đến hạn:thang')
+                    .attr('data-nhom-tien', TAB === 'phieu' ? 'ChiPhi' : (TAB === 'kehoach' ? 'ChiPhiDuKien' : ''));
+                $('#btLuoi').kendoGrid({ dataSource: { data: [], pageSize: 20 }, columns: COT[TAB], pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Không có dữ liệu.</div>' } });
+                $('#btLocTT').prop('hidden', TAB !== 'phieu');
+                doc().then(function (rows) { DATA = rows || []; $('#btLuoi').data('kendoGrid').dataSource.data(DATA); }).catch(function (e) { alert(e.message); });
+            }
+            function napLai() { kpi(); veLuoi(); }
+
+            // ---- chọn tài sản (gõ để tìm) ----
+            function oTaiSan($el, giaTri) {
+                $el.kendoComboBox({ dataTextField: 'Ten', dataValueField: 'Id', filter: 'contains', minLength: 1, autoBind: false, placeholder: 'Gõ mã hoặc tên tài sản…',
+                    dataSource: { serverFiltering: true, transport: { read: function (o) { var f = o.data.filter && o.data.filter.filters[0]; api('tai-san', { TuKhoa: f ? f.value : '' }).then(function (rows) { o.success((rows || []).map(function (x) { return { Id: x.Id, Ten: (x.MaTaiSan ? x.MaTaiSan + ' · ' : '') + x.TenTaiSan }; })); }).catch(function () { o.success([]); }); } } } });
+                if (giaTri) { var cb = $el.data('kendoComboBox'); cb.dataSource.add(giaTri); cb.value(giaTri.Id); }
+            }
+            function nguoi($el, id) { SBHD.api('nguoi-dung', {}).then(function (nd) { $el.html('<option value="">— chưa giao —</option>' + nd.map(function (u) { return '<option value="' + u.Id + '"' + (String(id || '') === String(u.Id) ? ' selected' : '') + '>' + esc(u.HoTen || u.UserName) + '</option>'; }).join('')); }); }
+            function cuaSo(tieuDe, html, luu) {
+                var $w = $('<div class="bt-form"></div>').html(html + '<div class="text-right"><button type="button" class="kt-btn kt-btn-primary bt-luu"><i class="fas fa-save"></i> Lưu</button></div>').appendTo('body');
+                var w = $w.kendoWindow({ title: tieuDe, modal: true, width: 640, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow');
+                w.center().open();
+                $w.on('click', '.bt-luu', function () { var $b = $(this).prop('disabled', true); luu($w).then(function () { w.close(); napLai(); }).catch(function (e) { alert(e.message); }).then(function () { $b.prop('disabled', false); }); });
+                return $w;
+            }
+            function moPhieu(r) {
+                r = r || {};
+                var $w = cuaSo(r.Id ? 'Sửa phiếu ' + r.SoPhieu : 'Báo hỏng / tạo phiếu bảo trì',
+                    '<div class="form-row"><div class="col-12"><label>Tài sản *</label><input class="f-ts" style="width:100%"></div>' +
+                    '<div class="col-md-8"><label>Tiêu đề *</label><input class="form-control f-td" maxlength="500" value="' + esc(r.TieuDe || '') + '" placeholder="VD: Máy chiếu phòng họp không lên hình"></div>' +
+                    '<div class="col-md-4"><label>Loại</label><select class="form-control f-loai"><option value="SUACHUA">Sửa chữa sự cố</option><option value="DINHKY"' + (r.Loai === 'DINHKY' ? ' selected' : '') + '>Bảo trì định kỳ</option></select></div>' +
+                    '<div class="col-12"><label>Mô tả</label><textarea class="form-control f-mt" rows="3">' + esc(r.MoTa || '') + '</textarea></div>' +
+                    '<div class="col-md-4"><label>Ưu tiên</label><select class="form-control f-ut">' + [1, 2, 3, 4].map(function (i) { return '<option value="' + i + '"' + ((r.MucUuTien || 2) === i ? ' selected' : '') + '>' + UT[i] + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-4"><label>Người xử lý</label><select class="form-control f-xl"></select></div>' +
+                    '<div class="col-md-4"><label>Đơn vị sửa (thuê ngoài)</label><input class="form-control f-dv" value="' + esc(r.DonViSuaChua || '') + '"></div>' +
+                    '<div class="col-md-4"><label>Chi phí (đ)</label><input class="form-control f-cp" inputmode="numeric" value="' + (r.ChiPhi || '') + '"></div></div>',
+                    function ($f) {
+                        return api('phieu-luu', { Id: r.Id || null, TaiSanId: $f.find('.f-ts').data('kendoComboBox').value() || null, TieuDe: $f.find('.f-td').val(), Loai: $f.find('.f-loai').val(), MoTa: $f.find('.f-mt').val(),
+                            MucUuTien: Number($f.find('.f-ut').val()), NguoiXuLyId: $f.find('.f-xl').val() || null, DonViSuaChua: $f.find('.f-dv').val(), ChiPhi: Number(String($f.find('.f-cp').val()).replace(/[^\d]/g, '')) || null });
+                    });
+                oTaiSan($w.find('.f-ts'), r.TaiSanId ? { Id: r.TaiSanId, Ten: (r.MaTaiSan ? r.MaTaiSan + ' · ' : '') + r.TenTaiSan } : null);
+                nguoi($w.find('.f-xl'), r.NguoiXuLyId);
+            }
+            function moKeHoach(r) {
+                r = r || {};
+                var $w = cuaSo(r.Id ? 'Sửa kế hoạch bảo trì' : 'Thêm kế hoạch bảo trì định kỳ',
+                    '<div class="form-row"><div class="col-12"><label>Tài sản *</label><input class="f-ts" style="width:100%"></div>' +
+                    '<div class="col-12"><label>Nội dung *</label><input class="form-control f-nd" maxlength="500" value="' + esc(r.NoiDung || '') + '" placeholder="VD: Bảo dưỡng điều hoà · Đăng kiểm xe · Vệ sinh máy chủ"></div>' +
+                    '<div class="col-md-3"><label>Chu kỳ *</label><input type="number" min="1" class="form-control f-ck" value="' + (r.ChuKy || 6) + '"></div>' +
+                    '<div class="col-md-3"><label>Đơn vị</label><select class="form-control f-dv"><option value="T">tháng</option><option value="N"' + (r.DonViChuKy === 'N' ? ' selected' : '') + '>ngày</option></select></div>' +
+                    '<div class="col-md-6"><label>Ngày bảo trì kế tiếp *</label><input type="date" class="form-control f-nk" value="' + (r.NgayKeTiep ? kendo.toString(new Date(r.NgayKeTiep), 'yyyy-MM-dd') : '') + '"></div>' +
+                    '<div class="col-md-6"><label>Phụ trách</label><select class="form-control f-pt"></select></div>' +
+                    '<div class="col-md-6"><label>Chi phí dự kiến (đ)</label><input class="form-control f-cp" inputmode="numeric" value="' + (r.ChiPhiDuKien || '') + '"></div>' +
+                    '<div class="col-12"><label><input type="checkbox" class="f-act"' + (r.Id && !r.IsActived ? '' : ' checked') + '> Đang chạy (nhắc khi đến hạn)</label></div></div>',
+                    function ($f) {
+                        return api('ke-hoach-luu', { Id: r.Id || null, TaiSanId: $f.find('.f-ts').data('kendoComboBox').value() || null, NoiDung: $f.find('.f-nd').val(), ChuKy: Number($f.find('.f-ck').val()),
+                            DonViChuKy: $f.find('.f-dv').val(), NgayKeTiep: $f.find('.f-nk').val() || null, NguoiPhuTrachId: $f.find('.f-pt').val() || null,
+                            ChiPhiDuKien: Number(String($f.find('.f-cp').val()).replace(/[^\d]/g, '')) || null, IsActived: $f.find('.f-act').prop('checked') });
+                    });
+                oTaiSan($w.find('.f-ts'), r.TaiSanId ? { Id: r.TaiSanId, Ten: (r.MaTaiSan ? r.MaTaiSan + ' · ' : '') + r.TenTaiSan } : null);
+                nguoi($w.find('.f-pt'), r.NguoiPhuTrachId);
+            }
+            function tim(id) { return DATA.filter(function (x) { return String(x.Id) === String(id); })[0]; }
+
+            $('#btTab').on('click', 'button', function () { TAB = this.dataset.tab; $('#btTab button').removeClass('active'); $(this).addClass('active'); veLuoi(); });
+            $('#btLocTT').on('change', veLuoi);
+            var tt; $('#btTim').on('input', function () { clearTimeout(tt); tt = setTimeout(veLuoi, 300); });
+            $('#btThemPhieu').on('click', function () { moPhieu(null); });
+            $('#btThemKH').on('click', function () { moKeHoach(null); });
+            $('#btXuat').on('click', function () { SBKT.xuatLuoi($('#btLuoi'), 'Bao_tri_' + TAB); });
+            $('#btLuoi').on('click', '.bt-tao', function () { api('tao-phieu', { KeHoachId: this.dataset.id }).then(function (p) { alert('Đã tạo phiếu ' + p.SoPhieu + '.'); napLai(); }).catch(function (e) { alert(e.message); }); })
+                .on('click', '.bt-sua', function () { moPhieu(tim(this.dataset.id)); })
+                .on('click', '.bt-suakh', function () { moKeHoach(tim(this.dataset.id)); })
+                .on('click', '.bt-xoakh', function () { if (!confirm('Xoá kế hoạch bảo trì này?')) return; api('ke-hoach-xoa', { Id: this.dataset.id }).then(napLai).catch(function (e) { alert(e.message); }); })
+                .on('click', '.bt-chuyen', function () {
+                    var id = this.dataset.id, tt = Number(this.dataset.tt), o = { Id: id, TrangThai: tt };
+                    if (tt === 2) {
+                        var kq = prompt('Kết quả xử lý:', ''); if (kq === null) return; o.KetQua = kq;
+                        var cp = prompt('Chi phí thực tế (đ, để trống nếu không đổi):', ''); if (cp) o.ChiPhi = Number(cp.replace(/[^\d]/g, '')) || null;
+                        var ng = prompt('Số giờ tài sản phải ngừng (để trống nếu không có):', ''); if (ng) o.SoGioNgung = Number(ng.replace(',', '.')) || null;
+                    } else if (tt === 3 && !confirm('Huỷ phiếu này?')) return;
+                    api('phieu-chuyen', o).then(napLai).catch(function (e) { alert(e.message); });
+                });
+            napLai();
+        });
+    </script>
+}

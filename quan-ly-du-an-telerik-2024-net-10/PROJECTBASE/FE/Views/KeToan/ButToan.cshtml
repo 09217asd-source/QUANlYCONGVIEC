@@ -1,0 +1,228 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Bút toán · Sổ cái";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // Phase 2 — Nhập bút toán + Nhật ký chung + Sổ cái. Giao diện hệ thống: section.content + header-title + card + Bootstrap nav-tabs + Kendo Grid + Bootstrap form.
+    // Phân quyền: xem = Model.IsXem; nút Lưu theo Model.IsThem. Ghi/đọc KT_BUTTOAN(_CHITIET) qua KeToan/KtButToan* -> PostAPI(URL_API.KT_*).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row">
+        <div class="col-md-12"><h1 class="header-title">Bút toán · Sổ cái<span class="kt-sub">Nhập định khoản, nhật ký chung, sổ cái tài khoản</span></h1></div>
+    </div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" aria-label="Chế độ kế toán">
+                        <button type="button" class="active" id="btTT200" data-cd="TT200">TT200</button>
+                        <button type="button" id="btTT133" data-cd="TT133">TT133</button>
+                    </div>
+                    <div class="kt-spacer"></div>
+                    <span id="btCongCu"></span>
+                    <a class="kt-btn kt-btn-ghost" href="/KeToan/HeThongTaiKhoan"><i class="fas fa-sitemap"></i> Hệ thống tài khoản</a>
+                </div>
+
+                @* class "nav" để plugin tab Bootstrap tìm được container (closest('.nav')) mà gỡ .active tab cũ — tránh lỗi active cả 3 tab *@
+                <div class="kt-tabs nav" role="tablist">
+                    <a class="nav-link active" data-toggle="tab" href="#tabNhap" role="tab"><i class="fas fa-pen-to-square" aria-hidden="true"></i>Nhập bút toán</a>
+                    <a class="nav-link" data-toggle="tab" href="#tabNhatKy" role="tab"><i class="fas fa-book" aria-hidden="true"></i>Nhật ký chung</a>
+                    <a class="nav-link" data-toggle="tab" href="#tabSoCai" role="tab"><i class="fas fa-book-open" aria-hidden="true"></i>Sổ cái</a>
+                </div>
+                <div class="tab-content pt-3">
+                    @* ---- Nhập bút toán ---- *@
+                    <div class="tab-pane fade show active" id="tabNhap" role="tabpanel">
+                        <div class="form-row">
+                            <div class="form-group col-md-3"><label>Ngày chứng từ</label><input type="date" id="btNgay" class="form-control" /></div>
+                            <div class="form-group col-md-3"><label>Số chứng từ</label><input type="text" id="btSoCT" class="form-control" placeholder="VD: PT0001" /></div>
+                            <div class="form-group col-md-3"><label>Dự án (tùy chọn)</label><input type="text" id="btDuAn" class="form-control" placeholder="Mã/tên dự án" /></div>
+                            <div class="form-group col-md-3"><label>Loại chứng từ gốc</label><input type="text" id="btLoaiCT" class="form-control" placeholder="PhieuThu / PhieuChi / HoaDon…" /></div>
+                            <div class="form-group col-12"><label>Diễn giải</label><input type="text" id="btDienGiai" class="form-control" placeholder="Nội dung nghiệp vụ" /></div>
+                        </div>
+                        <datalist id="btTKList"></datalist>
+                        <div class="table-responsive">
+                            <table class="table table-hover table-sm" id="btLines">
+                                <thead class="thead-light"><tr><th style="width:26%">TK Nợ</th><th style="width:26%">TK Có</th><th class="text-right" style="width:20%">Số tiền</th><th>Diễn giải dòng</th><th style="width:44px"></th></tr></thead>
+                                <tbody></tbody>
+                                <tfoot><tr><td colspan="2" class="text-right font-weight-bold">Tổng</td><td class="text-right font-weight-bold" id="btTong">0</td><td colspan="2"></td></tr></tfoot>
+                            </table>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center" style="gap:12px;">
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="btThemDong"><i class="fas fa-plus"></i> Thêm dòng</button>
+                            <span id="btCanBang" class="font-weight-bold"></span>
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="btDinhKem" hidden><i class="fas fa-paperclip"></i> Đính kèm chứng từ <span id="btDinhKemSo"></span></button>
+                            <span id="btDangSua" class="badge badge-warning" hidden>Đang sửa bút toán <b id="btDangSuaSo"></b> · <a href="#" id="btHuySua">Hủy sửa</a></span>
+                            @if (Model.IsThem || Model.IsCapNhat)
+                            {
+                                <button type="button" class="kt-btn kt-btn-primary ml-auto" id="btLuu"><i class="fas fa-save"></i> Lưu bút toán</button>
+                            }
+                        </div>
+                        <div id="btMsg" class="alert mt-3 mb-0" role="alert" hidden></div>
+                    </div>
+
+                    @* ---- Nhật ký chung ---- *@
+                    <div class="tab-pane fade" id="tabNhatKy" role="tabpanel">
+                        <div class="d-flex flex-wrap align-items-end mb-3" style="gap:10px;">
+                            <div class="form-group mb-0"><label class="small mb-0">Từ</label><input type="date" id="njTu" class="form-control form-control-sm" data-sb-ky-den="#njDen" data-sb-ky-nut="#njTai" /></div>
+                            <div class="form-group mb-0"><label class="small mb-0">Đến</label><input type="date" id="njDen" class="form-control form-control-sm" /></div>
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="njTai"><i class="fas fa-sync-alt"></i> Tải</button>
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="njXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                        </div>
+                        <div id="gridNhatKy" data-nhom-luoi="SoChungTu:Chứng từ,TenDuAn:Dự án,TaiKhoanNo:TK Nợ,TaiKhoanCo:TK Có,Ngay:Tháng:thang" data-nhom-tien="SoTien"></div>
+                    </div>
+
+                    @* ---- Sổ cái ---- *@
+                    <div class="tab-pane fade" id="tabSoCai" role="tabpanel">
+                        <div class="d-flex flex-wrap align-items-end mb-3" style="gap:10px;">
+                            <div class="form-group mb-0"><label class="small mb-0">Tài khoản</label><input type="text" id="scTK" class="form-control form-control-sm" list="btTKList" placeholder="VD: 112" /></div>
+                            <div class="form-group mb-0"><label class="small mb-0">Từ</label><input type="date" id="scTu" class="form-control form-control-sm" data-sb-ky-den="#scDen" data-sb-ky-nut="#scTai" /></div>
+                            <div class="form-group mb-0"><label class="small mb-0">Đến</label><input type="date" id="scDen" class="form-control form-control-sm" /></div>
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="scTai"><i class="fas fa-book-open"></i> Xem sổ</button>
+                            <button type="button" class="kt-btn kt-btn-ghost kt-btn-sm" id="scXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                        </div>
+                        <div id="gridSoCai"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <script src="~/js/kt-taikhoan-seed.js" asp-append-version="true"></script>
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var CD = 'TT200';
+            var api = { list: '@Url.Action("KtButToanList", "KeToan")', save: '@Url.Action("KtButToanSave", "KeToan")', socai: '@Url.Action("KtSoCai", "KeToan")' };
+            var canThem = @(Model.IsThem ? "true" : "false"), canSua = @(Model.IsCapNhat ? "true" : "false"), canXoa = @(Model.IsXoa ? "true" : "false");
+            var api2 = { xoa: '@Url.Action("KtButToanDelete", "KeToan")' }, dangSuaId = null;
+            function money(v) { return (Number(v || 0)).toLocaleString('vi-VN'); }
+            function accs() { return (window.KT_TAIKHOAN_SEED && window.KT_TAIKHOAN_SEED[CD]) || []; }
+            function fillDatalist() { $('#btTKList').html(accs().map(function (a) { return '<option value="' + a.sh + '">' + a.sh + ' - ' + a.ten + '</option>'; }).join('')); }
+
+            // ----- Nhập bút toán -----
+            function addLine() {
+                $('#btLines tbody').append('<tr>' +
+                    '<td><input class="form-control form-control-sm l-no" list="btTKList" placeholder="TK Nợ"></td>' +
+                    '<td><input class="form-control form-control-sm l-co" list="btTKList" placeholder="TK Có"></td>' +
+                    '<td><input class="form-control form-control-sm text-right l-tien" inputmode="numeric" placeholder="0"></td>' +
+                    '<td><input class="form-control form-control-sm l-dg" placeholder="Diễn giải"></td>' +
+                    '<td class="text-center align-middle"><button type="button" class="btn btn-sm btn-link text-danger p-0 bt-del" title="Xóa dòng"><i class="fas fa-times"></i></button></td></tr>');
+                recalc();
+            }
+            function recalc() {
+                var t = 0; $('#btLines .l-tien').each(function () { t += Number((this.value || '').replace(/[^\d]/g, '')) || 0; });
+                $('#btTong').text(money(t));
+                var thieu = 0; $('#btLines tbody tr').each(function () {
+                    var no = $(this).find('.l-no').val(), co = $(this).find('.l-co').val(), ti = Number(($(this).find('.l-tien').val() || '').replace(/[^\d]/g, ''));
+                    if (ti > 0 && (!no || !co)) thieu++;
+                });
+                $('#btCanBang').text(thieu ? '⚠ ' + thieu + ' dòng thiếu TK' : (t > 0 ? '✓ Cân đối' : '')).removeClass('text-success text-danger').addClass(thieu ? 'text-danger' : 'text-success');
+                $('#btLuu').prop('disabled', t <= 0 || thieu > 0);
+            }
+            function collect() {
+                var lines = []; $('#btLines tbody tr').each(function () {
+                    var no = $(this).find('.l-no').val(), co = $(this).find('.l-co').val(), ti = Number(($(this).find('.l-tien').val() || '').replace(/[^\d]/g, ''));
+                    if (ti > 0 && no && co) lines.push({ TaiKhoanNo: no, TaiKhoanCo: co, SoTien: ti, DienGiai: $(this).find('.l-dg').val() });
+                });
+                return { Id: dangSuaId || undefined, CheDo: CD, NgayChungTu: $('#btNgay').val(), SoChungTu: $('#btSoCT').val(), DienGiai: $('#btDienGiai').val(), DuAn: $('#btDuAn').val(), ChungTuGocType: $('#btLoaiCT').val(), ChiTiet: lines };
+            }
+            function msg(t, ok) { $('#btMsg').prop('hidden', false).removeClass('alert-success alert-warning').addClass(ok ? 'alert-success' : 'alert-warning').text(t); }
+            $('#btThemDong').on('click', addLine);
+            $('#btLines').on('input', 'input', recalc).on('click', '.bt-del', function () { $(this).closest('tr').remove(); recalc(); });
+            $('#btLuu').on('click', function () {
+                if (dangSuaId ? !canSua : !canThem) return;
+                var data = collect(); if (!data.ChiTiet.length) return; $('#btLuu').prop('disabled', true);
+                $.ajax({ url: api.save, method: 'POST', data: { payload: JSON.stringify(data) }, dataType: 'json' })
+                    .done(function (res) { if (res && res.IsSuccess) { var luuId = (res.Data && res.Data.Id) || dangSuaId; msg(dangSuaId ? 'Đã cập nhật bút toán.' : 'Đã lưu bút toán — có thể bấm «Đính kèm chứng từ» để thêm tệp gốc.', true); huySua(); ganDinhKem(luuId, (res.Data && res.Data.SoChungTu) || data.SoChungTu); var g = $("#gridNhatKy").data("kendoGrid"); if (g && g.dataSource.data().length) g.dataSource.read(); } else msg('BE từ chối: ' + ((res && res.Message) || 'không rõ'), false); })
+                    .fail(function () { msg('Chưa gọi được BE lưu bút toán.', false); })
+                    .always(recalc);
+            });
+
+            // ----- Grid Nhật ký + Sổ cái -----
+            $("#gridNhatKy").kendoGrid({
+                dataSource: { transport: { read: function (o) { $.getJSON(api.list, { cheDo: CD, tuNgay: $('#njTu').val(), denNgay: $('#njDen').val() }).done(function (r) { o.success(Array.isArray(r && r.Data) ? r.Data : []); }).fail(function () { o.success([]); }); } }, pageSize: 20 },
+                autoBind: false, scrollable: true, sortable: true, pageable: true, resizable: true,
+                dataBound: function () { demDk(this); },
+                columns: [
+                    { title: "", width: 54, attributes: { "class": "text-center" }, template: function (r) { var id = r.ButToanId || r.Id; return SBKT.nutDinhKem('BUTTOAN', id, DK[String(id).toLowerCase()] || 0); } },
+                    { field: "Ngay", title: "Ngày", width: 110 }, { field: "SoChungTu", title: "Số CT", width: 110 },
+                    { field: "DienGiai", title: "Diễn giải", width: 280 }, { field: "TenDuAn", title: "Dự án", width: 180 },
+                    { field: "TaiKhoanNo", title: "TK Nợ", width: 90, attributes: { "class": "text-center" } },
+                    { field: "TaiKhoanCo", title: "TK Có", width: 90, attributes: { "class": "text-center" } },
+                    { field: "SoTien", title: "Số tiền", width: 140, attributes: { "class": "text-right" }, template: "#= kendo.toString(SoTien||0,'n0') #" }
+                ].concat((canSua || canXoa) ? [{ title: "", width: 96, attributes: { "class": "text-center text-nowrap" }, template: function (r) {
+                    var id = r.ButToanId || r.Id; if (!id) return '';
+                    return (canSua ? '<button type="button" class="btn btn-sm btn-link p-0 mr-2 nk-sua" data-id="' + id + '" title="Sửa bút toán"><i class="fas fa-pen"></i></button>' : '') +
+                           (canXoa ? '<button type="button" class="btn btn-sm btn-link p-0 text-danger nk-xoa" data-id="' + id + '" title="Xóa bút toán"><i class="fas fa-trash-alt"></i></button>' : '');
+                } }] : [])
+            });
+            // ----- Đính kèm chứng từ gốc (KT_DINHKEM, RefType BUTTOAN) -----
+            var DK = {}, dangDem = false, dkId = null, dkSo = '';
+            function demDk(g) {
+                if (dangDem) return;
+                var ids = []; g.dataSource.view().forEach(function (r) { var id = String(r.ButToanId || r.Id || ''); if (id && ids.indexOf(id) < 0) ids.push(id); });
+                SBKT.demDinhKem('BUTTOAN', ids).then(function (m) { DK = $.extend(DK, m || {}); ids.forEach(function (i) { if (!m[i.toLowerCase()]) DK[i.toLowerCase()] = 0; }); dangDem = true; g.refresh(); dangDem = false; });
+            }
+            function ganDinhKem(id, so) { dkId = id || null; dkSo = so || ''; $('#btDinhKem').prop('hidden', !dkId); $('#btDinhKemSo').text(''); }
+            $('#btDinhKem').on('click', function () { if (dkId) SBKT.dinhKem('BUTTOAN', dkId, 'Bút toán ' + dkSo, function (n) { $('#btDinhKemSo').text(n ? '(' + n + ')' : ''); }); });
+            $('#njXuat').on('click', function () { SBKT.xuatLuoi($('#gridNhatKy'), 'Nhat_ky_chung_' + CD); });
+            $('#scXuat').on('click', function () { SBKT.xuatLuoi($('#gridSoCai'), 'So_cai_TK_' + ($('#scTK').val() || '') + '_' + CD); });
+            $('#btCongCu').append(SBKT.thanhCongCu({ nhap: canThem ? 'BUTTOAN' : null, cheDo: function () { return CD; }, xong: function () { var g = $("#gridNhatKy").data("kendoGrid"); if (g) g.dataSource.read(); } }));
+            // ----- Sửa / Xóa bút toán từ Nhật ký chung -----
+            function huySua() { dangSuaId = null; $('#btDangSua').prop('hidden', true); $('#btLines tbody').empty(); $('#btSoCT,#btDienGiai,#btDuAn,#btLoaiCT').val(''); addLine(); }
+            function dongCua(id) { return $("#gridNhatKy").data("kendoGrid").dataSource.data().toJSON().filter(function (x) { return String(x.ButToanId || x.Id) === String(id); }); }
+            $('#btHuySua').on('click', function (e) { e.preventDefault(); huySua(); });
+            $('#gridNhatKy').on('click', '.nk-sua', function () {
+                var ds = dongCua($(this).data('id')); if (!ds.length) return;
+                var d = ds[0], p = String(d.Ngay || '').split('/'); dangSuaId = String(d.ButToanId || d.Id);
+                $('#btNgay').val(p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : ''); $('#btSoCT').val(d.SoChungTu || ''); $('#btDienGiai').val(d.DienGiai || ''); $('#btDuAn').val(d.TenDuAn || '');
+                $('#btLines tbody').empty(); ds.forEach(function (x) { addLine(); var tr = $('#btLines tbody tr:last'); tr.find('.l-no').val(x.TaiKhoanNo || ''); tr.find('.l-co').val(x.TaiKhoanCo || ''); tr.find('.l-tien').val(Number(x.SoTien || 0)); tr.find('.l-dg').val(x.DienGiaiDong || ''); });
+                $('#btDangSuaSo').text(d.SoChungTu || ''); $('#btDangSua').prop('hidden', false); ganDinhKem(dangSuaId, d.SoChungTu); recalc();
+                $('a[href="#tabNhap"]').tab('show');
+            });
+            $('#gridNhatKy').on('click', '.nk-xoa', function () {
+                var id = $(this).data('id'), d = dongCua(id)[0] || {};
+                if (!confirm('Xóa bút toán ' + (d.SoChungTu || '') + ' (tất cả các dòng định khoản)?')) return;
+                $.post(api2.xoa, { id: id }).done(function (r) { if (r && r.IsSuccess) $("#gridNhatKy").data("kendoGrid").dataSource.read(); else alert('Không xóa được: ' + ((r && r.Message) || 'không rõ')); }).fail(function () { alert('Chưa gọi được BE xóa bút toán.'); });
+            });
+            $('#njTai').on('click', function () { $("#gridNhatKy").data("kendoGrid").dataSource.read(); });
+
+            var duSoCai = 0;
+            $("#gridSoCai").kendoGrid({
+                dataSource: {
+                    transport: { read: function (o) { if (!$('#scTK').val()) { o.success([]); return; } $.getJSON(api.socai, { cheDo: CD, taiKhoan: $('#scTK').val(), tuNgay: $('#scTu').val(), denNgay: $('#scDen').val() }).done(function (r) { o.success(Array.isArray(r && r.Data) ? r.Data : []); }).fail(function () { o.success([]); }); } },
+                    schema: { parse: function (d) { duSoCai = 0; (d || []).forEach(function (x) { duSoCai += (Number(x.PsNo || 0) - Number(x.PsCo || 0)); x.SoDu = duSoCai; }); return d; } }, pageSize: 50
+                },
+                autoBind: false, scrollable: true, resizable: true,
+                columns: [
+                    { field: "Ngay", title: "Ngày", width: 110 }, { field: "SoChungTu", title: "Số CT", width: 110 },
+                    { field: "DienGiai", title: "Diễn giải", width: 280 }, { field: "TkDoiUng", title: "TK đối ứng", width: 110, attributes: { "class": "text-center" } },
+                    { field: "PsNo", title: "PS Nợ", width: 130, attributes: { "class": "text-right" }, template: "#= kendo.toString(PsNo||0,'n0') #" },
+                    { field: "PsCo", title: "PS Có", width: 130, attributes: { "class": "text-right" }, template: "#= kendo.toString(PsCo||0,'n0') #" },
+                    { field: "SoDu", title: "Số dư", width: 140, attributes: { "class": "text-right font-weight-bold" }, template: "#= kendo.toString(SoDu||0,'n0') #" }
+                ]
+            });
+            $('#scTai').on('click', function () { $("#gridSoCai").data("kendoGrid").dataSource.read(); });
+            // Lần đầu mở tab lưới: nạp + chỉnh lại kích thước (Kendo trong tab ẩn dễ sai cỡ)
+            $('a[href="#tabNhatKy"]').on('shown.bs.tab', function () { var g = $("#gridNhatKy").data("kendoGrid"); g.resize(true); if (!g.dataSource.data().length) g.dataSource.read(); });
+            $('a[href="#tabSoCai"]').on('shown.bs.tab', function () { $("#gridSoCai").data("kendoGrid").resize(true); });
+
+            // chế độ
+            $("#btTT200,#btTT133").on("click", function () {
+                CD = this.dataset.cd;
+                $("#btTT200,#btTT133").removeClass('active'); $(this).addClass('active');
+                fillDatalist();
+            });
+            $('#btNgay').val(new Date().toISOString().slice(0, 10));
+            fillDatalist(); addLine();
+        });
+    </script>
+}

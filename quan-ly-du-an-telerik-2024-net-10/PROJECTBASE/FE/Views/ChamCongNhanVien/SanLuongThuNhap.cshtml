@@ -1,0 +1,66 @@
+@{
+    int sltnBuoc = ViewBag.SltnBuoc is int bb ? bb : 0;   // 14/12: mỗi bước một chức năng SYS_MENU riêng (TienCong*), 0 = màn cũ đủ 6 bước
+    ViewData["Title"] = sltnBuoc > 0 ? (string)ViewBag.SltnTen : "Tiền công";   // 13/12 tối: chủ dự án «Menu 6 mục như hình» — chức năng «Tiền công» nhóm Quản lý nhân sự › Chấm công – Thu nhập
+}
+@*
+    13/12/2026 (chủ dự án) — «SẢN LƯỢNG – THU NHẬP» (nhóm menu Chấm công – Sản lượng dự án; dòng SYS_MENU chamcongnhanvien_sanluongthunhapcontroller).
+    Dự án × tháng: mỗi người lao động — sản lượng theo việc, đơn giá, thành tiền (cùng số Bảng tiền công), đã chi trả / tạm ứng, còn phải trả / chi thừa.
+    Xuất Excel đúng bố cục mẫu «Bảng lương T.. + Mb ck» (tệp chi CTV chỉnh lý của công ty), đối chiếu với tệp Excel tải lên, xuất bảng chấm công theo mẫu (BM3).
+    Logic: wwwroot/js/sb-sanluong-thunhap.js · dữ liệu: /ChamCongNhanVien/SanLuongThuNhapApi/ds (SP sp_CL_SANLUONG_THUNHAP, quyền theo dự án fn_CL_SL_Quyen).
+*@
+<section class="content sltn" id="sltnMan" aria-label="@ViewData["Title"]" data-buoc-co-dinh="@sltnBuoc">
+    <div class="sltn-thanh" role="toolbar" aria-label="Chọn dự án và tháng">
+        <div class="sltn-chon">
+            <label class="sltn-o-da" for="sltnDuAn" title="Chọn dự án">
+                <i class="fas fa-folder-open ic" aria-hidden="true"></i>
+                <span class="nd"><small>Dự án</small><b id="sltnDaTen">Đang tải dự án…</b><em id="sltnDaMa" hidden></em></span>
+                <i class="fas fa-chevron-down mui" aria-hidden="true"></i>
+                <select id="sltnDuAn" aria-label="Dự án"><option value="">Đang tải dự án…</option></select>
+            </label>
+            <label class="sltn-o-da sltn-o-nhom" for="sltnNhom" title="Lọc theo nhóm nhân sự (theo mã: NS01 cố định / trưởng phòng · NS02 cộng tác viên · NS04 thời vụ)">
+                <i class="fas fa-users ic" aria-hidden="true"></i>
+                <span class="nd"><small>Nhóm nhân sự</small><b id="sltnNhomTen" class="trong">Tất cả nhóm</b></span>
+                <i class="fas fa-chevron-down mui" aria-hidden="true"></i>
+                <select id="sltnNhom" aria-label="Nhóm nhân sự"><option value="">Tất cả nhóm</option></select>
+            </label>
+            <div class="sltn-o-thang" role="group" aria-label="Tháng">
+                <button type="button" class="lui" id="sltnThangLui" title="Tháng trước"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+                <div class="giua"><small>Tháng</small><input type="month" id="sltnThang" class="form-control" aria-label="Tháng" /></div>
+                <button type="button" class="toi" id="sltnThangToi" title="Tháng sau"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+            </div>
+        </div>
+        <div class="sltn-dau" id="sltnDau" hidden></div>
+        <div class="sltn-nut sb-hang-nut">
+            <button type="button" class="btn btn-default" id="sltnTai" title="Tải lại"><i class="fas fa-sync-alt" aria-hidden="true"></i><span>Tải lại</span></button>
+            <button type="button" class="btn btn-default" id="sltnXuat" title="Xuất Excel theo mẫu bảng thanh toán tiền lương + danh sách chuyển khoản"><i class="fas fa-file-excel" aria-hidden="true"></i><span>Xuất Excel</span></button>
+            <button type="button" class="btn btn-default" id="sltnDoiChieu" title="Chọn tệp Excel bảng lương để so với phần mềm"><i class="fas fa-balance-scale" aria-hidden="true"></i><span>Đối chiếu tệp</span></button>
+            <div class="sltn-them">
+                <button type="button" class="btn btn-default sltn-nut-them" id="sltnThem" aria-haspopup="true" aria-expanded="false" title="Thêm"><i class="fas fa-ellipsis-h" aria-hidden="true"></i><span class="sr-only">Thêm</span></button>
+                <div class="sltn-menu" id="sltnMenu" role="menu" hidden>
+                    <button type="button" role="menuitem" data-lam="bm3"><i class="fas fa-table" aria-hidden="true"></i>Xuất bảng chấm công theo mẫu</button>
+                    <a role="menuitem" data-lam="nhapnhanh" href="/ChamCongNhanSuDuAn/Index?slnhanh=1"><i class="fas fa-keyboard" aria-hidden="true"></i>Nhập nhanh sản lượng</a>
+                    <a role="menuitem" data-lam="bangtiencong" href="/BangLuongChinhLy"><i class="fas fa-money-check-alt" aria-hidden="true"></i>Bảng tiền công sản lượng</a>
+                </div>
+            </div>
+            <input type="file" id="sltnTep" accept=".xlsx,.xls" hidden />
+        </div>
+    </div>
+    
+    <div class="sltn-the" id="sltnThe" hidden></div>
+    <nav class="sltn-buoc-thanh" id="sltnBuoc" aria-label="Quy trình 6 bước" hidden></nav>
+    <div class="sltn-loc" id="sltnLoc" hidden>
+        <div class="sltn-chip" role="tablist" aria-label="Lọc"></div>
+        <label class="sr-only" for="sltnTim">Tìm người lao động</label>
+        <input type="search" id="sltnTim" class="form-control" placeholder="Tìm tên, mã, CCCD, số tài khoản…" />
+    </div>
+    <div class="sltn-tacvu" id="sltnTacVu" hidden></div>
+    <div class="sltn-bang" id="sltnBang">
+        <div class="sltn-rong" role="status"><i class="fas fa-hand-point-up" aria-hidden="true"></i>Chọn dự án và tháng để xem sản lượng – thu nhập của người lao động.</div>
+    </div>
+    <div class="sltn-dieuhuong" id="sltnDieuHuong" hidden></div>
+</section>
+<link rel="stylesheet" href="~/css/sb-sanluong-thunhap.css?v=1412c" />
+<script src="~/js/sb-bmchamcong.js?v=1212bm2"></script>
+<script src="~/js/sb-sanluong-thunhap.js?v=1412b"></script>
+<link rel="stylesheet" href="~/css/sb-tn-morong.css?v=1712b" />
+<script src="~/js/sb-tn-morong.js?v=1712b"></script>

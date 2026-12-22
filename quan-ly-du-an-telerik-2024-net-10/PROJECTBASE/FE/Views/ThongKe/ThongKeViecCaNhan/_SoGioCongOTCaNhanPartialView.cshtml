@@ -1,0 +1,162 @@
+﻿@{
+    DateTime now = DateTime.Now;
+    int daysInMonth = DateTime.DaysInMonth(now.Year, now.Month);
+    DateTime firstDay = new DateTime(now.Year, now.Month, 1);
+    DateTime lastDay = new DateTime(now.Year, now.Month, daysInMonth);
+    Guid DonViId = ViewBag.DonViId;
+}
+
+<script>
+    function ThongKeOTCaNhan_gridDataFilter() {
+        var tuNgay = $("#dpTuNgay").data("kendoDatePicker").value();
+        var denNgay = $("#dpDenNgay").data("kendoDatePicker").value();
+        var donviId = $("#ThongKeOTCaNhan_FilterDonViId").data("kendoDropDownList").value();
+        filter = {
+            TuNgay: tuNgay,
+            DenNgay: denNgay,
+            DonViId: donviId,
+        }
+        return filter;
+    }
+
+    function ThongKeOTCaNhan_RequestEnd(e) {
+        var response = e.response;
+        var soGio = response?.Data.map(x => x.SoGioOT).reduce(function (x, y) {
+            return x + y;
+        }, 0);
+
+        $("#ThongKeOTCaNhan_TongGioOT").text(soGio)
+    }
+
+    // clear grid
+    function ThongKeOTCaNhan_refreshGrid() {
+        var grid = $("#ThongKeOTCaNhan_gridData").data("kendoGrid");
+        grid.dataSource.read();
+        showLoading(false);
+    }
+</script>
+
+<div class="table-responsive">
+    <div id="accordion">
+        <div class="card card-info">
+            <div class="card-header w-100">
+                <h4 class="card-title w-100 d-flex justify-content-between align-items-center">
+                    <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                        <i class="fas fa-filter"></i> Lọc danh sách
+                    </a>
+                </h4>
+            </div>
+
+            <div id="divFilter" class="collapse" data-parent="#accordion" style="overflow-y:auto">
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-3">
+                            @(Html.Kendo().DropDownList().Name("ThongKeOTCaNhan_FilterDonViId")
+                                 .DataTextField("Text")
+                                 .DataValueField("Value")
+                                 .Filter(FilterType.Contains)
+                                 .DataSource(source => source
+                                 .Custom()
+                                 .Transport(transport => transport
+                                    .Read(read => { read.Action("GetList_Combobox", "DonVi"); })
+                                 ))
+                                 .Value(DonViId.ToString())
+                                 .Events(e => e.Change("ThongKeOTCaNhan_refreshGrid"))
+                                 .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                            )
+                        </div>
+                        @Html.Partial("~/Views/Shared/PartialTemplates/PartialViewDatetimeFilterStyle3.cshtml", new MODELS.BASE.MODELPartialViewDateTimeFilter
+                        {
+                            EventReload = "ThongKeOTCaNhan_refreshGrid",
+                            Loai = 3,
+                        })
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-12">
+            @(Html.Kendo().Grid<MODELS.THONGKE.THONGKEVIEC.Dtos.MODELThongKeOTCaNhan>()
+                 .Name("ThongKeOTCaNhan_gridData")
+                 .HtmlAttributes(new { @class = "table table-hover", @style= "height: 700px" })
+                 .Groupable()
+                 .Columns(columns =>
+                 {
+                     columns.Bound(c => c.STT).Title("STT").Width(72)
+                     .HtmlAttributes(new { @class = "text-center" });
+
+                     columns.Bound(c => c.UserName)
+                    .Title("Mã nhân viên")
+                    .Hidden()
+                    .ClientGroupHeaderTemplate("#= value # - Tổng giờ OT: #= kendo.toString(aggregates.SoGioOT.sum, 'n1') # giờ");
+
+                     columns.Bound(c => c.HoTen)
+                     .Title("Thông tin nhân viên");
+
+                     columns.Bound(c => c.PhongBan)
+                        .Title("Phòng ban");
+
+                     columns.Bound(c => c.CongViec)
+                        .Title("Công việc");
+
+                     columns.Bound(c => c.SoGioOT)
+                        .Title("Số giờ OT")
+                        .HtmlAttributes(new { @class = "text-right" })
+                        .ClientTemplate("#= kendo.toString(SoGioOT, 'n1') #");
+
+                     columns.Bound(c => c.LyDoOT)
+                        .Title("Lý do")
+                        .HtmlAttributes(new { @style = "white-space: normal" });
+
+                     columns.Bound(c => c.NguoiDuyet)
+                        .Title("Người duyệt")
+                        .HtmlAttributes(new { @style = "white-space: normal" });
+
+                     columns.Bound(c => c.NgayHoanThanh)
+                        .Title("Ngày hoàn thành")
+                        .Format("{0:dd/MM/yyyy}")
+                        .HtmlAttributes(new { @class = "text-center" });
+                 })
+                 .Sortable()
+                 .ToolBar(toolbar =>
+                 {
+                     toolbar.ClientTemplateId("ThongKeOTCaNhan_GridToolbarTemplate");
+                 })
+                 .AutoBind(false)
+                 .Resizable(x => x.Columns(true))
+                 .Pageable()
+                 //.EnableCustomBinding(true)
+                 .PersistSelection()
+                 .Scrollable()
+                 .DataSource(dataSource => dataSource
+                 .Ajax()
+                 .Aggregates(a =>
+                 {
+                     a.Add(p => p.SoGioOT).Sum();
+                 })
+                  .ServerOperation(false)
+                 .Model(model => model.Id(p => p.STT))
+                 .Read(read => read.Action("GetListSoGioCongOTCaNhan", "ThongKeViec").Data("ThongKeOTCaNhan_gridDataFilter"))
+                 .Events(e => e.RequestEnd("ThongKeOTCaNhan_RequestEnd"))
+                 .Group(groups => groups.Add(p => p.UserName))
+                 .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                 .Events(e => e.Error("xoFunc.onErrorGrid"))
+                 )
+                 .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); })
+                 .Pageable(pager => pager.Refresh(true))
+                 .NoRecords(n => n.Template("Không có dữ liệu"))
+             )
+        </div>
+    </div>
+</div>
+
+<script id="ThongKeOTCaNhan_GridToolbarTemplate" type="text/x-kendo-template">
+    @{
+        <div class="row">
+            <h4 class="card-title w-100 d-flex align-items-center">
+                Tổng số giờ OT: <span id="ThongKeOTCaNhan_TongGioOT" class="ml-1 mr-1">0</span> giờ
+            </h4>
+        </div>
+    }
+</script>

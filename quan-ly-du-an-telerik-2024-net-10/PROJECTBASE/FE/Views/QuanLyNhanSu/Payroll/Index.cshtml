@@ -1,0 +1,5819 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    ViewData["Title"] = "Quản lý lương";
+
+    var today = DateTime.Today;
+    var defaultYear = today.Year;
+    var defaultMonth = today.Month;
+    var defaultDay = today.Day;
+
+    if (today.Day < 15)
+    {
+        defaultMonth = today.Month - 1;
+
+        if (defaultMonth <= 0)
+        {
+            defaultMonth = 12;
+            defaultYear = today.Year - 1;
+        }
+    }
+
+    var years = new List<SelectListItem>();
+
+    // Dải năm rộng để tính lương ở BẤT KỲ thời điểm nào (quá khứ/tương lai).
+    // Engine point-in-time tự lấy đúng hệ số + LTTV theo kỳ, nên cho chọn từ 2015 đến 2050 (và luôn phủ nay+5).
+    int yearMax = Math.Max(today.Year + 5, 2050);
+    for (int y = yearMax; y >= 2015; y--)
+    {
+        years.Add(new SelectListItem
+        {
+            Text = y.ToString(),
+            Value = y.ToString()
+        });
+    }
+
+    var months = Enumerable.Range(1, 12)
+        .Select(x => new SelectListItem
+        {
+            Text = "Tháng " + x,
+            Value = x.ToString()
+        })
+        .ToList();
+
+    var days = Enumerable.Range(
+            1,
+            DateTime.DaysInMonth(defaultYear, defaultMonth)
+        )
+        .Select(x => new SelectListItem
+        {
+            Text = "Ngày " + x,
+            Value = x.ToString()
+        })
+        .ToList();
+
+    if (defaultDay > days.Count)
+    {
+        defaultDay = days.Count;
+    }
+}
+
+<style>
+    /* =========================================================
+           PAYROLL BOXED LAYOUT
+           Tông: xám sáng / trắng / graphite
+           ========================================================= */
+
+    /* Màu lấy 100% từ root.css – không dùng màu cố định */
+    :root {
+        --payroll-bg: var(--bg-color);
+        --payroll-bg-soft: var(--bg-color-white);
+        --payroll-surface: var(--color-white);
+        --payroll-surface-soft: var(--bg-color-white);
+        --payroll-surface-muted: var(--primary-color-soft);
+        --payroll-border: var(--border-color);
+        --payroll-border-strong: color-mix(in srgb, var(--primary-color) 22%, var(--border-color));
+        --payroll-title: var(--text-title-color);
+        --payroll-text: var(--text-color);
+        --payroll-muted: var(--text-color-1);
+        --payroll-primary: var(--primary-color);
+        --payroll-primary-dark: var(--primary-color-dark);
+        --payroll-primary-soft: var(--primary-color-soft-2);
+        --payroll-primary-line: color-mix(in srgb, var(--primary-color) 26%, var(--color-white));
+        --payroll-ring: color-mix(in srgb, var(--primary-color) 16%, transparent);
+        --payroll-success: var(--color-success-text, color-mix(in srgb, var(--color-success) 75%, var(--text-title-color)));
+        --payroll-warning: var(--color-warning-text, color-mix(in srgb, var(--color-warning) 55%, var(--text-title-color)));
+        --payroll-danger: var(--color-danger-text, color-mix(in srgb, var(--color-danger) 75%, var(--text-title-color)));
+        --payroll-radius: 14px;
+        --payroll-radius-sm: 9px;
+        --payroll-shadow-sm: 0 1px 2px color-mix(in srgb, var(--text-title-color) 3%, transparent), 0 4px 13px color-mix(in srgb, var(--text-title-color) 4%, transparent);
+        --payroll-shadow-md: 0 4px 13px color-mix(in srgb, var(--text-title-color) 4%, transparent), 0 14px 34px color-mix(in srgb, var(--text-title-color) 8%, transparent);
+        --payroll-shadow-lg: 0 10px 26px color-mix(in srgb, var(--text-title-color) 8%, transparent), 0 28px 60px color-mix(in srgb, var(--text-title-color) 10%, transparent);
+    }
+
+
+    html,
+    body {
+        width: 100%;
+        min-height: 100%;
+    }
+
+
+    /* =========================================================
+           PAGE
+           ========================================================= */
+
+    .payroll-page {
+        position: relative;
+        width: 100%;
+        min-width: 0;
+        height: calc(100vh - 57px);
+        min-height: 620px;
+        padding: 0 !important;
+        overflow-x: hidden;
+        overflow-y: auto;
+        background: var(--payroll-bg);
+        scroll-behavior: smooth;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--border-color) transparent;
+        -webkit-overflow-scrolling: touch;
+    }
+
+        .payroll-page::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        .payroll-page::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .payroll-page::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 999px;
+        }
+
+            .payroll-page::-webkit-scrollbar-thumb:hover {
+                background: color-mix(in srgb, var(--primary-color) 35%, var(--border-color));
+            }
+
+
+    /* =========================================================
+           BOXED CONTAINER
+           ========================================================= */
+
+    .payroll-container {
+        position: relative;
+        width: 100%;
+        max-width: 1580px;
+        margin: 0 auto;
+        padding-left: 22px;
+        padding-right: 22px;
+    }
+
+
+    /* =========================================================
+           HERO HEADER
+           ========================================================= */
+
+    .payroll-hero {
+        position: relative;
+        min-height: 220px;
+        padding: 34px 0 92px;
+        overflow: hidden;
+        background: radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--color-white) 80%, transparent), transparent 24%), radial-gradient(circle at 88% 0, color-mix(in srgb, var(--color-white) 38%, transparent), transparent 28%), linear-gradient(120deg, var(--bg-color-white) 0%, var(--primary-color-soft) 45%, var(--primary-color-soft-2) 100%);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+        .payroll-hero::before {
+            content: "";
+            position: absolute;
+            top: -210px;
+            right: 5%;
+            width: 430px;
+            height: 430px;
+            border-radius: 50%;
+            background: color-mix(in srgb, var(--color-white) 25%, transparent);
+        }
+
+        .payroll-hero::after {
+            content: "";
+            position: absolute;
+            left: -180px;
+            bottom: -310px;
+            width: 520px;
+            height: 520px;
+            border-radius: 50%;
+            background: color-mix(in srgb, var(--color-white) 20%, transparent);
+        }
+
+
+    .payroll-topbar {
+        position: relative;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-width: 0;
+        gap: 15.4px;
+    }
+
+
+    /* =========================================================
+           BRAND
+           ========================================================= */
+
+    .payroll-brand {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        color: var(--payroll-title);
+    }
+
+    #payrollBrandIcon,
+    .payroll-brand-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 50px;
+        height: 50px;
+        flex: 0 0 50px;
+        margin-right: 14px;
+        border: 1px solid color-mix(in srgb, var(--text-title-color) 10%, transparent);
+        border-radius: 13px;
+        color: var(--text-color);
+        background: color-mix(in srgb, var(--color-white) 50%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-white) 80%, transparent), 0 6px 15.4px color-mix(in srgb, var(--text-title-color) 5%, transparent);
+        backdrop-filter: blur(5px);
+        font-size: 20px;
+    }
+
+    .payroll-brand-content {
+        min-width: 0;
+    }
+
+    .payroll-brand-title-row {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+    }
+
+    .payroll-brand-title {
+        max-width: 600px;
+        margin: 0;
+        overflow: hidden;
+        color: var(--text-title-color);
+        font-size: 27px;
+        font-weight: 700 !important;
+        line-height: 1.25;
+        letter-spacing: -.35px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .payroll-brand-meta {
+        max-width: 800px;
+        margin-top: 4px;
+        overflow: hidden;
+        color: var(--text-color-1);
+        font-size: 13.5px;
+        line-height: 1.45;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+
+    /* =========================================================
+           STATUS
+           ========================================================= */
+
+    .payroll-status-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        flex: 0 0 26px;
+        margin-left: 8px;
+        border: 1px solid color-mix(in srgb, var(--color-success) 32%, var(--color-white));
+        border-radius: 50%;
+        color: var(--payroll-success);
+        background: var(--color-success-bg);
+        font-size: 10px;
+    }
+
+        .payroll-status-icon.is-loading {
+            border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-white));
+            color: var(--payroll-warning);
+            background: var(--color-warning-bg);
+        }
+
+        .payroll-status-icon.is-error {
+            border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-white));
+            color: var(--payroll-danger);
+            background: var(--color-danger-bg);
+        }
+
+
+    /* =========================================================
+           HEADER RIGHT
+           ========================================================= */
+
+    .payroll-quick-area {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex: 0 0 auto;
+        gap: 6px;
+    }
+
+
+    .payroll-header-actions {
+        display: none;
+        align-items: center;
+        min-width: 0;
+        max-width: min(560px, 40vw);
+        gap: 5px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+    }
+
+        .payroll-header-actions.has-actions {
+            display: flex;
+        }
+
+        .payroll-header-actions::-webkit-scrollbar {
+            display: none;
+        }
+
+        .payroll-header-actions > * {
+            flex: 0 0 auto;
+            margin: 0 !important;
+        }
+
+        .payroll-header-actions .btn {
+            min-height: 36px;
+            border-radius: 7px;
+            white-space: nowrap;
+            box-shadow: none !important;
+        }
+
+
+    /* =========================================================
+           PERIOD
+           ========================================================= */
+
+    .payroll-period-box {
+        display: flex;
+        align-items: center;
+        min-height: 38px;
+        padding: 0 13px;
+        border: 1px solid color-mix(in srgb, var(--text-title-color) 10%, transparent);
+        border-radius: 8px;
+        color: var(--text-title-color);
+        background: color-mix(in srgb, var(--color-white) 46%, transparent);
+        white-space: nowrap;
+        backdrop-filter: blur(4px);
+    }
+
+        .payroll-period-box i {
+            margin-right: 6px;
+            color: var(--text-color);
+        }
+
+    .payroll-period-label {
+        margin-right: 4px;
+        color: var(--text-color-1);
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    #lblPayrollPeriod {
+        color: var(--text-title-color);
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+
+    /* =========================================================
+           TOOLBAR BUTTON
+           ========================================================= */
+
+    .payroll-toolbar-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+        padding: 0;
+        border: 1px solid color-mix(in srgb, var(--text-title-color) 12%, transparent);
+        border-radius: 8px;
+        color: var(--text-color);
+        background: color-mix(in srgb, var(--color-white) 50%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-white) 80%, transparent), 0 2px 6px color-mix(in srgb, var(--text-title-color) 3%, transparent);
+        backdrop-filter: blur(5px);
+        transition: color .16s ease, background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+    }
+
+        .payroll-toolbar-btn:hover,
+        .payroll-toolbar-btn:focus,
+        .payroll-toolbar-btn[aria-expanded="true"] {
+            color: var(--text-title-color);
+            border-color: color-mix(in srgb, var(--primary-color) 35%, var(--border-color));
+            background: color-mix(in srgb, var(--color-white) 78%, transparent);
+            box-shadow: 0 4px 13px color-mix(in srgb, var(--text-title-color) 8%, transparent);
+            transform: translateY(-1px);
+            outline: 0;
+        }
+
+
+    /* =========================================================
+           MAIN BOX
+           ========================================================= */
+
+    .payroll-main {
+        position: relative;
+        z-index: 20;
+        margin-top: -72px;
+        padding-bottom: 28px;
+    }
+
+
+    .payroll-shell {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-width: 0;
+        overflow: visible;
+        border: 1px solid var(--payroll-border);
+        border-radius: var(--payroll-radius);
+        background: var(--color-white);
+        box-shadow: var(--payroll-shadow-md);
+    }
+
+
+    /* =========================================================
+           BOX HEADER
+           ========================================================= */
+
+    .payroll-box-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 62px;
+        padding: 10px 14px;
+        gap: 13px;
+        border-bottom: 1px solid var(--payroll-border);
+        background: linear-gradient( 180deg, var(--color-white) 0%, var(--bg-color-white) 100% );
+    }
+
+    .payroll-box-caption {
+        min-width: 0;
+    }
+
+    .payroll-box-caption-title {
+        color: var(--text-title-color);
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+        .payroll-box-caption-title i {
+            margin-right: 6px;
+            color: var(--text-color);
+        }
+
+    .payroll-box-caption-description {
+        margin-top: 2px;
+        color: var(--text-color-1);
+        font-size: 11px;
+    }
+
+
+    /* =========================================================
+           TAB CARD
+           ========================================================= */
+
+    .payroll-tab-card {
+        position: relative;
+        z-index: 15;
+        width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        background: var(--color-white);
+        border-bottom: 1px solid var(--payroll-border);
+    }
+
+        .payroll-tab-card .ul-scroll {
+            width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+
+
+
+
+
+
+
+
+            /* =========================================================
+           TAB NGANG
+           ========================================================= */
+
+            .payroll-tab-card .ul-scroll::-webkit-scrollbar {
+                display: none;
+            }
+
+        .payroll-tab-card #myTab {
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: stretch;
+            min-width: max-content;
+            padding: 0 10px;
+            gap: 2px;
+            border-bottom: 0;
+        }
+
+            .payroll-tab-card #myTab .nav-item {
+                margin-bottom: 0;
+            }
+
+            .payroll-tab-card #myTab .nav-link {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                min-height: 50px;
+                padding: 8px 14px;
+                border: 0;
+                border-radius: 0;
+                color: var(--payroll-muted);
+                background: transparent;
+                font-size: 13px;
+                font-weight: 650;
+                white-space: nowrap;
+                transition: color .15s ease, background .15s ease;
+            }
+
+                .payroll-tab-card #myTab .nav-link i {
+                    margin-right: 7px;
+                    color: var(--payroll-muted);
+                    font-size: 13px;
+                    transition: color .15s ease;
+                }
+
+                .payroll-tab-card #myTab .nav-link::after {
+                    content: "";
+                    position: absolute;
+                    left: 12px;
+                    right: 12px;
+                    bottom: 0;
+                    height: 3px;
+                    border-radius: 3px 3px 0 0;
+                    background: transparent;
+                    transition: background .15s ease;
+                }
+
+                .payroll-tab-card #myTab .nav-link:hover {
+                    color: var(--payroll-primary-dark);
+                    background: var(--primary-color-soft);
+                }
+
+                    .payroll-tab-card #myTab .nav-link:hover i {
+                        color: var(--payroll-primary);
+                    }
+
+                .payroll-tab-card #myTab .nav-link.active {
+                    color: var(--payroll-primary-dark);
+                    background: transparent;
+                }
+
+                    .payroll-tab-card #myTab .nav-link.active i {
+                        color: var(--payroll-primary);
+                    }
+
+                    .payroll-tab-card #myTab .nav-link.active::after {
+                        background: var(--payroll-primary);
+                    }
+
+                .payroll-tab-card #myTab .nav-link:focus {
+                    outline: 0;
+                    box-shadow: inset 0 0 0 2px var(--payroll-ring);
+                }
+
+        /* Ở chế độ danh sách: bỏ gạch chân tab ngang, dùng mũi tên › */
+        .payroll-tab-card.payroll-nav-list-mode #myTab {
+            min-width: 0;
+        }
+
+            .payroll-tab-card.payroll-nav-list-mode #myTab .nav-link.active::after {
+                background: none;
+            }
+
+            .payroll-tab-card.payroll-nav-list-mode #myTab .nav-link.active i {
+                color: var(--primary-color-contrast);
+                border-color: var(--payroll-primary);
+                background: var(--payroll-primary);
+            }
+
+    /* Ô nhập & nút tìm kiếm trong popover */
+    .payroll-popover-body .btn-primary {
+        border-color: var(--payroll-primary) !important;
+        background: var(--payroll-primary) !important;
+        color: var(--primary-color-contrast) !important;
+    }
+
+        .payroll-popover-body .btn-primary:hover {
+            border-color: var(--payroll-primary-dark) !important;
+            background: var(--payroll-primary-dark) !important;
+        }
+
+    .form-control:focus,
+    .k-state-focused,
+    .k-focus {
+        border-color: var(--payroll-primary-line) !important;
+    }
+
+    /* Nút toolbar: nhấn màu chính khi rê/chọn */
+    .payroll-toolbar-btn:hover i,
+    .payroll-toolbar-btn[aria-expanded="true"] i {
+        color: var(--payroll-primary);
+    }
+
+    .payroll-toolbar-btn[aria-expanded="true"] {
+        border-color: var(--payroll-primary-line);
+        background: var(--color-white);
+    }
+
+    #payrollBrandIcon,
+    .payroll-brand-icon {
+        border: 1.5px solid color-mix(in srgb, var(--payroll-primary) 30%, transparent);
+        color: var(--payroll-primary);
+        background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--payroll-primary) 9%, transparent), transparent 72%);
+        box-shadow: 0 2px 10px color-mix(in srgb, var(--payroll-primary) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--color-white) 55%, transparent);
+        backdrop-filter: none;
+        font-size: 23px;
+    }
+
+    .payroll-period-box i {
+        color: var(--payroll-primary);
+    }
+
+    #lblPayrollPeriod {
+        color: var(--payroll-primary-dark);
+    }
+
+    /* =========================================================
+           CONTENT
+           ========================================================= */
+
+    .payroll-content-card {
+        display: flex;
+        width: 100%;
+        min-width: 0;
+        min-height: max(668px, calc(100vh - 276px));
+        margin: 0 !important;
+        border: 0 !important;
+        border-radius: 0 0 var(--payroll-radius) var(--payroll-radius) !important;
+        background: var(--color-white);
+        box-shadow: none !important;
+        overflow: visible;
+    }
+
+
+    #payrollTabContent {
+        position: relative;
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        width: 100%;
+        min-width: 0;
+        min-height: max(668px, calc(100vh - 276px));
+        padding: 10px !important;
+        overflow: visible;
+        background: var(--color-white);
+    }
+
+
+        #payrollTabContent > *,
+        #payrollTabContent .container,
+        #payrollTabContent .container-fluid,
+        #payrollTabContent .row,
+        #payrollTabContent .card,
+        #payrollTabContent .card-body {
+            min-width: 0;
+            max-width: 100%;
+        }
+
+
+        #payrollTabContent .card {
+            border-color: var(--border-color);
+            border-radius: 8px;
+            box-shadow: 0 2px 8px color-mix(in srgb, var(--text-title-color) 2.5%, transparent);
+        }
+
+
+        /* =========================================================
+           KENDO GRID
+           ========================================================= */
+
+        #payrollTabContent .k-grid {
+            display: flex;
+            flex-direction: column;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: var(--color-white);
+            overflow: hidden;
+            box-shadow: none;
+        }
+
+        #payrollTabContent .k-grid-header,
+        #payrollTabContent .k-grid-toolbar,
+        #payrollTabContent .k-grid-pager {
+            flex: 0 0 auto;
+        }
+
+        #payrollTabContent .k-grid-header {
+            border-color: var(--border-color);
+            background: var(--primary-color-soft);
+        }
+
+            #payrollTabContent .k-grid-header th,
+            #payrollTabContent .k-grid-header .k-header {
+                color: var(--primary-color);
+                background: var(--primary-color-soft);
+                font-weight: 700;
+            }
+
+        #payrollTabContent .k-grid-content,
+        #payrollTabContent .k-grid-content-locked {
+            min-height: 0 !important;
+            overflow-y: auto !important;
+        }
+
+        #payrollTabContent .k-grid-content {
+            flex: 1 1 auto;
+            overflow-x: auto !important;
+        }
+
+            #payrollTabContent .k-grid-header table,
+            #payrollTabContent .k-grid-content table {
+                width: max-content;
+                min-width: 100%;
+            }
+
+        #payrollTabContent .k-grid tbody tr:hover {
+            background: var(--primary-color-soft);
+        }
+
+        #payrollTabContent .k-grid .k-alt {
+            background: var(--bg-color-white);
+        }
+
+        #payrollTabContent .k-pager-wrap {
+            border-color: var(--border-color);
+            background: var(--bg-color-white);
+        }
+
+
+    /* =========================================================
+           LOADING
+           ========================================================= */
+
+    .payroll-loading {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 300px;
+        color: var(--text-color-1);
+    }
+
+        .payroll-loading i {
+            color: var(--text-color);
+        }
+
+
+    /* =========================================================
+           HEADER ACTIONS
+           ========================================================= */
+
+    .payroll-header-actions .btn-primary {
+        color: var(--primary-color-contrast) !important;
+        border-color: var(--primary-color) !important;
+        background: var(--primary-color) !important;
+    }
+
+        .payroll-header-actions .btn-primary:hover {
+            border-color: var(--primary-color-dark) !important;
+            background: var(--primary-color-dark) !important;
+        }
+
+
+    /* =========================================================
+           POPOVER
+           ========================================================= */
+
+    .payroll-popover-panel,
+    .payroll-view-dropdown .dropdown-menu,
+    .payroll-config-dropdown .dropdown-menu {
+        border: 1px solid var(--payroll-border);
+        border-radius: 10px;
+        background: var(--color-white);
+        box-shadow: var(--payroll-shadow-lg) !important;
+    }
+
+
+    .payroll-popover-panel {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        z-index: 1080;
+        display: none;
+        width: min(560px, calc(100vw - 20px));
+        max-height: calc(100vh - 120px);
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+
+        .payroll-popover-panel.show {
+            display: block;
+            animation: payrollFadeIn .16s ease;
+        }
+
+
+    .payroll-popover-panel-sm {
+        width: min(450px, calc(100vw - 20px));
+    }
+
+
+    .payroll-popover-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 46px;
+        padding: 8px 11px;
+        border-bottom: 1px solid var(--border-color-grid);
+        color: var(--text-title-color);
+        background: var(--bg-color-white);
+        border-radius: 10px 10px 0 0;
+    }
+
+
+        .payroll-popover-header .text-primary {
+            color: var(--primary-color) !important;
+        }
+
+
+    .payroll-popover-body {
+        padding: 13px;
+    }
+
+
+        .payroll-popover-body label {
+            color: var(--text-color-1) !important;
+        }
+
+
+    /* =========================================================
+           ACTION GRID
+           ========================================================= */
+
+    .payroll-action-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 7px;
+    }
+
+
+        .payroll-action-grid .btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 38px;
+            border-radius: 7px;
+            white-space: nowrap;
+        }
+
+
+        .payroll-action-grid .btn-primary {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+        }
+
+
+            .payroll-action-grid .btn-primary:hover {
+                border-color: var(--primary-color-dark);
+                background: var(--primary-color-dark);
+            }
+
+
+    /* =========================================================
+           VIEW DROPDOWN
+           ========================================================= */
+
+    .payroll-view-dropdown .dropdown-toggle::after,
+    .payroll-config-dropdown .dropdown-toggle::after {
+        display: none;
+    }
+
+
+    .payroll-view-dropdown .dropdown-menu {
+        width: 250px;
+        min-width: 250px;
+        padding: 6px;
+    }
+
+
+    .payroll-view-option {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 54px;
+        padding: 7px 8px;
+        border: 0;
+        border-radius: 7px;
+        color: var(--primary-color);
+        background: transparent;
+        text-align: left;
+        transition: background .15s ease, color .15s ease;
+    }
+
+
+        .payroll-view-option:hover,
+        .payroll-view-option:focus {
+            color: var(--text-title-color);
+            background: var(--primary-color-soft);
+            outline: 0;
+        }
+
+
+        .payroll-view-option.active {
+            color: var(--text-title-color);
+            background: var(--primary-color-soft-2);
+        }
+
+
+    .payroll-view-option-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        margin-right: 8px;
+        border: 1px solid var(--border-color);
+        border-radius: 7px;
+        color: var(--text-color);
+        background: var(--color-white);
+    }
+
+
+    .payroll-view-option-text {
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+
+    .payroll-view-option-title {
+        display: block;
+        color: var(--text-title-color);
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+
+    .payroll-view-option-description {
+        display: block;
+        margin-top: 2px;
+        color: var(--text-color-1);
+        font-size: 10.5px;
+    }
+
+
+    .payroll-view-option-check {
+        width: 19px;
+        flex: 0 0 19px;
+        margin-left: 5px;
+        color: var(--primary-color);
+        text-align: center;
+        visibility: hidden;
+    }
+
+
+    .payroll-view-option.active
+    .payroll-view-option-check {
+        visibility: visible;
+    }
+
+
+    /* =========================================================
+           CONFIG MENU
+           ========================================================= */
+
+    .payroll-config-dropdown {
+        position: relative;
+        flex: 0 0 auto;
+    }
+
+
+        .payroll-config-dropdown .dropdown-menu {
+            width: 300px;
+            min-width: 300px;
+            max-width: calc(100vw - 15px);
+            max-height: calc(100vh - 90px);
+            padding: 6px 0;
+            overflow-x: hidden;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-color) transparent;
+        }
+
+
+        .payroll-config-dropdown .dropdown-header {
+            padding: 7px 13px 5px;
+            color: var(--text-color-1);
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+        }
+
+
+            .payroll-config-dropdown .dropdown-header i {
+                color: var(--text-color-1) !important;
+            }
+
+
+        .payroll-config-dropdown .dropdown-item {
+            display: flex;
+            align-items: center;
+            min-height: 38px;
+            padding: 7px 13px;
+            color: var(--primary-color);
+            font-size: 13px;
+            white-space: normal;
+        }
+
+
+            .payroll-config-dropdown .dropdown-item:hover,
+            .payroll-config-dropdown .dropdown-item:focus {
+                color: var(--text-title-color);
+                background: var(--primary-color-soft);
+            }
+
+
+            .payroll-config-dropdown .dropdown-item:active {
+                color: var(--text-title-color);
+                background: var(--primary-color-soft-2);
+            }
+
+
+        .payroll-config-dropdown
+        .dropdown-item-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            flex: 0 0 26px;
+            margin-right: 7px;
+            color: var(--text-color) !important;
+            font-size: 13px;
+        }
+
+
+        .payroll-config-dropdown .dropdown-divider {
+            margin: 5px 0;
+            border-color: var(--border-color-grid);
+        }
+
+
+    /* =========================================================
+           FORM CONTROL / KENDO
+           ========================================================= */
+
+    .k-dropdown,
+    .k-dropdownlist,
+    .k-combobox,
+    .k-picker {
+        max-width: 100%;
+    }
+
+
+        .k-dropdown-wrap,
+        .k-picker-wrap,
+        .k-numeric-wrap,
+        .k-combobox .k-dropdown-wrap,
+        .form-control {
+            border-color: var(--border-color) !important;
+            border-radius: 7px !important;
+            box-shadow: none !important;
+        }
+
+
+            .form-control:focus,
+            .k-state-focused,
+            .k-focus {
+                border-color: color-mix(in srgb, var(--primary-color) 35%, var(--border-color)) !important;
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 7%, transparent) !important;
+            }
+
+
+    /* =========================================================
+           LIST MODE
+           ========================================================= */
+
+    .payroll-tab-card.payroll-nav-list-mode {
+        padding: 8px;
+        overflow: auto;
+        border-right: 1px solid var(--payroll-border);
+        border-bottom: 0;
+    }
+
+
+        .payroll-tab-card.payroll-nav-list-mode
+        .ul-scroll {
+            overflow: visible;
+        }
+
+
+        .payroll-tab-card.payroll-nav-list-mode #myTab {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            padding: 0;
+            gap: 4px;
+        }
+
+
+            .payroll-tab-card.payroll-nav-list-mode
+            #myTab .nav-item {
+                width: 100%;
+            }
+
+
+            .payroll-tab-card.payroll-nav-list-mode
+            #myTab .nav-link {
+                position: relative;
+                display: flex;
+                align-items: center;
+                width: 100%;
+                min-height: 50px;
+                padding: 7px 30px 7px 8px;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                color: var(--text-color);
+                background: transparent;
+                text-align: left;
+                white-space: normal;
+            }
+
+
+                .payroll-tab-card.payroll-nav-list-mode
+                #myTab .nav-link::after {
+                    content: "›";
+                    position: absolute;
+                    top: 50%;
+                    right: 13px;
+                    bottom: auto;
+                    left: auto;
+                    width: auto;
+                    height: auto;
+                    color: var(--text-color-1);
+                    background: none;
+                    font-size: 15.4px;
+                    font-weight: 700;
+                    transform: translateY(-50%);
+                }
+
+
+                .payroll-tab-card.payroll-nav-list-mode
+                #myTab .nav-link i {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 30px;
+                    height: 30px;
+                    flex: 0 0 30px;
+                    margin-right: 8px !important;
+                    border: 1px solid var(--border-color);
+                    border-radius: 7px;
+                    color: var(--text-color);
+                    background: var(--bg-color-white);
+                }
+
+
+                .payroll-tab-card.payroll-nav-list-mode
+                #myTab .nav-link:hover {
+                    color: var(--text-title-color);
+                    border-color: var(--border-color);
+                    background: var(--primary-color-soft);
+                }
+
+
+                .payroll-tab-card.payroll-nav-list-mode
+                #myTab .nav-link.active {
+                    color: var(--text-title-color);
+                    border-color: var(--border-color);
+                    background: var(--primary-color-soft-2);
+                    box-shadow: inset 3px 0 0 var(--primary-color);
+                }
+
+
+    /* =========================================================
+           BODY LIST VIEW
+           ========================================================= */
+
+    body.payroll-list-view
+    .payroll-shell {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr);
+        grid-template-rows: auto minmax(668px, auto);
+    }
+
+
+    body.payroll-list-view
+    .payroll-box-header {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+
+
+    body.payroll-list-view
+    .payroll-tab-card {
+        grid-column: 1;
+        grid-row: 2;
+        min-height: 668px;
+    }
+
+
+    body.payroll-list-view
+    .payroll-content-card {
+        grid-column: 2;
+        grid-row: 2;
+        min-height: 668px;
+        border-radius: 0 0 var(--payroll-radius) 0 !important;
+    }
+
+
+    body.payroll-list-view
+    #payrollTabContent {
+        min-height: 668px;
+    }
+
+
+    /* =========================================================
+           SCROLL TOP
+           ========================================================= */
+
+    .payroll-scroll-top {
+        position: fixed;
+        right: 26px;
+        bottom: 26px;
+        z-index: 2000;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        border: 1px solid var(--primary-color-dark);
+        border-radius: 50%;
+        color: var(--primary-color-contrast);
+        background: var(--primary-color);
+        box-shadow: 0 10px 26px color-mix(in srgb, var(--text-title-color) 20%, transparent);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translateY(10px) scale(.94);
+        transition: opacity .2s ease, visibility .2s ease, transform .2s ease, box-shadow .2s ease;
+    }
+
+
+        .payroll-scroll-top.show {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            transform: translateY(0) scale(1);
+        }
+
+
+        .payroll-scroll-top:hover,
+        .payroll-scroll-top:focus {
+            color: var(--primary-color-contrast);
+            background: var(--primary-color-dark);
+            box-shadow: 0 14px 28px color-mix(in srgb, var(--text-title-color) 25%, transparent);
+            outline: 0;
+        }
+
+
+    /* =========================================================
+           MISC
+           ========================================================= */
+
+    .font-weight-semibold {
+        font-weight: 600;
+    }
+
+
+    .dropdown-menu {
+        z-index: 1090;
+    }
+
+
+    .dropdown-item {
+        font-size: 13px;
+    }
+
+
+    @@keyframes payrollFadeIn {
+
+        from {
+            opacity: 0;
+            transform: translateY(-4px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+
+    /* =========================================================
+           RESPONSIVE
+           ========================================================= */
+
+    @@media (max-width: 1199.98px) {
+
+        .payroll-brand-title {
+            max-width: 430px;
+        }
+
+        .payroll-container {
+            padding-left: 15.4px;
+            padding-right: 15.4px;
+        }
+    }
+
+
+    @@media (max-width: 991.98px) {
+
+        .payroll-brand-title {
+            max-width: 260px;
+            font-size: 22px;
+        }
+
+        .payroll-brand-meta {
+            max-width: 420px;
+        }
+
+        .payroll-header-actions {
+            max-width: 35vw;
+        }
+
+        .payroll-action-grid {
+            grid-template-columns: 1fr;
+        }
+
+        body.payroll-list-view
+        .payroll-shell {
+            grid-template-columns: 230px minmax(0, 1fr);
+        }
+    }
+
+
+    @@media (max-width: 767.98px) {
+
+        .payroll-container {
+            padding-left: 9px;
+            padding-right: 9px;
+        }
+
+        .payroll-hero {
+            min-height: 0;
+            padding-top: 10px;
+            padding-bottom: 64px;
+        }
+
+        .payroll-topbar {
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+
+        /* 04/12 — điện thoại: nút theo tab (đếm + Nhập chi tiết…) xuống hàng riêng, không ép 35vw gây chồng chữ */
+        .payroll-quick-area {
+            flex: 1 1 100%;
+            flex-wrap: wrap;
+        }
+
+        .payroll-header-actions.has-actions {
+            order: 9;
+            flex: 1 1 100%;
+            max-width: 100% !important;
+            gap: 6px;
+        }
+
+        .payroll-header-actions.has-actions {
+            flex-wrap: wrap;
+            overflow: visible;
+        }
+
+        html body .payroll-header-actions.has-actions .btn {
+            flex: 1 1 0 !important;
+            width: auto !important;
+            min-width: 0 !important;
+            height: 38px !important;
+            padding: 0 10px !important;
+            font-size: 13px !important;
+            gap: 6px;
+            justify-content: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .payroll-header-actions .salary-history-summary {
+            flex: 1 1 100% !important;
+            min-width: 0;
+            margin: 0 !important;
+            white-space: normal;
+            font-size: 13px;
+            line-height: 1.3;
+        }
+
+        #payrollBrandIcon {
+            width: 42px;
+            height: 42px;
+            flex-basis: 42px;
+            margin-right: 9px;
+            font-size: 15.4px;
+        }
+
+        .payroll-brand-title {
+            max-width: 230px;
+            font-size: 19px;
+        }
+
+        .payroll-brand-meta {
+            display: none;
+        }
+
+        .payroll-period-label {
+            display: none;
+        }
+
+        .payroll-period-box {
+            padding: 0 8px;
+        }
+
+        .payroll-header-actions {
+            max-width: 35vw;
+        }
+
+            .payroll-header-actions .btn {
+                width: 34px;
+                min-width: 34px;
+                height: 34px;
+                padding: 0;
+                font-size: 0;
+            }
+
+                .payroll-header-actions .btn i {
+                    margin: 0 !important;
+                    font-size: 13px;
+                }
+
+        .payroll-toolbar-btn {
+            width: 34px;
+            height: 34px;
+            flex-basis: 34px;
+        }
+
+        .payroll-main {
+            margin-top: -55px;
+        }
+
+        .payroll-shell {
+            border-radius: 9px;
+        }
+
+        .payroll-box-header {
+            padding: 8px 10px;
+        }
+
+        .payroll-box-caption-description {
+            display: none;
+        }
+
+        .payroll-tab-card #myTab {
+            padding: 0 5px;
+        }
+
+            .payroll-tab-card #myTab .nav-link {
+                min-height: 45px;
+                padding: 7px 9px;
+            }
+
+        #payrollTabContent {
+            padding: 6px !important;
+        }
+
+        .payroll-popover-panel {
+            position: fixed;
+            top: 58px;
+            right: 6px;
+            left: 6px;
+            width: auto;
+            max-height: calc(100vh - 70px);
+        }
+
+        .payroll-config-dropdown
+        .dropdown-menu {
+            position: fixed !important;
+            top: 55px !important;
+            right: 6px !important;
+            left: auto !important;
+            width: min( 310px, calc(100vw - 13px) );
+            min-width: 0;
+            max-height: calc(100vh - 65px);
+            transform: none !important;
+        }
+
+        body.payroll-list-view
+        .payroll-shell {
+            display: flex;
+            flex-direction: column;
+        }
+
+        body.payroll-list-view
+        .payroll-tab-card {
+            min-height: 0;
+            max-height: 275px;
+            overflow-y: auto;
+            border-right: 0;
+            border-bottom: 1px solid var(--payroll-border);
+        }
+
+        body.payroll-list-view
+        .payroll-content-card,
+        body.payroll-list-view
+        #payrollTabContent {
+            min-height: 668px !important;
+        }
+    }
+
+
+    @@media (max-width: 575.98px) {
+
+        .payroll-brand-title {
+            max-width: 155px;
+            font-size: 17px;
+        }
+
+        #payrollBrandIcon {
+            display: none;
+        }
+
+        .payroll-status-icon {
+            display: none;
+        }
+
+        .payroll-period-box {
+            display: none;
+        }
+
+        .payroll-view-dropdown .dropdown-menu {
+            position: fixed !important;
+            top: 55px !important;
+            right: 6px !important;
+            left: auto !important;
+            width: min( 260px, calc(100vw - 13px) );
+            min-width: 0;
+            transform: none !important;
+        }
+    }
+    /* =========================================================
+           SỬA: TAB BỊ CHỒNG LÊN NHAU
+           Style tab dùng chung của hệ thống (độ rộng cố định, nền khối,
+           mũi tên tam giác) đè lên tab của trang lương → ép lại tại đây.
+           ========================================================= */
+
+    .payroll-page .payroll-tab-card #myTab .nav-item.d-none {
+        display: none !important;
+    }
+
+    .payroll-page .payroll-tab-card #myTab,
+    .payroll-page .payroll-tab-card #myTab .nav-item,
+    .payroll-page .payroll-tab-card #myTab .nav-link {
+        float: none !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        margin: 0 !important;
+        transform: none !important;
+    }
+
+    .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: stretch !important;
+        width: max-content !important;
+        min-width: 100% !important;
+        padding: 0 10px !important;
+        gap: 4px !important;
+        border: 0 !important;
+        background: transparent !important;
+    }
+
+        .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-item {
+            display: flex !important;
+            flex: 0 0 auto !important;
+            position: relative !important;
+            border: 0 !important;
+            background: transparent !important;
+        }
+
+        .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link {
+            position: relative !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            flex: 0 0 auto !important;
+            height: auto !important;
+            min-height: 52px !important;
+            padding: 8px 16px !important;
+            overflow: visible !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            color: var(--payroll-muted) !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            font-size: 13.5px !important;
+            font-weight: 650 !important;
+            line-height: 1.3 !important;
+            white-space: nowrap !important;
+            text-overflow: clip !important;
+        }
+
+            .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link::before {
+                display: none !important;
+                content: none !important;
+            }
+
+            .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link i {
+                position: static !important;
+                display: inline-block !important;
+                width: auto !important;
+                height: auto !important;
+                margin: 0 7px 0 0 !important;
+                border: 0 !important;
+                background: none !important;
+                color: var(--payroll-muted) !important;
+                font-size: 13px !important;
+            }
+
+            .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link::after {
+                content: "" !important;
+                position: absolute !important;
+                top: auto !important;
+                left: 12px !important;
+                right: 12px !important;
+                bottom: 0 !important;
+                width: auto !important;
+                height: 3px !important;
+                margin: 0 !important;
+                border: 0 !important;
+                border-radius: 3px 3px 0 0 !important;
+                background: transparent !important;
+                clip-path: none !important;
+                transform: none !important;
+            }
+
+            .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link:hover {
+                color: var(--payroll-primary-dark) !important;
+                background: var(--primary-color-soft) !important;
+            }
+
+                .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link:hover i {
+                    color: var(--payroll-primary) !important;
+                }
+
+            .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link.active {
+                color: var(--payroll-primary-dark) !important;
+                background: transparent !important;
+            }
+
+                .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link.active i {
+                    color: var(--payroll-primary) !important;
+                }
+
+                .payroll-page .payroll-tab-card:not(.payroll-nav-list-mode) #myTab .nav-link.active::after {
+                    background: var(--payroll-primary) !important;
+                }
+
+    /* Chế độ danh sách: chỉ reset độ rộng/khối, giữ kiểu menu dọc */
+    .payroll-page .payroll-tab-card.payroll-nav-list-mode #myTab .nav-link {
+        box-shadow: none;
+        white-space: normal !important;
+    }
+
+        .payroll-page .payroll-tab-card.payroll-nav-list-mode #myTab .nav-link::before {
+            display: none !important;
+        }
+
+        .payroll-page .payroll-tab-card.payroll-nav-list-mode #myTab .nav-link.active {
+            box-shadow: inset 3px 0 0 var(--payroll-primary) !important;
+        }
+    /* Nhúng trong cửa sổ phân hệ (menu bên trái đã điều hướng): ẩn khối chọn chức năng */
+    html.sb-embed .payroll-tab-card.sb-embed-an, html.sb-embed .sb-embed-an { display: none !important; }
+    /* Trong khung phân hệ Kế toán (.ktph-than đã có thanh tiêu đề): nén hero — bỏ tên/icon trùng, nút gọn một hàng, không khoảng trắng */
+    html.sb-embed .ktph-than .payroll-hero { min-height: 0 !important; padding: 0 0 8px !important; background: none !important; box-shadow: none !important; }
+    html.sb-embed .ktph-than .payroll-hero::before, html.sb-embed .ktph-than .payroll-hero::after { display: none !important; }
+    html.sb-embed .ktph-than .payroll-main { margin-top: 0 !important; }
+    html.sb-embed .ktph-than .payroll-container { padding-left: 0 !important; padding-right: 0 !important; }
+    html.sb-embed .ktph-than .payroll-topbar .payroll-brand { display: none !important; }
+    html.sb-embed .ktph-than .payroll-topbar { justify-content: flex-start !important; gap: 6px !important; }
+    html.sb-embed .ktph-than .payroll-quick-area { margin: 0 !important; gap: 6px !important; flex-wrap: wrap; }
+    /* Thanh công cụ trong từng tab (Xem · In · Excel · Lọc kỳ): gom sát nhau bên trái, nút cao 32px, bỏ khoảng trống */
+    html.sb-embed .ktph-than #payrollTabContent .card-body > .d-flex.justify-content-between { justify-content: flex-start !important; flex-wrap: wrap; gap: 6px; margin-bottom: 6px !important; }
+    html.sb-embed .ktph-than #payrollTabContent .card-body > .d-flex.justify-content-between > * { margin: 0 !important; display: inline-flex; align-items: center; gap: 6px; }
+    html.sb-embed .ktph-than #payrollTabContent .card-body > .d-flex.justify-content-between .btn,
+    html.sb-embed .ktph-than #payrollTabContent .pf-bar .btn { height: var(--btn-height, 41px) !important; min-height: var(--btn-height, 41px) !important; padding: 0 16px !important; font-size: 13.5px !important; margin: 0 !important; display: inline-flex !important; align-items: center; gap: 7px; box-shadow: none !important; }
+    html.sb-embed .ktph-than #payrollTabContent .pf-wrap { padding: 4px 8px !important; margin-bottom: 6px !important; }
+    html.sb-embed .ktph-than #payrollTabContent .pf-bar { gap: 8px !important; }
+    html.sb-embed .ktph-than .payroll-quick-area :is(button, .btn, a) { height: var(--btn-height, 41px) !important; min-height: var(--btn-height, 41px) !important; min-width: var(--btn-height, 41px) !important; padding-top: 0 !important; padding-bottom: 0 !important; box-shadow: none !important; }
+</style>
+
+
+<section class="content payroll-page">
+
+    <!-- =====================================================
+         HERO
+         ===================================================== -->
+    <div class="payroll-hero">
+
+        <div class="payroll-container">
+
+            <div class="payroll-topbar">
+
+                <!-- LEFT -->
+                <div class="payroll-brand">
+
+                    <div id="payrollBrandIcon">
+                        <i class="fas fa-money-check-alt"
+                           aria-hidden="true"></i>
+                    </div>
+
+                    <div class="payroll-brand-content">
+
+                        <div class="payroll-brand-title-row">
+
+                            <div id="payrollBrandTitle"
+                                 class="payroll-brand-title"
+                                 title="Quản lý lương">
+                                Quản lý lương
+                            </div>
+
+                            <span id="lblPayrollStatus"
+                                  class="payroll-status-icon"
+                                  title="Sẵn sàng"
+                                  aria-label="Sẵn sàng">
+
+                                <i class="fas fa-check"
+                                   aria-hidden="true"></i>
+
+                            </span>
+
+                        </div>
+
+                        <div id="payrollBrandMeta"
+                             class="payroll-brand-meta"
+                             title="Theo dõi và quản lý dữ liệu tiền lương nhân sự">
+
+                            Theo dõi và quản lý dữ liệu tiền lương nhân sự
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- RIGHT -->
+                <div class="payroll-quick-area">
+
+                    <div id="payrollHeaderActions"
+                         class="payroll-header-actions"
+                         aria-label="Thao tác của chức năng hiện tại">
+                    </div>
+
+
+                    <div class="payroll-period-box"
+                         title="Ngày áp dụng đang chọn">
+
+                        <i class="far fa-calendar-alt"></i>
+
+                        <span class="payroll-period-label">
+                            Ngày áp dụng
+                        </span>
+
+                        <strong id="lblPayrollPeriod">
+                            @defaultDay/@defaultMonth/@defaultYear
+                        </strong>
+
+                    </div>
+
+
+                    <button type="button"
+                            class="payroll-toolbar-btn"
+                            data-target="#payrollFilterPanel"
+                            aria-expanded="false"
+                            title="Bộ lọc tìm kiếm"
+                            onclick="togglePayrollQuickPanel('payrollFilterPanel')">
+
+                        <i class="fas fa-search"></i>
+
+                    </button>
+
+
+                    <button type="button"
+                            class="payroll-toolbar-btn"
+                            data-target="#payrollActionPanel"
+                            aria-expanded="false"
+                            title="Kỳ lương và chức năng"
+                            onclick="togglePayrollQuickPanel('payrollActionPanel')">
+
+                        <i class="fas fa-sliders-h"></i>
+
+                    </button>
+
+
+                    <!-- VIEW MODE -->
+                    <div class="dropdown payroll-view-dropdown">
+
+                        <button type="button"
+                                class="payroll-toolbar-btn dropdown-toggle"
+                                id="btnPayrollViewMode"
+                                data-toggle="dropdown"
+                                data-display="static"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                title="Chọn cách hiển thị chức năng">
+
+                            <i id="payrollViewModeIcon"
+                               class="fas fa-columns"></i>
+
+                        </button>
+
+                        <div class="dropdown-menu dropdown-menu-right"
+                             aria-labelledby="btnPayrollViewMode">
+
+                            <button type="button"
+                                    class="payroll-view-option active"
+                                    data-payroll-view-mode="tabs"
+                                    onclick="setPayrollNavigationMode('tabs')">
+
+                                <span class="payroll-view-option-icon">
+                                    <i class="fas fa-columns"></i>
+                                </span>
+
+                                <span class="payroll-view-option-text">
+
+                                    <span class="payroll-view-option-title">
+                                        Tab ngang
+                                    </span>
+
+                                    <span class="payroll-view-option-description">
+                                        Hiển thị chức năng theo tab
+                                    </span>
+
+                                </span>
+
+                                <span class="payroll-view-option-check">
+                                    <i class="fas fa-check"></i>
+                                </span>
+
+                            </button>
+
+
+                            <button type="button"
+                                    class="payroll-view-option"
+                                    data-payroll-view-mode="list"
+                                    onclick="setPayrollNavigationMode('list')">
+
+                                <span class="payroll-view-option-icon">
+                                    <i class="fas fa-list"></i>
+                                </span>
+
+                                <span class="payroll-view-option-text">
+
+                                    <span class="payroll-view-option-title">
+                                        Danh sách
+                                    </span>
+
+                                    <span class="payroll-view-option-description">
+                                        Hiển thị chức năng dạng menu
+                                    </span>
+
+                                </span>
+
+                                <span class="payroll-view-option-check">
+                                    <i class="fas fa-check"></i>
+                                </span>
+
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <button type="button"
+                            class="payroll-toolbar-btn"
+                            title="Tải lại dữ liệu"
+                            onclick="reloadCurrentGrid()">
+
+                        <i class="fas fa-sync-alt"></i>
+
+                    </button>
+
+
+                    @if (Model.IsCapNhat || Model.IsThem)
+                    {
+                        <div class="dropdown payroll-config-dropdown">
+
+                            <button type="button"
+                                    class="payroll-toolbar-btn dropdown-toggle"
+                                    id="btnPayrollConfigMenu"
+                                    data-toggle="dropdown"
+                                    data-display="static"
+                                    aria-haspopup="true"
+                                    aria-expanded="false"
+                                    title="Danh mục và cấu hình lương">
+
+                                <i class="fas fa-cog"></i>
+
+                            </button>
+
+
+                            <div class="dropdown-menu dropdown-menu-right"
+                                 aria-labelledby="btnPayrollConfigMenu">
+
+                                <h6 class="dropdown-header">
+                                    <i class="fas fa-hand-holding-usd mr-1"></i>
+                                    Phụ cấp
+                                </h6>
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenPCComTrua">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-utensils"></i>
+                                    </span>
+
+                                    <span>
+                                        Phụ cấp cơm trưa
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenPCDocHai">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-shield-alt"></i>
+                                    </span>
+
+                                    <span>
+                                        Phụ cấp độc hại
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenPCNghiLe">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-calendar-check"></i>
+                                    </span>
+
+                                    <span>
+                                        Phụ cấp nghỉ lễ lương khoán
+                                    </span>
+
+                                </button>
+
+
+                                <div class="dropdown-divider"></div>
+
+
+                                <h6 class="dropdown-header">
+                                    <i class="fas fa-calculator mr-1"></i>
+                                    Lương và bảo hiểm
+                                </h6>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenInsuranceConfig">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-user-shield"></i>
+                                    </span>
+
+                                    <span>
+                                        Bảo hiểm xã hội
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenLuongCoSo">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-coins"></i>
+                                    </span>
+
+                                    <span>
+                                        Cấu hình lương cơ sở
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenBacLuong">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-stream"></i>
+                                    </span>
+
+                                    <span>
+                                        Bậc lương / Hệ số lương
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenNgachLuong">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-layer-group"></i>
+                                    </span>
+
+                                    <span>
+                                        Ngạch lương
+                                    </span>
+
+                                </button>
+
+
+                                <div class="dropdown-divider"></div>
+
+
+                                <h6 class="dropdown-header">
+                                    <i class="far fa-calendar-alt mr-1"></i>
+                                    Ngày công
+                                </h6>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenGioCong">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-clock"></i>
+                                    </span>
+
+                                    <span>
+                                        Ngày công thống kê
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenChotSoNgayCong">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-calendar-alt"></i>
+                                    </span>
+
+                                    <span>
+                                        Ngày công chấm công
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenThangCong">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-calendar"></i>
+                                    </span>
+
+                                    <span>
+                                        Quản lý nghỉ / lễ / Tết
+                                    </span>
+
+                                </button>
+
+
+                                <div class="dropdown-divider"></div>
+
+
+                                <h6 class="dropdown-header">
+                                    <i class="fas fa-tools mr-1"></i>
+                                    Danh mục hệ thống
+                                </h6>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenConfig">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-cog"></i>
+                                    </span>
+
+                                    <span>
+                                        Cấu hình định mức
+                                    </span>
+
+                                </button>
+
+
+                                <button class="dropdown-item"
+                                        type="button"
+                                        id="btnOpenNhanSu">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-users"></i>
+                                    </span>
+
+                                    <span>
+                                        Hồ sơ nhân sự
+                                    </span>
+
+                                </button>
+
+
+                                <div class="dropdown-divider"></div>
+
+
+                                <button class="dropdown-item font-weight-semibold"
+                                        type="button"
+                                        id="btnPrintPayrollTable">
+
+                                    <span class="dropdown-item-icon">
+                                        <i class="fas fa-print"></i>
+                                    </span>
+
+                                    <span>
+                                        In bảng thanh toán lương
+                                    </span>
+
+                                </button>
+
+                            </div>
+
+                        </div>
+                    }
+
+
+                    <!-- FILTER PANEL -->
+                    <div id="payrollFilterPanel"
+                         class="payroll-popover-panel payroll-popover-panel-sm">
+
+                        <div class="payroll-popover-header">
+
+                            <strong class="small">
+
+                                <i class="fas fa-filter mr-1 text-primary"></i>
+
+                                Bộ lọc dữ liệu
+
+                            </strong>
+
+                            <button type="button"
+                                    class="btn btn-tool"
+                                    title="Đóng"
+                                    onclick="closePayrollQuickPanels()">
+
+                                <i class="fas fa-times"></i>
+
+                            </button>
+
+                        </div>
+
+
+                        <div class="payroll-popover-body">
+
+                            <div class="form-group mb-2">
+
+                                <label class="small font-weight-bold mb-1">
+                                    Phòng ban
+                                </label>
+
+                                <input id="fPhongBanId"
+                                       style="width:100%;" />
+
+                            </div>
+
+
+                            <div class="form-group mb-0">
+
+                                <label class="small font-weight-bold mb-1">
+                                    Tìm nhân sự
+                                </label>
+
+                                <div class="input-group input-group-sm">
+
+                                    <input id="fKeyword"
+                                           class="form-control"
+                                           autocomplete="off"
+                                           placeholder="Mã nhân sự, họ tên, vị trí việc làm..." />
+
+                                    <div class="input-group-append">
+
+                                        <button type="button"
+                                                class="btn btn-primary"
+                                                title="Tìm kiếm"
+                                                onclick="reloadCurrentGrid(); closePayrollQuickPanels();">
+
+                                            <i class="fas fa-search"></i>
+
+                                        </button>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- PERIOD PANEL -->
+                    <div id="payrollActionPanel"
+                         class="payroll-popover-panel">
+
+                        <div class="payroll-popover-header">
+
+                            <strong class="small">
+
+                                <i class="fas fa-sliders-h mr-1 text-primary"></i>
+
+                                Kỳ lương và chức năng
+
+                            </strong>
+
+                            <button type="button"
+                                    class="btn btn-tool"
+                                    onclick="closePayrollQuickPanels()">
+
+                                <i class="fas fa-times"></i>
+
+                            </button>
+
+                        </div>
+
+
+                        <div class="payroll-popover-body">
+
+                            <div class="row">
+
+                                <div class="col-md-4 mb-2">
+
+                                    <label class="small font-weight-bold mb-1">
+                                        Năm
+                                    </label>
+
+                                    @(Html.Kendo()
+                                                                        .DropDownList()
+                                                                        .Name("fNam")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Value(defaultYear.ToString())
+                                                                        .BindTo(years)
+                                                                        .HtmlAttributes(new
+                                                                        {
+                                                                            style = "width:100%;"
+                                                                        }))
+
+                                </div>
+
+
+                                <div class="col-md-4 mb-2">
+
+                                    <label class="small font-weight-bold mb-1">
+                                        Tháng
+                                    </label>
+
+                                    @(Html.Kendo()
+                                                                        .DropDownList()
+                                                                        .Name("fThang")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Value(defaultMonth.ToString())
+                                                                        .BindTo(months)
+                                                                        .HtmlAttributes(new
+                                                                        {
+                                                                            style = "width:100%;"
+                                                                        }))
+
+                                </div>
+
+
+                                <div class="col-md-4 mb-2">
+
+                                    <label class="small font-weight-bold mb-1">
+                                        Ngày
+                                    </label>
+
+                                    @(Html.Kendo()
+                                                                        .DropDownList()
+                                                                        .Name("fNgay")
+                                                                        .DataTextField("Text")
+                                                                        .DataValueField("Value")
+                                                                        .Value(defaultDay.ToString())
+                                                                        .BindTo(days)
+                                                                        .HtmlAttributes(new
+                                                                        {
+                                                                            style = "width:100%;"
+                                                                        }))
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="payroll-action-grid">
+
+                                <button type="button"
+                                        class="btn btn-light border"
+                                        onclick="reloadCurrentGrid(); closePayrollQuickPanels();">
+
+                                    <i class="fas fa-sync-alt mr-1"></i>
+
+                                    Tải lại
+
+                                </button>
+
+
+                                @if (Model.IsCapNhat || Model.IsThem)
+                                {
+                                    <button type="button"
+                                            class="btn btn-primary"
+                                            id="btnCalculateAll">
+
+                                        <i class="fas fa-calculator mr-1"></i>
+
+                                        Tính lương
+
+                                    </button>
+                                }
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =====================================================
+         BOXED MAIN CONTENT
+         ===================================================== -->
+    <div class="payroll-main">
+
+        <div class="payroll-container">
+
+            <div class="payroll-shell">
+
+                <!-- BOX CAPTION -->
+                <div class="payroll-box-header">
+
+                    <div class="payroll-box-caption">
+
+                        <div class="payroll-box-caption-title">
+
+                            <i class="fas fa-th-large"></i>
+
+                            Chức năng quản lý lương
+
+                        </div>
+
+                        <div class="payroll-box-caption-description">
+
+                            Chọn chức năng bên dưới để xem và xử lý dữ liệu
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- NAVIGATION -->
+                <div class="payroll-tab-card">
+
+                    <div class="ul-scroll">
+
+                        <ul class="nav nav-tabs"
+                            id="myTab">
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link active"
+                                        data-url="/Luong/TongHop"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-chart-pie"></i>
+
+                                    Tổng hợp
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/QuaTrinhTangLuong"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-chart-line"></i>
+
+                                    Quá trình tăng lương
+
+                                </button>
+
+                            </li>
+
+
+                            <!--
+                                Tab kỹ thuật ẩn.
+                                Được gọi từ view Quá trình tăng lương.
+                            -->
+                            <li class="nav-item d-none"
+                                aria-hidden="true">
+
+                                <button type="button"
+                                        id="payrollTabThangBangLuong"
+                                        class="nav-link"
+                                        data-url="/Luong/ThangBangLuong"
+                                        tabindex="-1"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-table"></i>
+
+                                    Thang bảng lương
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/Luong"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-file-invoice-dollar"></i>
+
+                                    Lương CB
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/TamUng"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-hand-holding-usd"></i>
+
+                                    Tạm ứng CB
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/BaoHiem"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-user-shield"></i>
+
+                                    Bảo hiểm
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/LuongKhoan/Index"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-users"></i>
+
+                                    CTV
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/TamUng?LoaiNhanVienId=2"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-hand-holding-usd"></i>
+
+                                    Tạm ứng CTV
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/PCChiaMuc"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-layer-group"></i>
+
+                                    PC chia mức
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/TangCaThang"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-business-time"></i>
+
+                                    Tăng ca
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/GioCong"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-clock"></i>
+
+                                    Giờ công
+
+                                </button>
+
+                            </li>
+
+
+                            <li class="nav-item">
+
+                                <button type="button"
+                                        class="nav-link"
+                                        data-url="/Luong/LuongCoBan"
+                                        onclick="openPayrollTab(this)">
+
+                                    <i class="fas fa-coins"></i>
+
+                                    Lương cơ bản
+
+                                </button>
+
+                            </li>
+
+                        </ul>
+
+                    </div>
+
+                </div>
+
+
+                <!-- CONTENT -->
+                <div class="card payroll-content-card">
+
+                    <div id="payrollTabContent"
+                         class="card-body">
+
+                        <div class="payroll-loading">
+
+                            <div class="text-center">
+
+                                <i class="fas fa-spinner fa-spin fa-2x mb-2"></i>
+
+                                <div>
+                                    Đang tải dữ liệu...
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<script>
+
+    /* =========================================================
+       GLOBAL
+       ========================================================= */
+
+    var currentPayrollTabUrl = "/Luong/TongHop";
+
+    window.__payrollResizeTimer = null;
+    window.__payrollObserverTimer = null;
+    window.__payrollResizeObserver = null;
+    window.__payrollAjaxRequest = null;
+
+
+    /* =========================================================
+       DOCUMENT READY
+       ========================================================= */
+
+    $(document).ready(function () {
+
+        initPayrollNavigationMode();
+
+        initPayrollFilter();
+
+        bindPayrollMainEvents();
+
+        initPayrollResizeObserver();
+
+        initPayrollScrollTop();
+
+
+        var $defaultBtn = $(
+            "#myTab .nav-link[data-url='/Luong/TongHop']"
+        ).first();
+
+
+        // ?tab=/Luong/LuongCoBan : mở thẳng tab đó (dùng khi nhúng trong cửa sổ phân hệ Kế toán)
+
+
+        var sbTab = new URLSearchParams(location.search).get("tab");
+
+
+        if (sbTab) {
+
+
+            var $tabBtn = $("#myTab .nav-link").filter(function () { return ($(this).attr("data-url") || "").toLowerCase() === sbTab.toLowerCase(); }).first();
+
+
+            if ($tabBtn.length) $defaultBtn = $tabBtn;
+            if ($tabBtn.length && document.documentElement.classList.contains("sb-embed")) $(".payroll-box-header, .payroll-tab-card").addClass("sb-embed-an");
+
+
+        }
+
+
+        if (!$defaultBtn.length) {
+
+            $defaultBtn =
+                $("#myTab .nav-link").first();
+
+        }
+
+
+        if ($defaultBtn.length) {
+
+            openPayrollTab(
+                $defaultBtn[0]
+            );
+
+        }
+        else {
+
+            $("#payrollTabContent").html(
+                "<div class='alert alert-warning m-2'>" +
+                "Không tìm thấy chức năng quản lý lương." +
+                "</div>"
+            );
+
+        }
+
+
+        setTimeout(function () {
+
+            resizePayrollGridsInsideTab();
+
+        }, 200);
+
+    });
+
+
+    /* =========================================================
+       NAV MODE
+       ========================================================= */
+
+    function initPayrollNavigationMode() {
+
+        var mode = "tabs";
+
+
+        try {
+
+            mode =
+                localStorage.getItem(
+                    "payrollNavigationMode"
+                ) || "tabs";
+
+        }
+        catch (e) {
+
+            mode = "tabs";
+
+        }
+
+
+        if (mode !== "list") {
+
+            mode = "tabs";
+
+        }
+
+
+        setPayrollNavigationMode(
+            mode,
+            false
+        );
+
+    }
+
+
+    function setPayrollNavigationMode(
+        mode,
+        savePreference
+    ) {
+
+        mode =
+            mode === "list"
+                ? "list"
+                : "tabs";
+
+
+        var isListMode =
+            mode === "list";
+
+
+        $("html, body")
+            .toggleClass(
+                "payroll-list-view",
+                isListMode
+            );
+
+
+        $(".payroll-tab-card")
+            .toggleClass(
+                "payroll-nav-list-mode",
+                isListMode
+            );
+
+
+        $("[data-payroll-view-mode]")
+            .removeClass("active")
+            .attr(
+                "aria-pressed",
+                "false"
+            );
+
+
+        $(
+            "[data-payroll-view-mode='" +
+            mode +
+            "']"
+        )
+            .addClass("active")
+            .attr(
+                "aria-pressed",
+                "true"
+            );
+
+
+        $("#payrollViewModeIcon")
+            .removeClass(
+                "fa-columns fa-list"
+            )
+            .addClass(
+                isListMode
+                    ? "fa-list"
+                    : "fa-columns"
+            );
+
+
+        $("#btnPayrollViewMode")
+            .attr(
+                "title",
+                isListMode
+                    ? "Đang hiển thị dạng danh sách"
+                    : "Đang hiển thị dạng tab ngang"
+            );
+
+
+        if (savePreference !== false) {
+
+            try {
+
+                localStorage.setItem(
+                    "payrollNavigationMode",
+                    mode
+                );
+
+            }
+            catch (e) {
+
+                console.warn(
+                    "Không thể lưu kiểu hiển thị.",
+                    e
+                );
+
+            }
+
+        }
+
+
+        setTimeout(function () {
+
+            var activeButton =
+                $("#myTab .nav-link.active")[0];
+
+
+            if (activeButton) {
+
+                scrollActivePayrollTabIntoView(
+                    activeButton
+                );
+
+            }
+
+
+            resizePayrollGridsInsideTab();
+
+        }, 80);
+
+
+        setTimeout(function () {
+
+            resizePayrollGridsInsideTab();
+
+        }, 260);
+
+    }
+
+
+    /* =========================================================
+       FILTER
+       ========================================================= */
+
+    function initPayrollFilter() {
+
+        var $phongBan =
+            $("#fPhongBanId");
+
+
+        var oldCombo =
+            $phongBan.data(
+                "kendoComboBox"
+            );
+
+
+        if (oldCombo) {
+
+            oldCombo.destroy();
+
+            $phongBan.empty();
+
+        }
+
+
+        $phongBan.kendoComboBox({
+
+            placeholder:
+                "Phòng ban",
+
+            dataTextField:
+                "Text",
+
+            dataValueField:
+                "Value",
+
+            filter:
+                "contains",
+
+            suggest:
+                true,
+
+            clearButton:
+                true,
+
+            valuePrimitive:
+                true,
+
+            autoBind:
+                true,
+
+            height:
+                320,
+
+            change:
+                function () {
+
+                    reloadCurrentGrid();
+
+                },
+
+            dataSource: {
+
+                transport: {
+
+                    read: {
+
+                        url:
+                            "/PhongBan/GetList_Combobox",
+
+                        dataType:
+                            "json",
+
+                        type:
+                            "GET"
+
+                    }
+
+                },
+
+                schema: {
+
+                    data:
+                        function (res) {
+
+                            if ($.isArray(res)) {
+
+                                return res;
+
+                            }
+
+
+                            if (
+                                res &&
+                                $.isArray(res.data)
+                            ) {
+
+                                return res.data;
+
+                            }
+
+
+                            if (
+                                res &&
+                                $.isArray(res.Data)
+                            ) {
+
+                                return res.Data;
+
+                            }
+
+
+                            return [];
+
+                        }
+
+                }
+
+            }
+
+        });
+
+
+        bindPayrollPeriodEvents();
+
+        syncPayrollDays();
+
+        syncPayrollPeriodLabel();
+
+    }
+
+
+    function bindPayrollPeriodEvents() {
+
+        var ddlNam =
+            $("#fNam")
+                .data(
+                    "kendoDropDownList"
+                );
+
+
+        var ddlThang =
+            $("#fThang")
+                .data(
+                    "kendoDropDownList"
+                );
+
+
+        var ddlNgay =
+            $("#fNgay")
+                .data(
+                    "kendoDropDownList"
+                );
+
+
+        if (ddlNam) {
+
+            ddlNam.unbind(
+                "change"
+            );
+
+
+            ddlNam.bind(
+                "change",
+                function () {
+
+                    syncPayrollDays();
+
+                    syncPayrollPeriodLabel();
+
+                    reloadCurrentGrid();
+
+                }
+            );
+
+        }
+
+
+        if (ddlThang) {
+
+            ddlThang.unbind(
+                "change"
+            );
+
+
+            ddlThang.bind(
+                "change",
+                function () {
+
+                    syncPayrollDays();
+
+                    syncPayrollPeriodLabel();
+
+                    reloadCurrentGrid();
+
+                }
+            );
+
+        }
+
+
+        if (ddlNgay) {
+
+            ddlNgay.unbind(
+                "change"
+            );
+
+
+            ddlNgay.bind(
+                "change",
+                function () {
+
+                    syncPayrollPeriodLabel();
+
+                    reloadCurrentGrid();
+
+                }
+            );
+
+        }
+
+    }
+
+
+    /* =========================================================
+       MAIN EVENTS
+       ========================================================= */
+
+    function bindPayrollMainEvents() {
+
+        $("#fKeyword")
+            .off(
+                "keydown.payroll"
+            )
+            .on(
+                "keydown.payroll",
+                function (e) {
+
+                    if (
+                        e.key === "Enter" ||
+                        e.keyCode === 13
+                    ) {
+
+                        e.preventDefault();
+
+                        reloadCurrentGrid();
+
+                    }
+
+                }
+            );
+
+
+        $(window)
+            .off(
+                "resize.payroll"
+            )
+            .on(
+                "resize.payroll",
+                function () {
+
+                    clearTimeout(
+                        window.__payrollResizeTimer
+                    );
+
+
+                    window.__payrollResizeTimer =
+                        setTimeout(
+                            function () {
+
+                                resizePayrollGridsInsideTab();
+
+                            },
+                            150
+                        );
+
+                }
+            );
+
+
+        bindNavigationButton(
+            "#btnOpenPCComTrua",
+            "/PCComtrua/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenPCDocHai",
+            "/PCDocHai/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenPCNghiLe",
+            "/KhoanNgayNghiTangThem/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenInsuranceConfig",
+            "/InsuranceConfig/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenLuongCoSo",
+            "/MucLuongCoSo/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenGioCong",
+            "/ThongKeSoGioCong/ThongKeSoGioCong"
+        );
+
+        bindNavigationButton(
+            "#btnOpenChotSoNgayCong",
+            "/NhanSuNgayLamViec/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenThangCong",
+            "/ThangCong/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenConfig",
+            "/KeToan/SoLuong?sheet=chl"   // 03/12/2026: màn Cấu hình lương (PayrollConfig) không dùng riêng — chuyển vào Sổ lương, sheet «Cấu hình lương tháng»
+        );
+
+        bindNavigationButton(
+            "#btnOpenBacLuong",
+            "/SalaryGradeHistory/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenNgachLuong",
+            "/NgachLuong/Index"
+        );
+
+        bindNavigationButton(
+            "#btnOpenNhanSu",
+            "/ThongTinNhanSu/Index"
+        );
+
+
+        $("#btnPrintPayrollTable")
+            .off(
+                "click.payroll"
+            )
+            .on(
+                "click.payroll",
+                function () {
+
+                    payrollPrintTableFromMain();
+
+                }
+            );
+
+
+        $("#btnCalculateAll")
+            .off(
+                "click.payroll"
+            )
+            .on(
+                "click.payroll",
+                function () {
+
+                    handlePayrollCalculate();
+
+                }
+            );
+
+    }
+
+
+    function bindNavigationButton(
+        selector,
+        url
+    ) {
+
+        $(selector)
+            .off(
+                "click.payroll"
+            )
+            .on(
+                "click.payroll",
+                function () {
+
+                    window.location.href =
+                        url;
+
+                }
+            );
+
+    }
+
+
+    /* =========================================================
+       RESIZE OBSERVER
+       ========================================================= */
+
+    function initPayrollResizeObserver() {
+
+        if (!window.ResizeObserver) {
+
+            return;
+
+        }
+
+
+        if (
+            window.__payrollResizeObserver
+        ) {
+
+            window
+                .__payrollResizeObserver
+                .disconnect();
+
+        }
+
+
+        window.__payrollResizeObserver =
+            new ResizeObserver(
+                function () {
+
+                    clearTimeout(
+                        window.__payrollObserverTimer
+                    );
+
+
+                    window.__payrollObserverTimer =
+                        setTimeout(
+                            function () {
+
+                                resizePayrollGridsInsideTab();
+
+                            },
+                            80
+                        );
+
+                }
+            );
+
+
+        var content =
+            document.getElementById(
+                "payrollTabContent"
+            );
+
+
+        var page =
+            document.querySelector(
+                ".payroll-page"
+            );
+
+
+        if (content) {
+
+            window
+                .__payrollResizeObserver
+                .observe(content);
+
+        }
+
+
+        if (page) {
+
+            window
+                .__payrollResizeObserver
+                .observe(page);
+
+        }
+
+    }
+
+
+    /* =========================================================
+       OPEN THANG BANG LUONG
+       ========================================================= */
+
+    function openThangBangLuongFromView2() {
+
+        var btn =
+            document.getElementById(
+                "payrollTabThangBangLuong"
+            );
+
+
+        if (!btn) {
+
+            console.error(
+                "Không tìm thấy tab kỹ thuật Thang bảng lương."
+            );
+
+            return;
+
+        }
+
+
+        openPayrollTab(btn);
+
+    }
+
+
+    /* =========================================================
+       OPEN TAB
+       ========================================================= */
+
+    function openPayrollTab(btn) {
+
+        var $btn =
+            $(btn);
+
+
+        var url =
+            $btn.attr(
+                "data-url"
+            );
+
+
+        if (!url) {
+
+            return;
+
+        }
+
+
+        currentPayrollTabUrl =
+            url;
+
+
+        $("#myTab .nav-link")
+            .removeClass("active")
+            .attr(
+                "aria-selected",
+                "false"
+            );
+
+
+        $btn
+            .addClass("active")
+            .attr(
+                "aria-selected",
+                "true"
+            );
+
+
+        scrollActivePayrollTabIntoView(
+            btn
+        );
+
+
+        updateCalculateButtonText(
+            url
+        );
+
+
+        resetPayrollBrandLoading(
+            btn
+        );
+
+
+        resetPayrollHeaderActions();
+
+
+        setPayrollStatus(
+            "loading"
+        );
+
+
+        $("#payrollTabContent")
+            .html(
+                getPayrollLoadingHtml()
+            );
+
+
+        if (
+            window.__payrollAjaxRequest &&
+            window.__payrollAjaxRequest.readyState !== 4
+        ) {
+
+            window
+                .__payrollAjaxRequest
+                .abort();
+
+        }
+
+
+        window.__payrollAjaxRequest =
+            $.ajax({
+
+                url: url,
+
+                type: "GET",
+
+                cache: false,
+
+
+                success:
+                    function (html) {
+
+                        var $content =
+                            $("#payrollTabContent");
+
+
+                        $content
+                            .empty()
+                            .html(html);
+
+
+                        syncPayrollHeaderFromContent(
+                            btn
+                        );
+
+
+                        syncPayrollHeaderActions();
+
+
+                        setPayrollStatus(
+                            "ready"
+                        );
+
+
+                        setTimeout(
+                            function () {
+
+                                resizePayrollGridsInsideTab();
+
+
+                                setTimeout(
+                                    function () {
+
+                                        resizePayrollGridsInsideTab();
+
+                                    },
+                                    250
+                                );
+
+                            },
+                            100
+                        );
+
+                    },
+
+
+                error:
+                    function (
+                        xhr,
+                        status
+                    ) {
+
+                        if (
+                            status === "abort"
+                        ) {
+
+                            return;
+
+                        }
+
+
+                        setPayrollStatus(
+                            "error"
+                        );
+
+
+                        resetPayrollHeaderActions();
+
+
+                        updatePayrollBrand({
+
+                            title:
+                                getPayrollTabText(
+                                    btn
+                                ),
+
+                            description:
+                                "Không thể tải dữ liệu của chức năng này.",
+
+                            iconClass:
+                                getPayrollTabIconClass(
+                                    btn
+                                ) ||
+                                "fas fa-exclamation-triangle"
+
+                        });
+
+
+                        $("#payrollTabContent")
+                            .html(
+                                "<div class='alert alert-danger m-2'>" +
+                                "<i class='fas fa-exclamation-triangle mr-1'></i>" +
+                                "Không thể tải dữ liệu." +
+                                "</div>"
+                            );
+
+
+                        console.error(
+                            "Lỗi tải payroll tab:",
+                            {
+                                url:
+                                    url,
+
+                                status:
+                                    xhr.status,
+
+                                responseText:
+                                    xhr.responseText
+                            }
+                        );
+
+                    },
+
+
+                complete:
+                    function () {
+
+                        window.__payrollAjaxRequest =
+                            null;
+
+                    }
+
+            });
+
+    }
+
+
+    /* =========================================================
+       HEADER ACTIONS
+       ========================================================= */
+
+    function syncPayrollHeaderActions() {
+
+        var $host =
+            $("#payrollHeaderActions");
+
+
+        var $content =
+            $("#payrollTabContent");
+
+
+        var $source =
+            $content
+                .find(
+                    "[data-payroll-actions]"
+                )
+                .first();
+
+
+        $host
+            .empty()
+            .removeClass(
+                "has-actions"
+            );
+
+
+        if (!$source.length) {
+
+            return;
+
+        }
+
+
+        var $items =
+            $source
+                .children()
+                .detach();
+
+
+        if (!$items.length) {
+
+            return;
+
+        }
+
+
+        $host
+            .append($items)
+            .addClass(
+                "has-actions"
+            );
+
+
+        $source.remove();
+
+
+        bindPayrollHeaderActionEvents();
+
+    }
+
+
+    function bindPayrollHeaderActionEvents() {
+
+        $("#payrollHeaderActions")
+            .find(
+                "[data-payroll-reload]"
+            )
+            .off(
+                "click.payrollHeaderAction"
+            )
+            .on(
+                "click.payrollHeaderAction",
+                function () {
+
+                    reloadCurrentGrid();
+
+                }
+            );
+
+
+        $("#payrollHeaderActions")
+            .find(
+                "[data-payroll-print]"
+            )
+            .off(
+                "click.payrollHeaderAction"
+            )
+            .on(
+                "click.payrollHeaderAction",
+                function () {
+
+                    payrollPrintTableFromMain();
+
+                }
+            );
+
+
+        $("#payrollHeaderActions")
+            .find(
+                "[data-payroll-close-panels]"
+            )
+            .off(
+                "click.payrollHeaderAction"
+            )
+            .on(
+                "click.payrollHeaderAction",
+                function () {
+
+                    closePayrollQuickPanels();
+
+                }
+            );
+
+    }
+
+
+    function resetPayrollHeaderActions() {
+
+        $("#payrollHeaderActions")
+            .empty()
+            .removeClass(
+                "has-actions"
+            );
+
+    }
+
+
+    /* =========================================================
+       HEADER METADATA
+       ========================================================= */
+
+    function syncPayrollHeaderFromContent(
+        btn
+    ) {
+
+        var $content =
+            $("#payrollTabContent");
+
+
+        var $header =
+            $content
+                .find(
+                    "[data-payroll-header]"
+                )
+                .first();
+
+
+        if ($header.length) {
+
+            var title =
+                $.trim(
+                    $header.attr(
+                        "data-title"
+                    ) || ""
+                );
+
+
+            var description =
+                $.trim(
+                    $header.attr(
+                        "data-description"
+                    ) || ""
+                );
+
+
+            var iconClass =
+                $.trim(
+                    $header.attr(
+                        "data-icon"
+                    ) || ""
+                );
+
+
+            updatePayrollBrand({
+
+                title:
+                    title ||
+                    getPayrollTabText(
+                        btn
+                    ),
+
+                description:
+                    description,
+
+                iconClass:
+                    iconClass ||
+                    getPayrollTabIconClass(
+                        btn
+                    ) ||
+                    "fas fa-money-check-alt"
+
+            });
+
+
+            return;
+
+        }
+
+
+        updatePayrollBrand({
+
+            title:
+                getPayrollTabText(
+                    btn
+                ),
+
+            description:
+                "",
+
+            iconClass:
+                getPayrollTabIconClass(
+                    btn
+                ) ||
+                "fas fa-money-check-alt"
+
+        });
+
+    }
+
+
+    function updatePayrollBrand(
+        options
+    ) {
+
+        options =
+            options || {};
+
+
+        var title =
+            $.trim(
+                options.title || ""
+            ) ||
+            "Quản lý lương";
+
+
+        var description =
+            $.trim(
+                options.description || ""
+            );
+
+
+        var iconClass =
+            $.trim(
+                options.iconClass || ""
+            ) ||
+            "fas fa-money-check-alt";
+
+
+        $("#payrollBrandTitle")
+            .attr(
+                "title",
+                title
+            )
+            .text(
+                title
+            );
+
+
+        $("#payrollBrandIcon")
+            .html(
+                $("<i/>", {
+
+                    "class":
+                        iconClass,
+
+                    "aria-hidden":
+                        "true"
+
+                })
+            );
+
+
+        if (description) {
+
+            $("#payrollBrandMeta")
+                .attr(
+                    "title",
+                    description
+                )
+                .text(
+                    description
+                );
+
+        }
+        else {
+
+            $("#payrollBrandMeta")
+                .attr(
+                    "title",
+                    ""
+                )
+                .html(
+                    "&nbsp;"
+                );
+
+        }
+
+    }
+
+
+    function getPayrollTabText(
+        btn
+    ) {
+
+        var $btn =
+            $(btn);
+
+
+        if (!$btn.length) {
+
+            $btn =
+                $("#myTab .nav-link.active")
+                    .first();
+
+        }
+
+
+        if (!$btn.length) {
+
+            return "Quản lý lương";
+
+        }
+
+
+        var $clone =
+            $btn.clone();
+
+
+        $clone
+            .find(
+                "i, .badge"
+            )
+            .remove();
+
+
+        return (
+            $.trim(
+                $clone.text()
+            ) ||
+            "Quản lý lương"
+        );
+
+    }
+
+
+    function getPayrollTabIconClass(
+        btn
+    ) {
+
+        var $btn =
+            $(btn);
+
+
+        if (!$btn.length) {
+
+            $btn =
+                $("#myTab .nav-link.active")
+                    .first();
+
+        }
+
+
+        var $icon =
+            $btn
+                .find("i")
+                .first();
+
+
+        if (!$icon.length) {
+
+            return "";
+
+        }
+
+
+        return normalizePayrollIconClass(
+            $icon.attr(
+                "class"
+            ) || ""
+        );
+
+    }
+
+
+    function normalizePayrollIconClass(
+        className
+    ) {
+
+        var acceptedClasses =
+            [];
+
+
+        $.each(
+            String(
+                className || ""
+            ).split(/\s+/),
+
+            function (
+                _,
+                item
+            ) {
+
+                if (!item) {
+
+                    return;
+
+                }
+
+
+                if (
+                    item === "fas" ||
+                    item === "far" ||
+                    item === "fab" ||
+                    item === "fal"
+                ) {
+
+                    acceptedClasses.push(
+                        item
+                    );
+
+                    return;
+
+                }
+
+
+                if (
+                    item.indexOf(
+                        "fa-"
+                    ) === 0 &&
+                    item !== "fa-spin" &&
+                    item !== "fa-pulse" &&
+                    item !== "fa-fw" &&
+                    item !== "fa-lg" &&
+                    item !== "fa-xs" &&
+                    item !== "fa-sm" &&
+                    item !== "fa-1x" &&
+                    item !== "fa-2x" &&
+                    item !== "fa-3x"
+                ) {
+
+                    acceptedClasses.push(
+                        item
+                    );
+
+                }
+
+            }
+        );
+
+
+        return acceptedClasses.join(
+            " "
+        );
+
+    }
+
+
+    function resetPayrollBrandLoading(
+        btn
+    ) {
+
+        updatePayrollBrand({
+
+            title:
+                getPayrollTabText(
+                    btn
+                ),
+
+            description:
+                "Đang tải dữ liệu...",
+
+            iconClass:
+                getPayrollTabIconClass(
+                    btn
+                ) ||
+                "fas fa-money-check-alt"
+
+        });
+
+    }
+
+
+    /* =========================================================
+       STATUS
+       ========================================================= */
+
+    function setPayrollStatus(
+        status
+    ) {
+
+        var $status =
+            $("#lblPayrollStatus");
+
+
+        if (!$status.length) {
+
+            return;
+
+        }
+
+
+        $status
+            .removeClass(
+                "is-loading is-error"
+            );
+
+
+        if (
+            status === "loading"
+        ) {
+
+            $status
+                .addClass(
+                    "is-loading"
+                )
+                .attr({
+
+                    title:
+                        "Đang tải dữ liệu",
+
+                    "aria-label":
+                        "Đang tải dữ liệu"
+
+                })
+                .html(
+                    "<i class='fas fa-spinner fa-spin'></i>"
+                );
+
+
+            return;
+
+        }
+
+
+        if (
+            status === "error"
+        ) {
+
+            $status
+                .addClass(
+                    "is-error"
+                )
+                .attr({
+
+                    title:
+                        "Không thể tải dữ liệu",
+
+                    "aria-label":
+                        "Không thể tải dữ liệu"
+
+                })
+                .html(
+                    "<i class='fas fa-exclamation-triangle'></i>"
+                );
+
+
+            return;
+
+        }
+
+
+        $status
+            .attr({
+
+                title:
+                    "Sẵn sàng",
+
+                "aria-label":
+                    "Sẵn sàng"
+
+            })
+            .html(
+                "<i class='fas fa-check'></i>"
+            );
+
+    }
+
+
+    function getPayrollLoadingHtml() {
+
+        return "" +
+            "<div class='payroll-loading'>" +
+            "   <div class='text-center'>" +
+            "       <i class='fas fa-spinner fa-spin fa-2x mb-2'></i>" +
+            "       <div>Đang tải dữ liệu...</div>" +
+            "   </div>" +
+            "</div>";
+
+    }
+
+
+    /* =========================================================
+       SCROLL ACTIVE TAB
+       ========================================================= */
+
+    function scrollActivePayrollTabIntoView(
+        btn
+    ) {
+
+        if (
+            !btn ||
+            !btn.scrollIntoView
+        ) {
+
+            return;
+
+        }
+
+
+        var isListMode =
+            $(".payroll-tab-card")
+                .hasClass(
+                    "payroll-nav-list-mode"
+                );
+
+
+        try {
+
+            btn.scrollIntoView({
+
+                behavior:
+                    "smooth",
+
+                block:
+                    "nearest",
+
+                inline:
+                    isListMode
+                        ? "start"
+                        : "nearest"
+
+            });
+
+        }
+        catch (e) {
+
+            btn.scrollIntoView(
+                false
+            );
+
+        }
+
+    }
+
+
+    /* =========================================================
+       CALCULATE BUTTON
+       ========================================================= */
+
+    function updateCalculateButtonText(
+        url
+    ) {
+
+        var $button =
+            $("#btnCalculateAll");
+
+
+        if (!$button.length) {
+
+            return;
+
+        }
+
+
+        if (
+            normalizePayrollUrl(url) ===
+            normalizePayrollUrl(
+                "/LuongKhoan/Index"
+            )
+        ) {
+
+            $button.html(
+                "<i class='fas fa-calculator mr-1'></i>" +
+                "Tính lương khoán"
+            );
+
+            return;
+
+        }
+
+
+        if (
+            normalizePayrollUrl(url) ===
+            normalizePayrollUrl(
+                "/Luong/TangCaThang"
+            )
+        ) {
+
+            $button.html(
+                "<i class='fas fa-business-time mr-1'></i>" +
+                "Tính tăng ca"
+            );
+
+            return;
+
+        }
+
+
+        $button.html(
+            "<i class='fas fa-calculator mr-1'></i>" +
+            "Tính lương"
+        );
+
+    }
+
+
+    /* =========================================================
+       NORMALIZE URL
+       ========================================================= */
+
+    function normalizePayrollUrl(
+        url
+    ) {
+
+        return String(
+            url || ""
+        )
+            .split("?")[0]
+            .replace(
+                /\/+$/,
+                ""
+            )
+            .toLowerCase();
+
+    }
+
+
+    function isThangBangLuongTab() {
+
+        return (
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/Luong/ThangBangLuong"
+            )
+        );
+
+    }
+
+
+    /* =========================================================
+       RELOAD THANG BANG LUONG
+       ========================================================= */
+
+    function reloadThangBangLuongFromMain() {
+
+        if (
+            !isThangBangLuongTab()
+        ) {
+
+            return false;
+
+        }
+
+
+        if (
+            typeof window.reloadThangBangLuongView !==
+            "function"
+        ) {
+
+            console.warn(
+                "View Thang bảng lương chưa sẵn sàng."
+            );
+
+            return false;
+
+        }
+
+
+        window.reloadThangBangLuongView({
+
+            nam:
+                getKendoValue(
+                    "fNam"
+                ),
+
+            thang:
+                getKendoValue(
+                    "fThang"
+                ),
+
+            ngay:
+                getKendoValue(
+                    "fNgay"
+                ),
+
+            ngayApDung:
+                getPayrollApplyDateString()
+
+        });
+
+
+        return true;
+
+    }
+
+
+    /* =========================================================
+       RELOAD CURRENT VIEW
+       ========================================================= */
+
+    function reloadCurrentGrid() {
+
+        syncPayrollPeriodLabel();
+
+
+        if (
+            isThangBangLuongTab()
+        ) {
+
+            if (
+                !reloadThangBangLuongFromMain()
+            ) {
+
+                var $tab =
+                    $("#myTab .nav-link.active")
+                        .first();
+
+
+                if ($tab.length) {
+
+                    openPayrollTab(
+                        $tab[0]
+                    );
+
+                }
+
+            }
+
+
+            return;
+
+        }
+
+
+        var processed =
+            [];
+
+
+        $("#payrollTabContent .k-grid")
+            .each(
+                function () {
+
+                    var grid =
+                        $(this)
+                            .data(
+                                "kendoGrid"
+                            );
+
+
+                    if (
+                        !grid ||
+                        !grid.dataSource
+                    ) {
+
+                        return;
+
+                    }
+
+
+                    var uid =
+                        grid.element.attr(
+                            "id"
+                        ) ||
+                        grid.wrapper.attr(
+                            "id"
+                        ) ||
+                        String(
+                            processed.length
+                        );
+
+
+                    if (
+                        processed.indexOf(
+                            uid
+                        ) >= 0
+                    ) {
+
+                        return;
+
+                    }
+
+
+                    processed.push(
+                        uid
+                    );
+
+
+                    if (
+                        typeof grid.dataSource.page ===
+                            "function" &&
+                        grid.dataSource.page() !== 1
+                    ) {
+
+                        grid.dataSource.page(
+                            1
+                        );
+
+                    }
+                    else if (
+                        typeof grid.dataSource.read ===
+                        "function"
+                    ) {
+
+                        grid.dataSource.read();
+
+                    }
+
+
+                    resizeKendoGridScrollable(
+                        grid
+                    );
+
+                }
+            );
+
+
+        if (
+            typeof syncBaoHiemTitle ===
+            "function"
+        ) {
+
+            syncBaoHiemTitle();
+
+        }
+
+
+        if (
+            !processed.length &&
+            typeof loadSalaryHistory ===
+                "function" &&
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/Luong/QuaTrinhTangLuong"
+            )
+        ) {
+
+            loadSalaryHistory();
+
+            return;
+
+        }
+
+
+        if (
+            !processed.length &&
+            typeof reloadPayrollTracking ===
+                "function" &&
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/Luong/TongHop"
+            )
+        ) {
+
+            reloadPayrollTracking();
+
+            return;
+
+        }
+
+
+        if (!processed.length) {
+
+            var $active =
+                $("#myTab .nav-link.active")
+                    .first();
+
+
+            if ($active.length) {
+
+                openPayrollTab(
+                    $active[0]
+                );
+
+            }
+
+        }
+
+    }
+
+
+    /* =========================================================
+       CALCULATE
+       ========================================================= */
+
+    function handlePayrollCalculate() {
+
+        if (
+            typeof tangCaCalculate ===
+                "function" &&
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/Luong/TangCaThang"
+            )
+        ) {
+
+            tangCaCalculate();
+
+            return;
+
+        }
+
+
+        if (
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/LuongKhoan/Index"
+            )
+        ) {
+
+            calculateLuongKhoan();
+
+            return;
+
+        }
+
+
+        if (
+            normalizePayrollUrl(
+                currentPayrollTabUrl
+            ) ===
+            normalizePayrollUrl(
+                "/Luong/Luong"
+            )
+        ) {
+
+            calculatePayrollAll();
+
+            return;
+
+        }
+
+
+        alert(
+            "Chức năng tính chỉ áp dụng tại Lương CB, CTV hoặc Tăng ca."
+        );
+
+    }
+
+
+    function calculateLuongKhoan() {
+
+        if (
+            typeof getLuongKhoanData !==
+            "function"
+        ) {
+
+            alert(
+                "Không tìm thấy dữ liệu lương khoán."
+            );
+
+            return;
+
+        }
+
+
+        var data =
+            getLuongKhoanData();
+
+
+        if (
+            !data ||
+            !data.Nam ||
+            !data.Thang
+        ) {
+
+            alert(
+                "Vui lòng chọn năm và tháng."
+            );
+
+            return;
+
+        }
+
+
+        if (
+            !confirm(
+                "Bạn có chắc muốn tính lương khoán tháng " +
+                data.Thang +
+                "/" +
+                data.Nam +
+                "?"
+            )
+        ) {
+
+            return;
+
+        }
+
+
+        $.ajax({
+
+            url:
+                "/LuongKhoan/TinhLuongKhoanThang",
+
+            type:
+                "POST",
+
+            dataType:
+                "json",
+
+            data:
+                data,
+
+
+            beforeSend:
+                function () {
+
+                    kendo.ui.progress(
+                        $("#payrollTabContent"),
+                        true
+                    );
+
+                },
+
+
+            success:
+                function (res) {
+
+                    alert(
+                        (
+                            res &&
+                            (
+                                res.Message ||
+                                res.message
+                            )
+                        ) ||
+                        "Đã tính lương khoán thành công."
+                    );
+
+
+                    reloadCurrentGrid();
+
+                },
+
+
+            error:
+                function () {
+
+                    alert(
+                        "Có lỗi khi tính lương khoán."
+                    );
+
+                },
+
+
+            complete:
+                function () {
+
+                    kendo.ui.progress(
+                        $("#payrollTabContent"),
+                        false
+                    );
+
+                }
+
+        });
+
+    }
+
+
+    function calculatePayrollAll() {
+
+        var data =
+            typeof getPayrollGridData ===
+                "function"
+                ? getPayrollGridData()
+                : getPayrollFilterData();
+
+
+        if (
+            !data ||
+            !data.Nam ||
+            !data.Thang
+        ) {
+
+            alert(
+                "Vui lòng chọn năm và tháng."
+            );
+
+            return;
+
+        }
+
+
+        if (
+            !confirm(
+                "Bạn có chắc muốn tính lương tháng " +
+                data.Thang +
+                "/" +
+                data.Nam +
+                "?"
+            )
+        ) {
+
+            return;
+
+        }
+
+
+        $.ajax({
+
+            url:
+                "/Luong/CalculateAll",
+
+            type:
+                "POST",
+
+            dataType:
+                "json",
+
+            data:
+                data,
+
+
+            beforeSend:
+                function () {
+
+                    kendo.ui.progress(
+                        $("#payrollTabContent"),
+                        true
+                    );
+
+                },
+
+
+            success:
+                function (res) {
+
+                    alert(
+                        (
+                            res &&
+                            (
+                                res.Message ||
+                                res.message
+                            )
+                        ) ||
+                        "Đã tính lương thành công."
+                    );
+
+
+                    reloadCurrentGrid();
+
+                },
+
+
+            error:
+                function () {
+
+                    alert(
+                        "Có lỗi khi tính lương."
+                    );
+
+                },
+
+
+            complete:
+                function () {
+
+                    kendo.ui.progress(
+                        $("#payrollTabContent"),
+                        false
+                    );
+
+                }
+
+        });
+
+    }
+
+
+    /* =========================================================
+       FILTER DATA
+       ========================================================= */
+
+    function getPayrollFilterData() {
+
+        return {
+
+            Nam:
+                getKendoValue(
+                    "fNam"
+                ),
+
+            Thang:
+                getKendoValue(
+                    "fThang"
+                ),
+
+            Ngay:
+                getKendoValue(
+                    "fNgay"
+                ),
+
+            NgayApDung:
+                getPayrollApplyDateString(),
+
+            PhongBanId:
+                getKendoValue(
+                    "fPhongBanId"
+                ),
+
+            Keyword:
+                $.trim(
+                    $("#fKeyword").val() ||
+                    ""
+                )
+
+        };
+
+    }
+
+
+    function getKendoValue(
+        id
+    ) {
+
+        var $element =
+            $("#" + id);
+
+
+        var dropdown =
+            $element.data(
+                "kendoDropDownList"
+            );
+
+
+        if (dropdown) {
+
+            return dropdown.value();
+
+        }
+
+
+        var combo =
+            $element.data(
+                "kendoComboBox"
+            );
+
+
+        if (combo) {
+
+            return combo.value();
+
+        }
+
+
+        var numeric =
+            $element.data(
+                "kendoNumericTextBox"
+            );
+
+
+        if (numeric) {
+
+            return numeric.value();
+
+        }
+
+
+        return $element.val();
+
+    }
+
+
+    /* =========================================================
+       DATE
+       ========================================================= */
+
+    function syncPayrollDays() {
+
+        var nam =
+            parseInt(
+                getKendoValue(
+                    "fNam"
+                ),
+                10
+            );
+
+
+        var thang =
+            parseInt(
+                getKendoValue(
+                    "fThang"
+                ),
+                10
+            );
+
+
+        var ddlNgay =
+            $("#fNgay")
+                .data(
+                    "kendoDropDownList"
+                );
+
+
+        if (
+            !ddlNgay ||
+            !nam ||
+            !thang
+        ) {
+
+            return;
+
+        }
+
+
+        var currentDay =
+            parseInt(
+                ddlNgay.value(),
+                10
+            ) || 1;
+
+
+        var totalDays =
+            new Date(
+                nam,
+                thang,
+                0
+            ).getDate();
+
+
+        var data =
+            [];
+
+
+        for (
+            var day = 1;
+            day <= totalDays;
+            day++
+        ) {
+
+            data.push({
+
+                Text:
+                    "Ngày " + day,
+
+                Value:
+                    String(day)
+
+            });
+
+        }
+
+
+        ddlNgay.setDataSource(
+            new kendo.data.DataSource({
+
+                data:
+                    data
+
+            })
+        );
+
+
+        ddlNgay.value(
+            String(
+                Math.min(
+                    currentDay,
+                    totalDays
+                )
+            )
+        );
+
+    }
+
+
+    function getPayrollApplyDate() {
+
+        var nam =
+            parseInt(
+                getKendoValue(
+                    "fNam"
+                ),
+                10
+            );
+
+
+        var thang =
+            parseInt(
+                getKendoValue(
+                    "fThang"
+                ),
+                10
+            );
+
+
+        var ngay =
+            parseInt(
+                getKendoValue(
+                    "fNgay"
+                ),
+                10
+            );
+
+
+        if (
+            !nam ||
+            !thang ||
+            !ngay
+        ) {
+
+            return null;
+
+        }
+
+
+        var maxDay =
+            new Date(
+                nam,
+                thang,
+                0
+            ).getDate();
+
+
+        ngay =
+            Math.min(
+                Math.max(
+                    ngay,
+                    1
+                ),
+                maxDay
+            );
+
+
+        return new Date(
+            nam,
+            thang - 1,
+            ngay
+        );
+
+    }
+
+
+    function getPayrollApplyDateString() {
+
+        var date =
+            getPayrollApplyDate();
+
+
+        if (!date) {
+
+            return null;
+
+        }
+
+
+        var year =
+            date.getFullYear();
+
+
+        var month =
+            String(
+                date.getMonth() + 1
+            ).padStart(
+                2,
+                "0"
+            );
+
+
+        var day =
+            String(
+                date.getDate()
+            ).padStart(
+                2,
+                "0"
+            );
+
+
+        return (
+            year +
+            "-" +
+            month +
+            "-" +
+            day
+        );
+
+    }
+
+
+    function syncPayrollPeriodLabel() {
+
+        var nam =
+            getKendoValue(
+                "fNam"
+            );
+
+
+        var thang =
+            getKendoValue(
+                "fThang"
+            );
+
+
+        var ngay =
+            getKendoValue(
+                "fNgay"
+            );
+
+
+        $("#lblPayrollPeriod")
+            .text(
+                (ngay || "--") +
+                "/" +
+                (thang || "--") +
+                "/" +
+                (nam || "----")
+            );
+
+    }
+
+
+    /* =========================================================
+       PRINT
+       ========================================================= */
+
+    function payrollPrintTableFromMain() {
+
+        if (
+            typeof payrollPrintTable ===
+            "function"
+        ) {
+
+            payrollPrintTable();
+
+            return;
+
+        }
+
+
+        alert(
+            "Chức năng in bảng thanh toán lương chưa khả dụng tại chức năng hiện tại."
+        );
+
+    }
+
+
+    /* =========================================================
+       RESIZE GRID
+       ========================================================= */
+
+    function resizePayrollGridsInsideTab() {
+
+        window.requestAnimationFrame(
+            function () {
+
+                var gridIds = [
+
+                    "gridData",
+
+                    "gridLuongKhoan",
+
+                    "gridPayrollTracking"
+
+                ];
+
+
+                gridIds.forEach(
+                    function (id) {
+
+                        resizeGridToContent(
+                            id
+                        );
+
+                    }
+                );
+
+
+                $("#payrollTabContent .k-grid")
+                    .each(
+                        function () {
+
+                            var grid =
+                                $(this)
+                                    .data(
+                                        "kendoGrid"
+                                    );
+
+
+                            if (grid) {
+
+                                resizeKendoGridScrollable(
+                                    grid
+                                );
+
+                            }
+
+                        }
+                    );
+
+
+                var chart =
+                    $("#chartPayrollMonthly")
+                        .data(
+                            "kendoChart"
+                        );
+
+
+                if (chart) {
+
+                    chart.resize();
+
+                }
+
+            }
+        );
+
+    }
+
+
+    function resizeGridToContent(
+        id
+    ) {
+
+        var grid =
+            $("#" + id)
+                .data(
+                    "kendoGrid"
+                );
+
+
+        if (!grid) {
+
+            return;
+
+        }
+
+
+        resizeKendoGridScrollable(
+            grid
+        );
+
+
+        if (
+            typeof adjustGridHeightBase ===
+            "function"
+        ) {
+
+            adjustGridHeightBase(
+                id
+            );
+
+
+            setTimeout(
+                function () {
+
+                    resizeKendoGridScrollable(
+                        grid
+                    );
+
+                },
+                30
+            );
+
+        }
+
+    }
+
+
+    function resizeKendoGridScrollable(
+        grid
+    ) {
+
+        if (
+            !grid ||
+            !grid.wrapper ||
+            !grid.wrapper.length
+        ) {
+
+            return;
+
+        }
+
+
+        var $tabContent =
+            $("#payrollTabContent");
+
+
+        var $wrapper =
+            grid.wrapper;
+
+
+        var availableHeight =
+            Math.floor(
+                $tabContent.innerHeight()
+            );
+
+
+        if (
+            !availableHeight ||
+            availableHeight < 300
+        ) {
+
+            availableHeight =
+                650;
+
+        }
+
+
+        var tabOffset =
+            $tabContent.offset();
+
+
+        var gridOffset =
+            $wrapper.offset();
+
+
+        var tabTop =
+            tabOffset
+                ? tabOffset.top
+                : 0;
+
+
+        var gridTop =
+            gridOffset
+                ? gridOffset.top
+                : tabTop;
+
+
+        var usedHeight =
+            Math.max(
+                0,
+                gridTop - tabTop
+            );
+
+
+        var gridHeight =
+            availableHeight -
+            usedHeight -
+            4;
+
+
+        if (
+            gridHeight < 400
+        ) {
+
+            gridHeight =
+                400;
+
+        }
+
+
+        $wrapper.css({
+
+            width:
+                "100%",
+
+            maxWidth:
+                "100%",
+
+            height:
+                gridHeight + "px",
+
+            minHeight:
+                "400px"
+
+        });
+
+
+        grid.element.css({
+
+            width:
+                "100%",
+
+            maxWidth:
+                "100%",
+
+            height:
+                "100%"
+
+        });
+
+
+        try {
+
+            grid.resize(
+                true
+            );
+
+        }
+        catch (e) {
+
+            console.warn(
+                "Không thể resize Kendo Grid:",
+                e
+            );
+
+        }
+
+
+        $wrapper
+            .find(
+                ".k-grid-content"
+            )
+            .css({
+
+                overflowX:
+                    "auto",
+
+                overflowY:
+                    "auto"
+
+            });
+
+
+        syncLockedGridScroll(
+            $wrapper
+        );
+
+    }
+
+
+    function syncLockedGridScroll(
+        $wrapper
+    ) {
+
+        var $content =
+            $wrapper.find(
+                ".k-grid-content"
+            );
+
+
+        var $locked =
+            $wrapper.find(
+                ".k-grid-content-locked"
+            );
+
+
+        if (
+            !$content.length ||
+            !$locked.length
+        ) {
+
+            return;
+
+        }
+
+
+        $content
+            .off(
+                "scroll.payrollLocked"
+            )
+            .on(
+                "scroll.payrollLocked",
+                function () {
+
+                    $locked.scrollTop(
+                        this.scrollTop
+                    );
+
+                }
+            );
+
+
+        $locked
+            .off(
+                "scroll.payrollLocked"
+            )
+            .on(
+                "scroll.payrollLocked",
+                function () {
+
+                    $content.scrollTop(
+                        this.scrollTop
+                    );
+
+                }
+            );
+
+    }
+
+
+    /* =========================================================
+       QUICK PANEL
+       ========================================================= */
+
+    function togglePayrollQuickPanel(
+        panelId
+    ) {
+
+        var $panel =
+            $("#" + panelId);
+
+
+        var willOpen =
+            !$panel.hasClass(
+                "show"
+            );
+
+
+        closePayrollQuickPanels();
+
+
+        if (willOpen) {
+
+            $panel.addClass(
+                "show"
+            );
+
+
+            $(
+                "[data-target='#" +
+                panelId +
+                "']"
+            )
+                .attr(
+                    "aria-expanded",
+                    "true"
+                );
+
+        }
+
+    }
+
+
+    function closePayrollQuickPanels() {
+
+        $(".payroll-popover-panel")
+            .removeClass(
+                "show"
+            );
+
+
+        $(".payroll-toolbar-btn[data-target]")
+            .attr(
+                "aria-expanded",
+                "false"
+            );
+
+    }
+
+
+    $(document)
+        .off(
+            "mousedown.payrollQuickPanel"
+        )
+        .on(
+            "mousedown.payrollQuickPanel",
+            function (e) {
+
+                if (
+                    $(e.target)
+                        .closest(
+                            ".payroll-popover-panel, .payroll-toolbar-btn"
+                        )
+                        .length
+                ) {
+
+                    return;
+
+                }
+
+
+                closePayrollQuickPanels();
+
+            }
+        );
+
+
+    /* =========================================================
+       SCROLL TOP
+       ========================================================= */
+
+    function initPayrollScrollTop() {
+
+        var $page =
+            $(".payroll-page")
+                .first();
+
+
+        var $button =
+            $("#btnPayrollScrollTop");
+
+
+        if (
+            !$page.length ||
+            !$button.length
+        ) {
+
+            return;
+
+        }
+
+
+        function updateButton() {
+
+            var scrollTop =
+                $page.scrollTop() ||
+                0;
+
+
+            $button.toggleClass(
+                "show",
+                scrollTop > 120
+            );
+
+        }
+
+
+        $page
+            .off(
+                "scroll.payrollScrollTop"
+            )
+            .on(
+                "scroll.payrollScrollTop",
+                updateButton
+            );
+
+
+        $button
+            .off(
+                "click.payrollScrollTop"
+            )
+            .on(
+                "click.payrollScrollTop",
+                function () {
+
+                    var element =
+                        $page[0];
+
+
+                    if (
+                        element &&
+                        typeof element.scrollTo ===
+                        "function"
+                    ) {
+
+                        element.scrollTo({
+
+                            top:
+                                0,
+
+                            behavior:
+                                "smooth"
+
+                        });
+
+                    }
+                    else {
+
+                        $page
+                            .stop(true)
+                            .animate(
+                                {
+                                    scrollTop:
+                                        0
+                                },
+                                300
+                            );
+
+                    }
+
+                }
+            );
+
+
+        updateButton();
+
+    }
+
+</script>

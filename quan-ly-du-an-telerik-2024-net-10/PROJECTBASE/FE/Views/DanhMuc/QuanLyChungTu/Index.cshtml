@@ -1,0 +1,1131 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+@* =====================================================================
+   QUẢN LÝ CHỨNG TỪ
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-kpi, data-panel, data-card-icon, data-avatar, data-fixed-col, data-tree-lines, data-text, data-attention).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - Bộ lọc máy chủ: TextSearch, LoaiChungTuId, TuNgay, DenNgay (giữ nguyên tham số GetList cũ).
+   - Thẻ thống kê, cây, biểu đồ: đọc toàn bộ kết quả lọc (200 dòng / lần, tối đa 5.000) rồi tính tại trình duyệt.
+     Lưới: không lọc theo cây / thẻ / biểu đồ → đọc máy chủ; có lọc → dùng dữ liệu đã đọc.
+   - Trạng thái: IsActived = true → Đã duyệt · false → Chờ duyệt.
+   ===================================================================== *@
+
+@if (Model.IsXem)
+{
+    <section class="content">
+        <div class="container-fluid pt-0 pb-0">   @* 04/12: như QuanLyTamUng — bỏ đệm trên/dưới để lưới lấp đầy *@
+
+            @* ===== Tiêu đề + chuyển phân hệ (cùng dòng tiêu đề) + công cụ ===== *@
+            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                <div class="d-flex align-items-center mr-3 my-1">
+                    <span class="mr-3" data-card-icon aria-hidden="true"><i class="fas fa-file-invoice"></i></span>
+                    <div class="overflow-hidden">
+                        <h1 class="h5 font-weight-bold text-primary mb-0">Chứng từ</h1>
+                        <small class="text-muted">Theo dõi chứng từ, giá trị trước / sau thuế và tài sản liên quan</small>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-end my-1">
+                    @* Điều hướng nhanh sang Đề nghị thanh toán / Quản lý tạm ứng (cùng kiểu nhóm nút của Quản lý công việc) *@
+                    <div class="btn-group btn-group-sm flex-shrink-0 my-1 mr-3" role="group" aria-label="Điều hướng phân hệ tài chính">
+                        <a class="btn btn-outline-primary d-flex align-items-center text-left px-3" href="@Url.Action("Index", "QuanLyDeNghiThanhToan")" title="Đề nghị thanh toán – đề nghị, duyệt và chi trả">
+                            <i class="fas fa-file-invoice-dollar fa-fw mr-2" aria-hidden="true"></i>
+                            <span class="d-flex flex-column"><strong class="small font-weight-bold">Đề nghị thanh toán</strong><small class="d-none d-xl-inline">Đề nghị, duyệt và chi trả</small></span>
+                        </a>
+                        <a class="btn btn-outline-primary d-flex align-items-center text-left px-3" href="@Url.Action("Index", "QuanLyTamUng")" title="Quản lý tạm ứng – khoản tạm ứng đã cấp">
+                            <i class="fas fa-hand-holding-usd fa-fw mr-2" aria-hidden="true"></i>
+                            <span class="d-flex flex-column"><strong class="small font-weight-bold">Quản lý tạm ứng</strong><small class="d-none d-xl-inline">Khoản tạm ứng đã cấp</small></span>
+                        </a>
+                    </div>
+                    @if (Model.IsThem)
+                    {
+                        <button type="button" class="btn btn-sm btn-primary mr-2 my-1" onclick="themThongTin()"><i class="fas fa-plus mr-2" aria-hidden="true"></i>Thêm chứng từ</button>
+                    }
+                    @if (Model.IsXoa)
+                    {
+                        <button type="button" id="btnXoaThongTin" class="btn btn-sm btn-outline-danger mr-2 my-1 d-none" onclick="xoaThongTin()"><i class="fas fa-trash-alt mr-2" aria-hidden="true"></i>Xóa đã chọn</button>
+                    }
+                <button type="button" class="btn btn-sm btn-light border my-1" onclick="refreshGrid()" title="Làm mới" aria-label="Làm mới"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+            </div>
+        </div>
+
+        @* ===== Thẻ thống kê: bấm để lọc danh sách (bấm lại để bỏ) ===== *@
+        <section class="row align-items-stretch mx-n1" aria-label="Thống kê chứng từ" style="margin-bottom:6px !important">
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-primary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-ct-kpi="all" aria-pressed="false">
+                    <span class="bg-primary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-file-invoice fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-primary text-truncate" style="font-size:13px;line-height:1.3">Tổng chứng từ</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="all">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-primary flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="all">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-warning h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-ct-kpi="pending" aria-pressed="false">
+                    <span class="bg-warning text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="far fa-clock fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-warning text-truncate" style="font-size:13px;line-height:1.3">Chờ duyệt</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="pending">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-warning flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="pending">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-success h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-ct-kpi="approved" aria-pressed="false">
+                    <span class="bg-success text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-check-circle fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-success text-truncate" style="font-size:13px;line-height:1.3">Đã duyệt</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="approved">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-success flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="approved">—</strong>
+                </button>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <div class="alert alert-info h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="bg-info text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-coins fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-info text-truncate" style="font-size:13px;line-height:1.3">Trước thuế</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="pre">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-info flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="pre">—</strong>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <div class="alert alert-secondary h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px">
+                    <span class="bg-secondary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-percent fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-secondary text-truncate" style="font-size:13px;line-height:1.3">Tiền thuế</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="tax">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-secondary flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="tax">—</strong>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                <button type="button" class="alert alert-light border h-100 mb-0" data-kpi="sm" style="padding:6px 10px !important;min-height:0 !important;flex-direction:row !important;align-items:center !important;gap:10px" data-ct-kpi="people" aria-pressed="false" title="Mở xếp hạng người giao dịch">
+                    <span class="bg-secondary text-white rounded-lg flex-shrink-0" style="padding:5px 6px;font-size:12px;line-height:1"><i class="fas fa-users fa-fw" aria-hidden="true"></i></span>
+                    <span class="d-block text-left" style="flex:1;min-width:0">
+                        <span class="d-block font-weight-bold text-body text-truncate" style="font-size:13px;line-height:1.3">Người giao dịch</span>
+                        <small class="d-block text-muted text-truncate" style="font-size:11px;line-height:1.3" data-ct-note="people">—</small>
+                    </span>
+                    <strong class="font-weight-bold text-body flex-shrink-0" style="font-size:18px;line-height:1" data-ct-stat="people">—</strong>
+                </button>
+            </div>
+        </section>
+        <div id="ctStatsMsg" class="small text-muted mb-2 d-none" role="status"></div>
+
+        @* ===== Vùng làm việc: cây | danh sách | biểu đồ ===== *@
+        <div class="row flex-lg-nowrap mb-0" style="margin-bottom:0 !important">
+
+            @* ----- Cột trái: cây loại chứng từ → người giao dịch ----- *@
+            <aside id="ctTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0" data-fixed-col="tree" aria-label="Cây thống kê theo loại chứng từ và người giao dịch">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="ctTreeFull">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Loại chứng từ, người giao dịch</h2>
+                                <small class="text-muted text-truncate d-block" id="ctTreeNote">Bấm một nút để lọc danh sách</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2 d-none" id="ctTreeClear" onclick="selectCtTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times text-danger" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleCtTree()" title="Thu gọn cây" aria-label="Thu gọn cây" aria-controls="ctTreeCol" aria-expanded="true"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="ctTreeSearch" class="form-control border-left-0" placeholder="Tìm loại chứng từ, người giao dịch..." autocomplete="off" aria-label="Tìm trong cây" />
+                        </div>
+                        <small class="d-flex flex-wrap align-items-center text-muted mt-2"><span class="mr-3 mb-1"><span class="badge badge-pill badge-light border text-primary mr-1">n</span>số chứng từ</span><span class="mb-1"><span class="badge badge-pill badge-warning mr-1">n</span>chờ duyệt</span></small>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2">
+                        <div id="ctTreeMsg" class="small text-muted p-2" role="status"><i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...</div>
+                        <div id="ctTreeView" data-tree-lines></div>
+                    </div>
+                </div>
+                <div class="card h-100 mb-0 d-none" data-panel id="ctTreeRail">
+                    <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                        <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="toggleCtTree()" title="Mở cây" aria-label="Mở cây" aria-controls="ctTreeCol" aria-expanded="false"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="toggleCtTree()" title="Loại chứng từ / người giao dịch" aria-label="Loại chứng từ, người giao dịch"><span data-card-icon="sm"><i class="fas fa-sitemap" aria-hidden="true"></i></span></button>
+                        <span class="badge badge-pill badge-primary d-none" id="ctTreeRailBadge" title="Đang lọc theo cây"><i class="fas fa-filter" aria-hidden="true"></i></span>
+                    </div>
+                </div>
+            </aside>
+
+            @* ----- Cột giữa: danh sách ----- *@
+            <div class="col-12 col-lg overflow-hidden">
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="ctListCard" style="margin-bottom:0 !important">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between">
+                            <div class="d-flex align-items-center my-1 mr-3" style="gap:10px;min-width:0">
+                                @* 03/12: như QuanLyTamUng — nút ẩn/hiện cột cây ở ĐẦU TRÁI; tiêu đề gọn *@
+                                <button type="button" class="btn btn-sm btn-light border" id="ctNutCay" onclick="toggleCtTree()" aria-controls="ctTreeCol" aria-pressed="false" title="Ẩn / hiện cột cây" style="white-space:nowrap"><i class="fas fa-sitemap mr-1" aria-hidden="true"></i>Cây</button>
+                                <h2 class="h6 font-weight-bold text-primary d-flex align-items-center mb-0" style="white-space:nowrap" title="@(Model.IsCapNhat ? "Bấm vào dòng để cập nhật" : "Danh sách chứng từ theo bộ lọc")"><i class="fas fa-list-alt mr-2" aria-hidden="true"></i>Danh sách chứng từ<i class="fas fa-circle-notch fa-spin text-primary ml-2 d-none" id="ctLoading" aria-hidden="true"></i><small class="sr-only" id="ctListHint" data-default-text="@(Model.IsCapNhat ? "Bấm vào dòng để cập nhật" : "Danh sách chứng từ theo bộ lọc")">@(Model.IsCapNhat ? "Bấm vào dòng để cập nhật" : "Danh sách chứng từ theo bộ lọc")</small></h2>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center my-1">
+                                <div class="input-group input-group-sm w-auto mr-2">
+                                    <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                    <input id="TextSearch" type="search" class="form-control border-left-0" placeholder="Số chứng từ, người giao dịch, tài sản..." autocomplete="off" aria-label="Tìm chứng từ" />
+                                    <div class="input-group-append"><button type="button" class="btn btn-primary" onclick="refreshGrid()" title="Tìm kiếm" aria-label="Tìm kiếm"><i class="fas fa-search" aria-hidden="true"></i></button></div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-light border mr-2" data-toggle="collapse" data-target="#divFilter" aria-expanded="false" aria-controls="divFilter">
+                                    <i class="fas fa-sliders-h text-primary mr-2" aria-hidden="true"></i>Lọc thêm<i class="fas fa-chevron-down text-muted ml-2" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border" onclick="resetFilter()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-light border ml-2" id="ctNutBieuDo" onclick="toggleCtSide()" aria-controls="ctSideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i>Biểu đồ</button>
+                            </div>
+                        </div>
+
+                        @* 03/12/2026: LỌC NHANH luôn hiện (như QuanLyTamUng): loại chứng từ · thời gian 1 chạm; điều kiện khác ở «Bộ lọc» *@
+                        <div class="d-flex flex-wrap align-items-center mt-1" style="gap:8px 10px" id="ctQuick" role="group" aria-label="Lọc nhanh">
+                            <div style="flex:0 1 260px;min-width:180px">
+                                @(Html.Kendo().DropDownList().Name("FilterLoaiChungTu")
+                                                                        .DataTextField("Text").DataValueField("Value").OptionLabel("Tất cả loại chứng từ").Filter(FilterType.Contains)
+                                                                        .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetAllComBoBox_LoaiChungTu", "QuanLyChungTu"))))
+                                                                        .Events(e => e.Change("refreshGrid"))
+                                                                        .HtmlAttributes(new { @class = "form-control w-100", aria_label = "Lọc theo loại chứng từ" }))
+                            </div>
+                            <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Thời gian" id="ctKy">
+                                <button type="button" class="btn btn-light border" data-ct-ky="all" onclick="setCtPeriod('all')" aria-pressed="true">Mọi lúc</button>
+                                <button type="button" class="btn btn-light border" data-ct-ky="month" onclick="setCtPeriod('month')" aria-pressed="false">Tháng này</button>
+                                <button type="button" class="btn btn-light border" data-ct-ky="lastmonth" onclick="setCtPeriod('lastmonth')" aria-pressed="false">Tháng trước</button>
+                                <button type="button" class="btn btn-light border" data-ct-ky="quarter" onclick="setCtPeriod('quarter')" aria-pressed="false">Quý này</button>
+                                <button type="button" class="btn btn-light border" data-ct-ky="year" onclick="setCtPeriod('year')" aria-pressed="false">Năm nay</button>
+                            </div>
+                        </div>
+
+                        @* Bộ lọc nâng cao *@
+                        <div id="divFilter" class="collapse">
+                            <div class="form-row bg-light border rounded-lg px-2 pt-3 pb-1 mt-2">
+                                
+                                                                                                                           <div class="form-group col-6 col-md-3 col-xl-2 mb-2">
+                                                                                                                               <label class="small font-weight-bold text-muted mb-1" for="FilterTuNgay"><i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Từ ngày</label>
+                                                                                                                               @(Html.Kendo().DatePicker().Name("FilterTuNgay").Format("dd/MM/yyyy").Events(e => e.Change("refreshGrid")).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Từ ngày" }))
+                                                                                                                           </div>
+                                                                                                                           <div class="form-group col-6 col-md-3 col-xl-2 mb-2">
+                                                                                                                               <label class="small font-weight-bold text-muted mb-1" for="FilterDenNgay"><i class="far fa-calendar-check text-primary mr-2" aria-hidden="true"></i>Đến ngày</label>
+                                                                                                                               @(Html.Kendo().DatePicker().Name("FilterDenNgay").Format("dd/MM/yyyy").Events(e => e.Change("refreshGrid")).HtmlAttributes(new { @class = "form-control w-100", placeholder = "Đến ngày" }))
+                                                                                                                           </div>
+                                                                                                                           
+                                                                                                                       </div>
+                                                                                                                   </div>
+
+                        @* Dòng chip: phạm vi lọc từ cây / thẻ / biểu đồ *@
+                        <div class="d-none align-items-center flex-wrap border-top pt-2 mt-2" id="ctChips" aria-live="polite">
+                            <small class="text-muted mr-2 mb-1"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Đang lọc:</small>
+                            <span id="ctChipList"></span>
+                            <button type="button" class="btn btn-sm btn-link text-danger px-1 mb-1" onclick="clearCtScope()"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ tất cả</button>
+                        </div>
+                    </div>
+
+                    @(Html.Kendo().Grid<MODELS.DANHMUC.QUANLYCHUNGTU.Dtos.MODELQuanLyChungTu>()
+                                        .Name("gridData")
+                                        .Columns(columns =>
+                                        {
+                                            columns.Select().Width(46)
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound("").Title("STT").Width(55).Filterable(false).Sortable(false)
+                                            .ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                                            .HtmlAttributes(new { @class = "text-center text-muted" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            if (SoLuongNut > 0)
+                                            {
+                                                columns.Bound("").Title("Thao tác").Width(SoLuongNut * 46 + 24).Filterable(false).Sortable(false)   @* 04/12: 3 nút cao 41px cần ~46px/nút — trước 34px/nút làm nút xếp chồng, dòng cao 106px *@
+                                                .ClientTemplateId("GridButtonTemplate")
+                                                .HtmlAttributes(new { @class = "text-center text-nowrap" });
+                                            }
+                                            columns.Bound(c => c.SoChungTu).Title("Số chứng từ").Width(170)
+                                            .ClientTemplate("#= renderCtSo(data) #");
+                                            columns.Bound(c => c.LoaiChungTu).Title("Loại chứng từ").Width(160)
+                                            .ClientTemplate("#= renderCtLoai(data) #");
+                                            columns.Bound("").Title("Duyệt").ClientTemplate("<span class='sbdc-o' data-dc-ref='#=Id#'></span>").Width(130).Filterable(false).Sortable(false).HtmlAttributes(new { @class = "text-center sbdc-td" }).HeaderHtmlAttributes(new { @class = "text-center" });   @* 12/12 luồng duyệt chung — site.js sbDuyetChung tô trạng thái *@
+                                            columns.Bound(c => c.IsActived).Title("Trạng thái").Width(120)
+                                            .ClientTemplate("#= renderCtTrangThai(data) #")
+                                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                                            columns.Bound(c => c.TongSoTienSauThue).Title("Giá trị sau thuế").Width(150)
+                                            .ClientTemplate("#= renderCtTien(data.TongSoTienSauThue, true) #")
+                                            .ClientFooterTemplate("<div id='gridData_TongSauThue' class='text-right'></div>")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.ThongTinNguoiGiaoDich).Title("Người giao dịch").Width(220)
+                                            .ClientTemplate("#= renderCtNguoi(data) #");
+                                            columns.Bound(c => c.LyDo).Title("Diễn giải / Lý do").Width(260)
+                                            .ClientTemplate("#= renderCtText(data.LyDo, 'Không có diễn giải') #");
+                                            columns.Bound(c => c.SoTienTruocThue).Title("Trước thuế").Width(130)
+                                            .ClientTemplate("#= renderCtTien(data.SoTienTruocThue) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.SoTienThue).Title("Thuế").Width(115)
+                                            .ClientTemplate("#= renderCtTien(data.SoTienThue) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.SoTien).Title("Số tiền").Width(125)
+                                            .ClientTemplate("#= renderCtTien(data.SoTien) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.TenTaiSan).Title("Tài sản").Width(200)
+                                            .ClientTemplate("#= renderCtTaiSan(data) #");
+                                            columns.Bound(c => c.TongSoTien).Title("Tổng giá trị tài sản").Width(150)
+                                            .ClientTemplate("#= renderCtTien(data.TongSoTien) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.DonGia).Title("Đơn giá").Width(125)
+                                            .ClientTemplate("#= renderCtTien(data.DonGia) #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.SoLuong).Title("SL").Width(70)
+                                            .ClientTemplate("#= renderCtSo(data, 'SoLuong') #")
+                                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" });
+                                            columns.Bound(c => c.DonViTinh).Title("ĐVT").Width(80)
+                                            .ClientTemplate("#= renderCtText(data.DonViTinh, '—') #");
+                                            columns.Bound(c => c.TenNguoiMuaBan).Title("Người mua / bán").Width(220)
+                                            .ClientTemplate("#= renderCtText(data.TenNguoiMuaBan, '—') #");
+                                        })
+                                        .Sortable()
+                                        .Resizable(x => x.Columns(true))
+                                        .EnableCustomBinding(true)
+                                        .PersistSelection()
+                                        .Scrollable()
+                                        .DataSource(dataSource => dataSource.Ajax()
+                                        .Model(model => model.Id(p => p.Id))
+                                        .Read(read => read.Action("GetList", "QuanLyChungTu").Data("gridDataFilter"))
+                                        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                        .Events(e => e.Error("gridData_LoadError").RequestStart("gridData_RequestStart").RequestEnd("gridData_RequestEnd")))
+                                        .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange").DataBound("gridData_DataBound"))
+                                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                        .NoRecords(n => n.Template("<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có chứng từ phù hợp</div>")))
+                </div>
+            </div>
+
+                @* ----- Cột phải: biểu đồ ----- *@
+                <aside id="ctSideCol" class="col-12 col-lg-auto mt-3 mt-lg-0" data-fixed-col="side" aria-label="Biểu đồ chứng từ">
+                    <div class="card h-100 mb-0 d-flex flex-column" data-panel id="ctSideCard">
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ</h2>
+                                <small class="text-muted text-truncate d-block" id="ctSideScope">Theo dữ liệu đang hiển thị</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleCtSide()" title="Thu gọn thành cột icon" aria-label="Thu gọn biểu đồ" aria-controls="ctSideCol" aria-expanded="true"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-3 py-3" data-text="sm">
+                            @* 03/12/2026: biểu đồ CHIA TAB (như QuanLyTamUng) — nhớ tab đã chọn *@
+                            <div class="btn-group btn-group-sm d-flex mb-3" role="tablist" aria-label="Chọn biểu đồ" id="ctCTabs">
+                                <button type="button" class="btn btn-light border active flex-fill" role="tab" aria-selected="true" data-ct-ctab-nut="1" title="Giá trị sau thuế theo loại chứng từ" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i>Loại CT</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-ct-ctab-nut="2" title="Theo tháng" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-chart-bar mr-1" aria-hidden="true"></i>Tháng</button>
+                                <button type="button" class="btn btn-light border flex-fill" role="tab" aria-selected="false" data-ct-ctab-nut="3" title="Xếp hạng" style="white-space:nowrap;padding-left:4px;padding-right:4px"><i class="fas fa-sort-amount-down mr-1" aria-hidden="true"></i>Xếp hạng</button>
+                            </div>
+                            <div data-ct-ctab="1" role="tabpanel">
+                            @* 1. Vòng: giá trị sau thuế theo loại chứng từ *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-chart-pie text-primary mr-2" aria-hidden="true"></i>Giá trị theo loại chứng từ</h3>
+                            <div class="d-flex align-items-center mb-3">
+                                <div class="flex-shrink-0 mr-3" id="ctDonut" role="img" aria-label="Biểu đồ giá trị theo loại chứng từ"></div>
+                                <ul class="list-unstyled small mb-0 flex-grow-1 overflow-hidden" id="ctDonutLegend"></ul>
+                            </div>
+                            </div>
+                            <div data-ct-ctab="2" role="tabpanel" class="d-none">
+                            @* 2. Theo tháng *@
+                            <h3 class="h6 font-weight-bold text-body mb-2"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Theo tháng <small class="text-muted font-weight-normal">(giá trị sau thuế)</small></h3>
+                            <div class="mb-3" id="ctMonths"></div>
+                            </div>
+                            <div data-ct-ctab="3" role="tabpanel" class="d-none">
+                            @* 3. Xếp hạng *@
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <h3 class="h6 font-weight-bold text-body mb-0"><i class="fas fa-sort-amount-down text-primary mr-2" aria-hidden="true"></i>Giá trị lớn nhất</h3>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Xếp hạng theo">
+                                    <button type="button" class="btn btn-light border active" data-ct-rank="person" aria-pressed="true">Người</button>
+                                    <button type="button" class="btn btn-light border" data-ct-rank="asset" aria-pressed="false" id="ctRankAsset">Tài sản</button>
+                                    <button type="button" class="btn btn-light border" data-ct-rank="type" aria-pressed="false">Loại</button>
+                                </div>
+                            </div>
+                            <ol class="list-unstyled mb-0" id="ctRank"></ol>
+                            <small class="d-block text-muted mt-2"><i class="fas fa-mouse-pointer mr-1" aria-hidden="true"></i>Bấm một dòng để lọc danh sách.</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card h-100 mb-0 d-none" data-panel id="ctSideRail">
+                        <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 mr-2 mr-lg-0" onclick="toggleCtSide()" title="Mở biểu đồ" aria-label="Mở biểu đồ" aria-controls="ctSideCol" aria-expanded="false"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link p-0 mb-lg-2 mr-2 mr-lg-0" onclick="toggleCtSide()" title="Biểu đồ" aria-label="Biểu đồ"><span data-card-icon="sm"><i class="fas fa-chart-pie" aria-hidden="true"></i></span></button>
+                            <span class="badge badge-pill badge-warning" id="ctSideRailBadge" title="Chứng từ chờ duyệt">0</span>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </section>
+}
+
+@* Nút thao tác trên dòng: nhóm nút nhỏ Bootstrap (Xem / Sửa / Xóa) *@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Thao tác chứng từ">
+        @if (Model.IsXem)
+        {
+                <button type="button" class="btn btn-light border text-info" title="Xem chi tiết" aria-label="Xem chi tiết" onclick="event.stopPropagation();xemThongTinNew('#=Id#')"><i class="fas fa-eye fa-fw" aria-hidden="true"></i></button>
+        }
+        @if (Model.IsCapNhat)
+        {
+                <button type="button" class="btn btn-light border text-warning" title="Cập nhật" aria-label="Cập nhật" onclick="event.stopPropagation();suaThongTinNew('#=Id#')"><i class="fas fa-pen fa-fw" aria-hidden="true"></i></button>
+        }
+        @if (Model.IsXoa)
+        {
+                <button type="button" class="btn btn-light border text-danger" title="Xóa" aria-label="Xóa" onclick="event.stopPropagation();xoaThongTinNew('#=Id#')"><i class="fas fa-trash-alt fa-fw" aria-hidden="true"></i></button>
+        }
+    </div>
+</script>
+
+<script>
+    /* =========================================================
+       DỮ LIỆU + TRẠNG THÁI
+       ========================================================= */
+    var CT_EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+    var CT_LIMIT = 5000;
+
+    // Tên trường (thử lần lượt; sửa tại đây nếu DTO dùng tên khác)
+    var ctFields = {
+        type: ["LoaiChungTu", "TenLoaiChungTu"],
+        person: ["ThongTinNguoiGiaoDich", "TenNguoiGiaoDich", "TenNguoiMuaBan"],
+        asset: ["TenTaiSan"]
+    };
+    var CT_NONE = { type: "Chưa có loại chứng từ", person: "Chưa có người giao dịch", asset: "Không gắn tài sản" };
+
+    var ctRows = [];             // toàn bộ chứng từ theo bộ lọc máy chủ
+    var ctRowsKey = "";
+    var ctRowsComplete = false;  // đã đọc đủ (≤ 5.000)
+    var ctLoadToken = 0;
+    var ctServerDs = null;
+    var ctTreeFilter = null;     // { path: [loại, người], label }
+    var ctRankFilter = null;     // { field: person|asset, name, label }
+    var ctKpiFilter = null;      // pending | approved
+    var ctTreeOpen = {};
+    var ctTreeCollapsed = true;
+    // nút đang bật nổi theo màu theme (inline — view không dùng lớp riêng); đổi cột → layout-2.js fit tính lại
+    function ctNutBat(el, bat) {
+        if (!el) return; var st = el.style; el.setAttribute("aria-pressed", bat ? "true" : "false");
+        if (bat) { st.setProperty("background", "var(--primary-color-soft-2, #e8eefb)", "important"); st.setProperty("color", "var(--primary-color)", "important"); st.setProperty("border-color", "var(--primary-color)", "important"); st.setProperty("font-weight", "600"); st.setProperty("z-index", "2"); }
+        else ["background", "color", "border-color", "font-weight", "z-index"].forEach(function (k) { st.removeProperty(k); });
+        if (el.id && /Nut(Cay|BieuDo)$/.test(el.id)) setTimeout(function () { $(window).trigger("resize"); }, 80);
+    }
+    // tab biểu đồ
+    function ctSetCTab(k) {
+        if (!$('[data-ct-ctab="' + k + '"]').length) k = "1";
+        $("[data-ct-ctab]").each(function () { $(this).toggleClass("d-none", this.getAttribute("data-ct-ctab") !== k); });
+        $("[data-ct-ctab-nut]").each(function () { var on = this.getAttribute("data-ct-ctab-nut") === k; $(this).toggleClass("active", on).attr("aria-selected", on ? "true" : "false"); ctNutBat(this, on); });
+        try { localStorage.setItem("smartbee.ct.ctab", k); } catch (e) { }
+    }
+    $(function () {
+        $("#ctCTabs").on("click", "[data-ct-ctab-nut]", function () { ctSetCTab(this.getAttribute("data-ct-ctab-nut")); });
+        try { ctSetCTab(localStorage.getItem("smartbee.ct.ctab") || "1"); } catch (e) { }
+        [700, 1600].forEach(function (t) { setTimeout(function () { $(window).trigger("resize"); }, t); });
+        setTimeout(syncCtKy, 300);
+    });
+    var ctSideHidden = true;
+    var ctRankBy = "person";
+
+    function ctEnc(v) { return kendo.htmlEncode(v == null ? "" : String(v)); }
+    function ctNorm(v) { return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim(); }
+    function ctPick(row, names) {
+        for (var i = 0; i < names.length; i++) {
+            var v = row[names[i]];
+            if (v != null && String(v).trim() !== "" && String(v) !== CT_EMPTY_GUID) return String(v).trim();
+        }
+        return "";
+    }
+
+    function ctAmount(value) {
+        if (value == null || value === "") return 0;
+        if (typeof value === "number") return isNaN(value) ? 0 : value;
+        var text = String(value).trim().replace(/\s/g, "").replace(/₫|đ|vnd/gi, "");
+        if (!text) return 0;
+        if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) text = text.replace(/\./g, "");
+        else if (/^-?\d{1,3}(,\d{3})+$/.test(text)) text = text.replace(/,/g, "");
+        else if (text.indexOf(",") >= 0 && text.indexOf(".") >= 0) {
+            text = text.lastIndexOf(",") > text.lastIndexOf(".") ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+        } else text = text.replace(",", ".");
+        var n = parseFloat(text);
+        return isNaN(n) ? 0 : n;
+    }
+
+    function ctResponseRows(response) {
+        if (!response) return [];
+        if (Array.isArray(response)) return response;
+        if (Array.isArray(response.Data)) return response.Data;
+        if (response.Data && Array.isArray(response.Data.Data)) return response.Data.Data;
+        if (response.Result && Array.isArray(response.Result.Data)) return response.Result.Data;
+        if (Array.isArray(response.Items)) return response.Items;
+        return [];
+    }
+
+    function ctResponseTotal(response) {
+        var t = response && (response.Total != null ? response.Total : response.total);
+        if (t == null && response && response.Data) t = response.Data.Total != null ? response.Data.Total : response.Data.TotalRow;
+        var n = Number(t);
+        return t != null && isFinite(n) ? n : null;
+    }
+
+    // Tiền tệ gọn: 1,25 tỷ · 350 tr · 12.000 đ
+    function ctMoneyShort(n) {
+        n = Number(n) || 0;
+        var a = Math.abs(n);
+        if (a >= 1e9) return kendo.toString(n / 1e9, "n2") + " tỷ";
+        if (a >= 1e6) return kendo.toString(n / 1e6, "n1") + " tr";
+        return kendo.toString(n, "n0") + " đ";
+    }
+
+    function ctBool(v) { return v === true || v === 1 || String(v).toLowerCase() === "true"; }
+
+    function ctInfo(row) {
+        if (row.__c) return row.__c;
+        var approved = ctBool(row.IsActived);
+        row.__c = {
+            after: ctAmount(row.TongSoTienSauThue),
+            pre: ctAmount(row.SoTienTruocThue),
+            tax: ctAmount(row.SoTienThue),
+            approved: approved,
+            pending: !approved,
+            type: ctPick(row, ctFields.type) || CT_NONE.type,
+            person: ctPick(row, ctFields.person) || CT_NONE.person,
+            asset: ctPick(row, ctFields.asset) || CT_NONE.asset,
+            date: row.NgayChungTu instanceof Date ? row.NgayChungTu : kendo.parseDate(row.NgayChungTu)
+        };
+        return row.__c;
+    }
+
+    function ctPath(row) { var c = ctInfo(row); return [c.type, c.person]; }
+    function ctMatchTree(row) {
+        if (!ctTreeFilter) return true;
+        var path = ctPath(row);
+        return ctTreeFilter.path.every(function (x, i) { return path[i] === x; });
+    }
+    function ctMatchRank(row) { return !ctRankFilter || ctInfo(row)[ctRankFilter.field] === ctRankFilter.name; }
+    function ctMatchKpi(row) { return !ctKpiFilter || !!ctInfo(row)[ctKpiFilter]; }
+
+    // Phạm vi thẻ thống kê: cây + xếp hạng (không theo thẻ)
+    function ctScopeRows() { return ctRows.filter(function (r) { return ctMatchTree(r) && ctMatchRank(r); }); }
+    // Đang hiển thị (lưới + biểu đồ): tất cả điều kiện
+    function ctVisibleRows() { return ctRows.filter(function (r) { return ctMatchTree(r) && ctMatchRank(r) && ctMatchKpi(r); }); }
+    function ctHasLocalFilter() { return !!(ctTreeFilter || ctRankFilter || ctKpiFilter); }
+
+    /* =========================================================
+       BỘ LỌC MÁY CHỦ (giữ nguyên tham số cũ)
+       ========================================================= */
+    function getKendoDropDownValue(id) { var w = $("#" + id).data("kendoDropDownList"); return w ? w.value() : ""; }
+    function getKendoDateValue(id) { var w = $("#" + id).data("kendoDatePicker"); return w ? w.value() : null; }
+    function gridDataFilter() {
+        var tuNgay = getKendoDateValue("FilterTuNgay");
+        var denNgay = getKendoDateValue("FilterDenNgay");
+        return {
+            TextSearch: ($("#TextSearch").val() || "").trim(),
+            TuNgay: tuNgay ? tuNgay.toJSON() : null,
+            DenNgay: denNgay ? denNgay.toJSON() : null,
+            LoaiChungTuId: getKendoDropDownValue("FilterLoaiChungTu") || null
+        };
+    }
+    function ctStatsFilter() {
+        var f = gridDataFilter(), out = {};
+        Object.keys(f).forEach(function (k) { out[k] = f[k] == null ? "" : f[k]; });
+        return out;
+    }
+
+    function resetFilter() {
+        var loai = $("#FilterLoaiChungTu").data("kendoDropDownList"); if (loai) loai.value("");
+        ["#FilterTuNgay", "#FilterDenNgay"].forEach(function (id) { var w = $(id).data("kendoDatePicker"); if (w) w.value(null); });
+        $("#TextSearch").val("");
+        ctTreeFilter = null; ctRankFilter = null; ctKpiFilter = null;
+        refreshGrid();
+    }
+
+    function ctKyRange(kind) {
+        var n = new Date(), from, to = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+        if (kind === "month") from = new Date(n.getFullYear(), n.getMonth(), 1);
+        else if (kind === "lastmonth") { from = new Date(n.getFullYear(), n.getMonth() - 1, 1); to = new Date(n.getFullYear(), n.getMonth(), 0); }
+        else if (kind === "quarter") from = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1);
+        else from = new Date(n.getFullYear(), 0, 1);
+        return [from, to];
+    }
+    // nút thời gian đang chọn theo từ/đến ngày hiện có
+    function syncCtKy() {
+        var a = $("#FilterTuNgay").data("kendoDatePicker"), b = $("#FilterDenNgay").data("kendoDatePicker"); if (!a || !b) return;
+        var tu = a.value(), den = b.value(), d0 = function (x) { return x ? kendo.toString(x, "yyyyMMdd") : ""; }, on = "";
+        if (!tu && !den) on = "all";
+        else ["month", "lastmonth", "quarter", "year"].forEach(function (k) { var r = ctKyRange(k); if (d0(r[0]) === d0(tu) && d0(r[1]) === d0(den)) on = k; });
+        $("#ctKy [data-ct-ky]").each(function () { var x = this.getAttribute("data-ct-ky") === on; $(this).toggleClass("active", x); ctNutBat(this, x); });
+    }
+    function setCtPeriod(kind) {
+        if (kind === "all") { $("#FilterTuNgay").data("kendoDatePicker").value(null); $("#FilterDenNgay").data("kendoDatePicker").value(null); refreshGrid(); return; }
+        var n = new Date(), from, to = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+        if (kind === "month") from = new Date(n.getFullYear(), n.getMonth(), 1);
+        else if (kind === "lastmonth") { from = new Date(n.getFullYear(), n.getMonth() - 1, 1); to = new Date(n.getFullYear(), n.getMonth(), 0); }
+        else if (kind === "quarter") from = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1);
+        else from = new Date(n.getFullYear(), 0, 1);
+        $("#FilterTuNgay").data("kendoDatePicker").value(from);
+        $("#FilterDenNgay").data("kendoDatePicker").value(to);
+        refreshGrid();
+    }
+
+    /* =========================================================
+       ĐỌC TOÀN BỘ KẾT QUẢ LỌC (200 dòng / lần, tối đa 5.000)
+       ========================================================= */
+    function loadCtRows(force) {
+        var filter = ctStatsFilter();
+        var key = JSON.stringify(filter);
+        if (!force && key === ctRowsKey) return;
+        ctRowsKey = key;
+        var token = ++ctLoadToken, pageSize = 200, rows = [], seen = Object.create(null), expected = null;
+        $("#ctTreeMsg").removeClass("d-none text-danger").addClass("text-muted").html('<i class="fas fa-circle-notch fa-spin text-primary mr-2" aria-hidden="true"></i>Đang thống kê...');
+
+        function fail() {
+            if (token !== ctLoadToken) return;
+            ctRowsKey = "";
+            $("#ctTreeMsg").removeClass("d-none text-muted").addClass("text-danger").html('<i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Không thống kê được dữ liệu.');
+            $("#ctStatsMsg").removeClass("d-none").text("Không đọc được toàn bộ kết quả lọc – thẻ, cây và biểu đồ chưa cập nhật.");
+        }
+        function read(page) {
+            $.ajax({
+                url: '@Url.Action("GetList", "QuanLyChungTu")', type: "POST", dataType: "json",
+                data: $.extend({}, filter, { page: page, pageSize: pageSize, skip: (page - 1) * pageSize, take: pageSize })
+            }).done(function (res) {
+                if (token !== ctLoadToken) return;
+                var batch = ctResponseRows(res), total = ctResponseTotal(res);
+                if (!Array.isArray(batch) || (res && (res.Errors || res.errors))) { fail(); return; }
+                if (total == null) total = batch.length < pageSize ? rows.length + batch.length : Infinity;
+                if (expected !== null && isFinite(expected) && expected !== total) { fail(); return; }
+                expected = total;
+                batch.forEach(function (r) { var id = r && r.Id; if (id == null || !seen[id]) { if (id != null) seen[id] = true; rows.push(r); } });
+                if (rows.length >= Math.min(total, CT_LIMIT) || batch.length < pageSize) done(rows.slice(0, CT_LIMIT), isFinite(total) ? total : rows.length);
+                else read(page + 1);
+            }).fail(fail);
+        }
+        function done(list, total) {
+            ctRows = list;
+            ctRowsComplete = list.length >= total;
+            $("#ctRankAsset").toggleClass("d-none", !ctRows.some(function (r) { return !!ctPick(r, ctFields.asset); }));
+            $("#ctStatsMsg").toggleClass("d-none", ctRowsComplete)
+                .text("Thống kê theo " + kendo.toString(list.length, "n0") + " / " + kendo.toString(total, "n0") + " chứng từ (giới hạn 5.000). Thu hẹp bộ lọc để đủ.");
+            ctRenderAll(ctHasLocalFilter());
+            updateCtFooter();
+        }
+        read(1);
+    }
+
+    function ctRenderAll(withGrid) {
+        renderCtStats();
+        renderCtTree();
+        renderCtChips();
+        renderCtCharts();
+        if (withGrid) applyCtGrid();
+    }
+
+    /* =========================================================
+       LƯỚI
+       ========================================================= */
+    function applyCtGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if (!ctServerDs) ctServerDs = grid.dataSource;
+        var pageSize = grid.dataSource.pageSize() || ctServerDs.pageSize();
+        grid.clearSelection();
+        if (!ctHasLocalFilter()) {
+            if (grid.dataSource !== ctServerDs) grid.setDataSource(ctServerDs);
+            ctServerDs.page(1);
+            $("#ctListHint").text($("#ctListHint").attr("data-default-text"));
+            return;
+        }
+        grid.setDataSource(new kendo.data.DataSource({ data: ctVisibleRows(), pageSize: pageSize, schema: { model: { id: "Id" } } }));
+        $("#ctListHint").text("Đang lọc theo cây / thẻ / biểu đồ");
+    }
+
+    function gridData_RequestStart(e) { if (!e || e.type === "read") $("#ctLoading").removeClass("d-none"); }
+    function gridData_RequestEnd() { $("#ctLoading").addClass("d-none"); }
+    function gridData_LoadError(e) {
+        $("#ctLoading").addClass("d-none");
+        if (typeof xoFunc !== "undefined" && typeof xoFunc.onErrorGrid === "function") xoFunc.onErrorGrid(e);
+    }
+
+    // Tổng giá trị sau thuế ở chân lưới: theo toàn bộ kết quả (không chỉ trang hiện tại)
+    function updateCtFooter() {
+        var src = ctHasLocalFilter() ? ctVisibleRows() : ctRows, sum = 0;
+        for (var i = 0; i < src.length; i++) sum += ctInfo(src[i]).after;
+        var note = !ctHasLocalFilter() && !ctRowsComplete ? " <small class='text-muted'>(5.000 dòng đầu)</small>" : "";
+        $("#gridData_TongSauThue").html("<span class='text-muted font-weight-bold text-nowrap'>Tổng <strong class='text-primary ml-1'>" + kendo.toString(sum, "n0") + " đ</strong>" + note + "</span>");
+    }
+
+    function gridData_DataBound() {
+        updateCtFooter();
+        onGridChange();
+        resizeCtGrid();
+    }
+
+    function getListIdSelected() { var grid = $("#gridData").data("kendoGrid"); return grid ? grid.selectedKeyNames() : []; }
+    function onGridChange() { $("#btnXoaThongTin").toggleClass("d-none", getListIdSelected().length === 0); }
+
+    function refreshGrid() {
+        syncCtKy();
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        $("#btnXoaThongTin").addClass("d-none");
+        if (!ctHasLocalFilter()) {
+            if (ctServerDs && grid.dataSource !== ctServerDs) grid.setDataSource(ctServerDs);
+            if (grid.dataSource.page() === 1) grid.dataSource.read(); else grid.dataSource.page(1);
+        }
+        loadCtRows(true);
+    }
+
+    // Lưới cao tới cách đáy màn hình 31px (tối thiểu 420px); cây + biểu đồ cao bằng lưới
+    function resizeCtGrid() {
+        var $grid = $("#gridData"), grid = $grid.data("kendoGrid");
+        if (!grid || !$grid.is(":visible")) return;
+        // 03/12/2026: layout-2.js (fit) là nơi DUY NHẤT đặt chiều cao lưới khi đang bật — trước đây ép tối thiểu 420px, giành nhau với fit → trang tràn
+        if (!document.documentElement.hasAttribute("data-fit-content")) {
+            var height = Math.max(420, Math.round(window.innerHeight - $grid.offset().top - 31));
+            if (Math.abs($grid.height() - height) > 1) $grid.height(height);
+        }
+        grid.resize(true);
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#ctTreeFull, #ctTreeRail, #ctSideCard, #ctSideRail").css("max-height", lg ? $("#ctListCard").outerHeight() + "px" : "");
+    }
+
+    /* ---------- Ô lưới ---------- */
+    var CT_AVATAR_TONES = ["bg-primary", "bg-purple", "bg-success", "bg-warning", "bg-danger", "bg-info"];
+    function ctTone(name) {
+        var h = 0, s = String(name || "");
+        for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return CT_AVATAR_TONES[h % CT_AVATAR_TONES.length];
+    }
+    function ctInitials(name) {
+        var p = String(name || "").trim().split(/\s+/);
+        return ctEnc(((p[0] || "").charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : "")).toUpperCase() || "?");
+    }
+
+    // Số chứng từ (kèm ngày) · hoặc số lượng khi truyền field
+    function renderCtSo(d, field) {
+        if (field) {
+            var v = d[field];
+            return v == null || v === "" ? "<span class='text-muted'>—</span>" : "<span class='text-nowrap'>" + kendo.toString(ctAmount(v), "n0") + "</span>";
+        }
+        var day = ctInfo(d).date;
+        return "<span class='d-block font-weight-bold text-primary text-truncate' title='" + ctEnc(d.SoChungTu) + "'>" + (d.SoChungTu ? ctEnc(d.SoChungTu) : "<span class='text-muted font-italic font-weight-normal'>Chưa có số</span>") + "</span>" +
+            "<small class='d-block text-muted'><i class='far fa-calendar-alt mr-1' aria-hidden='true'></i>" + (day ? kendo.toString(day, "dd/MM/yyyy") : "—") + "</small>";
+    }
+
+    function renderCtLoai(d) {
+        var t = ctPick(d, ctFields.type);
+        if (!t) return "<span class='small text-muted font-italic'>" + CT_NONE.type + "</span>";
+        return "<span class='d-block font-weight-bold text-body text-truncate' title='" + ctEnc(t) + "'><i class='fas fa-tag text-info mr-2' aria-hidden='true'></i>" + ctEnc(t) + "</span>";
+    }
+
+    function renderCtTrangThai(d) {
+        return ctInfo(d).approved
+            ? "<span class='badge badge-pill badge-success font-weight-normal px-2 py-1'><i class='fas fa-check-circle mr-1' aria-hidden='true'></i>Đã duyệt</span>"
+            : "<span class='badge badge-pill badge-warning font-weight-normal px-2 py-1'><i class='far fa-clock mr-1' aria-hidden='true'></i>Chờ duyệt</span>";
+    }
+
+    function renderCtTien(v, primary) {
+        if (v == null || v === "") return "<span class='text-muted'>—</span>";
+        var n = ctAmount(v);
+        var tone = n < 0 ? "text-danger" : (primary ? "text-primary" : "text-body");
+        return "<span class='text-nowrap " + tone + (primary ? " font-weight-bold" : "") + "'>" + kendo.toString(n, "n0") + "</span>";
+    }
+
+    function renderCtNguoi(d) {
+        var name = ctPick(d, ctFields.person);
+        if (!name) return "<span class='small text-muted font-italic'>" + CT_NONE.person + "</span>";
+        return "<span class='d-flex align-items-center' title='" + ctEnc(name) + "'>" +
+            "<span class='rounded-circle text-white font-weight-bold flex-shrink-0 mr-2 " + ctTone(name) + "' data-avatar aria-hidden='true'>" + ctInitials(name) + "</span>" +
+            "<span class='d-block text-body text-truncate'>" + ctEnc(name) + "</span></span>";
+    }
+
+    function renderCtTaiSan(d) {
+        if (!d.TenTaiSan) return "<span class='small text-muted font-italic'>" + CT_NONE.asset + "</span>";
+        return "<span class='d-block text-body text-truncate' title='" + ctEnc(d.TenTaiSan) + "'><i class='fas fa-box text-muted mr-2' aria-hidden='true'></i>" + ctEnc(d.TenTaiSan) + "</span>";
+    }
+
+    function renderCtText(v, empty) {
+        if (v == null || String(v).trim() === "") return "<span class='small text-muted font-italic'>" + ctEnc(empty) + "</span>";
+        return "<span class='d-block text-body' data-clamp='2' title='" + ctEnc(v) + "'>" + ctEnc(v) + "</span>";
+    }
+
+    /* =========================================================
+       THẺ THỐNG KÊ
+       ========================================================= */
+    function renderCtStats() {
+        var rows = ctScopeRows();
+        var s = { all: [0, 0], pending: [0, 0], approved: [0, 0] }, pre = 0, tax = 0;
+        var people = Object.create(null);
+        rows.forEach(function (r) {
+            var c = ctInfo(r);
+            s.all[0]++; s.all[1] += c.after;
+            s[c.approved ? "approved" : "pending"][0]++;
+            s[c.approved ? "approved" : "pending"][1] += c.after;
+            pre += c.pre; tax += c.tax;
+            if (c.person !== CT_NONE.person) people[ctNorm(c.person)] = true;
+        });
+        var n = function (v) { return kendo.toString(v, "n0"); };
+        var set = function (k, value, note) { $('[data-ct-stat="' + k + '"]').text(value); $('[data-ct-note="' + k + '"]').text(note); };
+        set("all", n(s.all[0]), "Sau thuế " + ctMoneyShort(s.all[1]));
+        set("pending", n(s.pending[0]), ctMoneyShort(s.pending[1]) + " chờ duyệt");
+        set("approved", n(s.approved[0]), ctMoneyShort(s.approved[1]) + " đã duyệt");
+        set("pre", ctMoneyShort(pre), "Tổng giá trị trước thuế");
+        set("tax", ctMoneyShort(tax), pre ? "≈ " + kendo.toString(tax * 100 / pre, "n1") + "% giá trị trước thuế" : "—");
+        var pc = Object.keys(people).length;
+        set("people", n(pc), pc ? "TB " + ctMoneyShort(s.all[1] / Math.max(1, s.all[0])) + " / chứng từ" : "—");
+
+        // Còn chứng từ chờ duyệt: thẻ vàng + icon phát sáng; bằng 0 → nền trung tính
+        var hasPending = s.pending[0] > 0;
+        $('[data-ct-kpi="pending"]').toggleClass("alert-warning", hasPending).toggleClass("alert-light border", !hasPending);
+        $("#ctPendingIcon").attr("data-attention", hasPending ? "" : null);
+        $('[data-ct-stat="pending"]').attr("data-attention", hasPending ? "" : null);
+        $("[data-ct-kpi]").each(function () { $(this).attr("aria-pressed", $(this).attr("data-ct-kpi") === ctKpiFilter); });
+        $("#ctSideRailBadge").text(n(s.pending[0]));
+    }
+
+    function selectCtKpi(key) {
+        if (key === "people") {
+            ctSetCTab("3");
+            ctRankBy = "person";
+            syncCtRankButtons();
+            if (ctSideHidden) toggleCtSide(); else renderCtCharts();
+            return;
+        }
+        ctKpiFilter = key === "all" || key === ctKpiFilter ? null : key;
+        ctRenderAll(true);
+        updateCtFooter();
+    }
+
+    /* =========================================================
+       DÒNG CHIP
+       ========================================================= */
+    var CT_KPI_LABEL = { pending: "Chờ duyệt", approved: "Đã duyệt" };
+    var CT_RANK_LABEL = { person: "Người giao dịch", asset: "Tài sản", type: "Loại chứng từ" };
+    function ctChip(icon, tone, text, onclick) {
+        return '<span class="badge badge-pill badge-light border font-weight-normal text-wrap text-left py-1 pl-2 pr-1 mr-2 mb-1">' +
+            '<i class="' + icon + ' ' + tone + ' mr-1" aria-hidden="true"></i><span class="text-body">' + ctEnc(text) + '</span>' +
+            '<button type="button" class="btn btn-link btn-sm text-muted p-0 ml-2" onclick="' + onclick + '" title="Bỏ điều kiện này" aria-label="Bỏ điều kiện ' + ctEnc(text) + '"><i class="fas fa-times-circle" aria-hidden="true"></i></button></span>';
+    }
+    function renderCtChips() {
+        var html = "";
+        if (ctTreeFilter) html += ctChip("fas fa-sitemap", "text-primary", ctTreeFilter.label, "selectCtTreeNode(null)");
+        if (ctRankFilter) html += ctChip("fas fa-sort-amount-down", "text-info", ctRankFilter.label, "selectCtRank(null)");
+        if (ctKpiFilter) html += ctChip("fas fa-chart-bar", "text-danger", CT_KPI_LABEL[ctKpiFilter], "selectCtKpi('all')");
+        $("#ctChipList").html(html);
+        $("#ctChips").toggleClass("d-none", !html).toggleClass("d-flex", !!html);
+        setTimeout(resizeCtGrid, 0);
+    }
+    function clearCtScope() {
+        ctTreeFilter = null; ctRankFilter = null; ctKpiFilter = null;
+        ctRenderAll(true);
+        updateCtFooter();
+    }
+    function selectCtRank(g) {
+        ctRankFilter = g ? { field: g.field, name: g.name, label: CT_RANK_LABEL[g.field] + " › " + g.name } : null;
+        ctRenderAll(true);
+        updateCtFooter();
+    }
+
+    /* =========================================================
+       CÂY: Loại chứng từ → Người giao dịch
+       Số: chứng từ · badge vàng: chờ duyệt · dòng phụ: giá trị sau thuế
+       ========================================================= */
+    function ctTreeItems() {
+        var q = ctNorm($("#ctTreeSearch").val());
+        var rows = ctRows.filter(ctMatchRank);
+        var kinds = ["type", "person"];
+        var root = { children: {}, count: 0, amount: 0, pending: 0 };
+        rows.forEach(function (r) {
+            var c = ctInfo(r), node = root;
+            root.count++; root.amount += c.after; if (c.pending) root.pending++;
+            ctPath(r).forEach(function (name, i) {
+                if (!node.children[name]) node.children[name] = { name: name, kind: kinds[i], children: {}, count: 0, amount: 0, pending: 0 };
+                node = node.children[name];
+                node.count++; node.amount += c.after; if (c.pending) node.pending++;
+            });
+        });
+        var none = {}; Object.keys(CT_NONE).forEach(function (k) { none[CT_NONE[k]] = true; });
+        function toItems(children, path) {
+            return Object.keys(children).map(function (k) { return children[k]; })
+                .sort(function (a, b) { return (none[a.name] ? 0 : 1) - (none[b.name] ? 0 : 1) || b.amount - a.amount || a.name.localeCompare(b.name, "vi"); })
+                .map(function (n) {
+                    var pth = path.concat([n.name]), kids = toItems(n.children, pth);
+                    if (q && ctNorm(n.name).indexOf(q) < 0 && !kids.length) return null;
+                    var key = pth.join("|");
+                    return { key: key, text: n.name, nodeKind: none[n.name] ? "none" : n.kind, count: n.count, amount: n.amount, pending: n.pending, path: pth, expanded: !!q || !!ctTreeOpen[key], items: kids };
+                }).filter(Boolean);
+        }
+        return [{ key: "all", text: "Tất cả", nodeKind: "all", count: root.count, amount: root.amount, pending: root.pending, path: [], expanded: true, items: toItems(root.children, []) }];
+    }
+
+    var CT_KIND = {
+        all: { icon: "fas fa-layer-group", tone: "text-primary", name: "font-weight-bold", attr: "all" },
+        none: { icon: "fas fa-exclamation-circle", tone: "text-danger", name: "font-italic text-danger", attr: "none" },
+        type: { icon: "fas fa-tags", tone: "text-info", name: "font-weight-bold", attr: "donvi" },
+        person: { icon: "fas fa-user", tone: "text-success", name: "", attr: "phongban" }
+    };
+
+    // Tìm nút đang hiển thị theo khóa (các nút cha của nút đang lọc luôn được mở sẵn)
+    function ctFindNode(tv, key) {
+        var found = $();
+        tv.wrapper.find(".k-item").each(function () {
+            var d = tv.dataItem(this);
+            if (d && d.key === key) { found = $(this); return false; }
+        });
+        return found;
+    }
+
+    function renderCtTree() {
+        var $tv = $("#ctTreeView"), tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({ data: ctTreeItems(), schema: { model: { children: "items" } } });
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                template: function (e) {
+                    var it = e.item, k = CT_KIND[it.nodeKind] || CT_KIND.all;
+                    return '<span class="d-flex flex-wrap align-items-start w-100" data-tree-node="' + k.attr + '" title="' + ctEnc(it.text) + ' – ' + it.count + ' chứng từ, ' + kendo.toString(it.amount, "n0") + ' đ">' +
+                        '<i class="' + k.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + k.tone + '" aria-hidden="true"></i>' +
+                        '<span class="mr-2" data-tree-name><span class="text-body ' + k.name + '">' + ctEnc(it.text) + '</span>' +
+                        '<small class="d-block text-muted">' + ctMoneyShort(it.amount) + '</small></span>' +
+                        '<span class="d-inline-flex align-items-center" data-tree-count>' +
+                        (it.pending ? '<span class="badge badge-pill badge-warning mr-1" title="' + it.pending + ' chứng từ chờ duyệt">' + it.pending + '</span>' : '') +
+                        '<span class="badge badge-pill badge-light border text-primary">' + kendo.toString(it.count, "n0") + '</span></span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var node = it.nodeKind === "all" ? null : { path: it.path.slice(), label: it.path.join(" › ") };
+                    setTimeout(function () { selectCtTreeNode(node); }, 0);
+                },
+                expand: function (e) { var it = this.dataItem(e.node); if (it) ctTreeOpen[it.key] = true; },
+                collapse: function (e) { var it = this.dataItem(e.node); if (it) ctTreeOpen[it.key] = false; }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+        tv.select(ctFindNode(tv, ctTreeFilter ? ctTreeFilter.path.join("|") : "all"));
+        var first = ds.data()[0], empty = !first || !first.items.length;
+        $("#ctTreeMsg").toggleClass("d-none", !empty).removeClass("text-danger").addClass("text-muted").text(empty ? "Không có dữ liệu phù hợp" : "");
+        $("#ctTreeNote").text(ctTreeFilter ? "Lọc: " + ctTreeFilter.label : "Bấm một nút để lọc danh sách");
+        $("#ctTreeClear, #ctTreeRailBadge").toggleClass("d-none", !ctTreeFilter);
+    }
+
+    function selectCtTreeNode(node) {
+        ctTreeFilter = node;
+        if (node) for (var i = 1; i < node.path.length; i++) ctTreeOpen[node.path.slice(0, i).join("|")] = true;
+        ctRenderAll(true);
+        updateCtFooter();
+    }
+
+    function applyCtTreeState() {
+        $("#ctTreeFull").toggleClass("d-none", ctTreeCollapsed);
+        $("#ctTreeRail").toggleClass("d-none", !ctTreeCollapsed);
+        $("#ctTreeCol").attr("data-fixed-col", ctTreeCollapsed ? "rail" : "tree");
+        $("#ctTreeCol").toggleClass("d-none", ctTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» đầu trái)
+        ctNutBat(document.getElementById("ctNutCay"), !ctTreeCollapsed);
+        setTimeout(resizeCtGrid, 60);
+    }
+    function toggleCtTree() {
+        ctTreeCollapsed = !ctTreeCollapsed;
+        try { localStorage.setItem("smartbee.ct.tree.collapsed", ctTreeCollapsed ? "1" : "0"); } catch (e) { }
+        applyCtTreeState();
+    }
+
+    /* =========================================================
+       BIỂU ĐỒ (cột phải) – màu theo :root (đọc màu của lớp text-*)
+       ========================================================= */
+    function ctColor(cls) {
+        var probe = document.createElement("span");
+        probe.className = cls + " d-none";
+        document.body.appendChild(probe);
+        var c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+    }
+
+    var CT_DONUT_TONES = ["primary", "info", "success", "warning", "danger", "secondary"];
+
+    function renderCtCharts() {
+        if (ctSideHidden) return;
+        var rows = ctVisibleRows();
+        var scope = [ctTreeFilter && ctTreeFilter.label, ctRankFilter && ctRankFilter.label, ctKpiFilter && CT_KPI_LABEL[ctKpiFilter]].filter(Boolean).join(" · ");
+        $("#ctSideScope").text((scope ? scope + " · " : "") + kendo.toString(rows.length, "n0") + " chứng từ");
+
+        // 1. Vòng: giá trị sau thuế theo loại chứng từ (5 loại lớn nhất + khác)
+        var byType = new Map();
+        rows.forEach(function (r) {
+            var c = ctInfo(r);
+            if (!byType.has(c.type)) byType.set(c.type, { label: c.type, v: 0, n: 0 });
+            var t = byType.get(c.type); t.v += Math.max(0, c.after); t.n++;
+        });
+        var types = Array.from(byType.values()).sort(function (a, b) { return b.v - a.v || b.n - a.n; });
+        var parts = types.slice(0, 5);
+        if (types.length > 5) {
+            var other = { label: "Loại khác", v: 0, n: 0, other: true };
+            types.slice(5).forEach(function (t) { other.v += t.v; other.n += t.n; });
+            parts.push(other);
+        }
+        parts.forEach(function (x, i) { x.tone = CT_DONUT_TONES[i % CT_DONUT_TONES.length]; });
+        var sum = parts.reduce(function (t, x) { return t + x.v; }, 0);
+        var r0 = 44, c = 2 * Math.PI * r0, off = 0;
+        var svg = '<svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + ctColor("text-light") + '" stroke-width="16"></circle>';
+        parts.forEach(function (x) {
+            if (!x.v) return;
+            var len = c * x.v / sum;
+            svg += '<circle cx="56" cy="56" r="' + r0 + '" fill="none" stroke="' + ctColor("text-" + x.tone) + '" stroke-width="16" stroke-dasharray="' + len + ' ' + (c - len) + '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 56 56)"><title>' + ctEnc(x.label) + ': ' + kendo.toString(x.v, "n0") + ' đ</title></circle>';
+            off += len;
+        });
+        svg += '<text x="56" y="54" text-anchor="middle" font-weight="700" font-size="13" fill="' + ctColor("text-primary") + '">' + ctMoneyShort(sum).replace(" đ", "") + '</text>' +
+            '<text x="56" y="70" text-anchor="middle" font-size="10" fill="' + ctColor("text-muted") + '">sau thuế</text></svg>';
+        $("#ctDonut").html(svg);
+        $("#ctDonutLegend").html(parts.length ? parts.map(function (x, i) {
+            var pct = sum ? Math.round(x.v * 100 / sum) : 0;
+            var inner = '<span class="text-truncate text-body mr-2"><i class="fas fa-circle text-' + x.tone + ' mr-2" aria-hidden="true"></i>' + ctEnc(x.label) + '</span>' +
+                '<strong class="text-body text-nowrap">' + pct + '%</strong>';
+            var line = x.other
+                ? '<span class="d-flex align-items-center justify-content-between">' + inner + '</span>'
+                : '<a href="#" class="d-flex align-items-center justify-content-between text-decoration-none" data-ct-type-link="' + i + '" title="Lọc: ' + ctEnc(x.label) + '">' + inner + '</a>';
+            return '<li class="mb-2">' + line + '<small class="d-block text-muted pl-4">' + x.n + ' chứng từ · ' + ctMoneyShort(x.v) + '</small></li>';
+        }).join("") : '<li class="text-muted font-italic">Chưa có dữ liệu</li>');
+        $("#ctDonutLegend").data("items", parts);
+
+        // 2. Theo tháng (12 tháng gần nhất có dữ liệu): cột = tổng sau thuế, phần xanh = đã duyệt
+        var months = new Map();
+        rows.forEach(function (r) {
+            var p = ctInfo(r);
+            if (!p.date) return;
+            var k = kendo.toString(p.date, "yyyy-MM");
+            if (!months.has(k)) months.set(k, { date: new Date(p.date.getFullYear(), p.date.getMonth(), 1), total: 0, ok: 0, n: 0 });
+            var m = months.get(k);
+            m.total += Math.max(0, p.after); m.n++;
+            if (p.approved) m.ok += Math.max(0, p.after);
+        });
+        var list = Array.from(months.values()).sort(function (a, b) { return a.date - b.date; }).slice(-12);
+        if (!list.length) {
+            $("#ctMonths").html('<div class="small text-muted font-italic">Chưa có dữ liệu</div>');
+        } else {
+            var max = Math.max.apply(null, list.map(function (m) { return m.total; })) || 1;
+            var W = 300, H = 120, pad = 18, step = (W - 10) / list.length, bw = Math.max(8, Math.floor(step) - 8);
+            var cT = ctColor("text-primary"), cP = ctColor("text-success"), cM = ctColor("text-muted");
+            var bars = list.map(function (m, i) {
+                var x = 5 + i * step + (step - bw) / 2, hT = (H - pad) * m.total / max, hP = (H - pad) * m.ok / max, y = H - pad;
+                return '<g><title>' + kendo.toString(m.date, "MM/yyyy") + ': ' + m.n + ' chứng từ · ' + kendo.toString(m.total, "n0") + ' đ (đã duyệt ' + kendo.toString(m.ok, "n0") + ' đ)</title>' +
+                    '<rect x="' + x + '" y="' + (y - hT) + '" width="' + bw + '" height="' + hT + '" rx="2" fill="' + cT + '" opacity=".35"></rect>' +
+                    '<rect x="' + x + '" y="' + (y - hP) + '" width="' + bw + '" height="' + hP + '" rx="2" fill="' + cP + '"></rect>' +
+                    '<text x="' + (x + bw / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="9" fill="' + cM + '">' + kendo.toString(m.date, "MM") + '</text></g>';
+            }).join("");
+            $("#ctMonths").html('<svg class="w-100" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Giá trị chứng từ theo tháng">' + bars + '</svg>' +
+                '<div class="d-flex flex-wrap small text-muted mt-1"><span class="mr-3"><i class="fas fa-square text-primary mr-1" aria-hidden="true"></i>Tổng chứng từ</span><span><i class="fas fa-square text-success mr-1" aria-hidden="true"></i>Đã duyệt</span></div>');
+        }
+
+        // 3. Xếp hạng top 8
+        var groups = new Map();
+        rows.forEach(function (r) {
+            var p = ctInfo(r), k = p[ctRankBy];
+            if (!groups.has(k)) groups.set(k, { field: ctRankBy, name: k, amount: 0, n: 0 });
+            var g = groups.get(k); g.amount += p.after; g.n++;
+        });
+        var top = Array.from(groups.values()).sort(function (a, b) { return b.amount - a.amount || b.n - a.n; }).slice(0, 8);
+        var maxA = top.length ? Math.max(1, top[0].amount) : 1;
+        $("#ctRank").html(top.length ? top.map(function (g, i) {
+            var pct = Math.max(2, Math.round(Math.max(0, g.amount) * 100 / maxA));
+            return '<li class="mb-2"><a href="#" class="d-block text-decoration-none" data-ct-rank-item="' + i + '" title="' + ctEnc(g.name) + '">' +
+                '<span class="d-flex align-items-center justify-content-between mb-1">' +
+                '<span class="text-truncate mr-2"><span class="badge badge-pill ' + (i < 3 ? "badge-primary" : "badge-light border") + ' mr-2">' + (i + 1) + '</span><span class="text-body">' + ctEnc(g.name) + '</span></span>' +
+                '<small class="text-nowrap text-muted"><strong class="text-primary">' + ctMoneyShort(g.amount) + '</strong> · ' + g.n + '</small></span>' +
+                '<span class="progress progress-xs d-flex"><span class="progress-bar bg-primary" data-pct="' + pct + '"></span></span></a></li>';
+        }).join("") : '<li class="small text-muted font-italic">Chưa có dữ liệu</li>');
+        $("#ctRank [data-pct]").each(function () { $(this).css("width", $(this).attr("data-pct") + "%"); });
+        $("#ctRank").data("items", top);
+    }
+
+    function syncCtRankButtons() {
+        $("[data-ct-rank]").each(function () {
+            var on = $(this).attr("data-ct-rank") === ctRankBy;
+            $(this).toggleClass("active", on).attr("aria-pressed", on);
+        });
+    }
+
+    // Bấm dòng xếp hạng → lọc: loại (nút cây) · người / tài sản (điều kiện xếp hạng)
+    function ctRankClick(index) {
+        var g = ($("#ctRank").data("items") || [])[index];
+        if (!g) return;
+        if (g.field === "type") { selectCtTreeNode({ path: [g.name], label: g.name }); return; }
+        selectCtRank(g);
+    }
+
+    function applyCtSideState() {
+        $("#ctSideCard").toggleClass("d-none", ctSideHidden);
+        $("#ctSideRail").toggleClass("d-none", !ctSideHidden);
+        $("#ctSideCol").attr("data-fixed-col", ctSideHidden ? "rail" : "side");
+        $("#ctSideCol").toggleClass("d-none", ctSideHidden);   // 03/12: ẩn HẲN cột (nút «Biểu đồ» cuối phải)
+        ctNutBat(document.getElementById("ctNutBieuDo"), !ctSideHidden);
+        setTimeout(resizeCtGrid, 60);
+    }
+    function toggleCtSide() {
+        ctSideHidden = !ctSideHidden;
+        try { localStorage.setItem("smartbee.ct.side.hidden", ctSideHidden ? "1" : "0"); } catch (e) { }
+        applyCtSideState();
+        if (!ctSideHidden) renderCtCharts();
+    }
+
+    /* =========================================================
+       KHỞI TẠO
+       ========================================================= */
+    $(function () {
+        try {
+            ctTreeCollapsed = true;   // 04/12/2026: LUÔN đóng khi mở trang (không nhớ trạng thái mở)   // 03/12: mặc định thu gọn (như QuanLyTamUng)
+            ctSideHidden = localStorage.getItem("smartbee.ct.side.hidden") !== "0";
+        } catch (e) { }
+        applyCtTreeState();
+        applyCtSideState();
+
+        $("#TextSearch").on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); refreshGrid(); } });
+        $("#ctTreeSearch").on("input", function () { clearTimeout(window.ctTreeSearchTimer); window.ctTreeSearchTimer = setTimeout(renderCtTree, 200); });
+        $("[data-ct-kpi]").on("click", function () { selectCtKpi($(this).attr("data-ct-kpi")); });
+        $("#ctDonutLegend").on("click", "[data-ct-type-link]", function (e) {
+            e.preventDefault();
+            var x = ($("#ctDonutLegend").data("items") || [])[+$(this).attr("data-ct-type-link")];
+            if (x) selectCtTreeNode({ path: [x.label], label: x.label });
+        });
+        $("#ctRank").on("click", "[data-ct-rank-item]", function (e) { e.preventDefault(); ctRankClick(+$(this).attr("data-ct-rank-item")); });
+        $("[data-ct-rank]").on("click", function () { ctRankBy = $(this).attr("data-ct-rank"); syncCtRankButtons(); renderCtCharts(); });
+        $("#divFilter").on("shown.bs.collapse hidden.bs.collapse", resizeCtGrid);
+        $(window).off("resize.ct").on("resize.ct", function () { clearTimeout(window.ctResizeTimer); window.ctResizeTimer = setTimeout(resizeCtGrid, 120); });
+
+        @if (Model.IsCapNhat)
+        {
+                <text>
+                $("#gridData").off("click.ctRowEdit").on("click.ctRowEdit", "tbody tr", function (e) {
+                    if ($(e.target).closest("input, button, a, .k-checkbox").length) return;
+                    var grid = $("#gridData").data("kendoGrid");
+                    var d = grid && grid.dataItem(this);
+                    if (d && d.Id) suaThongTinNew(d.Id);
+                });
+                </text>
+        }
+
+        syncCtRankButtons();
+        loadCtRows(true);
+    });
+
+    /* =========================================================
+       THAO TÁC (giữ nguyên hàm + kích thước popup cũ)
+       ========================================================= */
+    function xemThongTin() { var ids = getListIdSelected(); if (!checkMultiSelectInGrid(ids)) return; showModal('@Url.Action("ShowViewPopup", "QuanLyChungTu")' + "?id=" + ids[0], "lg"); }
+    function xemThongTinNew(id) { if (!id) return; showModal('@Url.Action("ShowViewPopup", "QuanLyChungTu")' + "?id=" + id, "ls"); }
+    function themThongTin() { showModal('@Url.Action("ShowInsertPopup", "QuanLyChungTu")', "lg"); }
+    function suaThongTin() { var ids = getListIdSelected(); if (!checkMultiSelectInGrid(ids)) return; showModal('@Url.Action("ShowUpdatePopup", "QuanLyChungTu")' + "?id=" + ids[0], "lg"); }
+    function suaThongTinNew(id) { if (!id) return; showModal('@Url.Action("ShowUpdatePopup", "QuanLyChungTu")' + "?id=" + id, "ls"); }
+    function xoaThongTin() { var ids = getListIdSelected(); if (!ids.length) { showErrorNotify(noDataMessage); return; } deleteDocument(ids); }
+    function xoaThongTinNew(id) { if (!id) return; deleteDocument([id]); }
+    function deleteDocument(ids) {
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "QuanLyChungTu")', type: "POST", dataType: "json",
+                data: { listSelectedId: ids },
+                success: function (data) {
+                    if (data.IsSuccess) { showSuccessNotify(deleteSuccess); refreshGrid(); }
+                    else showErrorNotify(data.Message);
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        });
+    }
+</script>

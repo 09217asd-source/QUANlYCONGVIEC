@@ -1,0 +1,327 @@
+@using MODELS.DUAN.QUANLYDUAN.Dtos
+@using MODELS.BASE
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+<script>
+      function animateColumns() {
+
+          $(".k-taskboard-column").each((index, element) => {
+              $(element).css("animation-delay", `${index * 100}ms`);
+          });
+      }
+          function onDataBindingTaskBoard(e) {
+          $("#taskBoard-loader").show();
+      }
+          function onDataBoundDuAnTheoBuoc(e) {
+          $(".column-loader").addClass("d-none");
+
+          // Giữ code cũ
+          const taskBoard = $("#taskBoard").data("kendoTaskBoard");
+          $(".k-card").on("dragstart", () => $("body").addClass("dragging"));
+          $(".k-card").on("dragend", () => $("body").removeClass("dragging"));
+          animateColumns();
+      }
+
+      function onColumnsDataBoundDuAnTheoBuoc(e) {
+          $(".k-taskboard-column").each(function () {
+              const columnId = $(this).find("[data-column-id]").data("column-id");
+              if (columnId) {
+                  $(this).attr("data-column-id", columnId);
+              }
+              $(this).find(".column-loader").removeClass("d-none");
+          });
+
+          animateColumns();
+      }
+
+
+      function onExecuteDuAn(e) {
+
+      console.log("Execute event fired:", e.command)
+      }
+      function onTaskMoveEndDuAnTheoBuoc(e) {
+
+          if (e.action === "remove") window.oldStatus = e.column.Id;
+          if (e.action === "receive") {
+              const id = e.card.Id;
+              const newStatus = e.column.Id;
+              if (newStatus !== window.oldStatus) updateTaskBoard(id, newStatus);
+          }
+      }
+
+      function resizeTaskBoard() {
+          const height = window.innerHeight - 131;
+          $("#taskBoard").height(height);
+      }
+
+      // Gọi khi trang load + khi resize trình duyệt
+      $(document).ready(function () {
+          resizeTaskBoard();
+          $(window).resize(resizeTaskBoard);
+      });
+
+
+    function filterColumnCards(input) {
+          const keyword = input.value.trim().toLowerCase();
+
+          // Từ input => tìm column cha gần nhất là .k-taskboard-column
+          const column = input.closest(".k-taskboard-column");
+
+          if (!column) return;
+
+          const cards = column.querySelectorAll(".k-card");
+
+          cards.forEach(card => {
+              const title = card.querySelector("a.title")?.textContent.trim().toLowerCase() || "";
+
+              card.style.display = title.includes(keyword) ? "block" : "none";
+          });
+      }
+
+
+    function reloadTaskBoard() {
+            const taskBoard = $("#taskBoard").data("kendoTaskBoard");
+            if (taskBoard) {
+                taskBoard.dataSource.read();
+            }
+        }
+
+    $(document).ready(function () {
+            $("#FilterChuDauTu, #FilterNguoiChuTri").on("change", reloadTaskBoard);
+        });
+
+          function getFilterParams() {
+         
+          var trangthai='@ViewBag.TrangThai'?'@ViewBag.TrangThai':"";
+          return {
+              TrangThai:trangthai,
+              ChuDauTu: $("#FilterChuDauTu").data("kendoDropDownList")?.value() || null ,
+              NguoiChuTriId: $("#FilterNguoiChuTri").data("kendoDropDownList")?.value() || null
+          };
+      }
+
+
+</script>
+
+<section class="content">
+
+    <div class="row mb-1 mt-1">
+        <div class="col-md-3">
+        </div>
+        <div class="col-md-3">
+        </div>
+        <div class="col-md-3">
+            @(Html.Kendo().DropDownList()
+                        .Name("FilterNguoiChuTri")
+                        .OptionLabel("-- Người chủ trì --")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .HtmlAttributes(new { @class = "form-select-sm w-100" })
+                        .DataSource(source => source
+                        .Read(read => read.Action("GetNguoiChuTri", "QuanLyDuAn")
+                        .Data("getFilterParams"))
+                        )
+                        )
+        </div>
+        <div class="col-md-3">
+            @(Html.Kendo().DropDownList()
+                        .Name("FilterChuDauTu")
+                        .OptionLabel("-- Chủ đầu tư --")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .HtmlAttributes(new { @class = "form-select-sm w-100" })
+                        .DataSource(source => source
+                        .Read(read => read.Action("GetChuDauTu", "QuanLyDuAn")
+                        .Data("getFilterParams"))
+                        )
+                        )
+
+        </div>
+    </div>
+
+    @(Html.Kendo().TaskBoard<MODELDuAn, MODELTrangThaiBuocDuAn>()
+        .Name("taskBoard")
+        .Toolbar(false)
+        .ColumnSettings(columnSettings =>
+        {
+            columnSettings.TemplateId("column-template");
+            columnSettings.DataTextField("TenGoi");
+            columnSettings.DataStatusField("Id");
+        })
+        .Columns(dataSource => dataSource
+        .Ajax()
+        .Read(read => read.Action("GetBuoc", "QuanLyDuAn").Data("getFilterParams")
+        )
+        )
+        .DataTitleField("TenDuAn")
+        .DataDescriptionField("TenDuAn")
+        .DataStatusField("GiaiDoanId")
+        .TemplateId("card-template")
+        .DataSource(dataSource => dataSource
+        .Ajax()
+        .Model(model => model.Id(p => p.Id))
+        .Read(read => read.Action("GetDanhSachDuAnTheoBuoc", "QuanLyDuAn")
+        .Data("getFilterParams")
+        )
+        .ServerOperation(false)
+        )
+        .Events(e =>
+        {
+            e.DataBound("onDataBoundDuAnTheoBuoc");
+            e.ColumnsDataBound("onColumnsDataBoundDuAnTheoBuoc");
+            e.MoveEnd("onTaskMoveEndDuAnTheoBuoc");
+        })
+        .Height("auto"))
+
+
+    <script id="column-template" type="text/x-kendo-template">
+        <div class="w-100 d-flex align-items-center justify-content-between trang-thai-header shadow-sm px-2 #=Ma#" id="column-#= Id #"
+         data-column-id="#= Id #">
+            <div class="me-2 flex-shrink-0">
+                <span class="dot-status #=Ma#"></span>
+            </div>
+
+
+            <div class="flex-grow-1 d-flex align-items-center overflow-hidden">
+                <div class="d-flex align-items-center overflow-hidden">
+                    <span class="title-thongke truncate-one-line text-truncate me-1" title="#=TenGoi#">#: TenGoi #</span>
+                    <span class="title-thongke-count flex-shrink-0">(#= Count #)</span>
+                </div>
+            </div>
+
+            <div class="ms-2 flex-shrink-0 d-flex align-items-center gap-1">
+                <span class="column-loader spinner-border spinner-border-sm text-primary d-none" role="status"></span>
+
+                  @if (Model.IsThem)
+                    {
+                        <button class="btn btn-add " onclick="themThongTin()">+</button>
+                    }
+
+            </div>
+
+        </div>
+
+        <div class="px-2 py-1">
+            <input
+                type="text"
+                class="form-control column-search"
+                placeholder="Tìm dự án..."
+                data-column-id="#= Id #"
+                onkeyup="filterColumnCards(this)" />
+        </div>
+    </script>
+
+    <script id="card-template" type="text/x-kendo-template">
+        <div class="p-2 d-flex flex-column border-left k-card-body">
+
+            <!-- Tình trạng dự án -->
+
+            <div class="d-flex align-items-center justify-content-between">
+                <div class="d-flex align-items-center">
+                    <span class="title">#=TenTrangThai #</span>
+                </div>
+                <div>
+                    <div class="flex-shrink-0 d-flex align-items-center gap-1">
+                     @if (Model.IsXem)
+                    {
+                                         <span class='btn-xem' onclick='xemThongTinNew("#=Id#")' style='color:var(--bs-info)'><i class='fa fa-eye'></i> </span>
+        }
+        @if (Model.IsCapNhat)
+        {
+                                         <span class='btn-capnhat' onclick='suaThongTinNew("#=Id#")' style='color:var(--bs-orange)'><i class='fas fa-wrench'></i> </span>
+        }
+        @if (Model.IsXoa)
+        {
+                                         <span class='btn-xoa' onclick='xoaThongTinNew("#=Id#")' style='color:var(--bs-danger)'><i class='fa fa-trash'></i> </span>
+        }
+                    </div>
+
+
+                </div>
+            </div>
+            <hr class="my-2"/>
+             <!-- Tên dự án -->
+            <a data-command="customSelectCardMenu" class="title" style="user-select: none; text-decoration: none; cursor: grabbing;">
+                #: kendo.htmlEncode(TenDuAn) #
+            </a>
+
+             <!-- Ngày kết thúc -->
+            <div class="d-flex">
+                <div class="text-sm text-secondary">
+                    Ngày kết thúc:
+                </div>
+                <div class="d-flex ms-auto">
+                    <span class="text-sm text-secondary">
+                        # if (DuKienDenNgay) { #
+                            Đến #: kendo.toString(kendo.parseDate(DuKienDenNgay), "dd/MM/yyyy") #
+                        # } else { #
+                            <span class="text-danger">Chưa xác định</span>
+                        # } #
+                    </span>
+                </div>
+            </div>
+
+             <!-- Giờ công -->
+            <div class="d-flex">
+                <div class="text-sm text-secondary">
+                    Giờ công:
+                </div>
+                <div class="d-flex ms-auto">
+                           # if (TongGioCongHoanThanh > 24 || TongGioCong > 24) { #
+            <span class="text-warning">#= kendo.toString(TongGioCongHoanThanh / 8, "n2") # ngày</span>
+            <span>/</span>
+            <span class="TongGioCong">#= kendo.toString(TongGioCong / 8, "n2") # ngày</span>
+        # } else { #
+            <span class="text-warning">#= kendo.toString(TongGioCongHoanThanh, "n2") # giờ</span>
+            <span>/</span>
+            <span class="TongGioCong">#= kendo.toString(TongGioCong, "n2") # giờ</span>
+        # } #
+
+                </div>
+            </div>
+
+            <!-- Tiến độ -->
+            <div class="d-flex">
+                <div class="text-sm text-secondary">
+                    % Tiến độ:
+                </div>
+                <div class="d-flex ms-auto">
+                    <span class="text-warning">#= kendo.toString(TyLeHoanThanh*100, "n2") # %</span>
+                </div>
+            </div>
+
+            <!-- Tổng hợp -->
+            <hr class="my-2"/>
+            <div class="d-flex align-items-center justify-content-between">
+                <div class="d-flex ms-auto">
+                    <div class="d-flex ms-auto">
+                        <span class="k-icon k-i-user CountUsers"></span>
+                        <span class="text-sm text-secondary"> #: CountUsers # NS</span>
+                    </div>
+                    <div class="d-flex ms-auto">
+                        <span class="k-icon k-i-comment"></span>
+                        <span class="text-sm text-secondary"> #: CountViecHT # việc hoàn thành</span>
+                    </div>
+               </div>
+               <div class="d-flex ms-auto">
+                    <span class="k-icon k-i-file"></span>
+                    <span class="text-sm text-secondary"> #: CountFiles # files</span>
+                </div>
+            </div>
+        </div>
+    </script>
+
+    <div id="taskBoard-loader" style="display: none; text-align: center; padding: 13px;">
+        @(Html.Kendo().Loader()
+                .Name("loaderTaskBoard")
+                .ThemeColor(LoaderThemeColor.Primary)
+                .Type(LoaderType.InfiniteSpinner)
+                .Size(LoaderSize.Medium)
+                .Visible(true)
+                )
+    </div>
+
+</section>
+
+
+
+

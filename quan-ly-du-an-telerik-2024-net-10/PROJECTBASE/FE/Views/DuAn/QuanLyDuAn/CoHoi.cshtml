@@ -1,0 +1,524 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  CRM tối thiểu — Cơ hội kinh doanh (30/11/2026)
+  Kế thừa bảng sẵn có: KH_COHOI (+_LICHSU), KH_CHAMSOC, SYS_GIAIDOANCOHOI; khách hàng = DM_CHUDAUTU; thắng → gắn DUAN_QUANLYDUAN.
+  Pipeline kéo-thả theo giai đoạn (mobile: chọn giai đoạn trong chi tiết), nhật ký chăm sóc + lịch hẹn, lịch sử chuyển giai đoạn.
+*@
+@{
+    ViewData["Title"] = "Cơ hội kinh doanh";
+    var laKhoi = Context.Request.Query["khoi"] == "1";   // nạp làm tab "Cơ hội & báo giá" trong trang Quản lý dự án
+    if (laKhoi) { Layout = null; }
+}
+@if (!laKhoi)
+{
+    @* Không tách rời: mở /QuanLyDuAn/CoHoi trực tiếp → về tab Cơ hội & báo giá của trang Quản lý dự án (giữ ?baogia= / ?duAn=). Cửa sổ phân hệ (iframe ?sbembed=1) giữ nguyên. *@
+    <script>(function () { if (!/[?&]sbembed=1/.test(location.search) && window.top === window) location.replace('@Url.Action("Index", "QuanLyDuAn")' + location.search + '#co-hoi'); })();</script>
+}
+<style>
+    .crm{--crm-bd:var(--bs-border-color,#e3e6ec);--crm-mu:var(--text-muted,#6b7280);padding:10px 12px 16px}
+    .crm-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+    .crm-ten{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0 6px 0 0}
+    .crm-ten i{width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--primary-color-soft,rgba(124,58,237,.12));color:var(--primary-color,#7c3aed);font-size:14px}
+    .crm-nhom{display:inline-flex;border:1px solid var(--crm-bd);border-radius:8px;overflow:hidden;background:var(--bg-card, #fff)}
+    .crm-nhom button{border:0;background:var(--bg-card, #fff);height:var(--sb-ctl-h,34px);padding:0 11px;font-size:13px;color:var(--text-main, #374151);white-space:nowrap}
+    .crm-nhom button+button{border-left:1px solid var(--crm-bd)}
+    .crm-nhom button.on{background:var(--primary-color,#7c3aed);color:var(--button-primary-text,#fff)}
+    .crm input[type=search]{height:var(--sb-ctl-h,34px);border:1px solid var(--crm-bd);border-radius:8px;font-size:13px;padding:0 9px;width:200px;background:var(--bg-card, #fff)}
+    .crm-phai{margin-left:auto;display:flex;gap:8px;align-items:center}
+    .crm-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--crm-bd);border-radius:10px;background:var(--bg-card, #fff);margin-bottom:10px;overflow:hidden}
+    .crm-kpi>div{padding:8px 12px;border-left:1px solid var(--border-color, #f0f1f4)}
+    .crm-kpi>div:first-child{border-left:0}
+    .crm-kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums;line-height:1.25}
+    .crm-kpi small{color:var(--crm-mu);font-size:12px}
+    .crm-kpi .canh b{color:var(--color-warning-text,#b45309)}
+    .crm-ong{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;align-items:flex-start;min-height:calc(100vh - 230px)}
+    .crm-cot{flex:0 0 250px;background:var(--bg-body, #f6f7f9);border-radius:10px;display:flex;flex-direction:column;max-height:calc(100vh - 210px)}
+    .crm-cot.dong{flex-basis:200px}
+    .crm-cot-dau{padding:8px 10px 6px;border-bottom:2px solid var(--mau,#c4b5fd)}
+    .crm-cot-dau b{font-size:13px;display:flex;justify-content:space-between;gap:6px}
+    .crm-cot-dau small{color:var(--crm-mu);font-size:12px;font-variant-numeric:tabular-nums}
+    .crm-nhom-con{display:flex;justify-content:space-between;gap:6px;align-items:baseline;margin:4px 0 -2px;padding:3px 2px;border-bottom:1px dashed var(--border-color,#e5e7eb);font-size:12px;font-weight:600;color:var(--text-title-color,#374151)}
+    .crm-nhom-con span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crm-nhom-con small{color:var(--crm-mu);font-weight:400;flex-shrink:0;font-variant-numeric:tabular-nums}
+    .crm-the-ds{padding:8px;display:flex;flex-direction:column;gap:7px;overflow-y:auto;flex:1;min-height:60px}
+    .crm-cot.keo .crm-the-ds{background:var(--primary-color-soft,#efe9ff);border-radius:0 0 10px 10px}
+    .crm-the{background:var(--bg-card, #fff);border:1px solid var(--crm-bd);border-radius:9px;padding:8px 10px;cursor:pointer;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .crm-the:hover{border-color:var(--primary-color,#a78bfa)}
+    .crm-the.dang-keo{opacity:.45}
+    .crm-the .t{font-weight:600;font-size:13px;line-height:1.3;margin-bottom:2px;overflow-wrap:anywhere}
+    .crm-the .k{color:var(--crm-mu);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .crm-the .d{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:6px}
+    .crm-the .v{font-weight:600;font-variant-numeric:tabular-nums}
+    .crm-the .p{font-size:12px;color:var(--crm-mu)}
+    .crm-chip{display:inline-block;font-size:12px;border-radius:20px;padding:1px 7px;background:var(--bg-body,#f1f2f4);color:var(--color-label, #4b5563);white-space:nowrap}
+    .crm-chip.tre{background:var(--color-danger-bg,#fdecec);color:var(--color-danger-text, #b91c1c)}.crm-chip.nay{background:var(--color-warning-bg,#fff7e6);color:var(--color-warning-text,#b45309)}.crm-chip.da{background:var(--color-success-bg,#e8f5ee);color:var(--color-success-text, #15803d)}
+    .crm-rong{color:var(--crm-mu);font-size:12px;text-align:center;padding:14px 4px}
+    .crm-ngan{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--bg-card, #fff);box-shadow:-10px 0 30px rgba(0,0,0,.15);z-index:1055;transform:translateX(105%);transition:.2s;display:flex;flex-direction:column}
+    .crm-ngan.mo{transform:none}
+    .crm-ngan-dau{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--crm-bd)}
+    .crm-ngan-dau b{flex:1;font-size:14px}
+    .crm-ngan-dau button{border:0;background:none;font-size:16px;color:var(--crm-mu)}
+    .crm-ngan-than{overflow-y:auto;padding:12px 14px;flex:1}
+    .crm-luoi{display:grid;grid-template-columns:1fr 1fr;gap:9px 10px}
+    .crm-f{display:flex;flex-direction:column;gap:3px}
+    .crm-f.ca{grid-column:span 2}
+    .crm-f label{font-size:12px;color:var(--color-label, #4b5563);margin:0;font-weight:500}
+    .crm-f input,.crm-f select,.crm-f textarea{border:1px solid var(--crm-bd);border-radius:7px;padding:6px 9px;font-size:13px;width:100%;background:var(--bg-card, #fff)}
+    .crm-f textarea{min-height:58px;resize:vertical}
+    .crm-ngan-chan{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--crm-bd)}
+    .crm-ngan-chan .xoa{margin-right:auto}
+    .crm-muc{font-size:12px;font-weight:600;color:var(--text-main, #374151);margin:14px 0 6px;display:flex;align-items:center;justify-content:space-between}
+    .crm-dong-tg{border-left:2px solid var(--border-color, #e5e7eb);padding:0 0 10px 12px;position:relative;font-size:13px}
+    .crm-dong-tg:before{content:"";position:absolute;left:-5px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--primary-color,#a78bfa)}
+    .crm-dong-tg small{color:var(--crm-mu);display:block}
+    .crm-loi{color:var(--color-danger-text, #b42318);background:var(--color-danger-bg,#fef3f2);border-radius:7px;padding:6px 9px;font-size:13px;margin-top:8px;display:none}
+    .crm-hop{position:fixed;inset:0;background:rgba(17,24,39,.35);display:none;align-items:center;justify-content:center;z-index:1065}
+    .crm-hop.hien{display:flex}
+    .crm-hop>div{background:var(--bg-card, #fff);border-radius:12px;width:min(420px,calc(100vw - 24px));padding:14px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.crm-bg-dong{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--crm-bd);border-radius:8px;padding:6px 9px;margin-bottom:6px;font-size:13px;cursor:pointer}
+    .crm-bg-dong:hover{border-color:var(--primary-color,#a78bfa)}
+    .crm-bg-tt{font-size:12px;border-radius:20px;padding:1px 7px;white-space:nowrap}
+    .crm-bg-tt.t1{background:var(--bg-body,#f1f2f4);color:var(--color-label, #4b5563)}.crm-bg-tt.t2{background:var(--primary-color-soft,#e7f0ff);color:var(--primary-color, #1d4ed8)}.crm-bg-tt.t3{background:var(--color-success-bg,#e8f5ee);color:var(--color-success-text, #15803d)}.crm-bg-tt.t4{background:var(--color-danger-bg,#fdecec);color:var(--color-danger-text, #b91c1c)}.crm-bg-tt.t5{background:var(--color-warning-bg,#fff7e6);color:var(--color-warning-text,#b45309)}
+    .crm-bgw{position:fixed;inset:0;background:rgba(17,24,39,.4);display:none;align-items:flex-start;justify-content:center;z-index:1062;overflow:auto;padding:24px 10px}
+    .crm-bgw.hien{display:flex}
+    .crm-bgw>div{background:var(--bg-card, #fff);border-radius:12px;width:min(980px,100%);box-shadow:0 20px 50px rgba(0,0,0,.25)}
+    .crm-bgw-dau{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--crm-bd)}
+    .crm-bgw-dau b{flex:1}
+    .crm-bgw-than{padding:12px 14px}
+    .crm-bgw table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+    .crm-bgw th{background:var(--bg-body, #f7f8fa);font-size:12px;color:var(--color-label, #4b5563);text-align:left;padding:5px 6px;border-bottom:1px solid var(--crm-bd)}
+    .crm-bgw td{padding:3px 4px;border-bottom:1px solid var(--border-color, #f3f4f6)}
+    .crm-bgw td input,.crm-bgw td select{width:100%;border:1px solid transparent;border-radius:6px;padding:4px 6px;font-size:13px;background:transparent}
+    .crm-bgw td input:focus,.crm-bgw td select:focus{border-color:var(--primary-color,#a78bfa);background:var(--bg-card, #fff);outline:0}
+    .crm-bgw td.so,.crm-bgw th.so{text-align:right;font-variant-numeric:tabular-nums}
+    .crm-bgw td.so input{text-align:right}
+    .crm-bgw-tong{display:grid;grid-template-columns:auto 160px;gap:3px 14px;justify-content:end;font-size:13px;margin-top:8px}
+    .crm-bgw-tong b{text-align:right;font-variant-numeric:tabular-nums}
+    .crm-bgw-chan{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--crm-bd);flex-wrap:wrap}
+    .crm-bgw-chan .trai{margin-right:auto}
+    .crm-bgw[data-khoa="1"] input,.crm-bgw[data-khoa="1"] select,.crm-bgw[data-khoa="1"] textarea{pointer-events:none;background:var(--bg-body, #fafafa)}
+    .crm-toast{position:fixed;right:16px;top:16px;background:var(--text-main,#111827);color:var(--bg-card,#fff);padding:9px 14px;border-radius:9px;font-size:13px;z-index:1070;opacity:0;transform:translateY(-8px);transition:.2s;pointer-events:none}
+    .crm-toast.hien{opacity:1;transform:none}
+    @@media (max-width: 640px){ .crm-phai{margin-left:0;width:100%;flex-wrap:wrap} .crm input[type=search]{flex:1 1 160px;width:auto;min-width:0} .crm-cot{flex-basis:78vw} }
+</style>
+
+<section class="content crm" id="crm">
+    <div class="crm-bar">
+        <h1 class="crm-ten"><i class="fas fa-handshake"></i>Cơ hội kinh doanh</h1>
+        <div class="crm-nhom" id="crmPham"><button type="button" class="on" data-v="toi">Của tôi</button><button type="button" data-v="all">Tất cả</button></div>
+        <div class="crm-phai">
+            <label class="sb-nhomds-chon" title="Gom thẻ trong mỗi giai đoạn thành nhóm"><span>Nhóm theo</span><select class="form-control form-control-sm" id="crmNhomTheo" aria-label="Nhóm thẻ theo"><option value="">Không nhóm</option><option value="kh">Khách hàng</option><option value="pt">Người phụ trách</option><option value="ky">Tháng dự kiến ký</option><option value="nguon">Nguồn khách</option><option value="da">Đã gắn dự án</option></select></label>
+            <input type="search" id="crmTim" placeholder="Tìm cơ hội, khách hàng…" autocomplete="off" />
+            @if (Model.IsThem)
+            {
+                <button type="button" class="btn btn-primary btn-sm" id="crmThem"><i class="fas fa-plus"></i> Cơ hội</button>
+            }
+        </div>
+    </div>
+    <div class="crm-kpi">
+        <div><b id="kMo">0</b><small>Cơ hội đang mở</small></div>
+        <div><b id="kGiaTri">0</b><small>Giá trị pipeline</small></div>
+        <div><b id="kTrongSo">0</b><small>Giá trị theo xác suất</small></div>
+        <div><b id="kThang">–</b><small>Tỷ lệ thắng</small></div>
+        <div class="canh"><b id="kHen">0</b><small>Hẹn chăm sóc đến hạn</small></div>
+    </div>
+    <div class="crm-ong" id="crmOng"><div class="crm-rong" style="width:100%"><i class="fas fa-spinner fa-spin"></i> Đang tải…</div></div>
+</section>
+
+<aside class="crm-ngan" id="crmNgan" aria-label="Chi tiết cơ hội">
+    <div class="crm-ngan-dau"><b id="nTen">Cơ hội mới</b><button type="button" id="nDong" title="Đóng (Esc)">✕</button></div>
+    <div class="crm-ngan-than">
+        <form class="crm-luoi" id="nForm" onsubmit="return false" autocomplete="off">
+            <div class="crm-f ca"><label>Tên cơ hội *</label><input name="TenCoHoi" maxlength="500" placeholder="VD: Phần mềm quản lý hồ sơ — Sở TN&MT" /></div>
+            <div class="crm-f ca"><label>Khách hàng (chủ đầu tư) *</label><select name="ChuDauTuId"></select></div>
+            <div class="crm-f"><label>Giá trị dự kiến (đ)</label><input name="GiaTriDuKien" inputmode="numeric" /></div>
+            <div class="crm-f"><label>Chi phí dự kiến (đ)</label><input name="ChiPhiDuKien" inputmode="numeric" /></div>
+            <div class="crm-f"><label>Giai đoạn</label><select name="GiaiDoanId"></select></div>
+            <div class="crm-f"><label>Xác suất (%)</label><input name="XacSuat" type="number" min="0" max="100" /></div>
+            <div class="crm-f"><label>Dự kiến ký</label><input name="NgayDuKienKy" type="date" /></div>
+            <div class="crm-f"><label>Phụ trách</label><select name="NguoiPhuTrachId"></select></div>
+            <div class="crm-f"><label>Nguồn khách</label><input name="NguonKhach" maxlength="200" list="crmNguon" /></div>
+            <div class="crm-f"><label>Đối thủ</label><input name="DoiThu" maxlength="500" /></div>
+            <div class="crm-f ca"><label>Dự án đã gắn (khi thắng)</label><select name="DuAnId"></select></div>
+            <div class="crm-f ca"><label>Ghi chú / nhu cầu</label><textarea name="NoiDung"></textarea></div>
+        </form>
+        <datalist id="crmNguon"><option>Giới thiệu</option><option>Khách cũ</option><option>Đấu thầu công khai</option><option>Website</option><option>Hội thảo</option><option>Tự tìm</option></datalist>
+        <div class="crm-loi" id="nLoi"></div>
+        <div id="nPhu" hidden>
+            <div class="crm-muc">Chăm sóc khách hàng <button type="button" class="btn btn-light btn-sm" id="nThemCs"><i class="fas fa-plus"></i> Ghi nhận</button></div>
+            <div id="nCsForm" hidden class="crm-luoi" style="background:var(--primary-color-soft,#f8f7ff);border-radius:9px;padding:9px;margin-bottom:8px">
+                <div class="crm-f"><label>Hình thức</label><select id="csLoai"></select></div>
+                <div class="crm-f"><label>Thời gian</label><input id="csTg" type="datetime-local" /></div>
+                <div class="crm-f ca"><label>Nội dung</label><textarea id="csNd" placeholder="Đã trao đổi gì?"></textarea></div>
+                <div class="crm-f"><label>Kết quả</label><input id="csKq" maxlength="500" /></div>
+                <div class="crm-f"><label>Hẹn lần sau</label><input id="csHen" type="date" /></div>
+                <div class="crm-f ca" style="flex-direction:row;justify-content:flex-end;gap:8px"><button type="button" class="btn btn-light btn-sm" id="csHuy">Hủy</button><button type="button" class="btn btn-primary btn-sm" id="csLuu">Lưu</button></div>
+            </div>
+            <div id="nCs"></div>
+            <div class="crm-muc">Báo giá @if (Model.IsThem || Model.IsCapNhat) {<button type="button" class="btn btn-light btn-sm" id="nThemBG"><i class="fas fa-file-invoice-dollar"></i> Tạo báo giá</button>}</div>
+            <div id="nBG"></div>
+            <div class="crm-muc">Lịch sử giai đoạn</div>
+            <div id="nLs"></div>
+        </div>
+    </div>
+    <div class="crm-ngan-chan">
+        @if (Model.IsXoa)
+        {
+            <button type="button" class="btn btn-outline-danger btn-sm xoa" id="nXoa"><i class="far fa-trash-alt"></i></button>
+        }
+        <button type="button" class="btn btn-light btn-sm" id="nHuy">Đóng</button>
+        <button type="button" class="btn btn-primary btn-sm" id="nLuu"><i class="fas fa-check"></i> Lưu</button>
+    </div>
+</aside>
+<div class="crm-hop" id="crmHop">
+    <div>
+        <div class="crm-hop-dau"><b id="hTieuDe">Chuyển giai đoạn</b></div>
+        <div id="hThan" style="margin:8px 0"></div>
+        <div class="d-flex justify-content-end" style="gap:8px"><button type="button" class="btn btn-light btn-sm" id="hHuy">Hủy</button><button type="button" class="btn btn-primary btn-sm" id="hOk">Xác nhận</button></div>
+    </div>
+</div>
+<div class="crm-bgw" id="bgW"><div>
+    <div class="crm-bgw-dau"><b id="bgTen">Báo giá</b><span class="crm-bg-tt" id="bgTT"></span><button type="button" class="btn btn-light btn-sm" id="bgDong" title="Đóng">✕</button></div>
+    <div class="crm-bgw-than">
+        <div class="crm-f" id="bgKhachO" hidden style="margin-bottom:8px"><label>Khách hàng * <small style="color:var(--text-muted, #6b7280)">(chủ đầu tư — tự điền theo dự án)</small></label><select id="bgKhach"></select></div>
+        <div class="crm-luoi" style="grid-template-columns:2fr 1fr;margin-bottom:8px">
+            <div class="crm-f"><label>Dự án <small style="color:var(--text-muted, #6b7280)">(dự án mới: tự tạo dự án + công việc từ hạng mục, giờ công → giờ dự kiến)</small></label><select id="bgDuAn"></select></div>
+            <div class="crm-f" id="bgMaDAO"><label>Mã dự án <small style="color:var(--text-muted, #6b7280)">(bỏ trống = số báo giá)</small></label><input id="bgMaDA" maxlength="50" /></div>
+        </div>
+        <div class="crm-luoi" style="grid-template-columns:2fr 1fr 1fr 1fr">
+            <div class="crm-f"><label>Tiêu đề *</label><input id="bgTieuDe" maxlength="500" /></div>
+            <div class="crm-f"><label>Ngày báo giá</label><input id="bgNgay" type="date" /></div>
+            <div class="crm-f"><label>Hiệu lực đến</label><input id="bgHL" type="date" /></div>
+            <div class="crm-f"><label>Loại tính phí</label><select id="bgLoai"><option value="">—</option><option value="1">Theo giờ (T&amp;M)</option><option value="2">Theo mốc nghiệm thu</option><option value="3">Trọn gói / thu trước</option><option value="4">Thuê bao định kỳ</option></select></div>
+        </div>
+        <div class="crm-muc">Hạng mục <button type="button" class="btn btn-light btn-sm" id="bgThemDong"><i class="fas fa-plus"></i> Dòng</button></div>
+        <table><thead><tr><th style="width:28px">#</th><th style="width:120px">Nhóm doanh thu</th><th>Nội dung</th><th style="width:80px">ĐVT</th><th class="so" style="width:80px">SL</th><th class="so" style="width:130px">Đơn giá</th><th class="so" style="width:130px">Thành tiền</th><th style="width:28px"></th></tr></thead><tbody id="bgDongTb"></tbody></table>
+        <div class="crm-bgw-tong"><span>Cộng trước thuế</span><b id="bgTruoc">0</b><span>Thuế GTGT <select id="bgTS" style="border:1px solid var(--border-color, #e3e6ec);border-radius:6px;font-size:12px"><option value="10">10%</option><option value="8">8%</option><option value="5">5%</option><option value="0">0% / không chịu thuế</option></select></span><b id="bgThue">0</b><span><b style="text-align:left">Tổng cộng</b></span><b id="bgTong" style="font-size:15px;color:var(--primary-color,#4c1d95)">0</b></div>
+        <div class="crm-muc">Đợt thanh toán <small style="color:var(--text-muted, #6b7280);font-weight:400" id="bgTyLe"></small> <button type="button" class="btn btn-light btn-sm" id="bgThemDot"><i class="fas fa-plus"></i> Đợt</button></div>
+        <table><thead><tr><th style="width:28px">#</th><th>Tên đợt</th><th>Mốc / điều kiện</th><th class="so" style="width:80px">Tỷ lệ %</th><th class="so" style="width:110px">Sau ký (ngày)</th><th class="so" style="width:130px">Số tiền</th><th style="width:28px"></th></tr></thead><tbody id="bgDotTb"></tbody></table>
+        <div class="crm-f" style="margin-top:10px"><label>Điều khoản / ghi chú</label><textarea id="bgDK" placeholder="Phạm vi, thời gian triển khai, bảo hành, điều kiện thanh toán…"></textarea></div>
+    </div>
+    <div class="crm-bgw-chan">
+        <button type="button" class="btn btn-outline-danger btn-sm trai" id="bgXoa"><i class="far fa-trash-alt"></i></button>
+        <button type="button" class="btn btn-light btn-sm" id="bgSaoChep" title="Tạo báo giá mới từ báo giá này (giữ hạng mục, đợt, điều khoản)"><i class="far fa-copy"></i> Sao chép</button>
+        <button type="button" class="btn btn-light btn-sm" id="bgIn" title="Chọn mẫu, xem trước, in / tải PDF"><i class="fas fa-print"></i> Xuất báo giá</button>
+        <button type="button" class="btn btn-outline-danger btn-sm" id="bgTuChoi">Khách từ chối</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="bgGuiKhach" title="Tải PDF báo giá và mở email soạn sẵn để gửi khách"><i class="far fa-envelope"></i> Gửi khách</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="bgGui"><i class="far fa-paper-plane"></i> Đánh dấu đã gửi</button>
+        <button type="button" class="btn btn-success btn-sm" id="bgChapNhan"><i class="fas fa-handshake"></i> Khách chấp nhận</button>
+        <button type="button" class="btn btn-primary btn-sm" id="bgLuu"><i class="fas fa-check"></i> Lưu</button>
+    </div>
+</div></div>
+<div class="crm-toast" id="crmToast"></div>
+
+<script src="~/js/sb-baogia-mau.js" asp-append-version="true"></script>
+<script>
+(function () {
+    var DM = null, ds = [], pham = "toi", dang = null, quyen = { them: @(Model.IsThem ? "true" : "false"), sua: @(Model.IsCapNhat ? "true" : "false") };
+    var MAU = { 1: "var(--chart-1,#c4b5fd)", 2: "var(--chart-2,#93c5fd)", 3: "var(--chart-3,#67e8f9)", 4: "var(--chart-4,#fcd34d)", 5: "var(--chart-5,#fdba74)", 6: "var(--chart-6,#86efac)", 7: "var(--chart-7,#fca5a5)" };   // 12/12: dải màu biểu đồ theo theme
+    function $i(x) { return document.getElementById(x); }
+    function e(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+    function tien(n) { n = Number(n || 0); return n >= 1e9 ? (n / 1e9).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + " tỷ" : n >= 1e6 ? (n / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + " tr" : n.toLocaleString("vi-VN"); }
+    function bao(t) { var x = $i("crmToast"); x.textContent = t; x.classList.add("hien"); clearTimeout(bao.t); bao.t = setTimeout(function () { x.classList.remove("hien"); }, 2600); }
+    function boDau(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase(); }
+    function goi(a, d) { return $.post("/QuanLyDuAn/" + a, d || {}).then(function (r) { if (!r || r.IsSuccess === false) return $.Deferred().reject((r && r.Message) || "Lỗi máy chủ"); return r.Data; }); }
+    function ngay(s) { if (!s) return ""; var d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString("vi-VN"); }
+    function homNay() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+
+    function napDM() {
+        return goi("Crm_DanhMuc").then(function (d) {
+            DM = d; if (d.ToiId) d.ToiId = String(d.ToiId).toLowerCase();
+            ["ChuDauTu", "NhanSu", "DuAn"].forEach(function (k) { (d[k] || []).forEach(function (x) { x.Id = String(x.Id).toLowerCase(); }); });
+            var f = $i("nForm");
+            f.ChuDauTuId.innerHTML = '<option value="">— Chọn khách hàng —</option>' + d.ChuDauTu.map(function (x) { return '<option value="' + x.Id + '">' + e(x.Ten) + (x.MaSoThue ? " · MST " + e(x.MaSoThue) : "") + "</option>"; }).join("");
+            f.GiaiDoanId.innerHTML = d.GiaiDoan.map(function (x) { return '<option value="' + x.Id + '">' + e(x.TenGoi) + "</option>"; }).join("");
+            f.NguoiPhuTrachId.innerHTML = d.NhanSu.map(function (x) { return '<option value="' + x.Id + '">' + e(x.Ten) + "</option>"; }).join("");
+            f.DuAnId.innerHTML = '<option value="">— Chưa gắn —</option>' + d.DuAn.map(function (x) { return '<option value="' + x.Id + '">' + e((x.MaDuAn ? x.MaDuAn + " - " : "") + x.TenDuAn) + "</option>"; }).join("");
+            $i("csLoai").innerHTML = d.LoaiChamSoc.map(function (x) { return '<option value="' + x.Id + '">' + e(x.Ten) + "</option>"; }).join("");
+        });
+    }
+    function tai() {
+        return goi("Crm_CoHoiList").then(function (d) { ds = (d || []).map(function (x) { ["Id", "ChuDauTuId", "NguoiPhuTrachId", "DuAnId"].forEach(function (k) { if (x[k]) x[k] = String(x[k]).toLowerCase(); }); return x; }); ve(); }, function (m) { $i("crmOng").innerHTML = '<div class="crm-rong" style="width:100%">' + e(m) + "</div>"; });
+    }
+    function loc() {
+        var q = boDau($i("crmTim").value.trim());
+        return ds.filter(function (x) {
+            if (pham === "toi" && DM && DM.ToiId && String(x.NguoiPhuTrachId || "").toLowerCase() !== String(DM.ToiId).toLowerCase()) return false;
+            return !q || boDau([x.TenCoHoi, x.MaCoHoi, x.TenChuDauTu, x.TenPhuTrach].join(" ")).indexOf(q) >= 0;
+        });
+    }
+    function gd(id) { return (DM.GiaiDoan || []).filter(function (g) { return g.Id === id; })[0] || {}; }
+    function ve() {
+        var l = loc(), mo = l.filter(function (x) { return !gd(x.GiaiDoanId).KetQua; }), th = l.filter(function (x) { return gd(x.GiaiDoanId).KetQua === 1; }).length, tb = l.filter(function (x) { return gd(x.GiaiDoanId).KetQua === 2; }).length;
+        $i("kMo").textContent = mo.length;
+        $i("kGiaTri").textContent = tien(mo.reduce(function (a, x) { return a + Number(x.GiaTriDuKien || 0); }, 0));
+        $i("kTrongSo").textContent = tien(mo.reduce(function (a, x) { return a + Number(x.GiaTriDuKien || 0) * Number(x.XacSuat || 0) / 100; }, 0));
+        $i("kThang").textContent = th + tb ? Math.round(th * 100 / (th + tb)) + "%" : "–";
+        $i("kHen").textContent = l.filter(function (x) { return x.HenTiep && new Date(x.HenTiep) <= new Date(homNay().getTime() + 864e5 - 1); }).length;
+        $i("crmOng").innerHTML = DM.GiaiDoan.map(function (g) {
+            var c = l.filter(function (x) { return x.GiaiDoanId === g.Id; }), tong = c.reduce(function (a, x) { return a + Number(x.GiaTriDuKien || 0); }, 0);
+            return '<div class="crm-cot' + (g.KetQua ? " dong" : "") + '" data-gd="' + g.Id + '" style="--mau:' + (MAU[g.Id] || "var(--chart-8,#c4b5fd)") + '"><div class="crm-cot-dau"><b><span>' + e(g.TenGoi) + '</span><span class="crm-chip">' + c.length + "</span></b><small>" + tien(tong) + (g.KetQua ? "" : " · " + g.XacSuat + "%") + '</small></div><div class="crm-the-ds">' +
+                (c.length ? nhomThe(c) : '<div class="crm-rong">' + (g.KetQua ? "—" : "Kéo thẻ vào đây") + "</div>") + "</div></div>";
+        }).join("");
+    }
+    // 04/12/2026: gom nhóm thẻ trong mỗi cột giai đoạn (như «Group by» của ClickUp / Jira) — nhớ cách nhóm (localStorage)
+    var NHOM_THE = { kh: function (x) { return x.TenChuDauTu; }, pt: function (x) { return x.TenPhuTrach; }, nguon: function (x) { return x.NguonKhach; },
+        ky: function (x) { var d = x.NgayDuKienKy ? new Date(x.NgayDuKienKy) : null; return d && !isNaN(d) ? d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) : ""; },
+        da: function (x) { return x.DuAnId ? "Đã gắn dự án" : "Chưa gắn dự án"; } }, nhomThe0 = "";
+    try { nhomThe0 = localStorage.getItem("crmNhomThe") || ""; } catch (z) { }
+    if (!NHOM_THE[nhomThe0]) nhomThe0 = ""; $i("crmNhomTheo").value = nhomThe0;
+    $i("crmNhomTheo").onchange = function () { nhomThe0 = this.value; try { localStorage.setItem("crmNhomThe", nhomThe0); } catch (z) { } ve(); };
+    function nhomThe(c) {
+        if (!nhomThe0) return c.map(theHtml).join("");
+        var f = NHOM_THE[nhomThe0], g = {}, thu = [];
+        c.forEach(function (x) { var t = String(f(x) || "").trim(); if (!g[t]) { g[t] = []; thu.push(t); } g[t].push(x); });
+        thu.sort(function (a, b) { if (!a !== !b) return a ? -1 : 1; return nhomThe0 === "ky" ? (a < b ? -1 : a > b ? 1 : 0) : a.localeCompare(b, "vi"); });
+        return thu.map(function (t) {
+            var l = g[t], m = /^(\d{4})-(\d{2})$/.exec(t), ten = m ? "Tháng " + m[2] + "/" + m[1] : (t || "Chưa có " + $i("crmNhomTheo").selectedOptions[0].text.replace(/^./, function (c) { return c.toLowerCase(); }));
+            return '<div class="crm-nhom-con"><span>' + e(ten) + '</span><small>' + l.length + " · " + tien(l.reduce(function (a, x) { return a + Number(x.GiaTriDuKien || 0); }, 0)) + "</small></div>" + l.map(theHtml).join("");
+        }).join("");
+    }
+    function theHtml(x) {
+        var hen = "";
+        if (x.HenTiep) { var h = new Date(x.HenTiep), n = homNay(); hen = '<span class="crm-chip ' + (h < n ? "tre" : h < new Date(n.getTime() + 864e5) ? "nay" : "") + '" title="Hẹn chăm sóc"><i class="far fa-bell"></i> ' + h.toLocaleDateString("vi-VN") + "</span>"; }
+        else if (x.DuAnId) hen = '<span class="crm-chip da" title="' + e(x.TenDuAn) + '"><i class="fas fa-link"></i> Dự án</span>';
+        return '<div class="crm-the" draggable="' + (quyen.sua ? "true" : "false") + '" data-id="' + x.Id + '"><div class="t">' + e(x.TenCoHoi) + '</div><div class="k">' + e(x.TenChuDauTu || "") + '</div><div class="d"><span class="v">' + tien(x.GiaTriDuKien) + '</span>' + hen + '</div><div class="d"><span class="p">' + e(x.TenPhuTrach || "") + "</span>" + (x.NgayDuKienKy ? '<span class="p" title="Dự kiến ký">' + ngay(x.NgayDuKienKy) + "</span>" : "") + "</div></div>";
+    }
+
+    // ----- kéo thả đổi giai đoạn -----
+    var keoId = null;
+    $i("crmOng").addEventListener("dragstart", function (ev) { var t = ev.target.closest(".crm-the"); if (!t) return; keoId = t.getAttribute("data-id"); t.classList.add("dang-keo"); ev.dataTransfer.effectAllowed = "move"; });
+    $i("crmOng").addEventListener("dragend", function (ev) { var t = ev.target.closest(".crm-the"); if (t) t.classList.remove("dang-keo"); [].forEach.call(document.querySelectorAll(".crm-cot.keo"), function (c) { c.classList.remove("keo"); }); });
+    $i("crmOng").addEventListener("dragover", function (ev) { var c = ev.target.closest(".crm-cot"); if (!c || !keoId) return; ev.preventDefault(); [].forEach.call(document.querySelectorAll(".crm-cot.keo"), function (x) { if (x !== c) x.classList.remove("keo"); }); c.classList.add("keo"); });
+    $i("crmOng").addEventListener("drop", function (ev) { var c = ev.target.closest(".crm-cot"); if (!c || !keoId) return; ev.preventDefault(); c.classList.remove("keo"); chuyen(keoId, +c.getAttribute("data-gd")); keoId = null; });
+    $i("crmOng").addEventListener("click", function (ev) { var t = ev.target.closest(".crm-the"); if (t) mo(ds.filter(function (x) { return x.Id === t.getAttribute("data-id"); })[0]); });
+
+    var hopOk = null;
+    function hop(tieuDe, than, ok) { $i("hOk").textContent = "Xác nhận"; $i("hTieuDe").textContent = tieuDe; $i("hThan").innerHTML = than; hopOk = ok; $i("crmHop").classList.add("hien"); var f = $i("hThan").querySelector("textarea,select"); if (f) setTimeout(function () { f.focus(); }, 30); }
+    $i("hHuy").onclick = function () { $i("crmHop").classList.remove("hien"); };
+    $i("hOk").onclick = function () { if (hopOk && hopOk() !== false) $i("crmHop").classList.remove("hien"); };
+    function chuyen(id, gdId, sau) {
+        var x = ds.filter(function (z) { return z.Id === id; })[0]; if (!x || x.GiaiDoanId === gdId) return;
+        var g = gd(gdId);
+        function gui(ghiChu, duAn) { goi("Crm_CoHoiChuyen", { Id: id, GiaiDoanId: gdId, GhiChu: ghiChu || "", DuAnId: duAn || "" }).then(function () { bao("Đã chuyển sang “" + g.TenGoi + "”"); tai(); if (sau) sau(); }, function (m) { bao(m); }); }
+        if (g.KetQua === 2) return hop("Không thành — " + x.TenCoHoi, '<label style="font-size:12px">Lý do (bắt buộc)</label><textarea id="hLyDo" class="form-control" rows="3" placeholder="Giá, đối thủ, thời điểm, tiêu chí kỹ thuật…"></textarea>', function () { var l = $i("hLyDo").value.trim(); if (!l) return false; gui(l); });
+        if (g.KetQua === 1) return hop("Đã ký hợp đồng — " + x.TenCoHoi, '<label style="font-size:12px">Gắn với dự án (để theo dõi triển khai, hợp đồng, P&L)</label><select id="hDuAn" class="form-control"><option value="">— Gắn sau —</option>' +
+            DM.DuAn.map(function (d) { return '<option value="' + d.Id + '"' + (String(d.Id).toLowerCase() === String(x.DuAnId || "").toLowerCase() ? " selected" : "") + ">" + e((d.MaDuAn ? d.MaDuAn + " - " : "") + d.TenDuAn) + "</option>"; }).join("") + '</select><div style="font-size:12px;color:var(--text-muted, #6b7280);margin-top:6px">Chưa có dự án? Tạo ở Danh sách dự án rồi gắn lại trong chi tiết cơ hội.</div>', function () { gui("Thắng", $i("hDuAn").value); });
+        gui("");
+    }
+
+    // ----- ngăn chi tiết -----
+    function loi(t) { $i("nLoi").textContent = t || ""; $i("nLoi").style.display = t ? "block" : "none"; }
+    function mo(x) {
+        dang = x || null; loi("");
+        var f = $i("nForm"), v = x || { GiaiDoanId: DM.GiaiDoan[0].Id, NguoiPhuTrachId: DM.ToiId, XacSuat: DM.GiaiDoan[0].XacSuat };
+        ["TenCoHoi", "ChuDauTuId", "GiaTriDuKien", "ChiPhiDuKien", "GiaiDoanId", "XacSuat", "NguonKhach", "DoiThu", "NguoiPhuTrachId", "DuAnId", "NoiDung"].forEach(function (k) { f[k].value = v[k] == null ? "" : (k.indexOf("GiaTri") === 0 || k.indexOf("ChiPhi") === 0 ? Number(v[k] || 0).toLocaleString("vi-VN") : v[k]); });
+        // dự án vừa tự tạo từ báo giá chưa có trong danh sách nạp lúc mở trang → thêm vào để ô "Dự án đã gắn" hiện đúng
+        if (v.DuAnId && ![].some.call(f.DuAnId.options, function (o) { return o.value.toLowerCase() === String(v.DuAnId).toLowerCase(); })) {
+            var op = document.createElement("option"); op.value = String(v.DuAnId).toLowerCase(); op.textContent = v.TenDuAn || "(dự án đã gắn)"; f.DuAnId.appendChild(op);
+        }
+        ["ChuDauTuId", "NguoiPhuTrachId", "DuAnId"].forEach(function (k) { var val = String(v[k] || "").toLowerCase(); [].forEach.call(f[k].options, function (o) { if (o.value.toLowerCase() === val) o.selected = true; }); });
+        f.NgayDuKienKy.value = v.NgayDuKienKy || "";
+        $i("nTen").textContent = x ? (x.MaCoHoi + " · " + x.TenCoHoi) : "Cơ hội mới";
+        var duoc = x ? quyen.sua : quyen.them; [].forEach.call(f.elements, function (el) { el.disabled = !duoc; }); $i("nLuu").style.display = duoc ? "" : "none";
+        if ($i("nXoa")) $i("nXoa").style.display = x ? "" : "none";
+        $i("nPhu").hidden = !x; $i("nCsForm").hidden = true;
+        if (x) napChiTiet(x.Id);
+        $i("crmNgan").classList.add("mo");
+        if (!x) setTimeout(function () { f.TenCoHoi.focus(); }, 60);
+    }
+    function dong() { $i("crmNgan").classList.remove("mo", "sb-mac-max"); dang = null; }
+    // ===== Báo giá (phase 13) =====
+    function bg(id, d) { return fetch("/QuanLyDuAn/Crm_BaoGia/" + id, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" }, body: JSON.stringify(d || {}) }).then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || "Lỗi máy chủ"); return j.Data; }); }
+    var TT_BG = { 1: "Nháp", 2: "Đã gửi", 3: "Chấp nhận", 4: "Từ chối", 5: "Hết hạn" }, NHOM_DT = { LICENSE: "Bản quyền", TUVAN: "Tư vấn", TRIENKHAI: "Triển khai", BAOTRI: "Bảo trì", KHAC: "Khác" };
+    // Phase 15: nhóm doanh thu lấy từ danh mục Kế toán (nếu đọc được), giữ bộ mặc định khi chưa có quyền / chưa có
+    fetch("/KeToan/NhomDtDanhSach", { headers: { "X-Requested-With": "XMLHttpRequest" } }).then(function (r) { return r.json(); }).then(function (j) {
+        var l = (j && j.IsSuccess && j.Data) || []; if (!l.length) return;
+        NHOM_DT = {}; l.filter(function (x) { return x.IsActived; }).forEach(function (x) { NHOM_DT[x.Ma] = x.Ten; });
+    }).catch(function () { });
+    function soNguyen(v) { return Number(String(v == null ? "" : v).replace(/[^\d]/g, "")) || 0; }
+    function napBG(coHoiId) {
+        $i("nBG").innerHTML = '<div class="crm-rong">Đang tải…</div>';
+        bg("list", { CoHoiId: coHoiId }).then(function (l) {
+            $i("nBG").innerHTML = (l || []).length ? l.map(function (b) { return '<div class="crm-bg-dong" data-bg="' + b.Id + '"><span><b>' + e(b.SoBaoGia) + "</b> · " + e(b.TieuDe) + '<br><small style="color:var(--text-muted, #6b7280)">' + ngay(b.NgayBaoGia) + (b.MaDuAn ? " · Dự án " + e(b.MaDuAn) : "") + '</small></span><span style="text-align:right"><b>' + tien(b.TongCong) + '</b><br><span class="crm-bg-tt t' + b.TrangThai + '">' + TT_BG[b.TrangThai] + "</span></span></div>"; }).join("") : '<div class="crm-rong">Chưa có báo giá.</div>';
+        }).catch(function (m) { $i("nBG").innerHTML = '<div class="crm-rong">' + e(m.message) + "</div>"; });
+    }
+    var BG = null;
+    function dongHtml(d, i) { return "<tr><td>" + (i + 1) + '</td><td><select data-k="NhomDoanhThu">' + Object.keys(NHOM_DT).map(function (k) { return '<option value="' + k + '"' + (d.NhomDoanhThu === k ? " selected" : "") + ">" + NHOM_DT[k] + "</option>"; }).join("") + '</select></td><td><input data-k="NoiDung" value="' + e(d.NoiDung || "") + '" maxlength="1000" placeholder="Hạng mục / dịch vụ"></td><td><input data-k="DonViTinh" value="' + e(d.DonViTinh || "") + '" maxlength="50" placeholder="gói, giờ, tháng"></td><td class="so"><input data-k="SoLuong" value="' + (d.SoLuong == null ? 1 : Number(d.SoLuong)) + '" inputmode="decimal"></td><td class="so"><input data-k="DonGia" value="' + (d.DonGia ? Number(d.DonGia).toLocaleString("vi-VN") : "") + '" inputmode="numeric"></td><td class="so" data-tt>0</td><td><button type="button" class="btn btn-link btn-sm p-0 text-danger" data-xoa-dong>✕</button></td></tr>'; }
+    function dotHtml(d, i) { return "<tr><td>" + (i + 1) + '</td><td><input data-k="TenDot" value="' + e(d.TenDot || "") + '" placeholder="VD: Tạm ứng"></td><td><input data-k="MocDieuKien" value="' + e(d.MocDieuKien || "") + '" placeholder="VD: Sau khi ký hợp đồng"></td><td class="so"><input data-k="TyLePhanTram" value="' + (d.TyLePhanTram == null ? "" : Number(d.TyLePhanTram)) + '" inputmode="decimal"></td><td class="so"><input data-k="SoNgaySauKy" value="' + (d.SoNgaySauKy == null ? "" : d.SoNgaySauKy) + '" inputmode="numeric"></td><td class="so" data-tien>0</td><td><button type="button" class="btn btn-link btn-sm p-0 text-danger" data-xoa-dot>✕</button></td></tr>'; }
+    function docBang(tb) { return [].map.call($i(tb).rows, function (r) { var o = {}; [].forEach.call(r.querySelectorAll("[data-k]"), function (x) { o[x.getAttribute("data-k")] = x.value; }); return o; }); }
+    function tinhBG() {
+        var truoc = 0;
+        [].forEach.call($i("bgDongTb").rows, function (r) { var sl = Number(String(r.querySelector('[data-k="SoLuong"]').value).replace(",", ".")) || 0, dg = soNguyen(r.querySelector('[data-k="DonGia"]').value), t = Math.round(sl * dg); truoc += t; r.querySelector("[data-tt]").textContent = t.toLocaleString("vi-VN"); });
+        var ts = Number($i("bgTS").value), thue = Math.round(truoc * ts / 100), tong = truoc + thue, tl = 0;
+        $i("bgTruoc").textContent = truoc.toLocaleString("vi-VN"); $i("bgThue").textContent = thue.toLocaleString("vi-VN"); $i("bgTong").textContent = tong.toLocaleString("vi-VN") + " đ";
+        [].forEach.call($i("bgDotTb").rows, function (r) { var x = Number(String(r.querySelector('[data-k="TyLePhanTram"]').value).replace(",", ".")) || 0; tl += x; r.querySelector("[data-tien]").textContent = Math.round(tong * x / 100).toLocaleString("vi-VN"); });
+        $i("bgTyLe").textContent = $i("bgDotTb").rows.length ? "— tổng tỷ lệ " + tl + "%" + (tl !== 100 ? " (cần = 100%)" : " ✓") : "";
+        $i("bgTyLe").style.color = $i("bgDotTb").rows.length && tl !== 100 ? "var(--color-danger-text,#b91c1c)" : "var(--text-muted,#6b7280)";
+    }
+    function sauThangNua(s, n) { var d = s ? new Date(String(s).slice(0, 10) + "T00:00:00") : new Date(); d.setMonth(d.getMonth() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+    // moBG(id) mở báo giá đã lưu; moBG(null, duLieu) mở báo giá MỚI điền sẵn (sao chép / tạo từ dự án)
+    function moBG(id, sanCo) {
+        function ve(d) {
+            BG = d; var b = d.BaoGia || {}, tt = b.TrangThai || 1, khoa = tt > 2 || !(quyen.them || quyen.sua);
+            $i("bgTen").textContent = (b.SoBaoGia ? b.SoBaoGia + " · " + (b.KhachHang || "") : "Báo giá mới · " + (b.KhachHang || (dang ? dang.TenChuDauTu || "" : ""))) + (b.MaDuAn || b.TenDuAn ? " · Dự án " + (b.MaDuAn || b.TenDuAn) : "");
+            // Phase 19: ô Dự án — báo giá mới chưa gắn → mặc định "Dự án mới (tạo tự động)"
+            var dsDA = ((DM && DM.DuAn) || []).slice(), daId = b.DuAnId ? String(b.DuAnId).toLowerCase() : (dang && dang.DuAnId ? String(dang.DuAnId).toLowerCase() : "");
+            if (daId && !dsDA.some(function (x) { return x.Id === daId; })) dsDA.unshift({ Id: daId, MaDuAn: b.MaDuAn, TenDuAn: b.TenDuAn || "(dự án đã gắn)" });
+            $i("bgDuAn").innerHTML = (b.Id && daId ? "" : '<option value="__moi">＋ Dự án mới (tạo tự động khi lưu)</option>') + '<option value="">— Không gắn dự án —</option>' +
+                dsDA.map(function (x) { return '<option value="' + x.Id + '">' + e((x.MaDuAn ? x.MaDuAn + " - " : "") + (x.TenDuAn || "")) + "</option>"; }).join("");
+            $i("bgDuAn").value = daId || (b.Id ? "" : "__moi");
+            $i("bgDuAn").disabled = !!b.HopDongId || khoa; $i("bgMaDA").value = "";
+            $i("bgMaDAO").style.visibility = $i("bgDuAn").value === "__moi" ? "visible" : "hidden";
+            var canChonKhach = !b.Id && !b.CoHoiId && !dang;
+            $i("bgKhachO").hidden = !canChonKhach;
+            if (canChonKhach) { $i("bgKhach").innerHTML = '<option value="">— Chọn khách hàng —</option>' + ((DM && DM.ChuDauTu) || []).map(function (x) { return '<option value="' + x.Id + '">' + e(x.Ten) + "</option>"; }).join(""); $i("bgKhach").value = b.ChuDauTuId ? String(b.ChuDauTuId).toLowerCase() : ""; }
+            $i("bgTT").className = "crm-bg-tt t" + tt; $i("bgTT").textContent = TT_BG[tt];
+            $i("bgTieuDe").value = b.TieuDe || (dang ? dang.TenCoHoi : ""); $i("bgNgay").value = String(b.NgayBaoGia || new Date().toISOString()).slice(0, 10);
+            $i("bgHL").value = b.HieuLucDen ? String(b.HieuLucDen).slice(0, 10) : (b.Id ? "" : sauThangNua($i("bgNgay").value, 6)); $i("bgLoai").value = b.LoaiTinhPhi || ""; $i("bgTS").value = String(b.ThueSuat == null ? 10 : Number(b.ThueSuat)); $i("bgDK").value = b.DieuKhoan || "";
+            var dg = d.Dong && d.Dong.length ? d.Dong : [{ NhomDoanhThu: "LICENSE", SoLuong: 1 }, { NhomDoanhThu: "TRIENKHAI", SoLuong: 1 }];
+            var dt = d.Dot && d.Dot.length ? d.Dot : (b.Id ? [] : [{ TenDot: "Tạm ứng", MocDieuKien: "Sau khi ký hợp đồng", TyLePhanTram: 30, SoNgaySauKy: 7 }, { TenDot: "Nghiệm thu, bàn giao", MocDieuKien: "Biên bản nghiệm thu", TyLePhanTram: 70, SoNgaySauKy: 90 }]);
+            $i("bgDongTb").innerHTML = dg.map(dongHtml).join(""); $i("bgDotTb").innerHTML = dt.map(dotHtml).join("");
+            $i("bgW").setAttribute("data-khoa", khoa ? "1" : "0");
+            $i("bgXoa").style.display = b.Id && tt === 1 && !khoa ? "" : "none"; $i("bgLuu").style.display = khoa ? "none" : "";
+            $i("bgThemDong").style.display = $i("bgThemDot").style.display = khoa ? "none" : "";
+            $i("bgGui").style.display = b.Id && tt === 1 && !khoa ? "" : "none"; $i("bgTuChoi").style.display = b.Id && tt <= 2 && !khoa ? "" : "none";
+            $i("bgChapNhan").style.display = b.Id && tt <= 2 && !khoa ? "" : "none"; $i("bgIn").style.display = b.Id ? "" : "none";
+            $i("bgGuiKhach").style.display = b.Id && tt <= 2 ? "" : "none"; $i("bgSaoChep").style.display = b.Id && (quyen.them || quyen.sua) ? "" : "none";
+            tinhBG(); $i("bgW").classList.add("hien");
+        }
+        if (sanCo) return ve(sanCo);
+        if (!id) return ve({ BaoGia: { ChuDauTuId: dang && dang.ChuDauTuId, CoHoiId: dang && dang.Id }, Dong: [], Dot: [] });
+        bg("chitiet", { Id: id }).then(ve).catch(function (m) { bao(m.message); });
+    }
+    function luuBG() {
+        var b = BG.BaoGia || {};
+        if (!$i("bgKhachO").hidden) b.ChuDauTuId = $i("bgKhach").value || null;
+        var chonDA = $i("bgDuAn").value, taoDA = chonDA === "__moi";
+        return bg("save", { Id: b.Id, CoHoiId: b.CoHoiId || (dang && dang.Id), ChuDauTuId: b.ChuDauTuId || (dang && dang.ChuDauTuId), DuAnId: taoDA ? null : (chonDA || b.DuAnId || null), TaoDuAn: taoDA, MaDuAn: taoDA ? $i("bgMaDA").value.trim() : null, DonViId: b.DonViId || null, MauIn: b.MauIn || null, TieuDe: $i("bgTieuDe").value, NgayBaoGia: $i("bgNgay").value, HieuLucDen: $i("bgHL").value,
+            LoaiTinhPhi: $i("bgLoai").value, ThueSuat: $i("bgTS").value, DieuKhoan: $i("bgDK").value,
+            Dong: docBang("bgDongTb").map(function (d) { d.DonGia = soNguyen(d.DonGia); d.SoLuong = String(d.SoLuong).replace(",", "."); return d; }), Dot: docBang("bgDotTb") });
+    }
+    // Phase 18: Xuất báo giá theo mẫu nội bộ (công văn / tiêu đề thư / thương mại) — sb-baogia-mau.js: xem trước, In, PDF, email soạn sẵn
+    function xuatBG() {
+        if (!window.SBBaoGiaMau) { bao("Chưa nạp sb-baogia-mau.js"); return; }
+        var b0 = BG.BaoGia || {}, khoa = $i("bgW").getAttribute("data-khoa") === "1", nut = [$i("bgIn"), $i("bgGuiKhach")];
+        if (nut[0].disabled) return;
+        nut.forEach(function (n) { n.disabled = true; }); bao("Đang chuẩn bị bản báo giá…");
+        function xong() { nut.forEach(function (n) { n.disabled = false; }); }
+        (khoa ? Promise.resolve({ Id: b0.Id }) : luuBG()).then(function (r) { return bg("chitiet", { Id: (r && r.Id) || b0.Id }); }).then(function (d) {
+            BG = d; xong();
+            SBBaoGiaMau.mo({
+                duLieu: d, goi: bg, quyenSua: quyen.them || quyen.sua,
+                sauGuiEmail: function () {
+                    if (d.BaoGia.TrangThai === 1 && (quyen.them || quyen.sua)) bg("trangthai", { Id: d.BaoGia.Id, TrangThai: 2 }).then(function () { bao("Báo giá chuyển sang Đã gửi"); if (dang) napBG(dang.Id); }).catch(function () { });
+                }
+            });
+        }).catch(function (m) { xong(); bao(m.message || m); });
+    }
+    // Sao chép: báo giá mới giữ khách, dự án, hạng mục, đợt, điều khoản, mẫu in; ngày và hiệu lực tính lại
+    function saoChepBG() {
+        var b = BG.BaoGia || {};
+        moBG(null, { BaoGia: { ChuDauTuId: b.ChuDauTuId, CoHoiId: b.CoHoiId, DuAnId: b.HopDongId ? null : b.DuAnId, KhachHang: b.KhachHang, MaDuAn: b.HopDongId ? null : b.MaDuAn, TieuDe: b.TieuDe, LoaiTinhPhi: b.LoaiTinhPhi, ThueSuat: b.ThueSuat, DieuKhoan: b.DieuKhoan, DonViId: b.DonViId, MauIn: b.MauIn },
+            Dong: (BG.Dong || []).map(function (x) { return { NhomDoanhThu: x.NhomDoanhThu, NoiDung: x.NoiDung, DonViTinh: x.DonViTinh, SoLuong: x.SoLuong, DonGia: x.DonGia }; }),
+            Dot: (BG.Dot || []).map(function (x) { return { TenDot: x.TenDot, MocDieuKien: x.MocDieuKien, TyLePhanTram: x.TyLePhanTram, SoNgaySauKy: x.SoNgaySauKy }; }) });
+        bao("Đã sao chép — sửa nếu cần rồi bấm Lưu để tạo báo giá mới");
+    }
+    // Tạo báo giá từ dự án (?duAn=<id>): khách = chủ đầu tư, tiêu đề = tên dự án, đợt thanh toán theo hợp đồng gần nhất
+    function taoTuDuAn(duAnId) {
+        bg("tu-duan", { DuAnId: duAnId }).then(function (g) {
+            var da = g.DuAn || {}, hd = g.HopDong;
+            var dot = (g.Dot || []).map(function (x) { return { TenDot: x.TenDot, MocDieuKien: x.MocDieuKien, TyLePhanTram: x.TyLePhanTram }; });
+            moBG(null, { BaoGia: { ChuDauTuId: da.ChuDauTuId ? String(da.ChuDauTuId).toLowerCase() : null, DuAnId: da.Id, KhachHang: da.TenChuDauTu, MaDuAn: da.MaDuAn, TieuDe: da.TenDuAn, LoaiTinhPhi: hd && hd.LoaiTinhPhi },
+                Dong: [{ NhomDoanhThu: "TRIENKHAI", NoiDung: da.TenDuAn, DonViTinh: "Gói", SoLuong: 1 }], Dot: dot });
+            if (g.BaoGiaTruoc) bao("Dự án đã có báo giá " + g.BaoGiaTruoc.SoBaoGia + " — có thể mở báo giá đó và bấm Sao chép");
+        }).catch(function (m) { bao(m.message || m); });
+    }
+    $i("bgThemDong").onclick = function () { $i("bgDongTb").insertAdjacentHTML("beforeend", dongHtml({ NhomDoanhThu: "KHAC", SoLuong: 1 }, $i("bgDongTb").rows.length)); tinhBG(); };
+    $i("bgThemDot").onclick = function () { $i("bgDotTb").insertAdjacentHTML("beforeend", dotHtml({}, $i("bgDotTb").rows.length)); tinhBG(); };
+    $i("bgW").addEventListener("input", tinhBG); $i("bgTS").onchange = tinhBG;
+    $i("bgW").addEventListener("click", function (ev) { var x = ev.target.closest("[data-xoa-dong],[data-xoa-dot]"); if (x) { x.closest("tr").remove(); tinhBG(); } });
+    $i("bgDong").onclick = function () { $i("bgW").classList.remove("hien"); $i("bgW").firstElementChild.classList.remove("sb-mac-max"); };
+    // Nút kiểu macOS (SBMac ở _Layout): đỏ = đóng, xanh = phóng to / thu về — dùng lại đúng nút đóng sẵn có
+    function macHoa() {
+        if (!window.SBMac) return;
+        SBMac.gan($i("crmNgan").querySelector(".crm-ngan-dau"), { dong: function () { $i("nDong").click(); }, hop: $i("crmNgan"), an: $i("nDong") });
+        SBMac.gan($i("bgW").querySelector(".crm-bgw-dau"), { dong: function () { $i("bgDong").click(); }, hop: $i("bgW").firstElementChild, an: $i("bgDong") });
+        SBMac.gan($i("crmHop").querySelector(".crm-hop-dau"), { dong: function () { $i("hHuy").click(); } });
+    }
+    if (window.SBMac) macHoa(); else document.addEventListener("DOMContentLoaded", macHoa);
+    $i("bgDuAn").onchange = function () { $i("bgMaDAO").style.visibility = this.value === "__moi" ? "visible" : "hidden"; };
+    function baoDuAn(r) {
+        var da = r && r.DuAn; if (!da) return "";
+        if (da.Ok === false) return " · " + (da.ThongBao || "chưa tạo được dự án");
+        if (da.TaoMoi && DM && DM.DuAn && da.DuAnId) DM.DuAn.unshift({ Id: String(da.DuAnId).toLowerCase(), MaDuAn: da.MaDuAn, TenDuAn: $i("bgTieuDe").value });
+        return da.TaoMoi ? " · đã tạo dự án " + (da.MaDuAn || "") + (da.SoViec ? " + " + da.SoViec + " công việc" : "") : (da.SoViec ? " · thêm " + da.SoViec + " công việc vào dự án" : "");
+    }
+    // Sau khi lưu / chấp nhận báo giá: nạp lại cơ hội đang mở để ô giá trị dự kiến, dự án đã gắn, giai đoạn không bị cũ (tránh lưu cơ hội đè số cũ)
+    function lamMoiNgan() { var id = dang && String(dang.Id).toLowerCase(); return tai().then(function () { var x = id && ds.filter(function (c) { return c.Id === id; })[0]; if (x && dang) mo(x); }); }
+    $i("bgLuu").onclick = function () { luuBG().then(function (r) { bao("Đã lưu báo giá · " + tien(r.TongCong) + baoDuAn(r)); if (dang) { $i("bgW").classList.remove("hien"); lamMoiNgan(); } else { moBG(r.Id); tai(); } }).catch(function (m) { bao(m.message); }); };
+    $i("bgIn").onclick = xuatBG;
+    $i("bgGuiKhach").onclick = xuatBG;
+    $i("bgSaoChep").onclick = saoChepBG;
+    $i("bgXoa").onclick = function () { if (confirm("Xóa báo giá nháp này?")) bg("trangthai", { Id: BG.BaoGia.Id, TrangThai: -1 }).then(function () { $i("bgW").classList.remove("hien"); if (dang) napBG(dang.Id); }).catch(function (m) { bao(m.message); }); };
+    $i("bgGui").onclick = function () { luuBG().then(function () { return bg("trangthai", { Id: BG.BaoGia.Id, TrangThai: 2 }); }).then(function () { bao("Đã đánh dấu gửi khách"); $i("bgW").classList.remove("hien"); if (dang) napBG(dang.Id); }).catch(function (m) { bao(m.message); }); };
+    $i("bgTuChoi").onclick = function () { if (confirm("Khách từ chối báo giá này?")) bg("trangthai", { Id: BG.BaoGia.Id, TrangThai: 4 }).then(function () { bao("Đã ghi nhận từ chối"); $i("bgW").classList.remove("hien"); if (dang) napBG(dang.Id); }).catch(function (m) { bao(m.message); }); };
+    $i("bgChapNhan").onclick = function () {
+        bg("kehoachmau").then(function (km) {
+            var coDA = !!(BG.BaoGia.DuAnId || (dang && dang.DuAnId));
+            hop("Khách chấp nhận " + BG.BaoGia.SoBaoGia, '<div style="font-size:13px;color:var(--color-label, #4b5563);margin-bottom:6px">' + (coDA ? "Dùng dự án " + e(BG.BaoGia.MaDuAn || BG.BaoGia.TenDuAn || "đã gắn") + " · tạo" : "Tự tạo: dự án ·") + ' gói thầu "báo giá trực tiếp" · hợp đồng dự thảo · ' + BG.Dot.length + " đợt thanh toán · việc khung theo kế hoạch mẫu; cơ hội chuyển sang Đã ký.</div>" +
+                (coDA ? '<input id="hMaDA" type="hidden" />' : '<label style="font-size:12px">Mã dự án (bỏ trống = số báo giá)</label><input id="hMaDA" class="form-control form-control-sm" maxlength="100" />') +
+                '<label style="font-size:12px;margin-top:6px">Kế hoạch mẫu (việc khung)</label><select id="hKHM" class="form-control form-control-sm"><option value="">— Không tạo việc khung —</option>' + (km || []).map(function (k) { return '<option value="' + k.Id + '">' + e(k.TenGoi) + " (" + k.SoGiaiDoan + " giai đoạn)</option>"; }).join("") + "</select>",
+                function () {
+                    luuBG().then(function () { return bg("chapnhan", { Id: BG.BaoGia.Id, KeHoachMauId: $i("hKHM").value || null, MaDuAn: $i("hMaDA").value }); })
+                        .then(function (r) { bao("Đã tạo dự án, hợp đồng" + (r.SoDot ? ", " + r.SoDot + " đợt thanh toán" : "") + (r.SoViec ? ", " + r.SoViec + " việc khung" : "")); $i("bgW").classList.remove("hien"); if (dang) lamMoiNgan(); else tai(); })
+                        .catch(function (m) { bao(m.message); });
+                });
+        }).catch(function (m) { bao(m.message); });
+    };
+    $i("nBG").addEventListener("click", function (ev) { var d = ev.target.closest("[data-bg]"); if (d) moBG(d.getAttribute("data-bg")); });
+    var ntbg = $i("nThemBG"); if (ntbg) ntbg.onclick = function () { moBG(null); };
+    function napChiTiet(id) {
+        napBG(id);
+        $i("nCs").innerHTML = $i("nLs").innerHTML = '<div class="crm-rong">Đang tải…</div>';
+        goi("Crm_CoHoiChiTiet", { Id: id }).then(function (d) {
+            $i("nCs").innerHTML = (d.ChamSoc || []).length ? d.ChamSoc.map(function (c) { return '<div class="crm-dong-tg"><b>' + e(c.Loai) + "</b> · " + e(c.TieuDe) + "<small>" + new Date(c.ThoiGian).toLocaleString("vi-VN") + " · " + e(c.NguoiTao) + "</small>" + (c.NoiDung ? "<div>" + e(c.NoiDung) + "</div>" : "") + (c.KetQua ? '<small>Kết quả: ' + e(c.KetQua) + "</small>" : "") + (c.NgayHenTiep ? '<small><i class="far fa-bell"></i> Hẹn ' + ngay(c.NgayHenTiep) + "</small>" : "") + "</div>"; }).join("") : '<div class="crm-rong">Chưa có lần chăm sóc nào.</div>';
+            $i("nLs").innerHTML = (d.LichSu || []).map(function (h) { return '<div class="crm-dong-tg">' + (h.Tu ? e(h.Tu) + " → " : "") + "<b>" + e(h.Den) + "</b><small>" + new Date(h.NgayTao).toLocaleString("vi-VN") + " · " + e(h.NguoiTao) + (h.GhiChu ? " · " + e(h.GhiChu) : "") + "</small></div>"; }).join("") || '<div class="crm-rong">—</div>';
+        });
+    }
+    function so(v) { return Number(String(v || "").replace(/[^\d]/g, "")) || 0; }
+    $i("nLuu").onclick = function () {
+        var f = $i("nForm");
+        if (!f.TenCoHoi.value.trim()) { loi("Nhập tên cơ hội."); f.TenCoHoi.focus(); return; }
+        if (!f.ChuDauTuId.value) { loi("Chọn khách hàng."); f.ChuDauTuId.focus(); return; }
+        var gdMoi = +f.GiaiDoanId.value, d = { Id: dang ? dang.Id : "00000000-0000-0000-0000-000000000000", TenCoHoi: f.TenCoHoi.value.trim(), ChuDauTuId: f.ChuDauTuId.value, GiaTriDuKien: so(f.GiaTriDuKien.value), ChiPhiDuKien: so(f.ChiPhiDuKien.value),
+            GiaiDoanId: dang ? dang.GiaiDoanId : gdMoi, XacSuat: f.XacSuat.value, NguonKhach: f.NguonKhach.value, DoiThu: f.DoiThu.value, NgayDuKienKy: f.NgayDuKienKy.value, NguoiPhuTrachId: f.NguoiPhuTrachId.value, NoiDung: f.NoiDung.value, DuAnId: f.DuAnId.value };
+        $i("nLuu").disabled = true; loi("");
+        goi("Crm_CoHoiSave", d).then(function (r) {
+            bao(dang ? "Đã lưu" : "Đã tạo " + r.MaCoHoi);
+            var id = String(r.Id).toLowerCase();
+            if (dang && gdMoi !== dang.GiaiDoanId) { tai().then(function () { chuyen(id, gdMoi, function () { }); }); dong(); return; }
+            dong(); tai();
+        }, loi).always(function () { $i("nLuu").disabled = false; });
+    };
+    $i("nForm").GiaiDoanId.addEventListener("change", function () { var g = gd(+this.value); if (g.XacSuat != null) $i("nForm").XacSuat.value = g.XacSuat; });
+    ["GiaTriDuKien", "ChiPhiDuKien"].forEach(function (k) { $i("nForm")[k].addEventListener("blur", function () { this.value = so(this.value) ? so(this.value).toLocaleString("vi-VN") : ""; }); });
+    if ($i("nXoa")) $i("nXoa").onclick = function () { if (!dang || !confirm("Xóa cơ hội “" + dang.TenCoHoi + "”?")) return; goi("Crm_CoHoiDelete", { Id: dang.Id }).then(function () { bao("Đã xóa"); dong(); tai(); }, loi); };
+    $i("nDong").onclick = dong; $i("nHuy").onclick = dong;
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { if ($i("crmHop").classList.contains("hien")) $i("crmHop").classList.remove("hien"); else dong(); } });
+    $i("nThemCs").onclick = function () { var n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset()); $i("csTg").value = n.toISOString().slice(0, 16); $i("csNd").value = $i("csKq").value = $i("csHen").value = ""; $i("nCsForm").hidden = false; $i("csNd").focus(); };
+    $i("csHuy").onclick = function () { $i("nCsForm").hidden = true; };
+    $i("csLuu").onclick = function () {
+        if (!dang) return;
+        goi("Crm_ChamSocSave", { CoHoiId: dang.Id, LoaiId: $i("csLoai").value, ThoiGian: $i("csTg").value, TieuDe: $("#csLoai option:selected").text(), NoiDung: $i("csNd").value, KetQua: $i("csKq").value, NgayHenTiep: $i("csHen").value })
+            .then(function () { bao("Đã ghi nhận chăm sóc"); $i("nCsForm").hidden = true; napChiTiet(dang.Id); tai(); }, loi);
+    };
+    var bt = $i("crmThem"); if (bt) bt.onclick = function () { mo(null); };
+    $i("crmTim").addEventListener("input", ve);
+    $i("crmPham").addEventListener("click", function (ev) { var b = ev.target.closest("button"); if (!b) return; pham = b.getAttribute("data-v"); [].forEach.call(this.children, function (x) { x.classList.toggle("on", x === b); }); ve(); });
+    napDM().then(function () {
+        var q = new URLSearchParams(location.search), idBg = q.get("baogia"), idDa = q.get("duAn");
+        if (idBg) moBG(idBg); else if (idDa && (quyen.them || quyen.sua)) taoTuDuAn(idDa);
+        return tai();
+    }, function (m) { $i("crmOng").innerHTML = '<div class="crm-rong" style="width:100%">' + e(m) + "</div>"; });
+})();
+</script>

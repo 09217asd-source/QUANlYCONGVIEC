@@ -1,0 +1,363 @@
+@using Kendo.Mvc.UI
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Thuế TNCN";
+    var now = DateTime.Today;
+    var defMonth = now.Day < 15 ? now.AddMonths(-1) : now;
+    bool sua = Model.IsThem || Model.IsCapNhat, chot = Model.IsCapNhat || Model.IsDuyet, xoa = Model.IsXoa;
+}
+@* THUẾ TNCN ĐẦY ĐỦ (30/11/2026). Dữ liệu: /Luong/TncnApi/{thao-tác} → BE api/thuetncn → SP sp_HR_TNCN_* (DOCUMENTS/NhanSu/ThueTNCN/thuetncn_daydu.sql).
+   Chuỗi: bảng lương kỳ → Tính (lưu nháp, sửa miễn thuế / cách tính từng người) → Chốt (ghi ThueTncn vào bảng lương CHƯA duyệt, trừ thực lĩnh)
+   → duyệt lương → hạch toán tự động sẵn có ghi Nợ 334 / Có 3335. Người phụ thuộc theo hiệu lực tháng; tờ khai 05/KK; quyết toán năm.
+   Màn này cũng được nhúng ở phân hệ Kế toán (/KeToan/ThueTNCN). *@
+<link rel="stylesheet" href="~/css/payroll-ui.css" />
+<style>
+    .tn-tabs { display: flex; flex-wrap: wrap; gap: 8px 13px; margin: 0 0 var(--sb-cach-duoi, 26px); }
+    .tn-tabs button { height: 41px; padding: 0 14px; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); color: var(--text-color, #4c5768); font-family: var(--bs-font-second, inherit); font-size: var(--sb-ctl-fs, 13px); display: inline-flex; align-items: center; gap: 6px; }
+    .tn-tabs button[aria-selected="true"] { border-color: var(--primary-color); background: var(--primary-color-soft-2, #eaf0ff); color: var(--primary-color-ink, #334c98); font-weight: 600; }
+    .tn-pane[hidden] { display: none !important; }
+    .tn-bang { width: 100%; border-collapse: collapse; font-size: var(--sb-bang-chu, 13px); }
+    .tn-bang th { position: sticky; top: 0; background: var(--bg-color-grid, #f3f6fe); color: var(--text-color-header, #5d6879); font-weight: 600; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-color, #e3e6ee); white-space: nowrap; z-index: 1; }
+    .tn-bang td { padding: 8px 10px; border-bottom: 1px solid var(--border-color-grid, #edeff5); vertical-align: middle; }
+    .tn-bang .so { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tn-bang tfoot td { font-weight: 700; background: var(--primary-color-soft, #f7f9ff); border-top: 2px solid var(--border-color, #e3e6ee); }
+    .tn-cuon { max-height: calc(100vh - 380px); min-height: 220px; overflow: auto; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); }
+    .tn-st { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; white-space: nowrap; background: var(--bg-color, #f3f5f8); color: var(--text-color, #495057); }
+    .tn-st.is-chot { background: #e8f6ee; color: var(--color-success-text, #1e7b45); } .tn-st.is-nhap { background: var(--warning-bg, #fff6e0); color: var(--color-warning-text, #8a5a00); } .tn-st.is-lech { background: #fdecec; color: var(--color-danger-text, #b42318); }
+    .tn-ten b { display: block; } .tn-ten small { color: var(--font-color, #8a94a6); }
+    .tn-canh { padding: 12px 14px; border-radius: var(--sb-radius, 8px); background: #fff7e6; color: var(--color-warning-text, #8a5a00); margin: 0 0 var(--sb-cach-duoi, 26px); font-size: 13px; line-height: 1.55; }
+    .tn-canh.is-ok { background: #edf7f1; color: var(--color-success-text, #1e7b45); }
+    .tn-o { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 13px; margin: 0 0 var(--sb-cach-duoi, 26px); }
+    .tn-o > div { padding: 14px 16px; border: 1px solid var(--border-color, #e3e6ee); border-radius: var(--sb-radius, 8px); background: var(--color-white, #fff); }
+    .tn-o span { display: block; color: var(--font-color, #8a94a6); font-size: 13px; } .tn-o b { display: block; font-size: 20px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .tn-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 13px; }
+    .tn-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-title-color, #35445c); }
+    .tn-form .full { grid-column: 1 / -1; }
+    .tn-nut-dong { display: flex; justify-content: flex-end; gap: 13px; margin-top: var(--sb-cach-duoi, 26px); }
+    .tn-thanh { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; margin: 0 0 var(--sb-cach-duoi, 26px); }
+    .tn-thanh .sp { flex: 1 1 auto; }
+    .tn-link { color: var(--primary-color); cursor: pointer; }
+    @@media (max-width: 575.98px) { .tn-form { grid-template-columns: 1fr; } }
+</style>
+
+<div class="pl-ui" id="tnRoot">
+    @{ ViewData["PayrollTab"] = "thue"; }
+    @Html.Partial("~/Views/QuanLyNhanSu/Payroll/_PayrollTabs.cshtml")
+
+    <div class="pl-topbar">
+        <div class="pl-topbar__title">
+            <span class="pl-topbar__ic"><i class="fas fa-file-invoice-dollar"></i></span>
+            <div>
+                <div class="pl-topbar__t">Thuế thu nhập cá nhân</div>
+                <div class="pl-topbar__s">Kỳ lương tháng <span id="pitKyText">@defMonth.ToString("MM/yyyy")</span> · khấu trừ tại nguồn, người phụ thuộc, tờ khai, quyết toán</div>
+            </div>
+        </div>
+        <div class="pl-topbar__actions">
+            @(Html.Kendo().DatePicker()
+                .Name("pitThangNam")
+                .Start(CalendarView.Year).Depth(CalendarView.Year)
+                .Format("MM/yyyy")
+                .Value(new DateTime(defMonth.Year, defMonth.Month, 1))
+                .Events(e => e.Change("tnDoiKy"))
+                .HtmlAttributes(new { style = "width:150px;" }))
+        </div>
+    </div>
+
+    <div class="tn-tabs" role="tablist" aria-label="Thuế TNCN">
+        <button type="button" role="tab" data-tn-tab="ky" aria-selected="true"><i class="fas fa-calculator"></i> Thuế theo kỳ</button>
+        <button type="button" role="tab" data-tn-tab="npt" aria-selected="false"><i class="fas fa-user-friends"></i> Người phụ thuộc</button>
+        <button type="button" role="tab" data-tn-tab="tokhai" aria-selected="false"><i class="fas fa-file-alt"></i> Tờ khai 05/KK-TNCN</button>
+        <button type="button" role="tab" data-tn-tab="qt" aria-selected="false"><i class="fas fa-calendar-check"></i> Quyết toán năm</button>
+    </div>
+
+    @* ===== TAB 1: THUẾ THEO KỲ ===== *@
+    <section class="tn-pane" data-tn-pane="ky">
+        <div id="tnCanh" class="tn-canh" hidden></div>
+        <div class="pl-kpis">
+            <div class="pl-kpi"><div class="pl-kpi__k">Số người nộp thuế</div><div class="pl-kpi__v" id="pitNS">0</div></div>
+            <div class="pl-kpi"><div class="pl-kpi__k">Tổng thu nhập tính thuế</div><div class="pl-kpi__v" id="pitTNTT">0</div></div>
+            <div class="pl-kpi"><div class="pl-kpi__k">Tổng thuế TNCN khấu trừ</div><div class="pl-kpi__v pl-kpi__v--ok" id="pitThue">0</div></div>
+            <div class="pl-kpi"><div class="pl-kpi__k">Trạng thái kỳ</div><div class="pl-kpi__v" id="tnTrangThai">—</div></div>
+        </div>
+        <div class="tn-thanh">
+            <input id="pitKeyword" class="form-control" placeholder="Tìm tên / mã nhân sự" style="max-width:320px" />
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="tnTaiLai"><i class="fas fa-sync-alt"></i> Tải lại</button>
+            @if (sua) { <button type="button" class="pl-btn" id="tnTinh" title="Tính thuế từ bảng lương kỳ này và lưu nháp (dòng đã chốt giữ nguyên)"><i class="fas fa-calculator"></i> Tính thuế</button> }
+            @if (chot) { <button type="button" class="pl-btn" id="tnChot" title="Chốt kỳ: ghi thuế vào bảng lương (kể cả đã duyệt — có đánh dấu điều chỉnh), trừ vào thực lĩnh"><i class="fas fa-lock"></i> Chốt kỳ</button>
+                         <button type="button" class="pl-btn" id="tnMoChot" title="Mở chốt: phục hồi bảng lương về số trước khi chốt thuế"><i class="fas fa-undo"></i> Mở chốt · phục hồi</button> }
+            <button type="button" class="pl-btn" id="tnXuat"><i class="fas fa-file-excel"></i> Excel</button>
+        </div>
+        <div class="tn-cuon"><table class="tn-bang" id="tnBang"><thead><tr>
+            <th>STT</th><th>Nhân sự</th><th>Cách tính</th><th class="so">Tổng thu nhập</th><th class="so">Miễn thuế</th><th class="so">TN chịu thuế</th><th class="so">BH bắt buộc</th>
+            <th class="so">Giảm trừ bản thân</th><th class="so">NPT</th><th class="so">Giảm trừ NPT</th><th class="so">Giảm trừ khác</th><th class="so">TN tính thuế</th><th class="so">Thuế TNCN</th><th>Trạng thái</th><th></th>
+        </tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+        <p class="small text-muted mt-3 mb-0">
+            Lũy tiến: TN tính thuế = TN chịu thuế − BH bắt buộc − giảm trừ bản thân − số NPT × giảm trừ NPT − giảm trừ khác; thuế theo biểu lũy tiến từng phần (7 bậc).
+            Khấu trừ 10%: áp với cá nhân không ký HĐLĐ hoặc HĐLĐ dưới 3 tháng, thu nhập từ 2.000.000đ/lần; không khấu trừ nếu có cam kết 08/CK-TNCN.
+            Có thể duyệt lương trước rồi chốt thuế sau: bảng lương đã duyệt (chưa chi) vẫn nhận thuế, được đánh dấu điều chỉnh và phục hồi được bằng Mở chốt.
+            Giảm trừ lấy theo Cấu hình lương của kỳ. Thu nhập miễn thuế (phần tiền làm thêm giờ cao hơn giờ thường…) nhập ở từng dòng khi kỳ còn nháp.
+        </p>
+    </section>
+
+    @* ===== TAB 2: NGƯỜI PHỤ THUỘC ===== *@
+    <section class="tn-pane" data-tn-pane="npt" hidden>
+        <div class="tn-thanh">
+            <input id="tnNptTim" class="form-control" placeholder="Tìm nhân sự / người phụ thuộc" style="max-width:320px" />
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="tnNptTai"><i class="fas fa-sync-alt"></i> Tải lại</button>
+            @if (sua) { <button type="button" class="pl-btn pl-btn--primary" id="tnNptThem"><i class="fas fa-plus"></i> Thêm người phụ thuộc</button> }
+        </div>
+        <div class="tn-cuon"><table class="tn-bang" id="tnNptBang"><thead><tr>
+            <th>Người nộp thuế</th><th>Người phụ thuộc</th><th>Quan hệ</th><th>Ngày sinh</th><th>MST / giấy tờ</th><th>Từ tháng</th><th>Đến tháng</th><th>Trạng thái</th><th></th>
+        </tr></thead><tbody></tbody></table></div>
+        <p class="small text-muted mt-3 mb-0">Mỗi người phụ thuộc chỉ được tính giảm trừ cho một người nộp thuế trong cùng tháng. Giảm trừ tính từ tháng phát sinh nghĩa vụ nuôi dưỡng (đăng ký mẫu 07/ĐK-NPT-TNCN).</p>
+    </section>
+
+    @* ===== TAB 3: TỜ KHAI ===== *@
+    <section class="tn-pane" data-tn-pane="tokhai" hidden>
+        <div class="tn-thanh">
+            <select id="tnTkKy" class="form-control" style="max-width:260px" aria-label="Kỳ kê khai">
+                <option value="thang">Theo tháng (kỳ đang chọn)</option>
+                <option value="quy">Theo quý chứa kỳ đang chọn</option>
+            </select>
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="tnTkTai"><i class="fas fa-sync-alt"></i> Lập số liệu</button>
+            <button type="button" class="pl-btn" id="tnTkXuat"><i class="fas fa-file-excel"></i> Excel</button>
+        </div>
+        <div id="tnTkCanh" class="tn-canh" hidden></div>
+        <div class="tn-cuon" style="max-height:none"><table class="tn-bang" id="tnTkBang"><thead><tr><th>Chỉ tiêu (mẫu 05/KK-TNCN)</th><th class="so">Số người</th><th class="so">Số tiền (đồng)</th></tr></thead><tbody></tbody></table></div>
+        <p class="small text-muted mt-3 mb-0">Chỉ tính các kỳ đã chốt. Đối chiếu Có 3335 trên sổ cái trước khi nộp tờ khai.</p>
+    </section>
+
+    @* ===== TAB 4: QUYẾT TOÁN NĂM ===== *@
+    <section class="tn-pane" data-tn-pane="qt" hidden>
+        <div class="tn-thanh">
+            <span>Năm quyết toán: <b id="tnQtNam"></b></span>
+            <span class="sp"></span>
+            <button type="button" class="pl-btn" id="tnQtTai"><i class="fas fa-sync-alt"></i> Lập bảng kê</button>
+            <button type="button" class="pl-btn" id="tnQtXuat"><i class="fas fa-file-excel"></i> Excel</button>
+        </div>
+        <div id="tnQtCanh" class="tn-canh" hidden></div>
+        <div class="tn-o" id="tnQtO"></div>
+        <div class="tn-cuon"><table class="tn-bang" id="tnQtBang"><thead><tr>
+            <th>Nhân sự</th><th class="so">Số tháng</th><th class="so">TN chịu thuế</th><th class="so">BH bắt buộc</th><th class="so">Giảm trừ bản thân</th><th class="so">Giảm trừ NPT</th>
+            <th class="so">TN tính thuế</th><th class="so">Thuế phải nộp</th><th class="so">Đã khấu trừ</th><th class="so">Nộp thêm (+) / thừa (−)</th>
+        </tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+        <p class="small text-muted mt-3 mb-0">Bảng kê 05-1/BK-QTT-TNCN cho cá nhân cư trú ký HĐLĐ từ 3 tháng (cách tính lũy tiến). Giảm trừ bản thân đủ 12 tháng; thuế năm = biểu lũy tiến tháng trên thu nhập tính thuế bình quân × 12.</p>
+    </section>
+</div>
+
+@* Cửa sổ sửa (Kendo Window, có nút đóng) *@
+<div id="tnWin" style="display:none"><div id="tnWinBody"></div></div>
+
+<script>
+(function () {
+    var SUA = @(sua ? "true" : "false"), CHOT = @(chot ? "true" : "false"), XOA = @(xoa ? "true" : "false");
+    var HT = { LUYTIEN: "Lũy tiến", "10PT": "Khấu trừ 10%", KHONG: "Không khấu trừ" };
+    var $r = $("#tnRoot"), duLieu = null, nptDs = null, tkDs = null, qtDs = null;
+    var so = function (v) { return kendo.toString(Math.round(Number(v) || 0), "n0"); };
+    var E = function (s) { return $("<div>").text(s == null ? "" : String(s)).html(); };
+    function ky() { var dp = $("#pitThangNam").data("kendoDatePicker"), d = dp && dp.value() ? dp.value() : new Date(); return { Nam: d.getFullYear(), Thang: d.getMonth() + 1, nhan: kendo.toString(d, "MM/yyyy") }; }
+    function goi(thaoTac, thamSo) {
+        return $.ajax({ url: "/Luong/TncnApi/" + thaoTac, type: "POST", contentType: "application/json", dataType: "json", data: JSON.stringify(thamSo || {}) })
+            .then(function (r) { if (!r || !r.IsSuccess) return $.Deferred().reject((r && r.Message) || "Không thực hiện được.").promise(); return r.Data; },
+                  function () { return "Lỗi kết nối máy chủ."; });
+    }
+    function bao(m, loi) { if (window.toastr) toastr[loi ? "error" : "success"](m); else alert(m); }
+    function hoi(m) { return window.confirm(m); }
+
+    // ---------- Tabs ----------
+    $r.on("click", "[data-tn-tab]", function () {
+        var t = this.getAttribute("data-tn-tab");
+        $r.find("[data-tn-tab]").attr("aria-selected", "false").filter(this).attr("aria-selected", "true");
+        $r.find("[data-tn-pane]").prop("hidden", true).filter("[data-tn-pane='" + t + "']").prop("hidden", false);
+        if (t === "npt" && !nptDs) taiNpt(); if (t === "tokhai" && !tkDs) taiTk(); if (t === "qt" && !qtDs) taiQt();
+    });
+    window.tnDoiKy = function () { $("#pitKyText").text(ky().nhan); tkDs = qtDs = null; taiKy(); if (!$r.find("[data-tn-pane='tokhai']").prop("hidden")) taiTk(); if (!$r.find("[data-tn-pane='qt']").prop("hidden")) taiQt(); };
+    window.pitReload = window.tnDoiKy;   // tương thích tên cũ
+
+    // ---------- TAB 1 ----------
+    function taiKy() {
+        var k = ky();
+        $("#tnBang tbody").html("<tr><td colspan='15' class='text-center text-muted p-4'><i class='fas fa-spinner fa-spin mr-1'></i>Đang tải…</td></tr>"); $("#tnBang tfoot").empty();
+        goi("du-lieu", { Nam: k.Nam, Thang: k.Thang, Keyword: $("#pitKeyword").val() || "" }).then(veKy, function (m) { $("#tnBang tbody").html("<tr><td colspan='15' class='text-center text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    function veKy(d) {
+        duLieu = d; var k = d.Ky || {}, ds = d.Dong || [];
+        var canh = [];
+        if (k.LechLuat) canh.push("Giảm trừ đang áp dụng (theo Cấu hình lương kỳ " + E(k.CauHinhKy || "") + "): bản thân <b>" + so(k.BanThan) + "</b>, người phụ thuộc <b>" + so(k.NPT) + "</b> — khác mức theo Nghị quyết 110/2025/UBTVQH15 áp dụng từ kỳ tính thuế 2026 (" + so(k.LuatBanThan) + " / " + so(k.LuatNPT) + "). Kiểm tra lại Cấu hình lương trước khi chốt.");
+        if (!k.CoCauHinh) canh.push("Chưa có Cấu hình lương cho kỳ này — đang dùng mức luật định " + so(k.BanThan) + " / " + so(k.NPT) + ".");
+        var lech = ds.filter(function (x) { return x.CanTinhLai; }).length;
+        if (lech) canh.push("<b>" + lech + "</b> dòng có số liệu bảng lương thay đổi so với lúc tính/chốt — bấm <b>Tính thuế</b>" + (k.SoChot ? " (dòng đã chốt cần Mở chốt rồi tính lại)" : "") + ".");
+        if (!ds.length) canh.push("Kỳ " + ky().nhan + " chưa có bảng lương. Tính lương trước (Bảng thanh toán lương), rồi quay lại tính thuế.");
+        $("#tnCanh").prop("hidden", !canh.length).html(canh.join("<br>"));
+        var trangThai = !ds.length ? "Chưa có lương" : k.SoChot && !k.SoNhap && k.SoChot >= k.SoLuong ? "Đã chốt" : k.SoChot ? "Chốt một phần" : k.SoNhap ? "Nháp" : "Chưa tính";
+        $("#tnTrangThai").text(trangThai);
+        var t = { tn: 0, mt: 0, ct: 0, bh: 0, bt: 0, npt: 0, gnpt: 0, gk: 0, tt: 0, thue: 0, ns: 0 };
+        $("#tnBang tbody").html(ds.map(function (x, i) {
+            t.tn += x.TongThuNhap; t.mt += x.ThuNhapMienThue; t.ct += x.ThuNhapChiuThue; t.bh += x.TruBaoHiem; t.bt += x.GiamTruBanThan; t.npt += x.SoNguoiPhuThuoc; t.gnpt += x.GiamTruNPT; t.gk += x.GiamTruKhac; t.tt += x.ThuNhapTinhThue; t.thue += x.ThueTNCN; if (x.ThueTNCN > 0) t.ns++;
+            var st = x.TrangThai === 1 ? "<span class='tn-st is-chot' title='" + E((x.NguoiChot || "") + " " + (x.NgayChot ? kendo.toString(new Date(x.NgayChot), "dd/MM/yyyy HH:mm") : "")) + "'>Đã chốt" + (x.DaApBangLuong ? "" : " · chưa trừ lương") + "</span>"
+                   : x.TrangThai === 0 ? "<span class='tn-st is-nhap'>Nháp</span>" : "<span class='tn-st'>Chưa tính</span>";
+            if (x.CanTinhLai) st += " <span class='tn-st is-lech' title='Bảng lương đổi sau khi tính/chốt'>Lệch lương</span>";
+            if (x.DaDanhDau) st += " <span class='tn-st is-lech' title='Bảng lương đã duyệt đã bị điều chỉnh thuế / thực lĩnh — Mở chốt để phục hồi số gốc'><i class='fas fa-flag'></i> Đã điều chỉnh</span>";
+            st += "<br><small class='text-muted'>" + (x.DuyetLuong >= 3 ? "Lương đã chi" : x.DuyetLuong === 2 ? "Lương đã duyệt" : "Lương chưa duyệt") + "</small>";
+            var nut = SUA && x.TrangThai === 0 && x.Id ? "<button type='button' class='pl-btn' data-tn-sua='" + i + "' title='Sửa miễn thuế / ghi chú'><i class='fas fa-pen'></i></button>" : "";
+            if (SUA) nut += " <button type='button' class='pl-btn' data-tn-dt='" + i + "' title='Cách tính của người này'><i class='fas fa-user-cog'></i></button>";
+            return "<tr><td>" + (i + 1) + "</td><td class='tn-ten'><b>" + E(x.HoTen) + "</b><small>" + E([x.MaNhanSu, x.MaSoThue ? "MST " + x.MaSoThue : ""].filter(Boolean).join(" · ")) + (x.GhiChu ? "<br>" + E(x.GhiChu) : "") + "</small></td>" +
+                "<td>" + E(HT[x.HinhThuc] || x.HinhThuc) + (x.CamKet08 ? " <small class='text-muted'>(CK 08)</small>" : "") + "</td>" +
+                "<td class='so'>" + so(x.TongThuNhap) + "</td><td class='so'>" + so(x.ThuNhapMienThue) + "</td><td class='so'>" + so(x.ThuNhapChiuThue) + "</td><td class='so'>" + so(x.TruBaoHiem) + "</td>" +
+                "<td class='so'>" + so(x.GiamTruBanThan) + "</td><td class='so'>" + (x.SoNguoiPhuThuoc || "") + "</td><td class='so'>" + so(x.GiamTruNPT) + "</td><td class='so'>" + so(x.GiamTruKhac) + "</td>" +
+                "<td class='so'>" + so(x.ThuNhapTinhThue) + "</td><td class='so'><b>" + so(x.ThueTNCN) + "</b></td><td>" + st + "</td><td style='white-space:nowrap'>" + nut + "</td></tr>";
+        }).join("") || "<tr><td colspan='15' class='text-center text-muted p-4'>Không có dữ liệu</td></tr>");
+        $("#tnBang tfoot").html(ds.length ? "<tr><td></td><td>Tổng cộng (" + ds.length + " người)</td><td></td><td class='so'>" + so(t.tn) + "</td><td class='so'>" + so(t.mt) + "</td><td class='so'>" + so(t.ct) + "</td><td class='so'>" + so(t.bh) + "</td><td class='so'>" + so(t.bt) + "</td><td class='so'>" + t.npt + "</td><td class='so'>" + so(t.gnpt) + "</td><td class='so'>" + so(t.gk) + "</td><td class='so'>" + so(t.tt) + "</td><td class='so'>" + so(t.thue) + "</td><td></td><td></td></tr>" : "");
+        $("#pitNS").text(t.ns.toLocaleString("vi-VN")); $("#pitTNTT").text(so(t.tt)); $("#pitThue").text(so(t.thue));
+        $("#tnChot").prop("disabled", !k.SoNhap); $("#tnMoChot").prop("disabled", !k.SoChot);
+    }
+    $("#tnTaiLai").on("click", taiKy);
+    $("#pitKeyword").on("keydown", function (e) { if (e.key === "Enter") taiKy(); });
+    $("#tnTinh").on("click", function () {
+        var k = ky(), $b = $(this).prop("disabled", true);
+        goi("tinh", { Nam: k.Nam, Thang: k.Thang }).then(function (r) { bao("Đã tính " + (r.SoNhap || 0) + " dòng nháp · tổng thuế " + so(r.TongThue) + "đ"); taiKy(); }, function (m) { bao(m, true); }).always(function () { $b.prop("disabled", false); });
+    });
+    $("#tnChot").on("click", function () {
+        var k = ky(); if (!hoi("Chốt thuế TNCN kỳ " + k.nhan + "?\n- Lương chưa duyệt: ghi thuế, trừ vào thực lĩnh.\n- Lương ĐÃ duyệt (chưa chi): vẫn ghi thuế + trừ thực lĩnh + cập nhật bút toán 334/3335, có ĐÁNH DẤU điều chỉnh (Mở chốt để phục hồi số gốc).\n- Lương đã chi: không đổi, chỉ lưu số thuế.")) return;
+        goi("chot", { Nam: k.Nam, Thang: k.Thang }).then(function (r) { bao("Đã chốt " + r.SoChot + " dòng; trừ vào lương " + (r.DaApBangLuong || 0) + (r.SauDuyet ? " (" + r.SauDuyet + " dòng lương đã duyệt — đã đánh dấu điều chỉnh)" : "") + (r.DaChi ? "; " + r.DaChi + " dòng lương đã chi chưa trừ" : "") + "."); taiKy(); }, function (m) { bao(m, true); });
+    });
+    $("#tnMoChot").on("click", function () {
+        var k = ky(); if (!hoi("Mở chốt kỳ " + k.nhan + "?\nPHỤC HỒI bảng lương về số trước khi chốt thuế (thuế, thực lĩnh, dòng bút toán 334/3335) và gỡ dấu điều chỉnh. Sau đó sửa rồi chốt lại.")) return;
+        goi("mo-chot", { Nam: k.Nam, Thang: k.Thang }).then(function (r) { bao("Đã mở chốt " + r.SoMo + " dòng, phục hồi " + (r.PhucHoi || 0) + " bảng lương" + (r.ConChot ? "; " + r.ConChot + " dòng giữ chốt (lương đã chi)" : "") + "."); taiKy(); }, function (m) { bao(m, true); });
+    });
+
+    // ---------- Cửa sổ ----------
+    function moCuaSo(tieuDe, html, rong) {
+        var $w = $("#tnWin"), w = $w.data("kendoWindow");
+        if (!w) w = $w.kendoWindow({ modal: true, visible: false, resizable: false, actions: ["Close"], width: rong || 620 }).data("kendoWindow");
+        w.setOptions({ title: tieuDe, width: rong || 620 }); $("#tnWinBody").html(html); w.center().open(); return w;
+    }
+    function dongCuaSo() { var w = $("#tnWin").data("kendoWindow"); if (w) w.close(); }
+    $(document).on("click", "#tnWin [data-tn-dong]", dongCuaSo);
+
+    $r.on("click", "[data-tn-sua]", function () {
+        var x = duLieu.Dong[+this.getAttribute("data-tn-sua")];
+        moCuaSo("Sửa dòng thuế · " + x.HoTen,
+            "<div class='tn-form'><label class='full'>Thu nhập miễn thuế (đồng)<input class='form-control' id='tnfMt' type='number' min='0' step='1000' value='" + (x.ThuNhapMienThue || 0) + "'><small class='text-muted'>Ví dụ phần tiền làm thêm giờ trả cao hơn giờ thường, các khoản được miễn theo Luật Thuế TNCN.</small></label>" +
+            "<label class='full'>Ghi chú<input class='form-control' id='tnfGc' maxlength='500' value='" + E(x.GhiChu || "") + "'></label></div>" +
+            "<div class='tn-nut-dong'><button type='button' class='pl-btn' data-tn-dong>Đóng</button><button type='button' class='pl-btn pl-btn--primary' id='tnfLuu'>Lưu và tính lại</button></div>");
+        $("#tnfLuu").on("click", function () {
+            goi("sua-dong", { Id: x.Id, ThuNhapMienThue: Number($("#tnfMt").val()) || 0, GhiChu: $("#tnfGc").val() }).then(function () { dongCuaSo(); bao("Đã lưu."); taiKy(); }, function (m) { bao(m, true); });
+        });
+    });
+    $r.on("click", "[data-tn-dt]", function () {
+        var x = duLieu.Dong[+this.getAttribute("data-tn-dt")];
+        moCuaSo("Cách tính thuế · " + x.HoTen,
+            "<div class='tn-form'><label class='full'>Cách tính<select class='form-control' id='tndHt'><option value=''>Theo mặc định (chính thức hoặc có đóng BH → lũy tiến; còn lại → 10%)</option><option value='LUYTIEN'>Lũy tiến từng phần (cư trú, HĐLĐ từ 3 tháng)</option><option value='10PT'>Khấu trừ 10% (không HĐLĐ / HĐLĐ dưới 3 tháng)</option><option value='KHONG'>Không khấu trừ</option></select></label>" +
+            "<label class='full' style='flex-direction:row;align-items:center;gap:8px'><input type='checkbox' id='tndCk' " + (x.CamKet08 ? "checked" : "") + "> Có cam kết 08/CK-TNCN (tổng thu nhập năm chưa đến mức chịu thuế → không khấu trừ 10%)</label>" +
+            "<label class='full'>Ghi chú<input class='form-control' id='tndGc' maxlength='500'></label></div>" +
+            "<p class='small text-muted mt-3 mb-0'>Áp dụng cho các kỳ chưa chốt khi bấm Tính thuế.</p>" +
+            "<div class='tn-nut-dong'><button type='button' class='pl-btn' data-tn-dong>Đóng</button><button type='button' class='pl-btn pl-btn--primary' id='tndLuu'>Lưu</button></div>");
+        $("#tndLuu").on("click", function () {
+            goi("doi-tuong-luu", { NhanSuId: x.NhanSuId, HinhThuc: $("#tndHt").val(), CamKet08: $("#tndCk").is(":checked"), GhiChu: $("#tndGc").val() })
+                .then(function () { dongCuaSo(); bao("Đã lưu cách tính. Bấm Tính thuế để áp dụng."); }, function (m) { bao(m, true); });
+        });
+    });
+
+    // ---------- TAB 2: người phụ thuộc ----------
+    function taiNpt() {
+        $("#tnNptBang tbody").html("<tr><td colspan='9' class='text-center text-muted p-4'><i class='fas fa-spinner fa-spin mr-1'></i>Đang tải…</td></tr>");
+        goi("npt-danh-sach", { Keyword: $("#tnNptTim").val() || "" }).then(function (d) {
+            nptDs = d; var ds = d.Dong || [];
+            $("#tnNptBang tbody").html(ds.map(function (x, i) {
+                return "<tr><td class='tn-ten'><b>" + E(x.NhanSu) + "</b><small>" + E(x.MaNhanSu || "") + "</small></td><td>" + E(x.HoTen) + "</td><td>" + E(x.QuanHe) + "</td><td>" + (x.NgaySinh ? kendo.toString(new Date(x.NgaySinh), "dd/MM/yyyy") : "") + "</td>" +
+                    "<td>" + E([x.MaSoThue, x.SoGiayTo].filter(Boolean).join(" · ")) + "</td><td>" + E(x.TuThang || "") + "</td><td>" + E(x.DenThang || "") + "</td>" +
+                    "<td>" + (x.DangTinh ? "<span class='tn-st is-chot'>Đang giảm trừ</span>" : "<span class='tn-st'>Ngoài hiệu lực</span>") + "</td>" +
+                    "<td style='white-space:nowrap'>" + (SUA ? "<button type='button' class='pl-btn' data-npt-sua='" + i + "' title='Sửa'><i class='fas fa-pen'></i></button> " : "") + (XOA ? "<button type='button' class='pl-btn' data-npt-xoa='" + i + "' title='Xóa'><i class='fas fa-trash'></i></button>" : "") + "</td></tr>";
+            }).join("") || "<tr><td colspan='9' class='text-center text-muted p-4'>Chưa có người phụ thuộc</td></tr>");
+        }, function (m) { $("#tnNptBang tbody").html("<tr><td colspan='9' class='text-center text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    function formNpt(x) {
+        x = x || {}; var ns = (nptDs && nptDs.NhanSu) || [];
+        var w = moCuaSo(x.Id ? "Sửa người phụ thuộc" : "Thêm người phụ thuộc",
+            "<div class='tn-form'>" +
+            "<label class='full'>Người nộp thuế (nhân sự)<select id='npfNs' class='form-control'><option value=''>— Chọn nhân sự —</option>" + ns.map(function (n) { return "<option value='" + n.Id + "'" + (String(n.Id).toLowerCase() === String(x.NhanSuId || "").toLowerCase() ? " selected" : "") + ">" + E(n.HoTen + (n.MaNhanSu ? " (" + n.MaNhanSu + ")" : "")) + "</option>"; }).join("") + "</select></label>" +
+            "<label>Họ tên người phụ thuộc<input id='npfTen' class='form-control' maxlength='200' value='" + E(x.HoTen || "") + "'></label>" +
+            "<label>Quan hệ<select id='npfQh' class='form-control'>" + ["Con", "Vợ/Chồng", "Cha", "Mẹ", "Cha/Mẹ vợ (chồng)", "Anh/Chị/Em ruột", "Khác"].map(function (q) { return "<option" + (q === x.QuanHe ? " selected" : "") + ">" + q + "</option>"; }).join("") + "</select></label>" +
+            "<label>Ngày sinh<input id='npfNs2' type='date' class='form-control' value='" + (x.NgaySinh ? String(x.NgaySinh).slice(0, 10) : "") + "'></label>" +
+            "<label>Mã số thuế<input id='npfMst' class='form-control' maxlength='20' value='" + E(x.MaSoThue || "") + "'></label>" +
+            "<label>Số CCCD / giấy khai sinh<input id='npfGt' class='form-control' maxlength='30' value='" + E(x.SoGiayTo || "") + "'></label>" +
+            "<label>Tính giảm trừ từ tháng<input id='npfTu' type='month' class='form-control' value='" + E(x.TuThang || "") + "'></label>" +
+            "<label>Đến tháng (để trống = đang tính)<input id='npfDen' type='month' class='form-control' value='" + E(x.DenThang || "") + "'></label>" +
+            "<label class='full'>Ghi chú<input id='npfGc' class='form-control' maxlength='500' value='" + E(x.GhiChu || "") + "'></label></div>" +
+            "<div class='tn-nut-dong'><button type='button' class='pl-btn' data-tn-dong>Đóng</button><button type='button' class='pl-btn pl-btn--primary' id='npfLuu'>Lưu</button></div>", 680);
+        $("#npfLuu").on("click", function () {
+            goi("npt-luu", { Id: x.Id || null, NhanSuId: $("#npfNs").val(), HoTen: $("#npfTen").val(), QuanHe: $("#npfQh").val(), NgaySinh: $("#npfNs2").val() || null,
+                             MaSoThue: $("#npfMst").val(), SoGiayTo: $("#npfGt").val(), TuThang: $("#npfTu").val(), DenThang: $("#npfDen").val(), GhiChu: $("#npfGc").val() })
+                .then(function () { dongCuaSo(); bao("Đã lưu người phụ thuộc. Bấm Tính thuế ở kỳ chưa chốt để áp dụng."); taiNpt(); }, function (m) { bao(m, true); });
+        });
+    }
+    $("#tnNptTai").on("click", taiNpt);
+    $("#tnNptTim").on("keydown", function (e) { if (e.key === "Enter") taiNpt(); });
+    $("#tnNptThem").on("click", function () { if (nptDs) formNpt(); else goi("npt-danh-sach", {}).then(function (d) { nptDs = d; formNpt(); }); });
+    $r.on("click", "[data-npt-sua]", function () { formNpt(nptDs.Dong[+this.getAttribute("data-npt-sua")]); });
+    $r.on("click", "[data-npt-xoa]", function () {
+        var x = nptDs.Dong[+this.getAttribute("data-npt-xoa")]; if (!hoi("Xóa người phụ thuộc " + x.HoTen + " của " + x.NhanSu + "?")) return;
+        goi("npt-xoa", { Id: x.Id }).then(function () { bao("Đã xóa."); taiNpt(); }, function (m) { bao(m, true); });
+    });
+
+    // ---------- TAB 3: tờ khai ----------
+    function kyTk() { var k = ky(); if ($("#tnTkKy").val() === "quy") { var q = Math.ceil(k.Thang / 3); return { Nam: k.Nam, TuThang: q * 3 - 2, DenThang: q * 3, nhan: "Quý " + q + "/" + k.Nam }; } return { Nam: k.Nam, TuThang: k.Thang, DenThang: k.Thang, nhan: "Tháng " + k.nhan }; }
+    function taiTk() {
+        var p = kyTk();
+        goi("to-khai", p).then(function (d) {
+            tkDs = { d: d, nhan: p.nhan };
+            $("#tnTkCanh").prop("hidden", !d.SoChuaChot).html(d.SoChuaChot ? "Còn <b>" + d.SoChuaChot + "</b> dòng thuế chưa chốt trong " + E(p.nhan) + " — số liệu dưới đây chưa gồm các dòng đó." : "");
+            var dong = [
+                ["Tổng số người lao động có thu nhập", d.TongSoLaoDong, null],
+                ["— trong đó: cá nhân cư trú có HĐLĐ (lũy tiến)", d.SoCuTruHDLD, null],
+                ["Tổng số cá nhân đã khấu trừ thuế", d.SoBiKhauTru, null],
+                ["Tổng thu nhập chịu thuế trả cho cá nhân", null, d.TongTNCT],
+                ["— trong đó: cá nhân cư trú có HĐLĐ", null, d.TNCTCuTruHDLD],
+                ["Tổng TNCT trả cho cá nhân thuộc diện khấu trừ thuế", null, d.TNCTBiKhauTru],
+                ["Tổng số thuế TNCN đã khấu trừ", null, d.TongThue],
+                ["— trong đó: cá nhân cư trú có HĐLĐ", null, d.ThueCuTruHDLD],
+                ["— khấu trừ 10%", null, d.Thue10PT]
+            ];
+            $("#tnTkBang tbody").html(dong.map(function (x) { return "<tr><td>" + E(x[0]) + "</td><td class='so'>" + (x[1] == null ? "" : x[1]) + "</td><td class='so'>" + (x[2] == null ? "" : so(x[2])) + "</td></tr>"; }).join("") +
+                (d.TheoThang || []).map(function (t) { return "<tr class='text-muted'><td>Tháng " + t.Thang + "/" + d.Nam + "</td><td class='so'>" + t.SoNguoi + "</td><td class='so'>TNCT " + so(t.TNCT) + " · thuế " + so(t.Thue) + "</td></tr>"; }).join(""));
+        }, function (m) { $("#tnTkBang tbody").html("<tr><td colspan='3' class='text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    $("#tnTkTai").on("click", taiTk); $("#tnTkKy").on("change", taiTk);
+
+    // ---------- TAB 4: quyết toán ----------
+    function taiQt() {
+        var nam = ky().Nam; $("#tnQtNam").text(nam);
+        goi("quyet-toan", { Nam: nam }).then(function (d) {
+            qtDs = d; var ds = d.Dong || [], t = { tn: 0, bh: 0, bt: 0, npt: 0, tt: 0, pn: 0, dk: 0, cl: 0 }, them = 0, thua = 0;
+            $("#tnQtCanh").prop("hidden", !d.SoChuaChot).html(d.SoChuaChot ? "Còn <b>" + d.SoChuaChot + "</b> dòng thuế chưa chốt trong năm " + nam + " — chốt các kỳ trước khi quyết toán." : "");
+            $("#tnQtBang tbody").html(ds.map(function (x) {
+                t.tn += x.TNCT; t.bh += x.BH; t.bt += x.GiamTruBanThan; t.npt += x.GiamTruNPT; t.tt += x.ThuNhapTinhThue; t.pn += x.ThuePhaiNop; t.dk += x.DaKhauTru; t.cl += x.ChenhLech; if (x.ChenhLech > 0) them += x.ChenhLech; else thua -= x.ChenhLech;
+                return "<tr><td class='tn-ten'><b>" + E(x.HoTen) + "</b><small>" + E([x.MaNhanSu, x.MaSoThue ? "MST " + x.MaSoThue : ""].filter(Boolean).join(" · ")) + "</small></td><td class='so'>" + x.SoThang + "</td><td class='so'>" + so(x.TNCT) + "</td><td class='so'>" + so(x.BH) + "</td><td class='so'>" + so(x.GiamTruBanThan) + "</td><td class='so'>" + so(x.GiamTruNPT) + "</td><td class='so'>" + so(x.ThuNhapTinhThue) + "</td><td class='so'>" + so(x.ThuePhaiNop) + "</td><td class='so'>" + so(x.DaKhauTru) + "</td><td class='so'><b class='" + (x.ChenhLech > 0 ? "text-danger" : x.ChenhLech < 0 ? "text-success" : "") + "'>" + so(x.ChenhLech) + "</b></td></tr>";
+            }).join("") || "<tr><td colspan='10' class='text-center text-muted p-4'>Chưa có kỳ nào đã chốt trong năm " + nam + "</td></tr>");
+            $("#tnQtBang tfoot").html(ds.length ? "<tr><td>Tổng cộng (" + ds.length + " người)</td><td></td><td class='so'>" + so(t.tn) + "</td><td class='so'>" + so(t.bh) + "</td><td class='so'>" + so(t.bt) + "</td><td class='so'>" + so(t.npt) + "</td><td class='so'>" + so(t.tt) + "</td><td class='so'>" + so(t.pn) + "</td><td class='so'>" + so(t.dk) + "</td><td class='so'>" + so(t.cl) + "</td></tr>" : "");
+            $("#tnQtO").html("<div><span>Số người quyết toán thay</span><b>" + ds.length + "</b></div><div><span>Thuế phải nộp cả năm</span><b>" + so(t.pn) + "</b></div><div><span>Đã khấu trừ</span><b>" + so(t.dk) + "</b></div><div><span>Phải nộp thêm / nộp thừa</span><b>" + so(them) + " / " + so(thua) + "</b></div>");
+        }, function (m) { $("#tnQtBang tbody").html("<tr><td colspan='10' class='text-danger p-4'>" + E(m) + "</td></tr>"); });
+    }
+    $("#tnQtTai").on("click", taiQt);
+
+    // ---------- Excel (Kendo ooxml, không gọi dịch vụ ngoài) ----------
+    function xuat(ten, $bang) {
+        var hang = [];
+        $bang.find("tr").each(function () {
+            var o = []; $(this).children("th,td").each(function () { var t = $(this).text().trim(), n = $(this).hasClass("so") ? Number(t.replace(/\./g, "").replace(/,/g, ".")) : NaN; o.push(isNaN(n) || t === "" ? { value: t } : { value: n, format: "#,##0" }); });
+            if (o.length) hang.push({ cells: o });
+        });
+        var wb = new kendo.ooxml.Workbook({ sheets: [{ columns: hang[0] ? hang[0].cells.map(function () { return { autoWidth: true }; }) : [], rows: hang }] });
+        kendo.saveAs({ dataURI: wb.toDataURL(), fileName: ten + ".xlsx" });
+    }
+    $("#tnXuat").on("click", function () { xuat("ThueTNCN_" + ky().nhan.replace("/", "-"), $("#tnBang")); });
+    $("#tnTkXuat").on("click", function () { xuat("ToKhai05KK_" + (tkDs ? tkDs.nhan.replace(/[\s\/]/g, "_") : ""), $("#tnTkBang")); });
+    $("#tnQtXuat").on("click", function () { xuat("QuyetToanTNCN_" + ky().Nam, $("#tnQtBang")); });
+
+    taiKy();
+})();
+</script>

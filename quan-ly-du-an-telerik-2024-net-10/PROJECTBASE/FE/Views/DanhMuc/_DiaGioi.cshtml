@@ -1,0 +1,97 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  11/12/2026 — «03. Danh mục dùng chung» (Quản trị hệ thống): chủ dự án «Làm màn cho Tỉnh/Quận/Phường và Trạng thái tài sản».
+  · Chế độ «diagioi» (/TinhThanh; /QuanHuyen, /PhuongXa chuyển về đây): 3 cột Tỉnh/Thành → Quận/Huyện → Phường/Xã, chọn dòng là nạp cột kế,
+    gõ tìm ở cột Phường/Xã khi chưa chọn quận → tìm toàn quốc (kèm quận, tỉnh). Điện thoại: một cột mỗi lần, có nút quay lại.
+  · Chế độ «tts» (/TrangThaiTaiSan): một cột, số tài sản đang dùng từng trạng thái.
+  Sửa tại dòng (✎ → Enter lưu / Esc huỷ), «＋ Thêm» dòng trống đầu cột, xoá mềm + «Đã xoá» để phục hồi, 🕘 lịch sử từng dòng (DM_DIAGIOI_LS).
+  Quyền: ViewBag.DgQuyen theo controller từng cấp (ẩn nút); BE api/tinhthanh/dg-* kiểm lại. JS: wwwroot/js/sb-dm-diagioi.js.
+*@
+@{
+    var cheDo = (string)(ViewBag.DgCheDo ?? "diagioi");
+    var ten = cheDo == "tts" ? "Trạng thái tài sản" : "Địa giới hành chính";
+    ViewData["Title"] = ten;
+}
+@if (!Model.IsXem)
+{
+    <section class="content"><div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div></section>
+}
+else
+{
+<style>
+    #dgKhung { display: flex; flex-direction: column; gap: 10px; }
+    #dgKhung .dg-dau { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+    #dgKhung .dg-dau h1 { font-size: 18px; font-weight: 600; margin: 0; color: var(--text-title-color); }
+    #dgKhung .dg-dau p { margin: 0; font-size: 13px; color: var(--font-color-sub, #6c757d); }
+    #dgCot { display: grid; grid-template-columns: repeat(var(--dg-n, 3), minmax(0, 1fr)); gap: 12px; min-height: 413px; }
+    #dgCot.tts { --dg-n: 1; max-width: 760px; }
+    .dg-c { display: flex; flex-direction: column; min-width: 0; min-height: 413px; border: 1px solid var(--border-color, #dcdfe6); border-radius: var(--sb-bo-khung, 10px); background: var(--bg-card, #fff); overflow: hidden; }
+    .dg-c__dau { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border-color, #dcdfe6); }
+    .dg-c__hang { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dg-c__ten { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--text-title-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dg-c__ten small { font-weight: 400; color: var(--font-color-sub, #6c757d); margin-left: 6px; }
+    .dg-nut { height: 41px; min-width: max-content; padding: 0 12px; border: 1px solid var(--border-color, #dcdfe6); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); color: var(--primary-color); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .dg-nut[disabled] { opacity: .5; }
+    .dg-nut--ve { display: none; }
+    .dg-tim { flex: 1 1 auto; min-width: 0; height: 41px; border: 1px solid var(--border-color, #dcdfe6); border-radius: var(--sb-bo-o, 8px); padding: 0 12px; background: var(--bg-input, #fff); color: var(--font-color); }
+    .dg-gat { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--border-color, #dcdfe6); border-radius: 21px; padding: 3px; gap: 2px; }
+    .dg-gat button { height: 33px; min-width: max-content; padding: 0 12px; border: 0; border-radius: 17px; background: transparent; color: var(--font-color); font-size: 13px; }
+    .dg-gat button.is-on { background: var(--primary-color); color: var(--color-white, #fff); }
+    .dg-ds { flex: 1 1 auto; overflow: auto; position: relative; }
+    .dg-dong { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--border-color-soft, #eef0f4); cursor: pointer; }
+    .dg-dong:hover { background: var(--primary-color-soft); }
+    .dg-dong.is-chon { background: var(--primary-color-soft); box-shadow: inset 3px 0 0 var(--primary-color); }
+    .dg-dong.is-xoa .dg-dong__ten { text-decoration: line-through; color: var(--font-color-sub, #6c757d); }
+    .dg-dong__ten { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-title-color); }
+    .dg-dong__phu { display: block; font-size: 12px; color: var(--font-color-sub, #6c757d); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dg-dong__ma { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 20px; background: var(--bg-table-header, #f5f7fa); color: var(--font-color); }
+    .dg-dong__cu { display: flex; align-items: center; gap: 4px; }
+    .dg-chip { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 22px; background: var(--primary-color-soft); color: var(--primary-color); white-space: nowrap; }
+    .dg-ic { width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--font-color-sub, #6c757d); display: inline-flex; align-items: center; justify-content: center; }
+    .dg-ic:hover { color: var(--primary-color); background: var(--bg-card, #fff); }
+    @@media (hover: hover) { .dg-dong:not(:hover):not(:focus-within):not(.is-chon) .dg-ic { opacity: 0; } }   /* nút chỉ hiện khi rê chuột / chọn / bàn phím — tên không bị ép */
+    .dg-ic.is-do:hover { color: var(--color-danger, #c82333); }
+    .dg-sua { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; padding: 10px; border-bottom: 1px solid var(--border-color, #dcdfe6); background: color-mix(in srgb, var(--primary-color) 5%, transparent); }
+    .dg-sua input[type=text], .dg-sua input[type=number] { height: 41px; min-width: 0; border: 1px solid var(--border-color, #dcdfe6); border-radius: var(--sb-bo-o, 8px); padding: 0 10px; background: var(--bg-input, #fff); color: var(--font-color); }
+    .dg-sua .dg-sua__ca { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .dg-sua .dg-sua__ca label { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 0; font-size: 13px; }
+    .dg-sua.tts { grid-template-columns: minmax(0, 1fr); }
+    .dg-rong { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--font-color-sub, #6c757d); }
+    .dg-rong i { font-size: 22px; opacity: .6; }
+    .dg-c__chan { padding: 6px 12px; font-size: 12px; color: var(--font-color-sub, #6c757d); border-top: 1px solid var(--border-color-soft, #eef0f4); }
+    #dgLs { position: fixed; inset: 0; z-index: 1060; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .35); padding: 16px; }
+    #dgLs[hidden] { display: none; }
+    #dgLs .dg-ls__h { width: min(640px, 100%); max-height: 80vh; display: flex; flex-direction: column; border-radius: var(--sb-bo-khung, 10px); background: var(--bg-card, #fff); overflow: hidden; }
+    #dgLs .dg-ls__dau { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border-color, #dcdfe6); font-weight: 600; color: var(--text-title-color); }
+    #dgLs .dg-ls__dau span { flex: 1 1 auto; min-width: 0; }
+    #dgLs .dg-ls__than { overflow: auto; padding: 8px 16px 16px; font-size: 13px; }
+    #dgLs .dg-ls__dong { padding: 8px 0; border-bottom: 1px solid var(--border-color-soft, #eef0f4); }
+    #dgLs .dg-ls__dong b { color: var(--text-title-color); }
+    #dgLs .dg-ls__dong small { color: var(--font-color-sub, #6c757d); }
+    @@media (max-width: 767.98px) {
+        #dgCot { grid-template-columns: minmax(0, 1fr); }
+        #dgCot:not(.tts) .dg-c { display: none; }
+        #dgCot:not(.tts) .dg-c.is-dang { display: flex; }
+        .dg-nut--ve { display: inline-flex; }
+        .dg-sua { grid-template-columns: minmax(0, 1fr); }
+    }
+</style>
+<section class="content">
+    <div class="container-fluid">
+        <div id="dgKhung" data-che-do="@cheDo" data-url="@ViewBag.DgUrl" data-cap="@ViewBag.DgCap" data-quyen="@ViewBag.DgQuyen">
+            <div class="dg-dau">
+                <h1>@ten</h1>
+                <p>@(cheDo == "tts" ? "Trạng thái dùng khi khai báo, kiểm kê và theo dõi tài sản." : "Tỉnh/Thành → Quận/Huyện → Phường/Xã dùng cho địa chỉ nhân sự, khách hàng, dự án.")</p>
+            </div>
+            <div id="dgCot" class="@(cheDo == "tts" ? "tts" : "")" data-fit-fill></div>
+        </div>
+    </div>
+</section>
+<div id="dgLs" hidden role="dialog" aria-modal="true" aria-labelledby="dgLsTen">
+    <div class="dg-ls__h">
+        <div class="dg-ls__dau"><span id="dgLsTen">Lịch sử</span><button type="button" class="dg-ic" id="dgLsDong" title="Đóng (Esc)" aria-label="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button></div>
+        <div class="dg-ls__than" id="dgLsThan"></div>
+    </div>
+</div>
+<script src="~/js/sb-dm-diagioi.js" asp-append-version="true"></script>
+}

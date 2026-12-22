@@ -1,0 +1,2361 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsXem ? 1 : 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+
+    var endDate = DateTime.Now;
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+}
+
+@* =====================================================================
+   QUẢN LÝ TÀI SẢN
+   - Chỉ lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css: data-kpi,
+     data-panel, data-card-icon, data-avatar, data-fixed-col, data-tree-lines); không <style>.
+   - Cột trái: cây lọc 2 kiểu (chuyển bằng nút):
+       • Dự án → Người quản lý
+       • Đơn vị → Phòng ban → Người quản lý
+     Số liệu trên cây = số tài sản theo bộ lọc hiện tại. Chọn nút → lưới lọc theo nút đó.
+   ===================================================================== *@
+<section class="content">
+    <div class="container-fluid pt-3 pb-4">
+
+        @* ===== Tiêu đề ===== *@
+        <div class="hr-head">
+            <div class="hr-head__title">
+                <h1 class="ts-page-title">Tài sản</h1>@* 06/12: lớp *-title để thanh trên cùng (Header Default.cshtml) lấy đúng tên trang «Tài sản» thay vì «SmartBee - Quản lý việc» *@
+                <p>Thiết bị, người giữ, giá trị còn lại và vòng đời tài sản</p>
+            </div>
+            <div class="hr-head__tools">
+                <button type="button" class="btn btn-light border" onclick="tsScanOpen()" title="Quét mã QR trên tem"><i class="fas fa-qrcode" aria-hidden="true"></i><span>Quét mã</span></button>
+                @if (Model.IsThem)
+                {
+                    <button type="button" class="btn btn-primary" onclick="themThongTin()"><i class="fas fa-plus" aria-hidden="true"></i><span>Thêm tài sản</span></button>
+                }
+            </div>
+        </div>
+
+        @if (Model.IsXem)
+        {
+            @* ===== Thẻ thống kê: tính theo phạm vi đang chọn ở cây; bấm thẻ để lọc danh sách (bấm lại để bỏ).
+                   Thẻ cảnh báo (đỏ/vàng) chuyển sang màu trung tính khi bằng 0. ===== *@
+            <section class="hr-kpis hr-kpis--6" aria-label="Thống kê tài sản">
+                <button type="button" class="hr-kpi" data-ts-kpi="total" data-tone="primary" aria-pressed="false">
+                    <i class="fas fa-boxes" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Tổng tài sản</span>
+                    <strong data-ts-stat="total">—</strong>
+                    <small data-ts-stat-note="total">—</small>
+                </button>
+                <button type="button" class="hr-kpi" data-ts-kpi="assigned" data-tone="success" aria-pressed="false">
+                    <i class="fas fa-hand-holding" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Đã giao</span>
+                    <strong data-ts-stat="assigned">—</strong>
+                    <small data-ts-stat-note="assigned">—</small>
+                </button>
+                <button type="button" class="hr-kpi" data-ts-kpi="noManager" data-tone="danger" aria-pressed="false">
+                    <i class="fas fa-user-slash" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Chưa có người giữ</span>
+                    <strong data-ts-stat="noManager">—</strong>
+                    <small data-ts-stat-note="noManager">Cần phân công</small>
+                </button>
+                <button type="button" class="hr-kpi" data-ts-kpi="attention" data-tone="warning" aria-pressed="false">
+                    <i class="fas fa-tools" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Cần xử lý</span>
+                    <strong data-ts-stat="attention">—</strong>
+                    <small data-ts-stat-note="attention">Hỏng, đang sửa</small>
+                </button>
+                <button type="button" class="hr-kpi" data-ts-kpi="unconfirmed" data-tone="warning" aria-pressed="false">
+                    <i class="fas fa-file-signature" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Chưa xác nhận</span>
+                    <strong data-ts-stat="unconfirmed">—</strong>
+                    <small data-ts-stat-note="unconfirmed">Người nhận chưa xác nhận</small>
+                </button>
+                <button type="button" class="hr-kpi" data-ts-kpi="managers" data-tone="secondary" aria-pressed="false">
+                    <i class="fas fa-user-tie" aria-hidden="true"></i>
+                    <span class="hr-kpi__t">Người giữ</span>
+                    <strong data-ts-stat="managers">—</strong>
+                    <small data-ts-stat-note="managers">—</small>
+                </button>
+            </section>
+
+            <ul class="nav nav-pills nav-fill flex-nowrap mt-0 mb-3" role="tablist" aria-label="Nội dung tài sản" id="tsTab">
+                @* 06/12 — Bảng quản lý 360°: ai quản lý / dùng, còn bao nhiêu, mua, bảo hành, bảo trì, ở đâu, dự án nào + bàn giao / thu hồi / xác nhận định kỳ (sb-ts-quanly.js) *@
+                <li class="nav-item"><a class="nav-link text-nowrap" href="#quan-ly" data-ts-tab="quan-ly" role="tab" aria-selected="false"><i class="fas fa-clipboard-list mr-2" aria-hidden="true"></i>Quản lý</a></li>
+                <li class="nav-item"><a class="nav-link text-nowrap active" href="#danh-sach" data-ts-tab="danh-sach" role="tab" aria-selected="true"><i class="fas fa-list mr-2" aria-hidden="true"></i>Danh sách</a></li>
+                @* 06/12 bỏ tab (trùng tab «Quản lý» / không phục vụ quản lý tài sản — chủ dự án): <li class="nav-item"><a class="nav-link text-nowrap" href="#bieu-do" data-ts-tab="bieu-do" role="tab" aria-selected="false"><i class="fas fa-chart-bar mr-2" aria-hidden="true"></i>Biểu đồ</a></li> *@
+                <li class="nav-item"><a class="nav-link text-nowrap" href="#ban-do" data-ts-tab="ban-do" role="tab" aria-selected="false"><i class="fas fa-map-marked-alt mr-2" aria-hidden="true"></i>Bản đồ<span class="badge badge-pill ml-2 d-none" id="tsViTriDem" title="Tài sản chưa có vị trí"></span></a></li>
+                @* 06/12 bỏ tab (trùng tab «Quản lý» / không phục vụ quản lý tài sản — chủ dự án): <li class="nav-item"><a class="nav-link text-nowrap" href="#so-do" data-ts-tab="so-do" role="tab" aria-selected="false"><i class="fas fa-project-diagram mr-2" aria-hidden="true"></i>Sơ đồ tư duy</a></li> *@
+                <li class="nav-item"><a class="nav-link text-nowrap" href="#gia-tri" data-ts-tab="gia-tri" role="tab" aria-selected="false"><i class="fas fa-coins mr-2" aria-hidden="true"></i>Giá trị, khấu hao</a></li>
+                @* 06/12 bỏ tab (trùng tab «Quản lý» / không phục vụ quản lý tài sản — chủ dự án): <li class="nav-item"><a class="nav-link text-nowrap" href="#can-chu-y" data-ts-tab="can-chu-y" role="tab" aria-selected="false"><i class="fas fa-bell mr-2" aria-hidden="true"></i>Cần chú ý<span class="badge badge-pill ml-2 d-none" id="tsChuYDem"></span></a></li> *@
+                @* 06/12 bỏ tab (trùng tab «Quản lý» / không phục vụ quản lý tài sản — chủ dự án): <li class="nav-item"><a class="nav-link text-nowrap" href="#tong-quan" data-ts-tab="tong-quan" role="tab" aria-selected="false"><i class="fas fa-compass mr-2" aria-hidden="true"></i>Tổng quan</a></li> *@
+                @* 06/12 — Google Sheet «giao XE oto», «mua ts»: giao nhận xe + giấy tờ, mua & giao thiết bị theo dự án *@
+                <li class="nav-item"><a class="nav-link text-nowrap" href="#giao-nhan-xe" data-ts-tab="giao-nhan-xe" role="tab" aria-selected="false"><i class="fas fa-car mr-2" aria-hidden="true"></i>Giao nhận xe</a></li>
+                <li class="nav-item"><a class="nav-link text-nowrap" href="#mua-giao" data-ts-tab="mua-giao" role="tab" aria-selected="false"><i class="fas fa-dolly mr-2" aria-hidden="true"></i>Mua &amp; giao thiết bị</a></li>
+            </ul>
+
+            @* ===== Tab Tổng quan: trung tâm điều hướng, liên kết mọi chức năng quản lý tài sản ===== *@
+            @* 09/12 — Cảnh báo luân chuyển: quá hạn thu hồi + treo «đang chuyển» > 48h (SP canhbao) *@
+            <div class="d-none" id="tsCanhBaoLC" style="margin:0 0 10px"></div>
+            <div class="d-none" id="tsPaneQuanLy"></div>
+            <div class="d-none" id="tsPaneGiaoNhanXe" data-src="@Url.Action("GiaoNhanXe", "ThongTinTaiSan")"></div>
+            <div class="d-none" id="tsPaneMuaGiao" data-src="@Url.Action("MuaGiao", "ThongTinTaiSan")"></div>
+            <div class="ln d-none" id="tsPaneTongQuan">
+                <div class="ln-kpi ln-kpi--5 tsh-kpi" id="tshKpi" aria-live="polite"></div>
+                <section class="ln-card">
+                    <h2>Lối tắt chức năng tài sản</h2>
+                    <div class="tsh-luoi">
+                        <button type="button" class="tsh-card" data-ts-goto="danh-sach">
+                            <span class="tsh-ic" data-tone="primary"><i class="fas fa-list" aria-hidden="true"></i></span>
+                            <b>Danh sách tài sản</b><small>Tra cứu, lọc theo cây và cập nhật hồ sơ thiết bị</small>
+                        </button>
+                        <a class="tsh-card" href="/TaiSanDangQuanLy">
+                            <span class="tsh-ic" data-tone="info"><i class="fas fa-user-shield" aria-hidden="true"></i></span>
+                            <b>Tài sản tôi đang giữ</b><small>Xác nhận và theo dõi tài sản được giao cho tôi</small>
+                        </a>
+                        <a class="tsh-card" href="/TaiSanCanXuLy">
+                            <span class="tsh-ic" data-tone="warning"><i class="fas fa-tools" aria-hidden="true"></i></span>
+                            <b>Tài sản cần xử lý</b><small>Hồ sơ hỏng hóc, thanh lý, điều chuyển cần xử lý</small>
+                        </a>
+                        <a class="tsh-card" href="/LoaiTaiSan">
+                            <span class="tsh-ic" data-tone="secondary"><i class="fas fa-th-large" aria-hidden="true"></i></span>
+                            <b>Loại tài sản</b><small>Danh mục chủng loại, nhóm thiết bị</small>
+                        </a>
+                        <a class="tsh-card" href="/QuanLyXe">
+                            <span class="tsh-ic" data-tone="secondary"><i class="fas fa-car-side" aria-hidden="true"></i></span>
+                            <b>Quản lý xe</b><small>Phương tiện, lịch sử sử dụng và điều phối xe</small>
+                        </a>
+                        <button type="button" class="tsh-card" data-ts-goto="gia-tri">
+                            <span class="tsh-ic" data-tone="success"><i class="fas fa-coins" aria-hidden="true"></i></span>
+                            <b>Giá trị, khấu hao</b><small>Nguyên giá, khấu hao và giá trị còn lại</small>
+                        </button>
+                        <button type="button" class="tsh-card" data-ts-goto="bieu-do">
+                            <span class="tsh-ic" data-tone="primary"><i class="fas fa-chart-bar" aria-hidden="true"></i></span>
+                            <b>Biểu đồ phân tích</b><small>Phân bổ theo loại, tình trạng, đơn vị, dự án</small>
+                        </button>
+                        <button type="button" class="tsh-card" data-ts-goto="ban-do">
+                            <span class="tsh-ic" data-tone="info"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></span>
+                            <b>Bản đồ tài sản</b><small>Tài sản đang ở đâu, cập nhật vị trí, nhắc người giữ</small>
+                        </button>
+                        <button type="button" class="tsh-card" data-ts-goto="so-do">
+                            <span class="tsh-ic" data-tone="primary"><i class="fas fa-project-diagram" aria-hidden="true"></i></span>
+                            <b>Sơ đồ tư duy</b><small>Toàn bộ tài sản theo loại, người giữ, tình trạng vị trí</small>
+                        </button>
+                        <button type="button" class="tsh-card tsh-card--chuy" data-ts-goto="can-chu-y">
+                            <span class="tsh-ic" data-tone="danger"><i class="fas fa-bell" aria-hidden="true"></i></span>
+                            <b>Việc cần chú ý<span class="badge badge-pill badge-danger ml-2 d-none" id="tshChuYDem"></span></b><small>Người giữ đã nghỉ, chưa xác nhận, chưa giao, cần xử lý</small>
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <div class="d-none" id="tsPaneBieuDo"></div>
+            <div class="d-none" id="tsPaneBanDo">
+                <div class="ln-loc mb-2" role="group" aria-label="Bản đồ" id="tsBanDoChe"><button type="button" data-bd-che="ts" aria-pressed="true"><i class="fas fa-boxes mr-1" aria-hidden="true"></i>Tài sản</button><button type="button" data-bd-che="cdt" aria-pressed="false"><i class="fas fa-building mr-1" aria-hidden="true"></i>Chủ đầu tư</button></div>
+                <div id="tsBanDoTs"></div>
+                <div id="tsBanDoCdt" class="d-none"></div>
+            </div>
+            <div class="d-none" id="tsPaneSoDo"></div>
+
+            <div class="ln d-none" id="tsPaneGiaTri">
+                <div class="ln-kpi ln-kpi--5" id="tsGtKpi"></div>
+                <section class="ln-card"><h2>Giá trị theo loại tài sản</h2><div class="ln-nhom ts-loai" id="tsGtLoai"></div></section>
+                <section class="ln-card ln-card--grid"><div id="tsGtGrid" data-nhom-luoi="LoaiTaiSan:Loại tài sản,NguoiQuanLy:Người giữ,TrangThai:Trạng thái" data-nhom-tien="ConLai"></div></section>
+            </div>
+
+            <div class="ln d-none" id="tsPaneChuY">
+                <div class="ln-loc" id="tsCyLoc" role="group" aria-label="Lọc theo việc cần làm"></div>
+                <section class="ln-card ln-card--grid"><div id="tsCyGrid" data-nhom-luoi="LoaiTaiSan:Loại tài sản,NguoiQuanLy:Người giữ,TrangThai:Trạng thái" data-nhom-tien="ConLai"></div></section>
+            </div>
+
+            @* ===== Vùng làm việc: cây lọc (trái) + danh sách (phải) ===== *@
+            <div class="mb-3" id="tsWorkspace">
+
+                @* ----- Cột trái: cây lọc. Thu gọn = dải icon ----- *@
+                <aside id="tsTreeCol" aria-label="Cây lọc tài sản" data-fixed-col="tree">
+                    <div class="card h-100 mb-0" data-panel id="tsTreeFull">
+                        <div class="card-header bg-transparent py-2">
+                            <div class="d-flex align-items-center">
+                                <h2 class="hr-h2 flex-grow-1 text-truncate">Lọc theo</h2>
+                                <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleTsTree()" title="Thu gọn thành dải icon" aria-label="Thu gọn cây lọc" aria-controls="tsTreeCol" aria-expanded="true">
+                                    <i class="fas fa-angle-double-left" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            @* Kiểu cây: 5 góc nhìn, tối đa 3 cấp. Nút tự xuống dòng theo bề rộng cột (không bị che) *@
+                            <div class="d-flex flex-wrap mx-n1 mt-2" role="group" aria-label="Kiểu cây lọc">
+                                <button type="button" class="btn btn-sm btn-light border flex-fill text-nowrap px-2 mx-1 mb-2" data-tree-mode="project" aria-pressed="false" title="Dự án → Cá nhân">
+                                    <i class="fas fa-project-diagram" aria-hidden="true"></i>Dự án
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border flex-fill text-nowrap px-2 mx-1 mb-2" data-tree-mode="unit" aria-pressed="false" title="Đơn vị → Phòng ban → Cá nhân">
+                                    <i class="far fa-building" aria-hidden="true"></i>Đơn vị
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border flex-fill text-nowrap px-2 mx-1 mb-2" data-tree-mode="person" aria-pressed="false" title="Cá nhân quản lý tài sản">
+                                    <i class="fas fa-user-tie" aria-hidden="true"></i>Cá nhân
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border flex-fill text-nowrap px-2 mx-1 mb-2" data-tree-mode="type" aria-pressed="false" title="Chủng loại → Loại thiết bị">
+                                    <i class="fas fa-th-large" aria-hidden="true"></i>Loại
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border flex-fill text-nowrap px-2 mx-1 mb-2" data-tree-mode="status" aria-pressed="false" title="Tình trạng → Loại thiết bị">
+                                    <i class="fas fa-heartbeat" aria-hidden="true"></i>Tình trạng
+                                </button>
+                            </div>
+                        </div>
+                        <div class="px-2 pt-2">
+                            <div class="input-group input-group-sm">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input type="search" id="tsTreeSearch" class="form-control border-left-0" placeholder="Tìm trong cây..." autocomplete="off" aria-label="Tìm trong cây lọc" />
+                                <div class="input-group-append">
+                                    <button type="button" class="btn btn-light border" id="tsTreeExpand" onclick="toggleTsTreeExpand()" title="Mở tất cả nhánh" aria-label="Mở hoặc thu gọn tất cả nhánh"><i class="fas fa-expand-alt" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
+                            <small class="d-block text-muted mt-2"><span class="badge badge-pill badge-danger mr-1">n</span>Cần chú ý: chưa có người quản lý hoặc cần xử lý</small>
+                        </div>
+                        <div class="card-body flex-grow-1 overflow-auto px-2 py-2">
+                            <p class="small text-muted text-center py-4 mb-0" id="tsTreeMsg"><i class="fas fa-circle-notch fa-spin text-primary mr-1" aria-hidden="true"></i>Đang thống kê...</p>
+                            <div id="tsTreeView" data-tree-lines aria-label="Cây lọc tài sản"></div>
+                        </div>
+                        <div class="card-footer bg-transparent d-flex align-items-center justify-content-between px-2 py-2">
+                            <small class="text-muted text-truncate" id="tsTreeNote">—</small>
+                            <button type="button" class="btn btn-sm btn-link px-1 d-none" id="tsTreeClear" onclick="selectTsTreeNode(null)"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ lọc</button>
+                        </div>
+                    </div>
+                    <div class="card h-100 mb-0 d-none" data-panel id="tsTreeRail">
+                        <div class="card-body d-flex flex-lg-column align-items-center p-2">
+                            <button type="button" class="btn btn-sm btn-light border mb-lg-2 d-none d-lg-inline-flex" onclick="toggleTsTree()" title="Mở cây lọc" aria-label="Mở cây lọc" aria-controls="tsTreeCol" aria-expanded="false">
+                                <i class="fas fa-angle-double-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="btn btn-link hr-rail__main" onclick="toggleTsTree()" title="Cây lọc tài sản">
+                                <i class="fas fa-sitemap" aria-hidden="true"></i><span id="tsTreeRailText">Tất cả tài sản</span><i class="fas fa-chevron-down" aria-hidden="true"></i>
+                            </button>
+                            <span class="badge badge-pill badge-primary mb-lg-2 mr-2 mr-lg-0 d-none" id="tsTreeRailBadge">1</span>
+                            <button type="button" class="btn btn-sm btn-light border text-danger d-none" id="tsTreeRailClear" onclick="selectTsTreeNode(null)" title="Bỏ lọc theo cây" aria-label="Bỏ lọc theo cây"><i class="fas fa-times" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                </aside>
+
+                @* ----- Cột phải: danh sách tài sản ----- *@
+                <div id="tsMainCol">
+                    <div class="card h-100 mb-0" id="tsListCard" data-panel>
+                        <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between py-2">
+                            <div class="hr-bar" role="search" aria-label="Tìm và lọc tài sản">
+                                @* 03/12: như QuanLyTamUng — nút ẩn/hiện cột cây ở ĐẦU TRÁI (cột ẩn hẳn khi thu gọn) *@
+                                <div class="hr-bar__act"><button type="button" class="btn" id="tsNutCay" onclick="toggleTsTree()" aria-controls="tsTreeCol" aria-pressed="false" title="Ẩn / hiện cột cây lọc tài sản" style="width:auto;padding:0 12px;white-space:nowrap"><i class="fas fa-sitemap mr-1" aria-hidden="true"></i>Cây</button></div>
+                                <label class="hr-search">
+                                    <i class="fas fa-search" aria-hidden="true"></i>
+                                    <input id="TextSearch" type="search" placeholder="Tìm thiết bị, serial, dự án..." autocomplete="off" aria-label="Tìm tài sản" />
+                                </label>
+                                <span class="hr-count"><b id="tsResultCount">0</b> tài sản</span>
+                                <div class="hr-bar__act">
+                                    <button type="button" class="btn" data-toggle="collapse" data-target="#divFilter" aria-expanded="false" aria-controls="divFilter" title="Lọc nâng cao"><i class="fas fa-sliders-h" aria-hidden="true"></i><span>Bộ lọc</span></button>
+                                    <button type="button" class="btn" onclick="resetFilter()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn" onclick="refreshGrid()" title="Làm mới" aria-label="Làm mới"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn" onclick="toggleTsSide()" title="Phân bổ, xếp hạng" aria-label="Phân bổ, xếp hạng" aria-controls="tsSidePanel"><i class="fas fa-chart-pie" aria-hidden="true"></i></button>
+                                </div>
+                                <small class="sr-only" id="tsListHint">Bấm vào dòng để cập nhật</small>
+                            </div>
+
+                            @* ===== Lọc nâng cao ===== *@
+                            <div id="divFilter" class="collapse w-100">
+                                <div class="form-row bg-light border rounded-lg px-2 pt-3 pb-1 mt-2">
+                                    <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                        <label class="small font-weight-bold text-muted mb-1">Trạng thái</label>
+                                        @(Html.Kendo().DropDownList()
+                                                                            .Name("ddlTrangThaiFilter")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .OptionLabel("Tất cả trạng thái")
+                                                                            .DataSource(source => source.Read(read => read.Action("GetList_Combobox", "TrangThaiTaiSan")))
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                               <div class="form-group col-6 col-xl-3 mb-2">
+                                                                                                                                   <label class="small font-weight-bold text-muted mb-1">Từ ngày</label>
+                                        @(Html.Kendo().DatePicker().Name("FilterTuNgay")
+                                                                            .Format("dd/MM/yyyy")
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100", @placeholder = "Từ ngày" }))
+                                                                                                                                                         </div>
+                                                                                                                                                         <div class="form-group col-6 col-xl-3 mb-2">
+                                                                                                                                                             <label class="small font-weight-bold text-muted mb-1">Đến ngày</label>
+                                        @(Html.Kendo().DatePicker().Name("FilterDenNgay")
+                                                                            .Format("dd/MM/yyyy")
+                                                                            .Value(endDate)
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100", @placeholder = "Đến ngày" }))
+                                                                                                                                                          </div>
+                                                                                                                                                          <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                                                                                                                                              <label class="small font-weight-bold text-muted mb-1">Người quản lý</label>
+                                        @(Html.Kendo().DropDownList().Name("FilterNguoiQuanLyId")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Height(314)
+                                                                            .OptionLabel("Tất cả người quản lý")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "ThongTinNhanSu"))))
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                               <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                                                                                                                   <label class="small font-weight-bold text-muted mb-1">Đơn vị quản lý</label>
+                                        @(Html.Kendo().DropDownList().Name("FilterDonViQuanLyId")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Height(314)
+                                                                            .OptionLabel("Tất cả đơn vị")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "DonVi"))))
+                                                                            .Events(e => e.Change("FilterDonViQuanLyId_onChange"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                               <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                                                                                                                   <label class="small font-weight-bold text-muted mb-1">Phòng ban quản lý</label>
+                                        @(Html.Kendo().DropDownList().Name("FilterPhongBanQuanLyId")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Height(314)
+                                                                            .OptionLabel("Tất cả phòng ban")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_ComboboxGroupDonVi", "PhongBan").Data("filterPhongBanByDonVi"))))
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                               <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                                                                                                                   <label class="small font-weight-bold text-muted mb-1">Chủng loại tài sản</label>
+                                        @(Html.Kendo().DropDownList().Name("FilterChungLoaiTaiSanId")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Height(314)
+                                                                            .OptionLabel("Tất cả chủng loại")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "ChungLoaiTaiSan"))))
+                                                                            .Events(e => e.Change("FilterChungLoaiTaiSanId_onChange"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                               <div class="form-group col-12 col-sm-6 col-xl-3 mb-2">
+                                                                                                                                   <label class="small font-weight-bold text-muted mb-1">Loại tài sản</label>
+                                        @(Html.Kendo().DropDownList().Name("FilterLoaiTaiSanId")
+                                                                            .DataTextField("Text")
+                                                                            .DataValueField("Value")
+                                                                            .Height(314)
+                                                                            .OptionLabel("Tất cả loại tài sản")
+                                                                            .Filter(FilterType.Contains)
+                                                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "LoaiTaiSan").Data("filterLoaiTaiSanByChungLoai"))))
+                                                                            .Events(e => e.Change("refreshGrid"))
+                                                                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                                                                               </div>
+                                                                                                                           </div>
+                                                                                                                       </div>
+
+                            @* ===== Dòng chip: phạm vi đang lọc (cây + thẻ thống kê), bấm ✕ để bỏ từng điều kiện ===== *@
+                            <div class="d-none align-items-center flex-wrap w-100 border-top pt-2 mt-2" id="tsChips" aria-live="polite">
+                                <small class="text-muted mr-2 mb-1"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Đang lọc:</small>
+                                <span id="tsChipList"></span>
+                                <button type="button" class="btn btn-sm btn-link text-danger px-1 mb-1" onclick="clearTsScope()"><i class="fas fa-times mr-1" aria-hidden="true"></i>Bỏ tất cả</button>
+                            </div>
+                        </div>
+
+                        @(Html.Kendo().Grid<MODELS.QUANLYTAISAN.THONGTINTAISAN.Dtos.MODELGetListThongTinTaiSan>()
+                                            .Name("gridData")
+                                            .HtmlAttributes(new Dictionary<string, object> { ["class"] = "flex-grow-1", ["data-hn-truong"] = "CTY_Thue:Máy công ty / thuê" })   /* 04/12: thêm trường gom nhóm (site.js) */
+                                            .Columns(columns =>
+                                            {
+                                                columns.Select().Width(46)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .Lockable(true).Locked();
+                                                columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60)
+                                            .Filterable(false).Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .Lockable(true).Locked();
+                                                columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Thao tác")
+                                            .Hidden(SoLuongNut <= 0)
+                                            .Width(SoLuongNut == 3 ? 140 : SoLuongNut == 2 ? 100 : 64)
+                                            .Filterable(false).Sortable(false)
+                                            .HtmlAttributes(new { @class = "text-center text-nowrap" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" })
+                                            .Lockable(true).Locked();
+
+                                                columns.Bound(c => c.LoaiThietBi).Title("Loại thiết bị").Width(200)
+                                            .ClientTemplate("#= tsRenderThietBi(data) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                columns.Bound(c => c.Hang_CauHinh).Title("Hãng - Cấu hình").Width(240)
+                                            .ClientTemplate("#= tsRenderText(Hang_CauHinh) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                columns.Bound(c => c.SoSerial).Title("Số serial").Width(170)
+                                            .ClientTemplate("#= tsRenderSerial(SoSerial) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                columns.Bound(c => c.NguoiQuanLy).Title("Người quản lý").Width(210)
+                                            .ClientTemplate("#= tsRenderNguoi(NguoiQuanLy) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                @* 06/12: vị trí Google Maps — sửa ngay trên dòng (tsVtO/sbVtTaiCho, lưu qua LuuViTri sẵn có, có lịch sử) *@
+                                                columns.Bound("").Title("Vị trí").Width(220).Filterable(false).Sortable(false)
+                                            .ClientTemplate("#= tsVtO(data) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                columns.Bound(c => c.DuAn).Title("Dự án").Width(220)
+                                            .ClientTemplate("#= tsRenderDuAn(DuAn) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                                columns.Bound(c => c.TinhTrangThietBi).Title("Tình trạng").Width(140)
+                                            .ClientTemplate("#= tsRenderTinhTrang(TinhTrangThietBi) #")
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+                                                columns.Bound(c => c.CTY_Thue).Title("Máy Cty / Thuê").Width(130)
+                                            .ClientTemplate("#= tsRenderSoHuu(CTY_Thue) #")
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+                                                columns.Bound(c => c.NgayGiao).Title("Ngày giao").Format("{0:dd/MM/yyyy HH:mm}").Width(140)
+                                            .HtmlAttributes(new { @class = "text-center text-nowrap" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+                                                columns.Bound(c => c.NgayMuaMoi).Title("Ngày mua mới").Format("{0:dd/MM/yyyy}").Width(120)
+                                            .HtmlAttributes(new { @class = "text-center text-nowrap" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+                                                columns.Bound(c => c.ThoiHan).Title("Thời hạn").Width(120)
+                                            .ClientTemplate("#= tsRenderText(ThoiHan) #")
+                                            .HtmlAttributes(new { @class = "text-center" })
+                                            .HeaderHtmlAttributes(new { @class = "text-center" });
+                                                columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(220)
+                                            .ClientTemplate("#= tsRenderText(GhiChu) #")
+                                            .HtmlAttributes(new { @class = "text-left" })
+                                            .HeaderHtmlAttributes(new { @class = "text-left" });
+                                            })
+                                            .ToolBar(toolbar => toolbar.ClientTemplateId("GridToolbarTemplate"))
+                                            .Sortable()
+                                            .Resizable(x => x.Columns(true))
+                                            .EnableCustomBinding(true)
+                                            .PersistSelection()
+                                            .Scrollable()
+                                            .DataSource(dataSource => dataSource
+                                            .Ajax()
+                                            .Model(model => model.Id(p => p.Id))
+                                            .Read(read => read.Action("GetList", "ThongTinTaiSan").Data("gridDataFilter"))
+                                            .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                            .Events(e => e.Error("xoFunc.onErrorGrid")))
+                                            .Events(e => e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange").DataBound("onTsDataBound"))
+                                            .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                                            .NoRecords(n => n.Template("<div class='text-center text-muted py-5'><i class='far fa-folder-open mr-1'></i>Không có dữ liệu phù hợp</div>"))
+                                            .Excel(excel => excel
+                                            .FileName("DanhSachThongTinTaiSan.xlsx")
+                                            .Filterable(true)
+                                            .AllPages(true)))
+                </div>
+            </div>
+
+                @* ----- Cột phải: biểu đồ phân bổ + sơ đồ xếp hạng. Nút » ẩn về mép phải ----- *@
+                <aside id="tsSidePanel" aria-label="Phân bổ tài sản" data-fixed-col="side">
+                    <div class="card h-100 mb-0" data-panel id="tsSideCard">
+                        <div class="card-header bg-transparent d-flex align-items-center py-2">
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="hr-h2 text-truncate">Tỷ trọng và xếp hạng</h2>
+                                <small class="text-muted text-truncate d-block" id="tsSideScope">Theo dữ liệu đang hiển thị</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="toggleTsSide()" title="Ẩn" aria-label="Ẩn khung phân bổ" aria-controls="tsSidePanel" aria-expanded="true">
+                                <i class="fas fa-times" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="card-body overflow-auto px-3 py-3">
+                            @* ===== 1. Biểu đồ phân bổ (vòng) ===== *@
+                            <section aria-labelledby="tsDonutTitle">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <h3 class="h6 font-weight-bold text-body mb-0" id="tsDonutTitle"><i class="fas fa-circle-notch text-primary mr-2" aria-hidden="true"></i>Tỷ trọng</h3>
+                                </div>
+                                <div class="btn-group btn-group-sm d-flex mb-3" role="group" aria-label="Phân bổ theo">
+                                    <button type="button" class="btn btn-light border flex-fill" data-ts-donut="status" aria-pressed="false">Tình trạng</button>
+                                    <button type="button" class="btn btn-light border flex-fill" data-ts-donut="owner" aria-pressed="false">Sở hữu</button>
+                                    <button type="button" class="btn btn-light border flex-fill" data-ts-donut="type" aria-pressed="false">Loại TB</button>
+                                </div>
+                                <div class="row justify-content-center mb-2">
+                                    <div class="col-8 col-sm-6 col-lg-10 text-body" id="tsDonut" aria-live="polite"></div>
+                                </div>
+                                <div class="list-group list-group-flush" id="tsDonutLegend" aria-label="Chú thích biểu đồ phân bổ"></div>
+                            </section>
+
+                            <hr class="my-3" />
+
+                            @* ===== 2. Sơ đồ xếp hạng (cột ngang) – bấm để lọc lưới ===== *@
+                            <section aria-labelledby="tsRankTitle">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <h3 class="h6 font-weight-bold text-body mb-0" id="tsRankTitle"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Sơ đồ xếp hạng</h3>
+                                    <small class="text-muted">Top 10</small>
+                                </div>
+                                <div class="btn-group btn-group-sm d-flex mb-3" role="group" aria-label="Xếp hạng theo">
+                                    <button type="button" class="btn btn-light border flex-fill" data-ts-rank="manager" aria-pressed="false"><i class="fas fa-user-tie mr-2" aria-hidden="true"></i>Cá nhân</button>
+                                    <button type="button" class="btn btn-light border flex-fill" data-ts-rank="project" aria-pressed="false"><i class="fas fa-project-diagram mr-2" aria-hidden="true"></i>Dự án</button>
+                                </div>
+                                <div id="tsRankList" aria-live="polite"></div>
+                                <p class="small text-muted mb-0 mt-2"><i class="far fa-hand-pointer mr-1" aria-hidden="true"></i>Bấm một dòng để lọc danh sách</p>
+                            </section>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+
+                }
+        else
+        {
+            <div class="alert alert-warning m-2">Bạn không có quyền xem danh sách tài sản.</div>
+        }
+    </div>
+</section>
+
+@* ===== Thanh công cụ lưới ===== *@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="d-flex flex-wrap align-items-center ts-cong-cu">
+        @if (Model.IsXoa)
+        {
+                <button type="button" class="btn btn-sm btn-outline-danger mr-2 my-1 d-none" id="btnXoaThongTin" onclick="xoaThongTin()"><i class="fas fa-trash mr-2" aria-hidden="true"></i>Xóa đã chọn</button>
+        }
+        <button type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="tsPrintLabels()" title="In tem QR cho các dòng đã chọn"><i class="fas fa-print text-primary mr-2" aria-hidden="true"></i>In tem QR</button>
+        <button type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="tsCarOpen()"><i class="fas fa-car text-primary mr-2" aria-hidden="true"></i>Xe công ty <span class="badge badge-pill badge-warning d-none" id="tsCarDue"></span></button>
+        <button type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="tsStockOpen()"><i class="fas fa-clipboard-check text-success mr-2" aria-hidden="true"></i>Kiểm kê</button>
+        <button type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="xuatExcel()"><i class="fas fa-file-excel text-success mr-2" aria-hidden="true"></i>Xuất Excel</button>
+        @if (Model.IsCapNhat)
+        {
+                <button type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="showPopupChuyenGiaoTaiSan()"><i class="fas fa-exchange-alt text-primary mr-2" aria-hidden="true"></i>Chuyển giao</button>
+        }
+        @if (ViewBag.Admin == true)
+        {
+                <button type="button" class="btn btn-sm btn-light border my-1" onclick="updateBarcode()"><i class="fas fa-barcode text-primary mr-2" aria-hidden="true"></i>Cập nhật Barcode</button>
+        }
+    </div>
+</script>
+
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+    @if (Model.IsXem)
+    {
+            <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); xemThongTin('#=Id#')" title="Xem" aria-label="Xem"><i class="fas fa-eye"></i></button>
+    }
+    @if (Model.IsCapNhat)
+    {
+            <button type="button" class="btn btn-sm btn-outline-primary mx-1" onclick="event.stopPropagation(); suaThongTin('#=Id#')" title="Cập nhật" aria-label="Cập nhật"><i class="fas fa-pen"></i></button>
+    }
+    @if (Model.IsXoa)
+    {
+            <button type="button" class="btn btn-sm btn-outline-danger mx-1" onclick="event.stopPropagation(); xoaThongTin_btn('#=Id#')" title="Xóa" aria-label="Xóa"><i class="fas fa-trash"></i></button>
+    }
+</script>
+
+<script id="GridBarcodeTemplate" type="text/x-kendo-template">
+    # if (BarCode != null && BarCode != "") { #
+        <img src="@(beAddress)#=BarCode#" alt="Barcode" width="350" height="50" />
+    # } #
+</script>
+
+<script>
+    /* =========================================================
+       LỌC (lưới gọi GetList theo bộ lọc này)
+       ========================================================= */
+    function ddlValue(selector) {
+        var ddl = $(selector).data("kendoDropDownList");
+        return ddl ? ddl.value() : "";
+    }
+
+    function dateValue(selector) {
+        var picker = $(selector).data("kendoDatePicker");
+        return picker ? picker.value() : null;
+    }
+
+    function gridDataFilter() {
+        return {
+            TuNgay: dateValue("#FilterTuNgay"),
+            DenNgay: dateValue("#FilterDenNgay"),
+            TrangThaiId: ddlValue("#ddlTrangThaiFilter"),
+            DonViQuanLyId: ddlValue("#FilterDonViQuanLyId"),
+            PhongBanQuanLyId: ddlValue("#FilterPhongBanQuanLyId"),
+            ChungLoaiTaiSanId: ddlValue("#FilterChungLoaiTaiSanId"),
+            LoaiTaiSanId: ddlValue("#FilterLoaiTaiSanId"),
+            NguoiQuanLyId: ddlValue("#FilterNguoiQuanLyId"),
+            TextSearch: $.trim($("#TextSearch").val() || "")
+        };
+    }
+
+    function filterPhongBanByDonVi() {
+        // Cùng endpoint / tham số với màn hình Nhân sự: chỉ lấy phòng ban trực thuộc đơn vị đang chọn
+        return { DonViId: ddlValue("#FilterDonViQuanLyId") || null };
+    }
+
+    function filterLoaiTaiSanByChungLoai() {
+        return { ChungLoaiTaiSanId: ddlValue("#FilterChungLoaiTaiSanId") };
+    }
+
+    function FilterDonViQuanLyId_onChange() {
+        var ddl = $("#FilterPhongBanQuanLyId").data("kendoDropDownList");
+        if (ddl) { ddl.value(""); ddl.dataSource.read(); }
+        refreshGrid();
+    }
+
+    function FilterChungLoaiTaiSanId_onChange() {
+        var ddl = $("#FilterLoaiTaiSanId").data("kendoDropDownList");
+        if (ddl) { ddl.value(""); ddl.dataSource.read(); }
+        refreshGrid();
+    }
+
+    function resetFilter() {
+        ["#ddlTrangThaiFilter", "#FilterDonViQuanLyId", "#FilterPhongBanQuanLyId", "#FilterChungLoaiTaiSanId", "#FilterLoaiTaiSanId", "#FilterNguoiQuanLyId"].forEach(function (s) {
+            var ddl = $(s).data("kendoDropDownList");
+            if (ddl) ddl.value("");
+        });
+        var tu = $("#FilterTuNgay").data("kendoDatePicker"), den = $("#FilterDenNgay").data("kendoDatePicker");
+        if (tu) tu.value(null);
+        if (den) den.value(new Date());
+        $("#TextSearch").val("");
+        tsTreeFilter = null;
+        tsKpiFilter = null;
+        refreshGrid();
+    }
+
+    function clearTsSearch() {
+        if (!$("#TextSearch").val()) return;
+        $("#TextSearch").val("");
+        refreshGrid();
+    }
+
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g ? g.selectedKeyNames() : [];
+    }
+
+    function onGridChange() {
+        $("#btnXoaThongTin").toggleClass("d-none", getListIdSelected().length === 0);
+    }
+
+    function onTsDataBound(e) {
+        var grid = e.sender;
+        $("#tsResultCount").text(kendo.toString(grid.dataSource.total() || 0, "n0"));
+        onGridChange();
+        resizeTsGrid();
+    }
+
+    // Làm mới: đọc lại thống kê cây; lưới theo chế độ (máy chủ / lọc theo cây)
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.clearSelection();
+        if (!tsServerDs) tsServerDs = grid.dataSource;
+        if (!tsTreeFilter && !tsKpiFilter) tsServerDs.page(1); // không lọc cây/thẻ: lưới đọc máy chủ ngay
+        loadTsData(true);                                       // thống kê cây + KPI (và lưới nếu đang lọc)
+    }
+
+    /* =========================================================
+       HIỂN THỊ Ô LƯỚI
+       ========================================================= */
+    function tsEncode(v) {
+        return kendo.htmlEncode(v == null ? "" : String(v));
+    }
+
+    function tsEmpty(text) {
+        return '<span class="small text-muted font-italic">' + tsEncode(text || "Chưa cập nhật") + '</span>';
+    }
+
+    function tsRenderText(value) {
+        var t = $.trim(value == null ? "" : String(value));
+        if (!t) return tsEmpty();
+        return '<span class="text-break">' + tsEncode(t).replace(/\r?\n/g, "<br />") + '</span>';
+    }
+
+    function tsRenderThietBi(row) {
+        var t = $.trim(row.LoaiThietBi || "");
+        if (!t) return tsEmpty();
+        var car = window.tsCarOf ? tsCarOf(row) : null;
+        return '<span class="d-flex align-items-center"><i class="fas ' + (car ? 'fa-car' : 'fa-laptop') + ' fa-fw text-primary flex-shrink-0 mr-2" aria-hidden="true"></i><span class="font-weight-bold text-body text-break">' + tsEncode(t) +
+            (car ? '<small class="d-block font-weight-normal text-muted">Xe ' + tsEncode(car.BienSoXe) + (car.note ? ' · <span class="text-danger">' + tsEncode(car.note) + '</span>' : '') + '</small>' : '') + '</span></span>';
+    }
+
+    function tsRenderSerial(value) {
+        var t = $.trim(value || "");
+        if (!t) return tsEmpty();
+        return '<span class="badge badge-light border text-body text-break text-left px-2 py-1"><i class="fas fa-barcode text-muted mr-1" aria-hidden="true"></i>' + tsEncode(t) + '</span>';
+    }
+
+    var tsAvatarTones = ["bg-primary", "bg-purple", "bg-success", "bg-warning", "bg-danger", "bg-info"];
+    function tsInitials(name) {
+        var parts = $.trim(name || "").split(/\s+/);
+        return ((parts[0] || "").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase() || "?";
+    }
+    function tsRenderNguoi(value) {
+        var name = $.trim(value || "");
+        if (!name) return tsEmpty("Chưa có người quản lý");
+        var hash = 0;
+        for (var i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+        return '<span class="d-flex align-items-center"><span class="rounded-circle text-white font-weight-bold mr-2 ' + tsAvatarTones[hash % tsAvatarTones.length] + '" data-avatar aria-hidden="true">' + tsEncode(tsInitials(name)) + '</span>' +
+            '<span class="font-weight-bold text-body text-break">' + tsEncode(name) + '</span></span>';
+    }
+
+    function tsRenderDuAn(value) {
+        var list = tsSplitProjects(value);
+        if (!list.length) return tsEmpty("Chưa có dự án");
+        return list.map(function (p) {
+            return '<span class="badge badge-light border text-primary text-break text-left d-inline-block mw-100 mr-1 mb-1"><i class="fas fa-project-diagram text-muted mr-1" aria-hidden="true"></i>' + tsEncode(p) + '</span>';
+        }).join("");
+    }
+
+    function tsRenderTinhTrang(value) {
+        var t = $.trim(value || "");
+        if (!t) return tsEmpty();
+        var n = tsNormalize(t), cls = "badge-light border";
+        if (/hong|loi|sua|thanh ly|mat/.test(n)) cls = "badge-danger";
+        else if (/cu|trung binh|tam/.test(n)) cls = "badge-warning";
+        else if (/tot|moi|on dinh|binh thuong|dang dung|su dung/.test(n)) cls = "badge-success";
+        return '<span class="badge badge-pill text-nowrap ' + cls + '"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>' + tsEncode(t) + '</span>';
+    }
+
+    function tsRenderSoHuu(value) {
+        var t = $.trim(value || "");
+        if (!t) return tsEmpty();
+        var rent = /thue/.test(tsNormalize(t));
+        return '<span class="badge badge-pill text-nowrap ' + (rent ? "badge-warning" : "badge-primary") + '"><i class="fas ' + (rent ? "fa-file-signature" : "fa-building") + ' mr-1" aria-hidden="true"></i>' + tsEncode(t) + '</span>';
+    }
+
+    /* =========================================================
+       CÂY LỌC + THẺ THỐNG KÊ
+       - Đọc mọi trang GetList theo bộ lọc hiện tại một lần → dựng cây, thẻ KPI, biểu đồ.
+       - Cây có 4 góc nhìn (tối đa 3 cấp):
+           project: Dự án → Người quản lý
+           unit   : Đơn vị → Phòng ban → Cá nhân (người quản lý)
+           person : Cá nhân (một cấp, danh sách người quản lý)
+           type   : Chủng loại → Loại thiết bị
+           status : Tình trạng → Loại thiết bị
+       - Mỗi nút: số tài sản (badge xám) + số cần chú ý (badge đỏ = chưa có người quản lý hoặc cần xử lý).
+       - Phạm vi = nút cây (tsTreeFilter); thẻ KPI tính trên phạm vi này.
+         Danh sách + biểu đồ = phạm vi AND thẻ đang bấm (tsKpiFilter).
+       ========================================================= */
+    var tsTreeFields = {
+        // Tên trường trong MODELGetListThongTinTaiSan (thử lần lượt; sửa tại đây nếu DTO dùng tên khác)
+        donViName: ["TenDonViQuanLy", "DonViQuanLy", "TenDonVi"],
+        donViId: ["DonViQuanLyId", "DonViId"],
+        phongBanName: ["TenPhongBanQuanLy", "PhongBanQuanLy", "TenPhongBan"],
+        phongBanId: ["PhongBanQuanLyId", "PhongBanId"],
+        manager: ["NguoiQuanLy", "TenNguoiQuanLy"],
+        group: ["ChungLoaiTaiSan", "TenChungLoaiTaiSan"],
+        type: ["LoaiThietBi", "LoaiTaiSan"],
+        status: ["TinhTrangThietBi", "TrangThai"]
+    };
+
+    // Tình trạng "cần xử lý": ghi Id của SYS_TRANGTHAITAISAN vào attentionIds cho chính xác;
+    // nếu để trống thì nhận theo tên tình trạng (không dấu).
+    var tsStatusConfig = {
+        attentionIds: [],
+        attentionPattern: /hong|loi|sua|bao hanh|thanh ly|mat|cho xu ly/
+    };
+
+    var TS_NONE = {
+        project: "Chưa có dự án",
+        manager: "Chưa có người quản lý",
+        unit: "Chưa có đơn vị",
+        dept: "Chưa có phòng ban",
+        group: "Chưa phân chủng loại",
+        type: "Chưa có loại thiết bị",
+        status: "Chưa có tình trạng"
+    };
+    var TS_NONE_SET = Object.keys(TS_NONE).reduce(function (m, k) { m[TS_NONE[k]] = true; return m; }, {});
+
+    var TS_MODES = {
+        project: { levels: ["project", "manager"], all: "Tất cả dự án", word: "dự án", search: "Tìm dự án, cá nhân..." },
+        unit: { levels: ["unit", "dept", "manager"], all: "Tất cả đơn vị", word: "đơn vị", search: "Tìm đơn vị, phòng ban, cá nhân..." },
+        person: { levels: ["manager"], all: "Tất cả cá nhân", word: "cá nhân", search: "Tìm cá nhân..." },
+        type: { levels: ["group", "type"], all: "Tất cả chủng loại", word: "chủng loại", search: "Tìm chủng loại, loại thiết bị..." },
+        status: { levels: ["status", "type"], all: "Tất cả tình trạng", word: "tình trạng", search: "Tìm tình trạng, loại thiết bị..." }
+    };
+
+    var TS_KPI_LABEL = {
+        assigned: "Đã giao sử dụng",
+        noManager: "Chưa có người quản lý",
+        attention: "Cần xử lý",
+        unconfirmed: "Chưa xác nhận bàn giao"
+    };
+
+    var tsRows = [];               // toàn bộ tài sản theo bộ lọc máy chủ
+    var tsRowsKey = "";
+    var tsRowsRequest = null;
+    var tsServerDs = null;         // dataSource gốc (máy chủ) của lưới
+    var tsTreeMode = "project";    // project | unit | type | status
+    var tsTreeFilter = null;       // { mode, path: [..], label }
+    var tsKpiFilter = null;        // null | assigned | noManager | attention | unconfirmed
+    var tsTreeOpen = {};
+    var tsTreeCollapsed = true;
+    var tsNames = { dv: {}, pb: {}, loaded: false, loading: null };
+    var tsSideHidden = false;
+    var tsDonutBy = "status";      // status | owner | type
+    var tsRankBy = "manager";      // manager | project
+    var TS_EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+
+    function tsNormalize(v) {
+        return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim();
+    }
+
+    function tsPick(row, names) {
+        for (var i = 0; i < names.length; i++) {
+            var v = row[names[i]];
+            if (v != null && String(v).trim() !== "" && String(v) !== TS_EMPTY_GUID) return String(v).trim();
+        }
+        return "";
+    }
+
+    function tsSplitProjects(value) {
+        return String(value || "").split(/\r?\n|;/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+
+    // Các khóa nhóm của 1 tài sản (đã thay giá trị trống bằng nhãn "Chưa có ...")
+    function tsKeys(row) {
+        if (row.__k) return row.__k;
+        var dvId = tsPick(row, tsTreeFields.donViId).toLowerCase(), pbId = tsPick(row, tsTreeFields.phongBanId).toLowerCase();
+        var projects = tsSplitProjects(row.DuAn);
+        row.__k = {
+            projects: projects.length ? projects : [TS_NONE.project],
+            manager: tsPick(row, tsTreeFields.manager) || TS_NONE.manager,
+            unit: tsPick(row, tsTreeFields.donViName) || tsNames.dv[dvId] || TS_NONE.unit,
+            dept: tsPick(row, tsTreeFields.phongBanName) || tsNames.pb[pbId] || TS_NONE.dept,
+            group: tsPick(row, tsTreeFields.group) || TS_NONE.group,
+            type: tsPick(row, tsTreeFields.type) || TS_NONE.type,
+            status: tsPick(row, tsTreeFields.status) || TS_NONE.status
+        };
+        return row.__k;
+    }
+
+    // Cờ quản lý của 1 tài sản
+    function tsFlags(row) {
+        if (row.__f) return row.__f;
+        var k = tsKeys(row);
+        var hasManager = k.manager !== TS_NONE.manager;
+        var statusId = parseInt(row.TrangThaiId, 10);
+        var attention = tsStatusConfig.attentionIds.length
+            ? tsStatusConfig.attentionIds.indexOf(statusId) >= 0
+            : tsStatusConfig.attentionPattern.test(tsNormalize(k.status === TS_NONE.status ? "" : k.status));
+        var hasConfirm = Object.prototype.hasOwnProperty.call(row, "IsXacNhan");
+        row.__f = {
+            rent: /thue/.test(tsNormalize(row.CTY_Thue)),
+            assigned: hasManager,
+            noManager: !hasManager,
+            attention: attention,
+            unconfirmed: hasConfirm && hasManager && row.IsXacNhan !== true,
+            alert: !hasManager || attention
+        };
+        return row.__f;
+    }
+
+    // Đường dẫn của tài sản trong một kiểu cây: [[{ name, kind }]] (dự án có thể nhiều đường).
+    // Cấp giữa trống (vd. chưa có phòng ban) thì bỏ qua: người quản lý nằm thẳng dưới đơn vị,
+    // tránh nhánh "Chưa có phòng ban" ôm toàn bộ tài sản của đơn vị.
+    function tsPathItems(row, mode) {
+        var k = tsKeys(row);
+        if (mode === "manager" || mode === "person") return [[{ name: k.manager, kind: "manager" }]];
+        if (mode === "project") return k.projects.map(function (p) { return [{ name: p, kind: "project" }, { name: k.manager, kind: "manager" }]; });
+        var levels = TS_MODES[mode].levels;
+        return [levels.map(function (l) { return { name: k[l], kind: l }; })
+            .filter(function (x, i) { return i === 0 || i === levels.length - 1 || !TS_NONE_SET[x.name]; })];
+    }
+
+    function tsPaths(row, mode) {
+        return tsPathItems(row, mode).map(function (p) { return p.map(function (x) { return x.name; }); });
+    }
+
+    function tsMatch(row, f) {
+        return tsPaths(row, f.mode).some(function (path) {
+            return f.path.every(function (x, i) { return path[i] === x; });
+        });
+    }
+
+    // Phạm vi (theo cây) → dùng cho thẻ KPI
+    function tsScopeRows() {
+        return tsTreeFilter ? tsRows.filter(function (r) { return tsMatch(r, tsTreeFilter); }) : tsRows;
+    }
+
+    // Đang hiển thị (cây AND thẻ) → dùng cho lưới + biểu đồ
+    function tsVisibleRows() {
+        var rows = tsScopeRows();
+        return tsKpiFilter ? rows.filter(function (r) { return tsFlags(r)[tsKpiFilter]; }) : rows;
+    }
+
+    // Dữ liệu ngày từ JSON → Date (để lưới định dạng và Excel đúng)
+    function tsParseDates(row) {
+        ["NgayGiao", "NgayMuaMoi"].forEach(function (f) {
+            if (row[f] && !(row[f] instanceof Date)) row[f] = kendo.parseDate(row[f]);
+        });
+        return row;
+    }
+
+    // Tham số gửi máy chủ: Date → chuỗi ISO
+    function tsParams(filter) {
+        var out = {};
+        Object.keys(filter).forEach(function (k) {
+            var v = filter[k];
+            out[k] = v instanceof Date ? kendo.toString(v, "yyyy-MM-ddTHH:mm:ss") : (v == null ? "" : v);
+        });
+        return out;
+    }
+
+    function tsComboItems(res) {
+        var list = Array.isArray(res) ? res : (res && (res.Data || res.data)) || [];
+        var out = [];
+        (function walk(items) {
+            items.forEach(function (x) {
+                if (!x) return;
+                var v = x.Value != null ? x.Value : x.value, t = x.Text != null ? x.Text : x.text;
+                if (v != null && t) out.push({ v: String(v).toLowerCase(), t: String(t) });
+                if (Array.isArray(x.items)) walk(x.items);
+                if (Array.isArray(x.Items)) walk(x.Items);
+            });
+        })(list);
+        return out;
+    }
+
+    // Tên đơn vị / phòng ban từ danh mục (dữ liệu tài sản chỉ có Id)
+    function loadTsNames() {
+        if (tsNames.loaded) return $.Deferred().resolve().promise();
+        if (tsNames.loading) return tsNames.loading;
+        var ok = function () { return $.Deferred().resolve(); };
+        var a = $.ajax({ url: '@Url.Action("GetList_Combobox", "DonVi")', type: "POST", dataType: "json" })
+            .done(function (res) { tsComboItems(res).forEach(function (x) { tsNames.dv[x.v] = x.t; }); });
+        var b = $.ajax({ url: '@Url.Action("GetList_ComboboxGroupDonVi", "PhongBan")', type: "POST", dataType: "json", data: { DonViId: null } })
+            .done(function (res) { tsComboItems(res).forEach(function (x) { tsNames.pb[x.v] = x.t; }); });
+        tsNames.loading = $.when(a.then(null, ok), b.then(null, ok)).always(function () { tsNames.loaded = true; });
+        return tsNames.loading;
+    }
+
+    function loadTsData(force) {
+        var key = JSON.stringify(tsParams(gridDataFilter()));
+        if (!force && key === tsRowsKey) return;
+        tsRowsKey = key;
+        if (tsRowsRequest && tsRowsRequest.readyState !== 4) tsRowsRequest.abort();
+        $("#tsTreeMsg").removeClass("d-none text-danger").addClass("text-muted").html('<i class="fas fa-circle-notch fa-spin text-primary mr-1" aria-hidden="true"></i>Đang thống kê...');
+        tsRowsRequest = $.ajax({
+            url: '@Url.Action("GetList", "ThongTinTaiSan")',
+            type: "POST",
+            dataType: "json",
+            data: $.extend(tsParams(gridDataFilter()), { page: 1, pageSize: 100000, skip: 0, take: 100000 }),
+            success: function (res) {
+                var rows = (res && (res.Data || res.data)) || [];
+                loadTsNames().always(function () {
+                    tsRows = rows.map(tsParseDates);
+                    tsRenderAll(!!(tsTreeFilter || tsKpiFilter));
+                });
+            },
+            error: function (xhr, status) {
+                if (status === "abort") return;
+                tsRowsKey = "";
+                $("#tsTreeMsg").removeClass("d-none text-muted").addClass("text-danger").html('<i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>Không thống kê được dữ liệu.');
+            }
+        });
+    }
+
+    function tsRenderAll(withGrid) {
+        renderTsStats();
+        renderTsTree();
+        renderTsChips();
+        renderTsCharts();
+        $(document).trigger("ts:dulieu");
+        if (withGrid) applyTsGrid();
+    }
+
+    // Lưới: không lọc → nguồn máy chủ; có lọc cây/thẻ → dữ liệu đã đọc, lọc tại trình duyệt
+    function applyTsGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        if (!tsServerDs) tsServerDs = grid.dataSource;
+        var pageSize = grid.dataSource.pageSize() || tsServerDs.pageSize();
+
+        if (!tsTreeFilter && !tsKpiFilter) {
+            if (grid.dataSource !== tsServerDs) grid.setDataSource(tsServerDs);
+            tsServerDs.page(1);
+            $("#tsListHint").text("Bấm vào dòng để cập nhật");
+            return;
+        }
+        grid.setDataSource(new kendo.data.DataSource({
+            data: tsVisibleRows(),
+            pageSize: pageSize,
+            schema: { model: { id: "Id" } }
+        }));
+        $("#tsListHint").text("Đang hiển thị theo phạm vi lọc bên dưới");
+    }
+
+    /* ---------- Thẻ thống kê ---------- */
+    // Đổi màu thẻ (light = trung tính: nền xám nhạt, icon/chữ secondary)
+    function tsSetTone($card, tone) {
+        var now = $card.attr("data-tone-now") || $card.attr("data-tone");
+        if (!$card.length || now === tone) return;
+        var fg = function (t) { return t === "light" ? "secondary" : t; };
+        $card.removeClass("alert-" + now).addClass("alert-" + tone).attr("data-tone-now", tone);
+        $card.find(".bg-" + fg(now)).removeClass("bg-" + fg(now)).addClass("bg-" + fg(tone));
+        $card.find(".text-" + fg(now)).removeClass("text-" + fg(now)).addClass("text-" + fg(tone));
+    }
+
+    function renderTsStats() {
+        var rows = tsScopeRows();
+        var total = rows.length, c = { rent: 0, assigned: 0, noManager: 0, attention: 0, unconfirmed: 0 };
+        var managers = Object.create(null), hasConfirm = false;
+        rows.forEach(function (r) {
+            var f = tsFlags(r);
+            Object.keys(c).forEach(function (k) { if (f[k]) c[k]++; });
+            if (f.assigned) managers[tsNormalize(tsKeys(r).manager)] = true;
+            if (Object.prototype.hasOwnProperty.call(r, "IsXacNhan")) hasConfirm = true;
+        });
+        var managerCount = Object.keys(managers).length;
+        var n = function (v) { return kendo.toString(v, "n0"); };
+        var pct = function (v) { return total ? (v * 100 / total).toFixed(1).replace(".", ",") + "%" : "0%"; };
+        var set = function (key, value, note) {
+            $('[data-ts-stat="' + key + '"]').text(value);
+            if (note != null) $('[data-ts-stat-note="' + key + '"]').text(note);
+        };
+
+        set("total", n(total), "Công ty " + n(total - c.rent) + " · Thuê " + n(c.rent));
+        set("assigned", n(c.assigned), "Chiếm " + pct(c.assigned) + " tổng tài sản");
+        set("noManager", n(c.noManager), c.noManager ? "Cần phân công người quản lý" : "Đã phân công đầy đủ");
+        set("attention", n(c.attention), c.attention ? "Hỏng, đang sửa, chờ thanh lý" : "Không có tài sản cần xử lý");
+        set("unconfirmed", hasConfirm ? n(c.unconfirmed) : "—", hasConfirm
+            ? (c.unconfirmed ? "Người nhận chưa xác nhận" : "Đã xác nhận đầy đủ")
+            : "Cần bổ sung IsXacNhan vào GetList");
+        set("managers", n(managerCount), managerCount
+            ? "TB " + (c.assigned / managerCount).toFixed(1).replace(".", ",") + " tài sản / người"
+            : "Chưa có người quản lý");
+
+        // Thẻ cảnh báo: có số liệu → màu cảnh báo; bằng 0 → trung tính
+        [["noManager", c.noManager], ["attention", c.attention], ["unconfirmed", hasConfirm ? c.unconfirmed : 0]].forEach(function (x) {
+            var $card = $('[data-ts-kpi="' + x[0] + '"]');
+            tsSetTone($card, x[1] > 0 ? $card.attr("data-tone") : "light");
+        });
+        $("[data-ts-kpi]").each(function () {
+            $(this).attr("aria-pressed", $(this).attr("data-ts-kpi") === tsKpiFilter);
+        });
+    }
+
+    function selectTsKpi(key) {
+        if (key === "managers") {
+            // Không lọc: chuyển cây sang "Cá nhân" và mở sơ đồ xếp hạng theo cá nhân
+            tsRankBy = "manager";
+            if (tsTreeMode !== "person") setTsTreeMode("person");
+            if (tsSideHidden) toggleTsSide(); else renderTsCharts();
+            var el = document.getElementById("tsRankList");
+            if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            return;
+        }
+        tsKpiFilter = key === "total" || key === tsKpiFilter ? null : key;
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) grid.clearSelection();
+        renderTsStats();
+        renderTsChips();
+        applyTsGrid();
+        renderTsCharts();
+    }
+
+    /* ---------- Dòng chip phạm vi lọc ---------- */
+    function tsChip(icon, tone, text, onclick) {
+        return '<span class="badge badge-pill badge-light border font-weight-normal text-wrap text-left py-1 pl-2 pr-1 mr-2 mb-1">' +
+            '<i class="' + icon + ' ' + tone + ' mr-1" aria-hidden="true"></i><span class="text-body">' + tsEncode(text) + '</span>' +
+            '<button type="button" class="btn btn-link btn-sm text-muted p-0 ml-2" onclick="' + onclick + '" title="Bỏ điều kiện này" aria-label="Bỏ điều kiện ' + tsEncode(text) + '"><i class="fas fa-times-circle" aria-hidden="true"></i></button></span>';
+    }
+
+    function renderTsChips() {
+        var html = "";
+        if (tsTreeFilter) html += tsChip("fas fa-sitemap", "text-primary", tsTreeFilter.label, "selectTsTreeNode(null)");
+        if (tsKpiFilter) html += tsChip("fas fa-chart-bar", "text-danger", TS_KPI_LABEL[tsKpiFilter], "selectTsKpi(null)");
+        $("#tsChipList").html(html);
+        $("#tsChips").toggleClass("d-none", !html).toggleClass("d-flex", !!html);
+        setTimeout(resizeTsGrid, 0);
+    }
+
+    function clearTsScope() {
+        tsTreeFilter = null;
+        tsKpiFilter = null;
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) grid.clearSelection();
+        tsRenderAll(true);
+    }
+
+    /* ---------- Cây ---------- */
+    // Dựng cây: nhóm theo đường dẫn, đếm tài sản + số cần chú ý ở mỗi nút
+    function tsBuildTree() {
+        var root = { children: {}, count: 0, alert: 0 };
+        tsRows.forEach(function (r) {
+            var alert = tsFlags(r).alert ? 1 : 0;
+            tsPathItems(r, tsTreeMode).forEach(function (path) {
+                var node = root;
+                path.forEach(function (x) {
+                    if (!node.children[x.name]) node.children[x.name] = { name: x.name, kind: x.kind, children: {}, count: 0, alert: 0 };
+                    node = node.children[x.name];
+                    node.count++;
+                    node.alert += alert;
+                });
+            });
+            root.alert += alert;
+        });
+        root.count = tsRows.length;
+        return root;
+    }
+
+    function tsTreeItems() {
+        var q = tsNormalize($("#tsTreeSearch").val());
+        var tree = tsBuildTree();
+        function toItems(children, path) {
+            return Object.keys(children).map(function (k) { return children[k]; })
+                .sort(function (a, b) {
+                    var na = TS_NONE_SET[a.name] ? 0 : 1, nb = TS_NONE_SET[b.name] ? 0 : 1; // "Chưa có ..." lên đầu
+                    return na - nb || b.count - a.count || a.name.localeCompare(b.name, "vi");
+                })
+                .map(function (n) {
+                    var p = path.concat([n.name]);
+                    var kids = toItems(n.children, p);
+                    var match = !q || tsNormalize(n.name).indexOf(q) >= 0;
+                    if (!match && !kids.length) return null;
+                    var id = tsTreeMode + "|" + p.join("|");
+                    return { id: id, text: n.name, count: n.count, alert: n.alert, kind: TS_NONE_SET[n.name] ? "none" : n.kind, path: p, expanded: !!q || !!tsTreeOpen[id], items: kids };
+                }).filter(Boolean);
+        }
+        return [{
+            id: "all",
+            text: TS_MODES[tsTreeMode].all,
+            count: tree.count,
+            alert: tree.alert,
+            kind: "all",
+            path: [],
+            expanded: true,
+            items: toItems(tree.children, [])
+        }];
+    }
+
+    var TS_KIND = {
+        all: { icon: "fas fa-layer-group", tone: "text-primary", name: "font-weight-bold text-body", badge: "badge-primary", attr: "all" },
+        none: { icon: "fas fa-exclamation-circle", tone: "text-danger", name: "font-italic text-danger", badge: "badge-light border text-danger", attr: "none" },
+        project: { icon: "fas fa-project-diagram", tone: "text-primary", name: "font-weight-bold text-body", badge: "badge-light border text-primary", attr: "donvi" },
+        unit: { icon: "far fa-building", tone: "text-warning", name: "font-weight-bold text-body", badge: "badge-light border text-primary", attr: "donvi" },
+        dept: { icon: "fas fa-users", tone: "text-info", name: "text-body", badge: "badge-light border text-body", attr: "phongban" },
+        group: { icon: "fas fa-th-large", tone: "text-primary", name: "font-weight-bold text-body", badge: "badge-light border text-primary", attr: "donvi" },
+        status: { icon: "fas fa-circle", tone: "", name: "font-weight-bold text-body", badge: "badge-light border text-primary", attr: "donvi" },
+        type: { icon: "fas fa-laptop", tone: "text-info", name: "text-body", badge: "badge-light border text-body", attr: "phongban" },
+        manager: { icon: "fas fa-user-tie", tone: "text-success", name: "text-body", badge: "badge-light border text-body", attr: "phongban" }
+    };
+
+    function renderTsTree() {
+        var $tv = $("#tsTreeView");
+        var tv = $tv.data("kendoTreeView");
+        var ds = new kendo.data.HierarchicalDataSource({ data: tsTreeItems(), schema: { model: { id: "id", children: "items" } } });
+
+        if (!tv) {
+            tv = $tv.kendoTreeView({
+                dataSource: ds,
+                dataTextField: "text",
+                template: function (e) {
+                    var it = e.item, k = TS_KIND[it.kind] || TS_KIND.all;
+                    var tone = it.kind === "status" ? tsToneOf("status", it.text, 0) : k.tone;
+                    var total = tsRows.length, pct = total ? Math.round(it.count * 100 / total) : 0;
+                    var alert = it.alert > 0
+                        ? '<span class="badge badge-pill badge-danger mr-1" title="' + it.alert + ' tài sản cần chú ý">' + kendo.toString(it.alert, "n0") + '</span>'
+                        : "";
+                    // Tên chiếm phần còn lại; thiếu chỗ thì cụm số tự xuống dòng (không bẻ chữ từng ký tự)
+                    return '<span class="d-flex flex-wrap align-items-start w-100" data-tree-node="' + k.attr + '" title="' + tsEncode(it.text) + ' – ' + it.count + ' tài sản (' + pct + '%)' + (it.alert ? ', ' + it.alert + ' cần chú ý' : '') + '">' +
+                        '<i class="' + k.icon + ' fa-fw flex-shrink-0 mt-1 mr-2 ' + tone + '" aria-hidden="true"></i>' +
+                        '<span class="mr-2 ' + k.name + '" data-tree-name>' + tsEncode(it.text) + '</span>' +
+                        '<span class="d-inline-flex align-items-center" data-tree-count>' + alert +
+                        '<span class="badge badge-pill ' + k.badge + '">' + kendo.toString(it.count, "n0") + '</span></span></span>';
+                },
+                select: function (e) {
+                    var it = this.dataItem(e.node);
+                    if (!it) return;
+                    var node = it.kind === "all" ? null : { mode: tsTreeMode, path: it.path.slice(), label: it.path.join(" › ") };
+                    setTimeout(function () { selectTsTreeNode(node); }, 0);
+                },
+                expand: function (e) { var it = this.dataItem(e.node); if (it) tsTreeOpen[it.id] = true; tsSyncExpandBtn(); },
+                collapse: function (e) { var it = this.dataItem(e.node); if (it) tsTreeOpen[it.id] = false; tsSyncExpandBtn(); }
+            }).data("kendoTreeView");
+        } else {
+            tv.setDataSource(ds);
+        }
+
+        var selId = tsTreeFilter && tsTreeFilter.mode === tsTreeMode ? tsTreeMode + "|" + tsTreeFilter.path.join("|") : "all";
+        var node = ds.get(selId);
+        if (node) {
+            var $node = tv.findByUid(node.uid);
+            tv.select($node);
+            if ($node.length && $node[0].scrollIntoView) $node[0].scrollIntoView({ block: "nearest" });
+        } else {
+            tv.select($());
+        }
+
+        var first = ds.data()[0];
+        var empty = !first || !first.items.length;
+        $("#tsTreeMsg").toggleClass("d-none", !empty).removeClass("text-danger").addClass("text-muted").text(empty ? "Không có dữ liệu phù hợp" : "");
+
+        var groups = first ? first.items.length : 0;
+        $("#tsTreeNote").text(tsTreeFilter ? ("Lọc: " + tsTreeFilter.label) : (groups + " " + TS_MODES[tsTreeMode].word + " · " + kendo.toString(tsRows.length, "n0") + " tài sản"))
+            .attr("title", tsTreeFilter ? tsTreeFilter.label : "");
+        $("#tsTreeClear, #tsTreeRailClear, #tsTreeRailBadge").toggleClass("d-none", !tsTreeFilter);
+        $("#tsTreeRailBadge").attr("title", tsTreeFilter ? "Đang lọc: " + tsTreeFilter.label : "");
+        tsSyncExpandBtn();
+    }
+
+    // Id các nút có nhánh con (để mở / thu gọn tất cả)
+    function tsBranchIds() {
+        var ids = [];
+        (function walk(items) {
+            items.forEach(function (it) {
+                if (it.items && it.items.length) { if (it.id !== "all") ids.push(it.id); walk(it.items); }
+            });
+        })(tsTreeItems());
+        return ids;
+    }
+
+    function tsSyncExpandBtn() {
+        var ids = tsBranchIds();
+        var allOpen = ids.length > 0 && ids.every(function (id) { return tsTreeOpen[id]; });
+        $("#tsTreeExpand").attr("title", allOpen ? "Thu gọn tất cả nhánh" : "Mở tất cả nhánh")
+            .find("i").attr("class", allOpen ? "fas fa-compress-alt" : "fas fa-expand-alt");
+    }
+
+    function toggleTsTreeExpand() {
+        var ids = tsBranchIds();
+        var allOpen = ids.length > 0 && ids.every(function (id) { return tsTreeOpen[id]; });
+        ids.forEach(function (id) { tsTreeOpen[id] = !allOpen; });
+        renderTsTree();
+    }
+
+    function selectTsTreeNode(node) {
+        tsTreeFilter = node;
+        $("#tsTreeRailText").text(node ? node.label : "Tất cả tài sản");
+        if (matchMedia("(max-width: 991.98px)").matches && !tsTreeCollapsed) toggleTsTree();
+        if (node) {
+            // Mở sẵn các nhánh cha của nút đang chọn
+            for (var i = 1; i < node.path.length; i++) tsTreeOpen[node.mode + "|" + node.path.slice(0, i).join("|")] = true;
+        }
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) grid.clearSelection();
+        tsRenderAll(true);
+    }
+
+    function setTsTreeMode(mode) {
+        tsTreeMode = TS_MODES[mode] ? mode : "project";
+        try { localStorage.setItem("smartbee.ts.tree.mode", tsTreeMode); } catch (e) { }
+        $("[data-tree-mode]").each(function () {
+            var on = $(this).attr("data-tree-mode") === tsTreeMode;
+            $(this).toggleClass("active btn-primary", on).toggleClass("btn-light", !on).attr("aria-pressed", on);
+        });
+        $("#tsTreeSearch").attr("placeholder", TS_MODES[tsTreeMode].search);
+        // Đổi kiểu cây: bỏ lọc cây của kiểu cũ (giữ lọc theo người quản lý từ sơ đồ xếp hạng)
+        if (tsTreeFilter && tsTreeFilter.mode !== tsTreeMode && tsTreeFilter.mode !== "manager") {
+            tsTreeFilter = null;
+            if (tsRowsKey) { tsRenderAll(true); return; }
+        }
+        if (tsRowsKey) renderTsTree();
+    }
+
+    function applyTsTreeState() {
+        $("#tsTreeFull").toggleClass("d-none", tsTreeCollapsed);
+        $("#tsTreeRail").toggleClass("d-none", !tsTreeCollapsed);
+        $("#tsTreeCol").attr("data-fixed-col", tsTreeCollapsed ? "an" : "tree");   // 03/12: "an" (ẩn hẳn) thay "rail" — luật lưới rail của theme không còn áp
+        $("#tsTreeCol").toggleClass("d-none", tsTreeCollapsed);   // 03/12: ẩn HẲN cột (nút «Cây» đầu thanh tìm)
+        $("#tsWorkspace").toggleClass("ts-khong-cay", tsTreeCollapsed);   // lưới bố cục bỏ cột cây (sb-chuan-giao-dien.css)
+        $("#tsNutCay").toggleClass("active", !tsTreeCollapsed).attr("aria-pressed", tsTreeCollapsed ? "false" : "true");
+        setTimeout(resizeTsGrid, 60);
+        setTimeout(function () { $(window).trigger("resize"); }, 90);   // layout-2.js fit tính lại
+    }
+
+    function toggleTsTree() {
+        tsTreeCollapsed = !tsTreeCollapsed;
+        if (!matchMedia("(max-width: 991.98px)").matches) try { localStorage.setItem("smartbee.ts.tree.collapsed", tsTreeCollapsed ? "1" : "0"); } catch (e) { }
+        applyTsTreeState();
+    }
+
+    // Lưới cao vừa màn hình; cây không cao hơn khung danh sách
+    function resizeTsGrid() {
+        var $grid = $("#gridData");
+        var grid = $grid.data("kendoGrid");
+        if (!grid || !$grid.is(":visible")) return;
+        var $card = $("#tsListCard");
+        var chrome = Math.max(0, $grid.offset().top - $card.offset().top);
+        // 03/12/2026: layout-2.js (fit) là nơi DUY NHẤT đặt chiều cao lưới khi đang bật — trước đây ép tối thiểu 420px, giành nhau với fit → trang tràn
+        if (!document.documentElement.hasAttribute("data-fit-content")) {
+            var height = Math.max(420, Math.round(window.innerHeight - $card.offset().top - chrome - 40));
+            if (Math.abs($grid.height() - height) > 1) $grid.height(height);
+        }
+        grid.resize(true);
+        var lg = window.matchMedia("(min-width: 992px)").matches;
+        $("#tsTreeFull, #tsTreeRail, #tsSideCard").css("max-height", lg ? $card.outerHeight() + "px" : "");
+    }
+
+    /* =========================================================
+       CỘT PHẢI: BIỂU ĐỒ PHÂN BỔ + SƠ ĐỒ XẾP HẠNG
+       Màu lấy từ :root qua các lớp text-* (đọc màu đã tính để vẽ SVG); chữ kế thừa font của theme.
+       Số liệu theo dữ liệu đang hiển thị (đã áp dụng lọc theo cây nếu có).
+       ========================================================= */
+    var TS_PALETTE = ["text-primary", "text-success", "text-warning", "text-info", "text-purple", "text-danger", "text-secondary"];
+
+    function tsColor(cls) {
+        var probe = document.createElement("span");
+        probe.className = cls + " d-none";
+        document.body.appendChild(probe);
+        var c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+    }
+
+
+    // Màu theo ngữ nghĩa cho tình trạng / sở hữu, còn lại theo bảng màu
+    function tsToneOf(by, name, idx) {
+        var n = tsNormalize(name);
+        if (/^chua/.test(n)) return "text-secondary";
+        if (by === "status") {
+            if (/hong|loi|sua|thanh ly|mat/.test(n)) return "text-danger";
+            if (/cu|trung binh|tam/.test(n)) return "text-warning";
+            if (/tot|moi|on dinh|binh thuong|dang dung|su dung/.test(n)) return "text-success";
+        }
+        if (by === "owner") return /thue/.test(n) ? "text-warning" : "text-primary";
+        return TS_PALETTE[idx % TS_PALETTE.length];
+    }
+
+    function tsGroupBy(rows, by) {
+        var map = Object.create(null);
+        rows.forEach(function (r) {
+            var key = by === "status" ? $.trim(r.TinhTrangThietBi || "") || "Chưa cập nhật tình trạng"
+                : by === "owner" ? $.trim(r.CTY_Thue || "") || "Chưa xác định"
+                : $.trim(r.LoaiThietBi || "") || "Chưa có loại thiết bị";
+            map[key] = (map[key] || 0) + 1;
+        });
+        return Object.keys(map).map(function (k) { return { name: k, count: map[k] }; })
+            .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "vi"); });
+    }
+
+    function renderTsDonut(rows) {
+        var groups = tsGroupBy(rows, tsDonutBy);
+        // Gộp nhóm nhỏ thành "Khác" để biểu đồ gọn (tối đa 6 phần)
+        if (groups.length > 6) {
+            var rest = groups.slice(5).reduce(function (s, g) { return s + g.count; }, 0);
+            groups = groups.slice(0, 5).concat([{ name: "Khác", count: rest, other: true }]);
+        }
+        var total = rows.length;
+        var r = 80, C = 2 * Math.PI * r, offset = 0;
+        var svg = '<svg class="d-block w-100" viewBox="0 0 220 220" role="img" aria-label="Biểu đồ phân bổ tài sản" xmlns="http://www.w3.org/2000/svg">';
+        svg += '<circle cx="110" cy="110" r="80" fill="none" stroke="' + tsColor("text-muted") + '" stroke-opacity=".15" stroke-width="40"/>';
+        var legend = "";
+        groups.forEach(function (g, i) {
+            var tone = g.other ? "text-secondary" : tsToneOf(tsDonutBy, g.name, i);
+            var len = total ? g.count / total * C : 0;
+            var gap = len < C ? Math.min(3, len * .2) : 0;
+            svg += '<circle cx="110" cy="110" r="80" fill="none" stroke="' + tsColor(tone) + '" stroke-width="40" stroke-dasharray="' + Math.max(0, len - gap) + ' ' + (C - Math.max(0, len - gap)) + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 110 110)"><title>' + tsEncode(g.name) + ': ' + g.count + '</title></circle>';
+            offset += len;
+            var pct = total ? (g.count * 100 / total).toFixed(1).replace(".", ",") : "0";
+            legend += '<div class="list-group-item bg-transparent d-flex align-items-center px-0 py-2">' +
+                '<i class="fas fa-circle fa-xs flex-shrink-0 mr-2 ' + tone + '" aria-hidden="true"></i>' +
+                '<span class="small text-body text-break flex-grow-1 mr-2">' + tsEncode(g.name) + '</span>' +
+                '<strong class="small text-body text-nowrap">' + kendo.toString(g.count, "n0") + ' <span class="text-muted font-weight-normal">(' + pct + '%)</span></strong></div>';
+        });
+        svg += '<circle class="text-white" cx="110" cy="110" r="60" fill="currentColor"/>';
+        svg += '<text x="110" y="112" text-anchor="middle" font-size="38" font-weight="800" fill="currentColor">' + kendo.toString(total, "n0") + '</text>';
+        svg += '<text x="110" y="138" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor" opacity=".65">Tài sản</text></svg>';
+        $("#tsDonut").html(svg);
+        $("#tsDonutLegend").html(legend || '<p class="small text-muted text-center py-3 mb-0">Chưa có dữ liệu</p>');
+    }
+
+    function renderTsRank(rows) {
+        var map = Object.create(null);
+        rows.forEach(function (r) {
+            var k = tsKeys(r);
+            (tsRankBy === "project" ? k.projects : [k.manager]).forEach(function (name) { map[name] = (map[name] || 0) + 1; });
+        });
+        var list = Object.keys(map).map(function (k) { return { name: k, count: map[k] }; })
+            .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "vi"); })
+            .slice(0, 10);
+        var max = list.length ? list[0].count : 0;
+        var icon = tsRankBy === "project" ? "fas fa-project-diagram" : "fas fa-user-tie";
+        var sel = tsTreeFilter || {};
+        var html = list.map(function (it, i) {
+            var active = (tsRankBy === "manager" && (sel.mode === "person" || sel.mode === "manager") && sel.path.length === 1 && sel.path[0] === it.name) ||
+                (tsRankBy === "project" && sel.mode === "project" && sel.path.length === 1 && sel.path[0] === it.name);
+            var none = /^Chưa có/.test(it.name);
+            return '<button type="button" class="list-group-item list-group-item-action border-0 rounded-lg px-2 py-2 mb-1' + (active ? " active" : "") + '" data-ts-rank-item="' + tsEncode(it.name) + '" aria-pressed="' + active + '" title="Lọc theo: ' + tsEncode(it.name) + '">' +
+                '<span class="d-flex align-items-center mb-1">' +
+                '<span class="badge badge-pill ' + (i < 3 && !active ? "badge-primary" : "badge-light border") + ' flex-shrink-0 mr-2">' + (i + 1) + '</span>' +
+                '<i class="' + icon + ' fa-fw flex-shrink-0 mr-2 ' + (active ? "" : none ? "text-muted" : "text-primary") + '" aria-hidden="true"></i>' +
+                '<span class="small font-weight-bold text-break flex-grow-1 mr-2' + (active ? "" : " text-body") + '">' + tsEncode(it.name) + '</span>' +
+                '<strong class="small text-nowrap">' + kendo.toString(it.count, "n0") + '</strong></span>' +
+                '<span class="progress d-block" data-size="sm"><span class="progress-bar d-block h-100 ' + (active ? "bg-white" : none ? "bg-secondary" : "bg-primary") + '" data-progress="' + (max ? Math.round(it.count * 100 / max) : 0) + '"></span></span>' +
+                '</button>';
+        }).join("");
+        $("#tsRankList").html(html || '<p class="small text-muted text-center py-3 mb-0">Chưa có dữ liệu</p>')
+            .find("[data-progress]").each(function () { this.style.width = this.getAttribute("data-progress") + "%"; });
+    }
+
+    function renderTsCharts() {
+        if (!$("#tsSidePanel").length || tsSideHidden) return;
+        var rows = tsVisibleRows();
+        var scope = [tsTreeFilter && tsTreeFilter.label, tsKpiFilter && TS_KPI_LABEL[tsKpiFilter]].filter(Boolean).join(" · ");
+        $("#tsSideScope").text((scope ? "Lọc: " + scope + " – " : "Toàn bộ ") + kendo.toString(rows.length, "n0") + " tài sản");
+        $("[data-ts-donut]").each(function () {
+            var on = $(this).attr("data-ts-donut") === tsDonutBy;
+            $(this).toggleClass("btn-primary active", on).toggleClass("btn-light", !on).attr("aria-pressed", on);
+        });
+        $("[data-ts-rank]").each(function () {
+            var on = $(this).attr("data-ts-rank") === tsRankBy;
+            $(this).toggleClass("btn-primary active", on).toggleClass("btn-light", !on).attr("aria-pressed", on);
+        });
+        renderTsDonut(rows);
+        renderTsRank(rows);
+    }
+
+    function applyTsSideState() {
+        $("#tsSidePanel").toggleClass("d-none", tsSideHidden);
+        $("#tsWorkspace").toggleClass("ts-co-side", !tsSideHidden);
+        $(".hr-bar__act [aria-controls='tsSidePanel']").toggleClass("active", !tsSideHidden);
+        setTimeout(resizeTsGrid, 60);
+    }
+
+    function toggleTsSide() {
+        tsSideHidden = !tsSideHidden;
+        try { localStorage.setItem("smartbee.ts.side.hidden", tsSideHidden ? "1" : "0"); } catch (e) { }
+        applyTsSideState();
+        if (!tsSideHidden) renderTsCharts();
+    }
+
+    /* =========================================================
+       THAO TÁC
+       ========================================================= */
+    function xemThongTin(id) {
+        showModal('@Url.Action("ShowViewPopup", "ThongTinTaiSan")' + "?id=" + id, "full");
+    }
+
+    function themThongTin() {
+        showModal('@Url.Action("ShowInsertPopup", "ThongTinTaiSan")', "full");
+    }
+
+    function suaThongTin(id) {
+        showModal('@Url.Action("ShowUpdatePopup", "ThongTinTaiSan")' + "?id=" + id, "full");
+    }
+
+    function deleteTaiSan(ids) {
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "ThongTinTaiSan")',
+                type: "POST",
+                dataType: "json",
+                data: { listSelectedId: ids },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () { showErrorNotify(errorMessage); },
+                complete: function () { showLoading(false); }
+            });
+        });
+    }
+
+    function xoaThongTin() {
+        var ids = getListIdSelected();
+        if (!ids.length) { showErrorNotify(noDataMessage); return; }
+        return deleteTaiSan(ids);
+    }
+
+    function xoaThongTin_btn(id) {
+        return deleteTaiSan([id]);
+    }
+
+    function xuatExcel() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (!grid) return;
+        grid.one("excelExport", function (e) {
+            var sheet = e.workbook.sheets[0];
+            var columns = this.columns.filter(function (col) { return col.field; });
+            var iGiao = columns.findIndex(function (col) { return col.field === "NgayGiao"; });
+            var iMua = columns.findIndex(function (col) { return col.field === "NgayMuaMoi"; });
+            sheet.rows.forEach(function (row) {
+                if (!row.cells) return;
+                row.cells.forEach(function (cell) { cell.verticalAlign = "top"; cell.wrap = true; });
+                if (iGiao >= 0 && row.cells[iGiao]) row.cells[iGiao].format = "dd/MM/yyyy HH:mm";
+                if (iMua >= 0 && row.cells[iMua]) row.cells[iMua].format = "dd/MM/yyyy";
+            });
+        });
+        grid.saveAsExcel();
+    }
+
+    function showPopupChuyenGiaoTaiSan() {
+        var ids = getListIdSelected();
+        if (!ids.length) { showErrorNotify(noDataMessage); return; }
+        var query = ids.map(function (id) { return "TaiSanIds=" + encodeURIComponent(id); }).join("&");
+        showModal('@Url.Action("ShowChuyenGiaoPopupPopup", "ThongTinTaiSan")' + "?" + query, "md");
+    }
+
+    function updateBarcode() {
+        showLoading(true);
+        $.ajax({
+            url: '@Url.Action("UpdateAllBarCode", "ThongTinTaiSan")',
+            success: function (data) {
+                if (data.IsSuccess) {
+                    showSuccessNotify("Cập nhật barcode thành công");
+                    refreshGrid();
+                } else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function () { showErrorNotify(errorMessage); },
+            complete: function () { showLoading(false); }
+        });
+    }
+
+    /* =========================================================
+       KHỞI TẠO
+       ========================================================= */
+    $(function () {
+        if (!$("#tsWorkspace").length) return;
+        var g = $("#gridData").data("kendoGrid");
+        if (g) tsServerDs = g.dataSource;
+
+        try {
+            tsTreeCollapsed = true;   // 04/12/2026: LUÔN đóng khi mở trang (không nhớ trạng thái mở)   // 03/12: mặc định thu gọn (như QuanLyTamUng)
+            tsTreeMode = localStorage.getItem("smartbee.ts.tree.mode") || "project";
+        } catch (e) { }
+        try { tsSideHidden = localStorage.getItem("smartbee.ts.side.hidden") !== "0"; } catch (e) { tsSideHidden = true; }
+        if (matchMedia("(max-width: 991.98px)").matches) { tsTreeCollapsed = true; tsSideHidden = true; }
+        applyTsTreeState();
+        applyTsSideState();
+        setTsTreeMode(tsTreeMode);
+
+        $("[data-ts-donut]").on("click", function () { tsDonutBy = $(this).attr("data-ts-donut"); renderTsCharts(); });
+        $("[data-ts-rank]").on("click", function () { tsRankBy = $(this).attr("data-ts-rank"); renderTsCharts(); });
+        // Bấm một dòng xếp hạng → lọc lưới (bấm lại để bỏ lọc)
+        $("#tsRankList").on("click", "[data-ts-rank-item]", function () {
+            var name = $(this).attr("data-ts-rank-item");
+            var mode = tsRankBy === "project" ? "project" : "person";
+            var same = tsTreeFilter && tsTreeFilter.mode === mode && tsTreeFilter.path.length === 1 && tsTreeFilter.path[0] === name;
+            if (same) return selectTsTreeNode(null);
+            if (tsTreeMode !== mode) setTsTreeMode(mode); // đồng bộ cây với sơ đồ xếp hạng
+            selectTsTreeNode({ mode: mode, path: [name], label: (mode === "project" ? "Dự án › " : "Cá nhân › ") + name });
+        });
+
+        $("[data-tree-mode]").on("click", function () { setTsTreeMode($(this).attr("data-tree-mode")); });
+        $("[data-ts-kpi]").on("click", function () { selectTsKpi($(this).attr("data-ts-kpi")); });
+
+        var timer;
+        $("#tsTreeSearch").on("input", function () { clearTimeout(timer); timer = setTimeout(renderTsTree, 150); });
+
+        $("#TextSearch").on("keydown", function (e) {
+            if (e.key === "Enter") { e.preventDefault(); refreshGrid(); }
+        });
+
+        @if (Model.IsCapNhat)
+        {
+                <text>
+                // Bấm dòng → cập nhật (trừ ô chọn và nút)
+                $("#gridData").on("click", "tbody tr", function (e) {
+                    if ($(e.target).closest("input, button, a, .k-checkbox, .k-checkbox-label").length) return;
+                    var item = $("#gridData").data("kendoGrid").dataItem(this);
+                    if (item && item.Id) suaThongTin(item.Id);
+                });
+                </text>
+        }
+
+        $("#divFilter").on("shown.bs.collapse hidden.bs.collapse", resizeTsGrid);
+        $(window).on("resize.ts", function () { clearTimeout(window.tsResizeTimer); window.tsResizeTimer = setTimeout(resizeTsGrid, 100); });
+
+        // Mở từ Quản lý xe: /ThongTinTaiSan?xe=<biển số>
+        var xe = new URLSearchParams(location.search).get("xe");
+        if (xe) { $("#TextSearch").val(xe); refreshGrid(); }
+        loadTsData(true); // lưới đã tự đọc máy chủ; ở đây chỉ thống kê cây + KPI
+    });
+</script>
+
+@* ===== Quét mã · In tem QR · Kiểm kê ===== *@
+<div id="tsScan" class="ts-sheet" role="dialog" aria-modal="true" aria-labelledby="tsScanTitle" hidden>
+    <div class="ts-sheet__box">
+        <div class="ts-sheet__head"><div class="mr-auto"><h2 class="h6 font-weight-bold mb-0" id="tsScanTitle">Quét mã tài sản</h2><small class="text-muted" id="tsScanSub">Đưa tem QR hoặc mã vạch vào khung, quét liên tục</small></div><button type="button" class="btn btn-sm btn-light border" onclick="tsScanClose()" aria-label="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button></div>
+        <div class="ts-sheet__body">
+            <div class="ts-scan__cam"><div id="tsScanView"></div><div id="tsScanFileBox" hidden></div></div>
+            <div class="ts-scan__tools" role="group" aria-label="Công cụ quét">
+                <button type="button" class="btn btn-sm btn-light border d-none" id="tsScanTorch" aria-pressed="false" onclick="tsScanTorch()"><i class="fas fa-lightbulb mr-1" aria-hidden="true"></i>Đèn</button>
+                <button type="button" class="btn btn-sm btn-light border d-none" id="tsScanFlip" onclick="tsScanFlip()"><i class="fas fa-sync-alt mr-1" aria-hidden="true"></i>Đổi camera</button>
+                <label class="btn btn-sm btn-light border mb-0"><i class="fas fa-image mr-1" aria-hidden="true"></i>Quét từ ảnh<input type="file" accept="image/*" id="tsScanFile" hidden></label>
+                <button type="button" class="btn btn-sm btn-light border" id="tsScanCamBtn" onclick="tsScanCamToggle()"><i class="fas fa-video mr-1" aria-hidden="true"></i><span>Tắt camera</span></button>
+            </div>
+            <div class="input-group mt-2">
+                <input id="tsScanText" class="form-control" placeholder="Nhập mã tài sản, serial hoặc tên" aria-label="Mã tài sản, serial hoặc tên" autocomplete="off" enterkeyhint="search" />
+                <div class="input-group-append"><button type="button" class="btn btn-primary" onclick="tsScanFound($('#tsScanText').val(), true)">Tìm</button></div>
+            </div>
+            <div id="tsScanMsg" class="small mt-2" role="status" aria-live="polite"></div>
+            <div id="tsScanCard" aria-live="polite"></div>
+            <div id="tsScanRecent"></div>
+        </div>
+    </div>
+</div>
+
+<div id="tsStock" class="ts-sheet" role="dialog" aria-modal="true" aria-labelledby="tsStockTitle" hidden>
+    <div class="ts-sheet__box ts-sheet__box--wide">
+        <div class="ts-sheet__head">
+            <div class="mr-auto"><h2 class="h6 font-weight-bold mb-0" id="tsStockTitle">Kiểm kê tài sản</h2><small class="text-muted">Danh sách theo bộ lọc đang chọn, kết quả lưu tạm trên máy này cho tới khi xuất file</small></div>
+            <button type="button" class="btn btn-sm btn-light border" onclick="tsStockClose()" aria-label="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <div class="ts-sheet__bar">
+            <div class="ts-stock__sum" id="tsStockSum"></div>
+            <div class="progress progress-xs w-100"><div id="tsStockBar" class="progress-bar bg-success" role="progressbar" aria-label="Tiến độ kiểm kê" aria-valuemin="0" aria-valuemax="100"></div></div>
+            <div class="d-flex flex-wrap" style="gap:8px">
+                <input id="tsStockSearch" type="search" class="form-control form-control-sm flex-grow-1 w-auto" placeholder="Tìm thiết bị, serial, người quản lý…" aria-label="Tìm trong danh sách kiểm kê" />
+                <select id="tsStockShow" class="form-control form-control-sm w-auto" aria-label="Hiện">
+                    <option value="all">Tất cả</option><option value="todo">Chưa kiểm</option><option value="ok">Đã thấy</option><option value="bad">Hỏng / thiếu</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-primary" onclick="tsScanOpen(true)"><i class="fas fa-qrcode mr-1" aria-hidden="true"></i>Quét</button>
+                <button type="button" class="btn btn-sm btn-light border" onclick="tsStockExport()"><i class="fas fa-file-excel text-success mr-1" aria-hidden="true"></i>Xuất biên bản</button>
+                <button type="button" class="btn btn-sm btn-light border text-danger" onclick="tsStockReset()">Làm lại</button>
+            </div>
+        </div>
+        <ul id="tsStockList" class="list-unstyled mb-0 ts-stock"></ul>
+    </div>
+</div>
+
+<div id="tsCar" class="ts-sheet" role="dialog" aria-modal="true" aria-labelledby="tsCarTitle" hidden>
+    <div class="ts-sheet__box ts-sheet__box--wide">
+        <div class="ts-sheet__head">
+            <div class="mr-auto"><h2 class="h6 font-weight-bold mb-0" id="tsCarTitle">Xe công ty</h2><small class="text-muted">Ghép với tài sản theo biển số (biển số nằm trong số serial, loại hoặc cấu hình của tài sản)</small></div>
+            <a class="btn btn-sm btn-light border mr-2" href="@Url.Action("Index", "QuanLyXe")">Mở Quản lý xe</a>
+            <button type="button" class="btn btn-sm btn-light border" onclick="tsCarClose()" aria-label="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <ul id="tsCarList" class="list-unstyled mb-0 ts-stock"></ul>
+    </div>
+</div>
+
+<style>
+    /* 06/12: khung sửa vị trí ngay trên dòng */
+    html body #idpagebodywrapper .sbvt-sua { flex: 0 0 100% !important; width: 100%; min-width: 0; margin-top: 8px; padding: 8px; border: 1px solid var(--primary-color-soft, #dbe7ff); border-radius: var(--sb-bo-o, 8px); background: var(--bg-card, #fff); white-space: normal; text-align: left; box-sizing: border-box; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-hang { display: flex !important; flex-wrap: wrap; gap: 6px; align-items: center; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-o { flex: 1 1 100% !important; width: 100% !important; min-width: 0; height: 38px; font-size: 13px; }
+    html body #idpagebodywrapper .sbvt-sua .btn { flex: 0 0 38px !important; width: 38px !important; min-width: 38px !important; height: 38px; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; border: 1px solid var(--border-color, #e3e7ee); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-luu { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; padding: 0 14px !important; margin-left: auto; gap: 4px; border-color: transparent; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt { margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--text-muted, #6b7280); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt.is-loi { color: var(--danger, #dc3545); }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt .fa-check-circle { color: var(--success, #28a745); }
+    html body #idpagebodywrapper .k-grid tbody > tr[data-uid] > td[data-actions]:not(:last-child) { flex-wrap: wrap !important; }
+    html body #idpagebodywrapper .sbvt-sua { container-type: inline-size; display: block !important; }
+    html body #idpagebodywrapper .k-grid tr[data-uid] > td > div.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua.sbvt-sua { display: block !important; } /* thắng quy tắc thẻ chung «td[data-actions] > :not(.btn)» (flex) */
+    html body #idpagebodywrapper .sbvt-sua .sbvt-hang { width: 100%; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-tt { display: block !important; width: 100%; }
+    html body #idpagebodywrapper .sbvt-sua .btn { margin: 0 !important; }
+    html body #idpagebodywrapper .sbvt-sua .sbvt-luu { margin-left: auto !important; }
+    @@container (max-width: 250px) {
+        html body #idpagebodywrapper .sbvt-sua .sbvt-hang { gap: 5px; }
+        html body #idpagebodywrapper .sbvt-sua .btn { flex-basis: 34px !important; width: 34px !important; min-width: 34px !important; height: 34px; }
+        html body #idpagebodywrapper .sbvt-sua .sbvt-luu { width: 34px !important; min-width: 34px !important; padding: 0 !important; }
+        html body #idpagebodywrapper .sbvt-sua .sbvt-luu span { display: none; }
+    }
+    /* 06/12: vị trí tài sản trên dòng */
+    .ts-vt-o { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    html body #idpagebodywrapper .ts-vt-o .ts-vt-n { display: inline-flex; align-items: center; gap: 5px; height: 26px; min-height: 26px; padding: 0 10px; margin: 0; border: 0 !important; border-radius: 13px; background: var(--primary-color-soft); color: var(--primary-color); font-size: 12px; font-weight: 500; line-height: 1; text-decoration: none; white-space: nowrap; cursor: pointer; box-shadow: none !important; width: auto; min-width: 0; }
+    html body #idpagebodywrapper .ts-vt-o .ts-vt-n.is-co { background: color-mix(in srgb, var(--color-success, #28a745) 14%, transparent); color: var(--color-success, #1e7e34); }
+    html body #idpagebodywrapper .ts-vt-o .ts-vt-n.is-icon { width: 26px; min-width: 26px; padding: 0; justify-content: center; }
+    .ts-vt-o .ts-vt-chu { display: block; width: 100%; font-size: 12px; color: var(--text-muted, #6b7280); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @@media (max-width: 767.98px) { html body #idpagebodywrapper .ts-vt-o .ts-vt-n { height: 32px; min-height: 32px; border-radius: 16px; font-size: 13px; } html body #idpagebodywrapper .ts-vt-o .ts-vt-n.is-icon { width: 32px; min-width: 32px; } }
+    /* 06/12: thẻ điện thoại — theme.css coi ô chỉ có nút là ô thao tác (td[data-actions] :is(.btn,button,a): giãn đều, bỏ viền) → giữ hàng chip vị trí + khung sửa như bản máy tính */
+    @@media (max-width: 767.98px) {
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .ts-vt-o { display: flex !important; flex-wrap: wrap; justify-content: flex-start !important; gap: 6px; width: 100%; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .ts-vt-o .ts-vt-n { flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; height: 32px !important; min-height: 32px !important; padding: 0 12px !important; border: 0 !important; border-radius: 16px !important; background: var(--primary-color-soft) !important; color: var(--primary-color) !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .ts-vt-o .ts-vt-n.is-co { background: color-mix(in srgb, var(--color-success, #28a745) 14%, transparent) !important; color: var(--color-success, #1e7e34) !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .ts-vt-o .ts-vt-n.is-icon { width: 32px !important; min-width: 32px !important; padding: 0 !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .sbvt-sua .sbvt-hang .btn { flex: 0 0 38px !important; width: 38px !important; min-width: 38px !important; height: 38px !important; min-height: 38px !important; padding: 0 !important; margin: 0 !important; border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--border-color, #e3e6ee)) !important; border-radius: var(--sb-bo-o, 8px) !important; background: var(--bg-body, #f9fafc) !important; color: var(--primary-color-ink) !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions] .sbvt-sua .sbvt-hang .btn.sbvt-luu { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; padding: 0 14px !important; margin-left: auto !important; gap: 4px; background: var(--bg-card, #fff) !important; color: var(--primary-color) !important; }
+    /* 06/12 «còn xấu»: thẻ gọn — ẩn ô trống «Chưa cập nhật» (giữ Người quản lý / Dự án để thấy thiếu), chip vị trí liền phần thông tin, không kẻ thêm vạch */
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-trong]:not([data-label="Người quản lý"]):not([data-label="Dự án"]),
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-empty] { display: none !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-status] > .font-italic { display: none !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-trong] > .font-italic { color: var(--color-warning-ink, #b45309) !important; font-style: normal !important; }
+    html body #idpagebodywrapper #gridData.k-grid[data-cards] tr[data-uid] > td[data-actions]:not(.sb-col-act) { grid-column: 1 / -1; border: 0 !important; padding-top: 2px !important; padding-bottom: 8px !important; margin: 0 !important; background: none !important; box-shadow: none !important; }
+    }
+    /* 03/12/2026: tiêu đề thẻ gọn + đậm như các Dashboard nhân sự / tài chính / dự án / công việc (15px đậm, màu tiêu đề theo theme, icon nhỏ không nền) */
+    html body section.content .ln .ln-card > h2,
+    html body section.content .card > .card-header .hr-h2,
+    html body #tsSideCard section h3.h6 { margin-top: 0; font-size: 15px !important; font-weight: 700 !important; line-height: 1.3 !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--text-title-color, #1f2937) !important; }
+    html body section.content .card > .card-header .hr-h2 + small { font-size: 13px; color: var(--text-color-1, #8a94a6) !important; }
+    html body #tsSideCard section h3.h6 { display: inline-flex; align-items: center; gap: 8px; }
+    html body #tsSideCard section h3.h6 > i { margin: 0 !important; width: 18px; text-align: center; font-size: 14px !important; color: var(--primary-color) !important; background: none !important; }
+    .ts-sheet { position: fixed; inset: 0; z-index: 10050; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--text-title-color, #1b2440) 45%, transparent); }
+    .ts-sheet[hidden] { display: none; }
+    .ts-sheet__box { display: flex; flex-direction: column; width: min(440px, 100%); max-height: 100%; border-radius: var(--radius-lg, 12px); background: var(--color-white, #fff); overflow: hidden; }
+    .ts-sheet__box--wide { width: min(860px, 100%); height: 100%; }
+    .ts-sheet__head { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+    .ts-sheet__head h2 { color: var(--text-title-color); }
+    .ts-sheet__body { padding: 16px; overflow-y: auto; }
+    .ts-sheet__bar { display: grid; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+    #tsScanView { min-height: 220px; border-radius: 10px; background: var(--bg-color); overflow: hidden; }
+    #tsScanView video { width: 100% !important; border-radius: 10px; }
+    .ts-scan__cam { position: relative; } #tsScanView:has(.fa-video-slash) { min-height: 0; } #tsScanView > .ts-cam-tat { padding: 10px !important; display: flex; align-items: center; justify-content: center; gap: 8px; } #tsScanView > .ts-cam-tat .fa-2x { font-size: 1.2em; display: inline-block !important; margin: 0 !important; }
+    #tsScanView { position: relative; } #tsScanView img[alt="Info icon"], #tsScanView img[alt="Camera based scan"] { display: none; }
+    .ts-scan__tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .ts-scan__tools .btn[aria-pressed="true"] { background: var(--primary-color) !important; color: var(--primary-color-contrast, #fff) !important; }
+    .ts-scan__card { margin-top: 12px; padding: 12px; border: 1px solid var(--border-color); border-radius: 12px; }
+    .ts-scan__ten b { display: block; font-size: 11.5pt; color: var(--text-title-color); overflow-wrap: anywhere; } .ts-scan__ten small { color: var(--text-color-1); }
+    .ts-scan__card dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 10px 0; font-size: 9.5pt; } .ts-scan__card dt { font-weight: 500; color: var(--text-color-1); } .ts-scan__card dd { margin: 0; overflow-wrap: anywhere; }
+    .ts-scan__nut { display: flex; flex-wrap: wrap; gap: 6px; } .ts-scan__nut .btn { min-height: 40px; } .ts-scan__nut .btn[aria-pressed="true"] { border-color: var(--color-success) !important; color: var(--color-success) !important; }
+    .ts-scan__ds { display: grid; gap: 4px; margin-top: 8px; max-height: 413px; overflow-y: auto; } .ts-scan__ds button { text-align: left; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; background: transparent; } .ts-scan__ds b { display: block; color: var(--text-title-color); } .ts-scan__ds small { color: var(--text-color-1); }
+    .ts-scan__h { margin: 14px 0 6px; font-size: 9.5pt; font-weight: 600; color: var(--text-color-1); } .ts-scan__chips { display: flex; flex-wrap: wrap; gap: 6px; } .ts-scan__chips .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ts-stock__sum { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+    .ts-stock__sum b { color: var(--text-title-color); font-variant-numeric: tabular-nums; }
+    .ts-stock { flex: 1 1 auto; overflow-y: auto; }
+    .ts-stock li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 9px 16px; border-bottom: 1px solid var(--border-color-grid, var(--border-color)); }
+    .ts-stock li[data-mark="ok"] { background: color-mix(in srgb, var(--color-success) 8%, transparent); }
+    .ts-stock li[data-mark="bad"] { background: color-mix(in srgb, var(--color-warning) 12%, transparent); }
+    .ts-stock li[data-mark="lost"] { background: color-mix(in srgb, var(--color-danger) 9%, transparent); }
+    .ts-stock b { display: block; color: var(--text-title-color); overflow-wrap: anywhere; }
+    .ts-stock small { color: var(--text-color-1); overflow-wrap: anywhere; }
+    .ts-stock .btn-group .btn { min-width: 44px; min-height: 36px; }
+    .ts-stock .btn[aria-pressed="true"] { background: var(--primary-color) !important; color: var(--primary-color-contrast, #fff) !important; }
+    @@media (max-width: 575.98px) {
+        .ts-sheet { padding: 0; align-items: flex-end; }
+        .ts-sheet__box { width: 100%; max-height: 94dvh; border-radius: 16px 16px 0 0; }
+        .ts-sheet__box--wide { height: 100dvh; max-height: none; border-radius: 0; }
+        .ts-stock li { grid-template-columns: minmax(0, 1fr); }
+        .ts-stock .btn-group { display: flex; }
+        .ts-stock .btn-group .btn { flex: 1 1 0; min-height: 44px; }
+        .ts-sheet .form-control { font-size: 16px; }
+    }
+</style>
+
+<script>
+    /* ===== Quét mã · In tem QR · Kiểm kê (dùng tsRows, tsVisibleRows, getListIdSelected, html5-qrcode và kendoQRCode có sẵn) ===== */
+    (function () {
+        var PREFIX = "SMARTBEE-TS:", scanner = null, forStock = false, back = null;
+        var STOCK_KEY = "smartbee.ts.stock:" + @Json.Serialize(User.Identity?.Name ?? ""), marks = {};
+        try { marks = JSON.parse(localStorage.getItem(STOCK_KEY) || "{}") || {}; } catch (e) { marks = {}; }
+
+        $("#tsScan, #tsStock, #tsCar").appendTo(document.body);
+
+        /* Quét mã: QR (tem mới là đường link ?ts=Id, tem cũ "SMARTBEE-TS:Id") và mã vạch Code128 (Id). Tìm trong TOÀN BỘ tài sản,
+           không chỉ danh sách đang lọc; quét liên tục, kết quả là thẻ thao tác nhanh; có đèn, đổi camera, quét từ ảnh, máy quét USB */
+        var SCAN_SUA = @(Model.IsCapNhat ? "true" : "false"), RECENT_KEY = "smartbee.ts.scan:" + @Json.Serialize(User.Identity?.Name ?? ""), tatCa = null, camOn = true, cams = [], camIdx = -1, torch = false, ketQua = null;
+        function napTatCa() { if (window.sbViTriTaiSan) sbViTriTaiSan("/ThongTinTaiSan").then(function (l) { tatCa = l; }); }
+        $(document).on("ts:vitri", function () { tatCa = null; napTatCa(); });
+        function chuan(v) { return tsNormalize(v).replace(/\s+/g, " ").trim(); }
+        function maTu(text) {
+            var s = $.trim(text || ""), m;
+            if ((m = /[?&#](?:ts|id)=([0-9a-f-]{36})/i.exec(s))) return m[1];
+            if (s.indexOf(PREFIX) === 0) s = s.slice(PREFIX.length);
+            return s;
+        }
+        // Trả về { ds: [tài sản khớp] }; mỗi tài sản gộp dữ liệu lưới (serial, loại) và dữ liệu vị trí (mã, người giữ, vị trí)
+        function find(text, rong) {
+            var s = maTu(text), k = s.toLowerCase(), kc = chuan(s); if (!k) return [];
+            var m = {}; (tatCa || []).forEach(function (x) { m[String(x.Id).toLowerCase()] = { Id: x.Id, vt: x }; });
+            tsRows.forEach(function (r) { var id = String(r.Id).toLowerCase(); (m[id] = m[id] || { Id: r.Id }).r = r; });
+            var all = Object.keys(m).map(function (id) { return m[id]; });
+            if (m[k]) return [m[k]];
+            var dung = all.filter(function (x) { return x.vt && chuan(x.vt.MaTaiSan) === kc || x.r && String(x.r.SoSerial || "").split(/\r?\n|[;,]/).some(function (y) { return chuan(y) === kc; }); });
+            if (dung.length || !rong || kc.length < 2) return dung;
+            return all.filter(function (x) { return chuan([x.vt && x.vt.TenTaiSan, x.vt && x.vt.MaTaiSan, x.r && x.r.SoSerial, x.r && x.r.LoaiThietBi, x.r && x.r.Hang_CauHinh].join(" ")).indexOf(kc) >= 0; }).slice(0, 20);
+        }
+        function ten(x) { return (x.vt && $.trim(x.vt.TenTaiSan)) || (x.r && (x.r.LoaiThietBi || x.r.Hang_CauHinh)) || "Tài sản"; }
+        function bao() { try { if (navigator.vibrate) navigator.vibrate(60); var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 1100; g.gain.value = .08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .09); setTimeout(function () { a.close(); }, 300); } catch (e) { } }
+        function ganDay() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]") || []; } catch (e) { return []; } }
+        function nhoGanDay(x) { var l = ganDay().filter(function (y) { return y.Id !== String(x.Id); }); l.unshift({ Id: String(x.Id), T: ten(x) }); try { localStorage.setItem(RECENT_KEY, JSON.stringify(l.slice(0, 8))); } catch (e) { } veGanDay(); }
+        function veGanDay() { var l = ganDay(); $("#tsScanRecent").html(l.length && !ketQua ? "<h3 class='ts-scan__h'>Quét gần đây</h3><div class='ts-scan__chips'>" + l.map(function (y) { return "<button type='button' class='btn btn-sm btn-light border' data-scan-id='" + tsEncode(y.Id) + "'>" + tsEncode(y.T) + "</button>"; }).join("") + "</div>" : ""); }
+        function the(x) {
+            ketQua = x; var v = x.vt || {}, r = x.r || {}, coVt = v.Lat != null || v.DiaChi, mk = marks[x.Id] && marks[x.Id].v;
+            var dong = function (a, b) { return b ? "<dt>" + a + "</dt><dd>" + tsEncode(b) + "</dd>" : ""; };
+            $("#tsScanCard").html("<section class='ts-scan__card'><div class='ts-scan__ten'><b>" + tsEncode(ten(x)) + "</b><small>" + tsEncode([v.MaTaiSan, v.LoaiTaiSan || r.ChungLoaiTaiSan].filter(Boolean).join(" · ")) + "</small></div>" +
+                "<dl>" + dong("Người giữ", v.NguoiQuanLy || r.NguoiQuanLy || "Chưa giao") + dong("Serial", r.SoSerial) + dong("Tình trạng", v.TrangThai || r.TinhTrangThietBi) + dong("Vị trí", coVt ? (v.DiaChi || v.Lat.toFixed(5) + ", " + v.Lon.toFixed(5)) + (v.NgayCapNhat ? " (" + kendo.toString(kendo.parseDate(v.NgayCapNhat), "dd/MM/yyyy") + ")" : "") : "Chưa có vị trí") + (mk ? dong("Kiểm kê", LABEL[mk]) : "") + "</dl>" +
+                "<div class='ts-scan__nut'><button type='button' class='btn btn-primary' data-scan='hoso'><i class='fas fa-eye mr-1' aria-hidden='true'></i>Hồ sơ</button>" +
+                (window.SBTSQL ? "<button type='button' class='btn btn-light border' data-scan='360' title='Người quản lý / dùng, xác nhận, giao nhận, bảo hành'><i class='fas fa-clipboard-check mr-1' aria-hidden='true'></i>Hồ sơ 360</button>" : "") +   /* 06/12 */
+                (SCAN_SUA ? "<button type='button' class='btn btn-light border' data-scan='gps'><i class='fas fa-location-arrow mr-1' aria-hidden='true'></i>Ghi vị trí tại đây</button>" : "") +
+                (window.tsMoBanDo ? "<button type='button' class='btn btn-light border' data-scan='bando'><i class='fas fa-map-marked-alt mr-1' aria-hidden='true'></i>Bản đồ</button>" : "") +
+                "<button type='button' class='btn btn-light border' data-scan='thay' aria-pressed='" + (mk === "ok") + "'><i class='fas fa-check mr-1' aria-hidden='true'></i>Đã thấy</button>" +
+                (SCAN_SUA && v.NguoiQuanLyId && !coVt ? "<button type='button' class='btn btn-light border' data-scan='nhac'><i class='fas fa-bell mr-1' aria-hidden='true'></i>Nhắc người giữ</button>" : "") + "</div></section>");
+            veGanDay();
+            var c = document.getElementById("tsScanCard"); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        function chon(l, text) {
+            ketQua = null;
+            $("#tsScanCard").html("<section class='ts-scan__card'><div class='ts-scan__ten'><b>" + l.length + " tài sản khớp “" + tsEncode(text) + "”</b><small>Chọn đúng tài sản</small></div><div class='ts-scan__ds'>" +
+                l.map(function (x) { return "<button type='button' data-scan-id='" + tsEncode(x.Id) + "'><b>" + tsEncode(ten(x)) + "</b><small>" + tsEncode([x.vt && x.vt.MaTaiSan, x.r && x.r.SoSerial, (x.vt && x.vt.NguoiQuanLy) || (x.r && x.r.NguoiQuanLy)].filter(Boolean).join(" · ")) + "</small></button>"; }).join("") + "</div></section>");
+            veGanDay();
+        }
+
+        function napThuVien(xong) {
+            if (window.Html5Qrcode) return xong();
+            var s = document.createElement("script"); s.src = "/lib/html5-qrcode/html5-qrcode.min.js"; s.onload = xong; s.onerror = xong; document.head.appendChild(s);
+        }
+        function batCam() {
+            if (!camOn) return;
+            napThuVien(function () {
+                if (!window.Html5Qrcode) return camera("Máy này không mở được camera. Hãy nhập mã bên dưới hoặc quét từ ảnh.");
+                if ($("#tsScan").prop("hidden") || scanner) return;
+                var F = window.Html5QrcodeSupportedFormats || {}, fm = ["QR_CODE", "CODE_128", "CODE_39", "EAN_13", "DATA_MATRIX"].map(function (k) { return F[k]; }).filter(function (v) { return v != null; });
+                $("#tsScanView").empty(); scanner = new Html5Qrcode("tsScanView", { formatsToSupport: fm.length ? fm : undefined, experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
+                var last = "", cam = camIdx >= 0 && cams[camIdx] ? { deviceId: { exact: cams[camIdx].id } } : { facingMode: "environment" }, sc = scanner;
+                sc.start(cam, { fps: 12, qrbox: function (w, h) { return { width: Math.floor(w * .84), height: Math.floor(Math.min(h * .7, w * .6)) }; }, aspectRatio: 1.333 },
+                    function (text) { if (text === last) return; last = text; setTimeout(function () { last = ""; }, 2500); tsScanFound(text, false, true); }, function () { })
+                    .then(function () {
+                        try { var t = sc.getRunningTrackCameraCapabilities().torchFeature(); $("#tsScanTorch").toggleClass("d-none", !t.isSupported()).attr("aria-pressed", false); torch = false; } catch (e) { $("#tsScanTorch").addClass("d-none"); }
+                        if (!cams.length && Html5Qrcode.getCameras) Html5Qrcode.getCameras().then(function (l) { cams = l || []; $("#tsScanFlip").toggleClass("d-none", cams.length < 2); }, function () { });
+                    })
+                    .catch(function () { if (scanner === sc) camera("Chưa mở được camera. Hãy cho phép dùng camera, nhập mã bên dưới hoặc quét từ ảnh."); });
+            });
+        }
+        function tatCam(xong) {
+            var s = scanner; scanner = null; $("#tsScanTorch").addClass("d-none");
+            if (!s) return xong && xong();
+            try { s.stop().then(function () { s.clear(); if (xong) xong(); }, function () { if (xong) xong(); }); } catch (e) { if (xong) xong(); }
+        }
+        window.tsScanTorch = function () { if (!scanner) return; try { torch = !torch; scanner.getRunningTrackCameraCapabilities().torchFeature().apply(torch); $("#tsScanTorch").attr("aria-pressed", torch); } catch (e) { } };
+        window.tsScanFlip = function () { if (cams.length < 2) return; camIdx = (camIdx + 1) % cams.length; tatCam(batCam); };
+        window.tsScanCamToggle = function () { camOn = !camOn; $("#tsScanCamBtn span").text(camOn ? "Tắt camera" : "Bật camera"); if (camOn) batCam(); else tatCam(function () { $("#tsScanView").html("<div class='text-center text-muted p-4 ts-cam-tat'><i class='fas fa-video-slash fa-2x d-block mb-2' aria-hidden='true'></i>Camera đang tắt</div>"); }); };
+        $("#tsScanFile").on("change", function () {
+            var f = this.files && this.files[0]; this.value = ""; if (!f) return;
+            napThuVien(function () {
+                if (!window.Html5Qrcode) return showErrorNotify("Không đọc được ảnh trên máy này.");
+                new Html5Qrcode("tsScanFileBox").scanFile(f, false).then(function (t) { tsScanFound(t, false, true); }, function () { $("#tsScanMsg").removeClass("text-success").addClass("text-danger").text("Không thấy mã QR hoặc mã vạch trong ảnh. Hãy chụp gần và rõ hơn."); });
+            });
+        });
+
+        // stock: kiểm kê (tự đánh dấu Đã thấy); o.ma: mở sẵn kết quả của một mã (tem quét bằng camera điện thoại, máy quét USB)
+        window.tsScanOpen = function (stock, o) {
+            o = o || {}; forStock = !!stock;
+            if ($("#tsScan").prop("hidden")) back = document.activeElement;
+            $("#tsScanMsg").text("").removeClass("text-danger text-success"); $("#tsScanText").val(""); $("#tsScanCard").empty(); ketQua = null;
+            $("#tsScanSub").text(forStock ? "Kiểm kê: mỗi mã quét được tự đánh dấu Đã thấy" : "Đưa tem QR hoặc mã vạch vào khung, quét liên tục");
+            $("#tsScan").prop("hidden", false); veGanDay();
+            if (!tatCa) napTatCa();
+            if (o.ma) { camOn = o.camera !== false && camOn; tsScanFound(o.ma, true, true); }
+            if (o.camera === false) { camOn = false; $("#tsScanCamBtn span").text("Bật camera"); $("#tsScanView").html("<div class='text-center text-muted p-4 ts-cam-tat'><i class='fas fa-video-slash fa-2x d-block mb-2' aria-hidden='true'></i>Camera đang tắt</div>"); }
+            else batCam();
+        };
+
+        function camera(msg) {
+            scanner = null;
+            $("#tsScanView").html("<div class='text-center text-muted p-4 ts-cam-tat'><i class='fas fa-video-slash fa-2x d-block mb-2' aria-hidden='true'></i></div>").children().append(document.createTextNode(msg));
+            if (window.matchMedia("(pointer: fine)").matches) $("#tsScanText").focus();
+        }
+
+        window.tsScanClose = function () {
+            tatCam(); camOn = true; $("#tsScanCamBtn span").text("Tắt camera");
+            $("#tsScan").prop("hidden", true);
+            if (back && back.focus) back.focus();
+        };
+
+        // rong: cho tìm gần đúng theo tên; tuMay: đến từ camera/ảnh/máy quét (báo rung, tiếng)
+        window.tsScanFound = function (text, rong, tuMay) {
+            var l = find(text, rong), $m = $("#tsScanMsg").removeClass("text-danger text-success"), chu = $.trim(maTu(text));
+            if (!l.length) {
+                if (!tatCa && window.sbViTriTaiSan) { $m.text("Đang tải danh sách tài sản..."); sbViTriTaiSan("/ThongTinTaiSan").then(function (d) { tatCa = d; tsScanFound(text, rong, tuMay); }, function () { if (tsRows.length) { tatCa = []; tsScanFound(text, rong, tuMay); tatCa = null; } else $m.addClass("text-danger").text("Không tải được danh sách tài sản, hãy thử lại."); }); return; }
+                $m.addClass("text-danger").text("Không thấy tài sản có mã “" + chu + "”.");
+                /* 06/12: mã là Id tài sản mà lưới chưa có → vẫn mở hồ sơ 360 (SP tự kiểm phạm vi) */
+                if (window.SBTSQL && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chu)) $m.append(" <button type='button' class='btn btn-sm btn-light border ml-1' data-scan-360='" + chu + "'><i class='fas fa-clipboard-check mr-1' aria-hidden='true'></i>Mở hồ sơ 360</button>");
+                return;
+            }
+            if (l.length > 1) { $m.text(""); return chon(l, chu); }
+            var x = l[0]; if (tuMay) bao(); nhoGanDay(x);
+            if (forStock) { mark(x.Id, "ok"); $m.addClass("text-success").text("Đã kiểm: " + ten(x)); }
+            else $m.addClass("text-success").text("Đã nhận: " + ten(x));
+            $("#tsScanText").val(""); the(x);
+        };
+        function chonId(id) { var l = find(id); if (l.length) { nhoGanDay(l[0]); the(l[0]); } }
+        $("#tsScan").on("click", "[data-scan-360]", function () { var id = this.getAttribute("data-scan-360"), el = document.getElementById("tsPaneQuanLy"); tsScanClose(); if (el && window.SBTSQL) SBTSQL.mo(el, { toi: false }).moHoSo(id); });   /* 06/12 */
+        $("#tsScan").on("click", "[data-scan-id]", function () { chonId(this.getAttribute("data-scan-id")); }).on("click", "[data-scan]", function () {
+            var x = ketQua, k = this.getAttribute("data-scan"); if (!x) return;
+            if (k === "hoso") { tsScanClose(); xemThongTin(x.Id); }
+            else if (k === "360") { tsScanClose(); var el360 = document.getElementById("tsPaneQuanLy"); if (el360 && window.SBTSQL) SBTSQL.mo(el360, { toi: false }).moHoSo(x.Id); }   /* 06/12: khung 360 của tab Quản lý */
+            else if (k === "bando") { tsScanClose(); window.tsMoBanDo(x.Id); }
+            else if (k === "nhac") sbNhacViTriTaiSan([x.Id]);
+            else if (k === "thay") { mark(x.Id, marks[x.Id] && marks[x.Id].v === "ok" ? "" : "ok"); the(x); }
+            else if (k === "gps") {
+                if (!navigator.geolocation) return showErrorNotify("Trình duyệt không hỗ trợ lấy vị trí.");
+                var $b = $(this).prop("disabled", true);
+                navigator.geolocation.getCurrentPosition(function (p) {
+                    var v = x.vt || {};
+                    $.ajax({ url: "/ThongTinTaiSan/LuuViTri", type: "POST", contentType: "application/json", dataType: "json", data: JSON.stringify({ Id: x.Id, Lat: +p.coords.latitude.toFixed(6), Lon: +p.coords.longitude.toFixed(6), DiaChi: v.DiaChi || null, GhiChu: "Ghi khi quét mã (sai số khoảng " + Math.round(p.coords.accuracy) + " m)" }) })
+                        .done(function (r) { if (!r || !r.IsSuccess) return showErrorNotify(tsEncode((r && r.Message) || "Không lưu được vị trí.")); showSuccessNotify(tsEncode(r.Message)); x.vt = $.extend({}, v, { Lat: p.coords.latitude, Lon: p.coords.longitude, NgayCapNhat: new Date().toISOString() }); the(x); $(document).trigger("ts:vitri"); })
+                        .fail(function () { showErrorNotify("Không lưu được vị trí."); }).always(function () { $b.prop("disabled", false); });
+                }, function () { $b.prop("disabled", false); showErrorNotify("Không lấy được vị trí hiện tại. Hãy cho phép trình duyệt truy cập vị trí."); }, { enableHighAccuracy: true, timeout: 15000 });
+            }
+        });
+        $("#tsScanText").on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); tsScanFound(this.value, true); } });
+        $(document).on("keydown", function (e) {
+            if (e.key !== "Escape") return;
+            if (!$("#tsScan").prop("hidden")) tsScanClose(); else if (!$("#tsCar").prop("hidden")) tsCarClose(); else if (!$("#tsStock").prop("hidden")) tsStockClose();
+        });
+        // Máy quét cầm tay (gõ phím rất nhanh rồi Enter) khi không đứng trong ô nhập: tự mở thẻ tài sản
+        var go = "", goLuc = 0;
+        $(document).on("keydown.tsusb", function (e) {
+            var t = e.target, nhap = t && (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable);
+            if (nhap || e.ctrlKey || e.metaKey || e.altKey) { go = ""; return; }
+            var bay = Date.now(); if (bay - goLuc > 60) go = ""; goLuc = bay;
+            if (e.key === "Enter") { if (go.length >= 6) { e.preventDefault(); var ma = go; go = ""; if ($("#tsScan").prop("hidden")) tsScanOpen(false, { ma: ma, camera: false }); else tsScanFound(ma, false, true); } go = ""; return; }
+            if (e.key.length === 1) go += e.key;
+        });
+        // Tem in mới mở thẳng trang với ?ts=<Id>: hiện thẻ tài sản ngay
+        (function () { var id = new URLSearchParams(location.search).get("ts"); if (id) setTimeout(function () { tsScanOpen(false, { ma: id, camera: false }); }, 300); })();
+
+        /* In tem: mỗi tem có mã QR, tên thiết bị, serial, người quản lý */
+        window.tsPrintLabels = function () {
+            var ids = getListIdSelected(), set = {};
+            if (!ids.length) { showErrorNotify("Chọn ít nhất một tài sản để in tem."); return; }
+            ids.forEach(function (x) { set[x] = 1; });
+            var rows = tsRows.filter(function (r) { return set[r.Id]; });
+            if (!rows.length) { showErrorNotify("Chưa tải xong dữ liệu tài sản, thử lại sau giây lát."); return; }
+            var w = window.open("", "_blank");
+            if (!w) { showErrorNotify("Trình duyệt đang chặn cửa sổ in."); return; }
+            $.when.apply($, rows.map(function (r) {
+                var $q = $("<div>").css({ position: "absolute", left: -9999 }).appendTo(document.body)
+                    .kendoQRCode({ value: location.origin + "/TaiSanDangQuanLy/Index?ts=" + r.Id /* 06/12: tem mới mở «Tài sản của tôi» — ai cũng vào được, SP chỉ mở trong phạm vi */, size: 150, errorCorrection: "M", renderAs: "svg" });
+                return $q.data("kendoQRCode").exportImage({ width: 300, height: 300 }).always(function () { $q.remove(); });
+            })).done(function () {
+                var imgs = rows.length === 1 ? [arguments[0]] : arguments;
+                var html = rows.map(function (r, i) {
+                    return "<div class='t'><img src='" + imgs[i] + "' alt=''><div><b>" + tsEncode(r.LoaiThietBi || "Tài sản") + "</b><span>" + tsEncode(r.Hang_CauHinh || "") + "</span><span>SN: " + tsEncode(r.SoSerial || "—") + "</span><span>" + tsEncode(r.NguoiQuanLy || r.TenPhongBanQuanLy || "") + "</span></div></div>";
+                }).join("");
+                w.document.write("<!doctype html><html lang='vi'><head><meta charset='utf-8'><title>Tem tài sản</title><style>@@page{margin:8mm}body{margin:0;font:11px/1.35 Arial,sans-serif;display:grid;grid-template-columns:repeat(auto-fill,minmax(70mm,1fr));gap:4mm}.t{display:flex;gap:3mm;align-items:center;border:.3mm solid #999;border-radius:2mm;padding:2mm;break-inside:avoid;height:32mm;box-sizing:border-box;overflow:hidden}.t img{width:27mm;height:27mm;flex:none}.t b,.t span,.t i{display:block;overflow:hidden;text-overflow:ellipsis;max-height:2.7em}.t b{font-size:12px}.t i{font-weight:bold;color:var(--primary-color, #2b4a93)}</style></head><body>" + html + "</body></html>");
+                w.document.close();
+                w.onload = function () { w.print(); };
+                setTimeout(function () { try { w.focus(); w.print(); } catch (e) { } w.onload = null; }, 600);
+            }).fail(function () { w.close(); showErrorNotify("Không tạo được mã QR."); });
+        };
+
+        /* Kiểm kê */
+        function save() { try { localStorage.setItem(STOCK_KEY, JSON.stringify(marks)); } catch (e) { } }
+        function mark(id, value) {
+            if (value && !(marks[id] && marks[id].v === value)) marks[id] = { v: value, at: Date.now() };
+            else if (!value) delete marks[id];
+            save();
+            if (!$("#tsStock").prop("hidden")) stock();
+        }
+
+        var LABEL = { ok: "Đã thấy", bad: "Hỏng", lost: "Thiếu" };
+        function stock() {
+            var rows = tsVisibleRows(), q = tsNormalize($("#tsStockSearch").val()), show = $("#tsStockShow").val(), c = { ok: 0, bad: 0, lost: 0 };
+            rows.forEach(function (r) { var m = marks[r.Id]; if (m) c[m.v]++; });
+            var done = c.ok + c.bad + c.lost, pct = rows.length ? Math.round(done * 100 / rows.length) : 0;
+            $("#tsStockSum").html("<span>Đã kiểm <b>" + done + "/" + rows.length + "</b></span><span>Đã thấy <b>" + c.ok + "</b></span><span>Hỏng <b>" + c.bad + "</b></span><span>Thiếu <b>" + c.lost + "</b></span>");
+            $("#tsStockBar").css("width", pct + "%").attr("aria-valuenow", pct);
+            var ul = document.getElementById("tsStockList"), top = ul.scrollTop;
+            ul.textContent = "";
+            rows.filter(function (r) {
+                var v = marks[r.Id] && marks[r.Id].v;
+                if (show === "todo" && v || show === "ok" && v !== "ok" || show === "bad" && v !== "bad" && v !== "lost") return false;
+                return !q || tsNormalize([r.LoaiThietBi, r.SoSerial, r.NguoiQuanLy, r.Hang_CauHinh].join(" ")).indexOf(q) >= 0;
+            }).slice(0, 500).forEach(function (r) {
+                var v = marks[r.Id] ? marks[r.Id].v : "", li = document.createElement("li");
+                if (v) li.setAttribute("data-mark", v);
+                li.innerHTML = "<div><b>" + tsEncode(r.LoaiThietBi || "Tài sản") + "</b><small>" + tsEncode([r.SoSerial && "SN " + r.SoSerial, r.NguoiQuanLy, r.TinhTrangThietBi].filter(Boolean).join(" · ")) + "</small></div>" +
+                    "<div class='btn-group btn-group-sm' role='group'>" + ["ok", "bad", "lost"].map(function (k) { return "<button type='button' class='btn btn-light border' data-k='" + k + "' aria-pressed='" + (v === k) + "'>" + LABEL[k] + "</button>"; }).join("") + "</div>";
+                li.tsId = r.Id;
+                ul.appendChild(li);
+            });
+            if (!ul.children.length) ul.innerHTML = "<li class='text-muted'>Không có tài sản phù hợp.</li>";
+            ul.scrollTop = top;
+        }
+
+        /* Xe công ty: ghép Quản lý xe (QuanLyXe/GetList) với tài sản theo biển số */
+        var cars = [], carsOk = false;
+        function plate(s) { return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+        function due(d, name) {
+            var x = d ? kendo.parseDate(d) : null;
+            if (!x) return null;
+            var n = Math.ceil((x - new Date().setHours(0, 0, 0, 0)) / 864e5);
+            return { n: n, at: x, text: name + (n < 0 ? " quá hạn " + -n + " ngày" : n === 0 ? " hết hạn hôm nay" : " còn " + n + " ngày") };
+        }
+        function link() {
+            cars.forEach(function (c) {
+                var p = plate(c.BienSoXe);
+                c.asset = p.length < 4 ? null : tsRows.filter(function (r) { return plate([r.SoSerial, r.LoaiThietBi, r.Hang_CauHinh].join(" ")).indexOf(p) >= 0; })[0] || null;
+            });
+        }
+        $.ajax({ url: '@Url.Action("GetList", "QuanLyXe")', type: "POST", dataType: "json", global: false, data: { page: 1, pageSize: 1000, skip: 0, take: 1000 } }).done(function (res) {
+            if (!res || res.Errors || !res.Data) return;
+            carsOk = true;
+            cars = res.Data;
+            cars.forEach(function (c) {
+                c.dues = [due(c.HanDangKiem, "Đăng kiểm"), due(c.HanBaoDuong, "Bảo dưỡng")].filter(Boolean);
+                c.note = c.dues.filter(function (x) { return x.n <= 30; }).map(function (x) { return x.text; }).join(", ");
+            });
+            var n = cars.filter(function (c) { return c.note; }).length;
+            $("#tsCarDue").text(n).attr("title", n + " xe sắp đến hạn").toggleClass("d-none", !n);
+            var g = $("#gridData").data("kendoGrid");
+            if (g && tsRows.length) { link(); g.refresh(); }
+        });
+        window.tsCarOf = function (row) {
+            var k = plate([row.SoSerial, row.LoaiThietBi, row.Hang_CauHinh].join(" "));
+            return cars.filter(function (c) { var p = plate(c.BienSoXe); return p.length >= 4 && k.indexOf(p) >= 0; })[0] || null;
+        };
+        window.tsCarClose = function () { $("#tsCar").prop("hidden", true); };
+        window.tsCarOpen = function () {
+            link();
+            var ul = document.getElementById("tsCarList");
+            ul.textContent = "";
+            if (!cars.length) {
+                var li = document.createElement("li");
+                li.textContent = carsOk ? "Chưa có xe nào trong Quản lý xe." : "Không đọc được danh sách xe (bạn cần quyền xem Quản lý xe).";
+                ul.appendChild(li);
+            }
+            cars.slice().sort(function (a, b) { return (a.dues[0] ? Math.min.apply(null, a.dues.map(function (x) { return x.n; })) : 9999) - (b.dues[0] ? Math.min.apply(null, b.dues.map(function (x) { return x.n; })) : 9999); }).forEach(function (c) {
+                var li = document.createElement("li");
+                if (c.note) li.setAttribute("data-mark", c.dues.some(function (x) { return x.n < 0; }) ? "lost" : "bad");
+                li.innerHTML = "<div><b>" + tsEncode([c.TenXe, c.BienSoXe].filter(Boolean).join(" – ")) + "</b><small>" + tsEncode([c.NguoiQuanLy].concat(c.dues.map(function (x) { return x.text + " (" + kendo.toString(x.at, "dd/MM/yyyy") + ")"; })).filter(Boolean).join(" · ")) +
+                    "<br>" + (c.asset ? "Tài sản: " + tsEncode(c.asset.LoaiThietBi || "đã ghép") + (c.asset.NguoiQuanLy ? ", " + tsEncode(c.asset.NguoiQuanLy) : "") : "Chưa có trong danh sách tài sản") + "</small></div>" +
+                    "<div class='btn-group btn-group-sm' role='group'><button type='button' class='btn btn-light border' data-do='car'>Xem xe</button>" + (c.asset ? "<button type='button' class='btn btn-light border' data-do='asset'>Xem tài sản</button>"
+                        : @(Model.IsThem ? Html.Raw("\"<button type='button' class='btn btn-light border' data-do='add'>Tạo tài sản</button>\"") : Html.Raw("\"\""))) + "</div>";
+                li.tsCar = c;
+                ul.appendChild(li);
+            });
+            $("#tsCar").prop("hidden", false);
+        };
+        $("#tsCarList").on("click", "[data-do]", function () {
+            var c = $(this).closest("li")[0].tsCar, what = $(this).attr("data-do");
+            tsCarClose();
+            if (what === "car") return showModal('@Url.Action("ShowViewPopup", "QuanLyXe")' + "?id=" + encodeURIComponent(c.Id), "lg");
+            if (what === "asset") return xemThongTin(c.asset.Id);
+            themThongTin();
+            // Điền sẵn khi popup tải xong: mã = biển số, tên = tên xe
+            var n = 0, t = setInterval(function () {
+                var code = document.getElementById("MaTaiSan"), name = document.getElementById("TenTaiSan");
+                if (code && name) { clearInterval(t); if (!code.value) $(code).val(c.BienSoXe).trigger("change"); if (!name.value) $(name).val([c.TenXe, c.BienSoXe].filter(Boolean).join(" ")).trigger("change"); }
+                if (++n > 60) clearInterval(t);
+            }, 150);
+        });
+
+        window.tsStockOpen = function () { $("#tsStock").prop("hidden", false); stock(); $("#tsStockSearch").focus(); };
+        window.tsStockClose = function () { $("#tsStock").prop("hidden", true); };
+        window.tsStockReset = function () { xoFunc.confirmDialogYesNo("Xoá kết quả kiểm kê đang lưu trên máy này?", "Làm lại kiểm kê", function () { marks = {}; save(); stock(); }); };
+        $("#tsStockList").on("click", "[data-k]", function () {
+            var id = $(this).closest("li")[0].tsId, k = $(this).attr("data-k");
+            mark(id, marks[id] && marks[id].v === k ? "" : k);
+        });
+        $("#tsStockSearch").on("input", stock);
+        $("#tsStockShow").on("change", stock);
+
+        window.tsStockExport = function () {
+            var head = ["STT", "Loại thiết bị", "Hãng - Cấu hình", "Số serial", "Người quản lý", "Dự án", "Tình trạng hệ thống", "Kết quả kiểm kê", "Thời điểm kiểm"];
+            var data = tsVisibleRows().map(function (r, i) {
+                var m = marks[r.Id];
+                return [i + 1, r.LoaiThietBi, r.Hang_CauHinh, r.SoSerial, r.NguoiQuanLy, r.DuAn, r.TinhTrangThietBi, m ? LABEL[m.v] : "Chưa kiểm", m ? kendo.toString(new Date(m.at), "dd/MM/yyyy HH:mm") : ""];
+            });
+            var cell = function (v, o) { return $.extend({ value: v == null ? "" : typeof v === "number" ? v : String(v) }, o); };
+            var book = new kendo.ooxml.Workbook({
+                sheets: [{
+                    name: "Kiểm kê", freezePane: { rowSplit: 2 }, columns: [{ width: 45 }, { width: 170 }, { width: 220 }, { width: 150 }, { width: 170 }, { width: 200 }, { width: 140 }, { width: 130 }, { width: 130 }],
+                    rows: [{ cells: [cell("BIÊN BẢN KIỂM KÊ TÀI SẢN – " + kendo.toString(new Date(), "dd/MM/yyyy HH:mm"), { colSpan: 9, bold: true, fontSize: 14 })] },
+                        { cells: head.map(function (h) { return cell(h, { bold: true, background: "#e7ecf9" }); }) }]
+                        .concat(data.map(function (r) { return { cells: r.map(function (v) { return cell(v); }) }; }))
+                }]
+            });
+            kendo.saveAs({ dataURI: book.toDataURL(), fileName: "KiemKeTaiSan_" + kendo.toString(new Date(), "yyyyMMdd") + ".xlsx" });
+        };
+    })();
+
+    /* 06/12: VỊ TRÍ GOOGLE MAPS CỦA TÀI SẢN — cột «Vị trí» trên lưới; sửa ngay trên dòng, lưu qua /ThongTinTaiSan/LuuViTri (mỗi lần thêm một dòng lịch sử) */
+    var tsVt = null, tsVtDang = false, TS_VT_SUA = @(Model.IsCapNhat ? "true" : "false");
+    function tsVtLink(v) { return "https://www.google.com/maps?q=" + Number(v.LAT).toFixed(6) + "," + Number(v.LON).toFixed(6); }
+    function tsVtHtml(id, ten) {
+        if (!tsVt) return "<span class='text-muted small'>…</span>";
+        var E = kendo.htmlEncode, v = tsVt[String(id).toLowerCase()], co = !!(v && v.LAT != null), u = co ? tsVtLink(v) : "";
+        return (co ? "<a class='ts-vt-n is-co' href='" + u + "' target='_blank' rel='noopener' title='Mở Google Maps" + (v.NguoiSua ? " · cập nhật bởi " + E(v.NguoiSua) : "") + "'><i class='fas fa-map-marker-alt'></i> Google Maps</a>" +
+                "<button type='button' class='ts-vt-n is-icon ts-vt-chep' data-link='" + u + "' title='Sao chép link Google Maps'><i class='far fa-copy'></i></button>" : "") +
+            (TS_VT_SUA ? "<button type='button' class='ts-vt-n ts-vt-sua" + (co ? " is-icon" : "") + "' data-id='" + E(String(id)) + "' data-ten='" + E(ten || "") + "' title='" + (co ? "Sửa vị trí Google Maps ngay tại đây" : "Thêm vị trí Google Maps ngay tại đây") + "'>" + (co ? "<i class='fas fa-pen'></i>" : "<i class='fas fa-map-marker-alt'></i> Thêm vị trí") + "</button>" : (co ? "" : "<span class='text-muted small'>Chưa có vị trí</span>")) +
+            (v && v.DiaChi ? "<span class='ts-vt-chu' title='" + E(v.DiaChi) + "'>" + E(v.DiaChi) + "</span>" : "");
+    }
+    function tsVtO(r) { var ten = $.trim([r.LoaiThietBi, r.SoSerial].filter(Boolean).join(" · ")) || "tài sản"; return "<div class='ts-vt-o sbvt-cho' data-id='" + r.Id + "' data-ten='" + kendo.htmlEncode(ten) + "'>" + tsVtHtml(r.Id, ten) + "</div>"; }
+    function tsVtVe() {
+        if (!tsVt) {
+            if (tsVtDang) return; tsVtDang = true;
+            $.ajax({ url: "/ThongTinTaiSan/ViTri", type: "POST", dataType: "json", global: false }).done(function (r) {
+                tsVt = {}; ((r && r.IsSuccess && r.Data) || []).forEach(function (x) { if ((x.Lat != null && x.Lon != null) || x.DiaChi) tsVt[String(x.Id).toLowerCase()] = { LAT: x.Lat, LON: x.Lon, DiaChi: x.DiaChi, NguoiSua: x.NguoiCapNhat }; });
+            }).always(function () { tsVtDang = false; if (tsVt) tsVtVe(); else $("#gridData .ts-vt-o").html("<span class='text-muted small'>Không đọc được vị trí</span>"); });
+            return;
+        }
+        $("#gridData .ts-vt-o").each(function () { if ($(this).children(".sbvt-sua").length) return; $(this).html(tsVtHtml(this.getAttribute("data-id"), this.getAttribute("data-ten"))); });
+        tsVtCao();
+    }
+    // lưới có cột khoá: chiều cao dòng bên khoá / bên cuộn phải bằng nhau khi khung sửa mở / đóng
+    function tsVtCao(uid) {
+        if (!$("#gridData .k-grid-content-locked").length) return;
+        var $rs = uid ? $("#gridData tr[data-uid='" + uid + "']") : $("#gridData tr[data-uid]"), nhom = {};
+        $rs.each(function () { var u = this.getAttribute("data-uid"); (nhom[u] = nhom[u] || []).push(this); });
+        Object.keys(nhom).forEach(function (u) { var l = $(nhom[u]).css("height", ""); if (l.length < 2) return; var h = Math.max.apply(null, l.map(function () { return this.offsetHeight; }).get()); l.css("height", h + "px"); });
+    }
+    function tsVtLuu(id, t, cb) {
+        if (!t) return cb(false, "Vị trí tài sản chỉ cập nhật, không xoá.");
+        var cu = tsVt && tsVt[String(id).toLowerCase()];
+        $.ajax({ url: "/ThongTinTaiSan/LuuViTri", type: "POST", contentType: "application/json", dataType: "json", global: false,
+            data: JSON.stringify({ Id: id, Lat: Number(t.lat.toFixed(7)), Lon: Number(t.lon.toFixed(7)), DiaChi: (cu && cu.DiaChi) || null, GhiChu: "Cập nhật từ danh sách (link Google Maps)" }) })
+            .done(function (r) { if (r && r.IsSuccess && tsVt) tsVt[String(id).toLowerCase()] = $.extend({}, cu, { LAT: t.lat, LON: t.lon }); cb(!!(r && r.IsSuccess), r && r.Message); })
+            .fail(function (x) { cb(false, x && x.status === 403 ? "Bạn chưa có quyền cập nhật vị trí tài sản." : "Không lưu được vị trí (lỗi kết nối)."); });
+    }
+    $(function () { var g = $("#gridData").data("kendoGrid"); if (g) { g.bind("dataBound", function () { setTimeout(tsVtVe, 0); }); tsVtVe(); } });
+    $(document).on("click", "#gridData .ts-vt-o", function (e) { if (!$(e.target).closest("a").length) e.stopPropagation(); });
+    $(document).on("click", "#gridData .ts-vt-chep", function (e) {
+        e.preventDefault(); var u = this.getAttribute("data-link");
+        function tay() { window.prompt("Sao chép link Google Maps", u); }
+        navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(u).then(function () { showSuccessNotify("Đã sao chép link Google Maps"); }, tay) : tay();
+    });
+    $(document).on("click", "#gridData .ts-vt-sua", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var uid = $(this).closest("tr").attr("data-uid");
+        sbVtTaiCho(this, { ten: "tài sản", khongXoa: true, bo: function () { return tsVt; }, luu: tsVtLuu, ve: tsVtVe,
+            sauMo: function () { tsVtCao(uid); }, sauDong: function () { setTimeout(function () { tsVtCao(uid); }, 0); } });
+    });
+    /* 06/12: SỬA VỊ TRÍ GOOGLE MAPS NGAY TRÊN DÒNG (không mở popup) — dùng chung Đơn vị / Khách hàng / Nhà cung cấp.
+       cfg: loai, ten, bo() = bộ đệm {id: {LAT,LON}}, ve() = vẽ lại, banDo(id, ten) = (tuỳ chọn) chọn trên bản đồ,
+            giaTri(id) = (tuỳ chọn) link đang có, luu(id, toaDo|null, xong) = (tuỳ chọn) cách lưu riêng */
+    window.sbVtTaiCho = window.sbVtTaiCho || function (nut, cfg) {
+        var $nut = $(nut), $td = $nut.closest(".sbvt-cho, td"), id = String($nut.attr("data-id") || ""), ten = $nut.attr("data-ten") || cfg.ten;
+        var $cu = $td.children(".sbvt-sua");
+        if ($cu.length) { $cu.remove(); return; }
+        $(".sbvt-sua").remove();
+        function link(t) { return "https://www.google.com/maps?q=" + Number(t.lat).toFixed(6) + "," + Number(t.lon).toFixed(6); }
+        var bo = cfg.bo && cfg.bo(), v = bo && bo[id.toLowerCase()], goc = cfg.giaTri ? cfg.giaTri(id) : (v && v.LAT != null ? link({ lat: v.LAT, lon: v.LON }) : "");
+        var toaDo = null, hen, dangLuu = false;
+        var $k = $("<div class='sbvt-sua' role='group'>" +
+            "<div class='sbvt-hang'><input type='text' class='form-control sbvt-o' autocomplete='off' />" +
+            "<button type='button' class='btn btn-light sbvt-dan' title='Dán từ bộ nhớ tạm'><i class='fas fa-paste'></i></button>" +
+            (cfg.banDo ? "<button type='button' class='btn btn-light sbvt-bd' title='Chọn trên bản đồ'><i class='fas fa-map-marked-alt'></i></button>" : "") +
+            (goc && !cfg.khongXoa ? "<button type='button' class='btn btn-light sbvt-xoa' title='Xoá vị trí'><i class='far fa-trash-alt text-danger'></i></button>" : "") +
+            "<button type='button' class='btn btn-light sbvt-huy' title='Huỷ (Esc)'><i class='fas fa-times'></i></button>" +
+            "<button type='button' class='btn btn-primary sbvt-luu' title='Lưu (Enter)'><i class='fas fa-check'></i><span> Lưu</span></button></div>" +
+            "<div class='sbvt-tt'></div></div>");
+        var $o = $k.find(".sbvt-o").attr("placeholder", "Dán link Google Maps hoặc «vĩ độ, kinh độ»").val(goc), $tt = $k.find(".sbvt-tt");
+        function tb(s, loi) { $tt.toggleClass("is-loi", !!loi).html(s); }
+        function doc() {
+            var s = $.trim($o.val()); toaDo = null;
+            if (!s) return tb(goc ? "Để trống rồi Lưu = xoá vị trí." : "Google Maps › Chia sẻ › Sao chép đường liên kết, rồi dán vào đây.");
+            if (!window.sbLinkBanDo) return tb("Không đọc được link lúc này.", 1);
+            tb("Đang đọc link…");
+            sbLinkBanDo(s).done(function (t) { if ($.trim($o.val()) !== s) return; toaDo = t; tb("<i class='fas fa-check-circle'></i> Toạ độ " + t.lat.toFixed(6) + ", " + t.lon.toFixed(6)); })
+                .fail(function (m) { tb(kendo.htmlEncode(m || "Không đọc được toạ độ trong link."), 1); });
+        }
+        function dong() { $k.remove(); cfg.sauDong && cfg.sauDong(); }
+        function xong(ok, msg, t) {
+            dangLuu = false; $k.find(".sbvt-luu,.sbvt-xoa").prop("disabled", false);
+            if (!ok) return tb(kendo.htmlEncode(msg || "Không lưu được vị trí."), 1);
+            showSuccessNotify(t ? "Đã lưu vị trí " + ten : "Đã xoá vị trí " + ten);
+            var b = cfg.bo && cfg.bo();
+            if (b) { if (t) b[id.toLowerCase()] = $.extend({}, b[id.toLowerCase()], { RefId: id, Loai: cfg.loai, LAT: t.lat, LON: t.lon, NguoiSua: "bạn (vừa sửa)" }); else delete b[id.toLowerCase()]; }
+            dong(); cfg.ve && cfg.ve();
+        }
+        function ghi(t) {
+            if (dangLuu) return; dangLuu = true; $k.find(".sbvt-luu,.sbvt-xoa").prop("disabled", true); tb("Đang lưu…");
+            if (cfg.luu) return cfg.luu(id, t, function (ok, msg) { xong(ok, msg, t); });
+            $.ajax({ url: "/QuanLyCongViec/ViTriLuuMuc", type: "POST", dataType: "json", global: false,
+                data: t ? { loai: cfg.loai, refId: id, lat: t.lat, lon: t.lon, banKinhM: 200 } : { loai: cfg.loai, refId: id, xoa: true } })
+                .done(function (r) { xong(!!(r && r.IsSuccess), r && r.Message, t); })
+                .fail(function (x) { xong(false, x && x.status === 403 ? "Bạn chưa có quyền sửa vị trí." : "Không lưu được vị trí (lỗi kết nối)."); });
+        }
+        function luu() {
+            var s = $.trim($o.val());
+            if (!s) { if (!goc || cfg.khongXoa) return dong(); if (!window.confirm("Xoá vị trí Google Maps của " + ten + "?")) return; return ghi(null); }
+            if (s === goc) return dong();
+            if (toaDo) return ghi(toaDo);
+            tb("Đang đọc link…");
+            sbLinkBanDo(s).done(function (t) { toaDo = t; ghi(t); }).fail(function (m) { tb(kendo.htmlEncode(m || "Không đọc được toạ độ trong link."), 1); });
+        }
+        $k.on("mousedown touchstart click keydown keyup dblclick", function (e) { e.stopPropagation(); });
+        $o.on("input paste", function () { clearTimeout(hen); hen = setTimeout(doc, 350); })
+          .on("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); luu(); } else if (e.key === "Escape") { e.preventDefault(); dong(); } });
+        $k.find(".sbvt-luu").on("click", luu);
+        $k.find(".sbvt-huy").on("click", dong);
+        $k.find(".sbvt-xoa").on("click", function () { if (window.confirm("Xoá vị trí Google Maps của " + ten + "?")) ghi(null); });
+        $k.find(".sbvt-bd").on("click", function () { dong(); cfg.banDo(id, ten); });
+        $k.find(".sbvt-dan").on("click", function () {
+            if (!navigator.clipboard || !navigator.clipboard.readText) return $o.trigger("focus"), tb("Trình duyệt không cho đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1);
+            navigator.clipboard.readText().then(function (t) { $o.val($.trim(t)); doc(); $o.trigger("focus"); }, function () { $o.trigger("focus"); tb("Chưa được phép đọc bộ nhớ tạm — nhấn giữ ô rồi chọn Dán.", 1); });
+        });
+        $td.append($k); doc(); cfg.sauMo && cfg.sauMo($k);
+        // lưới cuộn ngang + cột thao tác ghim phải: cuộn để khung sửa không bị che
+        (function () {
+            var cuon = $td.closest(".k-grid-content")[0], ghim = $td.closest("tr").children("td").filter(function () { return getComputedStyle(this).position === "sticky"; }).last()[0];
+            if (!cuon) return;
+            var lech = $k[0].getBoundingClientRect().right - (ghim && ghim !== $td[0] ? ghim.getBoundingClientRect().left : cuon.getBoundingClientRect().right) + 10;
+            if (lech > 0) cuon.scrollLeft += lech;
+        })();
+        setTimeout(function () { try { $o[0].focus({ preventScroll: true }); $o[0].select(); } catch (e) { } }, 0);
+    };
+</script>
+
+<link rel="stylesheet" href="~/css/sb-mindmap.css" asp-append-version="true" />
+<script src="~/js/sb-mindmap.js" asp-append-version="true"></script>
+<link rel="stylesheet" href="~/css/sb-ts-quanly.css" asp-append-version="true" />
+<script src="~/js/sb-ts-quanly.js" asp-append-version="true"></script>
+<script>
+    /* Giá trị, khấu hao + việc cần chú ý: đọc một lần, vẽ theo tab */
+    $(function () {
+        if (!$("#tsTab").length) return;
+        var duLieu = null, loc = "", tab = "danh-sach", E = kendo.htmlEncode;
+        var duocSua = @(Model.IsCapNhat ? "true" : "false");
+        var CY = { NGUOINGHI: ["Người giữ đã nghỉ", "bad"], CHOXULY: ["Đang chờ xử lý", "warn"], CHUAXACNHAN: ["Chưa xác nhận nhận", "warn"], CHUAGIAO: ["Chưa giao cho ai", "warn"], HETKHAUHAO: ["Hết khấu hao, còn dùng", ""], THIEUGIATRI: ["Thiếu giá trị, tỷ lệ", ""], CHUAVITRI: ["Chưa có vị trí", "warn"] };
+        function tien(v) { return kendo.toString(Number(v || 0), "n0"); }
+        function gon(v) { v = Number(v || 0); return v >= 1e9 ? kendo.toString(v / 1e9, "n2") + " tỷ" : v >= 1e6 ? kendo.toString(v / 1e6, "n1") + " tr" : tien(v); }
+        function ngay(v) { v = v && kendo.parseDate(v); return v ? kendo.toString(v, "dd/MM/yyyy") : ""; }
+
+        function mo(t) {
+            tab = t;
+            $("#tsTab [data-ts-tab]").each(function () { var on = this.getAttribute("data-ts-tab") === t; $(this).toggleClass("active", on).attr("aria-selected", on); });
+            $("#tsWorkspace").toggleClass("d-none", t !== "danh-sach");
+            $("#tsPaneBieuDo").toggleClass("d-none", t !== "bieu-do");
+            $("#tsPaneBanDo").toggleClass("d-none", t !== "ban-do");
+            $("#tsPaneSoDo").toggleClass("d-none", t !== "so-do");
+            $("#tsPaneGiaTri").toggleClass("d-none", t !== "gia-tri");
+            $("#tsPaneChuY").toggleClass("d-none", t !== "can-chu-y");
+            $("#tsPaneTongQuan").toggleClass("d-none", t !== "tong-quan");
+            // 06/12: tab «Quản lý» — bảng quản lý 360° có KPI riêng → ẩn dải KPI chung phía trên
+            $("#tsPaneQuanLy").toggleClass("d-none", t !== "quan-ly"); $("#tsCanhBaoLC").toggleClass("d-none", t !== "quan-ly"); $("#tsTab").prev("section").toggleClass("d-none", t === "quan-ly");
+            if (t === "quan-ly") { $("#tsPaneGiaoNhanXe, #tsPaneMuaGiao").addClass("d-none");   /* 06/12: thoát sớm → ẩn luôn 2 khung nhúng (trước đó còn hiện dưới tab Quản lý) */
+                tsCanhBaoLC();   /* 09/12: cảnh báo luân chuyển */
+                if (window.SBTSQL) SBTSQL.mo(document.getElementById("tsPaneQuanLy"), { toi: false }); return; }
+            // Tab nhúng (06/12): nạp trang con trong iframe chế độ nhúng một lần, không vẽ lại lưới tài sản
+            var nhung = { "giao-nhan-xe": "#tsPaneGiaoNhanXe", "mua-giao": "#tsPaneMuaGiao" };
+            Object.keys(nhung).forEach(function (k) { $(nhung[k]).toggleClass("d-none", t !== k); });
+            if (nhung[t]) { var $n = $(nhung[t]); if (!$n.children().length) $n.html('<iframe src="' + $n.data("src") + '?sbembed=1" title="' + t + '" style="width:100%;border:0;height:calc(100vh - 170px);min-height:640px"></iframe>'); return; }
+            if (t === "tong-quan") veTongQuan();
+            if (t === "danh-sach") setTimeout(resizeTsGrid, 30); else ve();
+        }
+        // 09/12 — Cảnh báo luân chuyển (quá hạn thu hồi + treo «đang chuyển» > 48h). Chỉ đọc; link mở trang quét.
+        function tsCanhBaoLC() {
+            var box = document.getElementById("tsCanhBaoLC"); if (!box) return;
+            fetch("/ThongTinTaiSan/QuanLyApi/canhbao?toi=0", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" }, body: "{}" })
+                .then(function (r) { return r.json(); }).then(function (r) {
+                    if (!r || !r.IsSuccess || !r.Data) { box.classList.add("d-none"); return; }
+                    var d = r.Data, qh = d.QuaHanThuHoi || [], tr = d.TreoDangChuyen || [];
+                    if (!qh.length && !tr.length) { box.innerHTML = ""; return; }
+                    function dong(mau, ico, nhan, ds, hau) {
+                        if (!ds.length) return "";
+                        var li = ds.slice(0, 8).map(function (x) {
+                            return "<a href='/assets/scan/" + encodeURIComponent(x.MaTaiSan || "") + "' target='_blank' style='display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border:1px solid " + mau + ";border-radius:999px;color:" + mau + ";text-decoration:none;font-size:12px'>"
+                                + E((x.MaTaiSan ? x.MaTaiSan + " · " : "") + (x.TenTaiSan || "")) + " <b>" + E(hau(x)) + "</b></a>";
+                        }).join("");
+                        return "<div style='padding:8px 0'><div style='font-weight:700;color:" + mau + "'><i class='fas " + ico + " mr-1'></i>" + nhan.replace("{n}", ds.length) + "</div><div style='margin-top:4px'>" + li + (ds.length > 8 ? "<span style='color:#94a3b8;font-size:12px'>… +" + (ds.length - 8) + "</span>" : "") + "</div></div>";
+                    }
+                    var html = "<div style='background:#fff;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:10px;padding:8px 14px'>"
+                        + dong("#dc2626", "fa-clock", "Quá hạn thu hồi: {n} tài sản", qh, function (x) { return (x.SoNgayTre || 0) + " ngày trễ"; })
+                        + dong("#d97706", "fa-truck", "Treo «đang chuyển» quá 48h: {n} tài sản", tr, function (x) { return (x.GioCho || 0) + "h chờ nhận"; })
+                        + "</div>";
+                    box.innerHTML = html; box.classList.remove("d-none");
+                }).catch(function () { box.classList.add("d-none"); });
+        }
+        // Tab Tổng quan: thẻ KPI lấy từ dải KPI phía trên + số việc cần chú ý
+        function veTongQuan() {
+            var lay = function (k) { return ($("[data-ts-stat='" + k + "']").first().text() || "—").trim(); };
+            var ghi = function (k) { return ($("[data-ts-stat-note='" + k + "']").first().text() || "").trim(); };
+            var o = function (t, v, g, m) { return "<div class='ln-o" + (m ? " " + m : "") + "'><span>" + t + "</span><strong>" + E(v) + "</strong><small>" + E(g) + "</small></div>"; };
+            $("#tshKpi").html(
+                o("Tổng tài sản", lay("total") !== "—" ? lay("total") : lay("managers"), "Toàn bộ hồ sơ thiết bị") +
+                o("Chưa phân công", lay("noManager"), ghi("noManager"), lay("noManager") !== "0" && lay("noManager") !== "—" ? "is-am" : "") +
+                o("Cần xử lý", lay("attention"), ghi("attention"), lay("attention") !== "0" && lay("attention") !== "—" ? "is-am" : "") +
+                o("Chưa xác nhận", lay("unconfirmed"), ghi("unconfirmed"), lay("unconfirmed") !== "0" && lay("unconfirmed") !== "—" ? "is-am" : "") +
+                o("Người giữ", lay("managers"), ghi("managers")));
+            var n = ($("#tsChuYDem").text() || "").trim();
+            $("#tshChuYDem").text(n).toggleClass("d-none", !n || n === "0");
+        }
+        function tai() {
+            $.post('@Url.Action("GiaTri", "ThongTinTaiSan")').done(function (r) {
+                if (!r || !r.IsSuccess) { $("#tsGtKpi, #tsCyLoc").html("<p class='ln-trong'>" + E((r && r.Message) || "Không tải được dữ liệu") + "</p>"); return; }
+                duLieu = r.Data;
+                var n = duLieu.filter(function (x) { return x.ChuY.some(function (c) { return c !== "HETKHAUHAO" && c !== "THIEUGIATRI" && c !== "CHUAVITRI"; }); }).length;
+                $("#tsChuYDem").text(n).toggleClass("d-none", !n);
+                var nv = duLieu.filter(function (x) { return x.ChuY.indexOf("CHUAVITRI") >= 0; }).length;
+                $("#tsViTriDem").text(nv).toggleClass("d-none", !nv);
+                if (tab === "bieu-do") bieuDo = null;
+                ve();
+            }).fail(function () { $("#tsGtKpi, #tsCyLoc").html("<p class='ln-trong'>Không tải được dữ liệu, hãy thử lại.</p>"); });
+        }
+        // Tab Biểu đồ: đủ mọi tài sản đang hiện trên lưới (bộ lọc, cây và thẻ đang chọn); nguyên giá ghép từ bảng giá trị
+        var bieuDo = null;
+        function pham() { return [tsTreeFilter ? tsTreeFilter.label : "", tsKpiFilter ? TS_KPI_LABEL[tsKpiFilter] : ""].filter(Boolean).join(", "); }
+        function dongBieuDo() { var m = {}; (duLieu || []).forEach(function (x) { m[x.Id] = x; }); return tsVisibleRows().map(function (r) { var g = m[r.Id] || {}; r.NguyenGia = Number(g.NguyenGia) || 0; r.ConLai = Number(g.ConLai) || 0; return r; }); }
+        function veBieuDo() {
+            if (tab !== "bieu-do") return;
+            if (!tsRowsKey || tsRowsRequest && tsRowsRequest.readyState !== 4) { if (!bieuDo) $("#tsPaneBieuDo").html("<div class='dsa-cho' aria-label='Đang đọc tài sản'><i></i><i></i><i></i><i></i></div>"); return; }
+            var ds = dongBieuDo(); if (bieuDo) return bieuDo.dat(ds, pham());
+            var tienCo = function (l) { return l.some(function (x) { return x.NguyenGia > 0; }); }, cong = function (l, f) { return l.reduce(function (a, x) { return a + (x[f] || 0); }, 0); }, n0 = function (v) { return kendo.toString(v, "n0"); }, dem = function (k) { return function (l) { return n0(l.filter(function (x) { return tsFlags(x)[k]; }).length); }; }, loc = function (k) { return function (x) { return tsFlags(x)[k]; }; }, thang = function (v) { return v instanceof Date && v.getFullYear() > 1990 ? kendo.toString(v, "yyyy-MM") : ""; }, nhan = function (k) { return /^\d{4}-\d{2}$/.test(k) ? k.slice(5) + "/" + k.slice(0, 4) : k; }, truc = function (k) { return /^\d{4}-\d{2}$/.test(k) ? k.slice(5) + "/" + k.slice(2, 4) : k; };
+            var mauTT = function (k) { var t = tsNormalize(k); return k === TS_NONE.status ? "nhat2" : /hong|mat|thanh ly/.test(t) ? "xau" : /sua|bao hanh|loi|cho xu ly/.test(t) ? "canh" : /kho|chua|moi/.test(t) ? "tin" : /tot|dang su dung|su dung|binh thuong/.test(t) ? "chinh" : ""; };
+            bieuDo = sbBieuDo($("#tsPaneBieuDo"), {
+                ten: "tài sản", tenBang: "Tài sản", dong: ds, pham: pham(), rong: "Không có tài sản theo bộ lọc đang chọn", mo: function (x) { xemThongTin(x.Id); },
+                do: [{ ten: "Số tài sản" }].concat(tienCo(ds) ? [{ ten: "Nguyên giá", tri: function (x) { return x.NguyenGia; }, dinh: gon }, { ten: "Giá trị còn lại", tri: function (x) { return x.ConLai; }, dinh: gon }] : []),
+                tom: [{ id: "tat", ten: "Tài sản", gia: function (l) { return n0(l.length); }, phu: function (l) { var m = {}; l.forEach(function (x) { m[tsKeys(x).type] = 1; }); return Object.keys(m).length + " loại thiết bị"; } },
+                    { id: "giao", ten: "Đã giao sử dụng", gia: dem("assigned"), phu: function (l) { return l.length ? Math.round(l.filter(loc("assigned")).length / l.length * 100) + "%" : ""; }, loc: loc("assigned") },
+                    { id: "chua", ten: "Chưa có người quản lý", muc: "canh", gia: dem("noManager"), loc: loc("noManager") },
+                    { id: "xl", ten: "Cần xử lý", muc: "xau", gia: dem("attention"), phu: function () { return "Hỏng, đang sửa"; }, loc: loc("attention") },
+                    { id: "xn", ten: "Chưa xác nhận", muc: "canh", gia: dem("unconfirmed"), loc: loc("unconfirmed") }].concat(tienCo(ds) ? [{ id: "tien", ten: "Nguyên giá", gia: function (l) { return gon(cong(l, "NguyenGia")); }, phu: function (l) { return "còn lại " + gon(cong(l, "ConLai")); } }] : []),
+                bieu: [
+                    { id: "tt", ten: "Tình trạng", kieu: "tyle", khoa: function (x) { return tsKeys(x).status; }, mau: mauTT },
+                    { id: "sh", ten: "Máy công ty, máy thuê", kieu: "tyle", khoa: function (x) { return x.CTY_Thue; }, trong: "Chưa ghi nhận", an: function (l) { return !l.some(function (x) { return x.CTY_Thue; }); } },
+                    { id: "loai", ten: "Loại thiết bị", khoa: function (x) { return tsKeys(x).type; }, trong: TS_NONE.type, top: 10 },
+                    { id: "cl", ten: "Chủng loại", khoa: function (x) { return tsKeys(x).group; }, trong: TS_NONE.group, an: function (l) { return !l.some(function (x) { return tsKeys(x).group !== TS_NONE.group; }); } },
+                    { id: "ng", ten: "Người quản lý", khoa: function (x) { return tsKeys(x).manager; }, trong: TS_NONE.manager, top: 10 },
+                    { id: "da", ten: "Dự án", khoa: function (x) { return tsKeys(x).projects; }, trong: TS_NONE.project, top: 10 },
+                    { id: "pb", ten: "Phòng ban", khoa: function (x) { return tsKeys(x).dept; }, trong: TS_NONE.dept },
+                    { id: "dv", ten: "Đơn vị", khoa: function (x) { return tsKeys(x).unit; }, trong: TS_NONE.unit },
+                    { id: "mua", ten: "Mua mới theo tháng", kieu: "cot", lap: true, rong: true, trong: "Chưa có ngày mua", khoa: function (x) { return thang(x.NgayMuaMoi); }, nhan: nhan, truc: truc, an: function (l) { return !l.some(function (x) { return thang(x.NgayMuaMoi); }); } },
+                    { id: "gt", ten: "Giao theo tháng", kieu: "cot", lap: true, rong: true, trong: "Chưa giao", khoa: function (x) { return thang(x.NgayGiao); }, nhan: nhan, truc: truc, an: function (l) { return !l.some(function (x) { return thang(x.NgayGiao); }); } },
+                    { id: "mt", ten: "Loại thiết bị và tình trạng", kieu: "matran", rong: true, tenHang: "Loại thiết bị", khoa: function (x) { return tsKeys(x).type; }, cot: function (x) { return tsKeys(x).status; } },
+                    { id: "mp", ten: "Phòng ban và loại thiết bị", kieu: "matran", rong: true, tenHang: "Phòng ban", khoa: function (x) { return tsKeys(x).dept; }, cot: function (x) { return tsKeys(x).type; } }
+                ],
+                cot: [{ t: "Thiết bị", v: function (x) { return "<b>" + E(x.LoaiThietBi || "Chưa có loại") + "</b><small>" + E([x.Hang_CauHinh, x.SoSerial].filter(Boolean).join(", ")) + "</small>"; } }, { t: "Người quản lý", v: function (x) { return E(x.NguoiQuanLy || ""); } }, { t: "Dự án", v: function (x) { return E(tsSplitProjects(x.DuAn).join(", ")); } }, { t: "Tình trạng", v: function (x) { return E(x.TinhTrangThietBi || ""); } }, { t: "Ngày giao", v: function (x) { return ngay(x.NgayGiao); } }].concat(tienCo(ds) ? [{ t: "Nguyên giá", so: true, v: function (x) { return x.NguyenGia ? gon(x.NguyenGia) : ""; } }] : [])
+            });
+        }
+        $(document).off("ts:dulieu").on("ts:dulieu", function () { if (tab === "bieu-do") veBieuDo(); });
+        // Tab Bản đồ: vị trí mọi tài sản (cập nhật, nhắc người giữ); bản đồ chủ đầu tư giữ như cũ ở nút bên cạnh
+        var banDoTs = null, banDoCdt = false, soDo = null, moViTri = null;
+        function veBanDo() {
+            if (!banDoTs) banDoTs = sbBanDoTaiSan($("#tsBanDoTs"), { goc: "/ThongTinTaiSan", sua: duocSua, nhac: duocSua, moHoSo: function (id) { xemThongTin(id); }, chon: moViTri });
+            else { banDoTs.hien(); if (moViTri) banDoTs.chon(moViTri); }
+            moViTri = null;
+        }
+        $("#tsBanDoChe").on("click", "[data-bd-che]", function () {
+            var cdt = this.getAttribute("data-bd-che") === "cdt"; $("#tsBanDoChe [data-bd-che]").attr("aria-pressed", function () { return (this.getAttribute("data-bd-che") === "cdt") === cdt; });
+            $("#tsBanDoTs").toggleClass("d-none", cdt); $("#tsBanDoCdt").toggleClass("d-none", !cdt);
+            if (cdt && !banDoCdt) { banDoCdt = true; sbBanDoChuDauTu($("#tsBanDoCdt"), { goc: "/ThongTinTaiSan" }); } else if (!cdt && banDoTs) banDoTs.hien();
+        });
+        function veSoDo() {
+            if (soDo) return soDo.hien();
+            soDo = sbSoDoTaiSan($("#tsPaneSoDo"), { goc: "/ThongTinTaiSan", nhac: duocSua, moHoSo: function (id) { xemThongTin(id); }, moBanDo: function (id) { moViTri = id; history.replaceState(null, "", "#ban-do"); mo("ban-do"); } });
+        }
+        $(document).on("ts:vitri", function () { tai(); });
+        window.tsMoBanDo = function (id) { moViTri = id; history.replaceState(null, "", "#ban-do"); mo("ban-do"); };
+        function ve() { if (tab === "ban-do") return veBanDo(); if (tab === "so-do") return veSoDo(); if (tab === "bieu-do") return veBieuDo(); if (!duLieu) return; if (tab === "gia-tri") veGiaTri(); if (tab === "can-chu-y") veChuY(); }
+
+        function so(f, t) { return { field: f, title: t, width: 140, format: "{0:n0}", attributes: { class: "text-right ln-so" }, headerAttributes: { class: "text-right" }, template: function (x) { return tien(x[f]); }, footerTemplate: "<div class='text-right'>#= kendo.toString(sum || 0, 'n0') #</div>" }; }
+        function ten() { return { field: "TenTaiSan", title: "Tên tài sản", width: 280, template: function (x) { return "<b>" + E(x.TenTaiSan || "") + "</b><small class='ln-phu'>" + E([x.MaTaiSan, x.LoaiTaiSan].filter(Boolean).join(" · ")) + "</small>"; } }; }
+        function nut() { return { title: "Thao tác", width: 110, attributes: { class: "text-center" }, headerAttributes: { class: "text-center" }, template: function (x) { return "<button type='button' class='btn btn-sm btn-outline-primary mx-1' onclick=\"xemThongTin('" + x.Id + "')\" title='Xem hồ sơ' aria-label='Xem hồ sơ'><i class='fas fa-eye'></i></button>" + (duocSua ? "<button type='button' class='btn btn-sm btn-outline-primary mx-1' onclick=\"suaThongTin('" + x.Id + "')\" title='Cập nhật' aria-label='Cập nhật'><i class='fas fa-pen'></i></button>" : ""); } }; }
+        function luoi(sel, ds, cot, tenFile, tong) {
+            var g = $(sel).data("kendoGrid"), nguon = { data: ds, pageSize: 50, aggregate: tong.map(function (f) { return { field: f, aggregate: "sum" }; }) };
+            if (g) return g.setDataSource(new kendo.data.DataSource(nguon));
+            $(sel).kendoGrid({ dataSource: nguon, columns: cot, sortable: true, resizable: true, pageable: { pageSizes: [20, 50, 100] }, toolbar: [{ name: "excel", text: "Xuất Excel" }], excel: { fileName: tenFile + ".xlsx", allPages: true }, noRecords: { template: "<div class='ln-trong'>Chưa có dữ liệu</div>" } });
+        }
+        function cong(ds, f) { return ds.reduce(function (t, x) { return t + (x[f] || 0); }, 0); }
+
+        var gtLoc = "";   // 06/12: bấm ô «Hết khấu hao» / «chưa đủ dữ liệu» để lọc lưới Giá trị
+        $(document).on("click", "#tsGtKpi [data-gtloc]", function () { var k = $(this).data("gtloc"); gtLoc = gtLoc === k ? "" : k; veGiaTri(); });
+        function veGiaTri() {
+            var ds = duLieu.filter(function (x) { return !x.NgungDung; }), ng = cong(ds, "NguyenGia"), con = cong(ds, "ConLai"), het = ds.filter(function (x) { return x.HetKhauHao; }), thieuDs = ds.filter(function (x) { return x.ChuY.indexOf("THIEUGIATRI") >= 0; }), thieu = thieuDs.length;
+            var dsLuoi = gtLoc === "HET" ? het : gtLoc === "THIEU" ? thieuDs : ds;
+            var oLoc = function (k, t, v, g) { return "<button type='button' class='ln-o ln-o--loc" + (gtLoc === k ? " is-on" : "") + "' data-gtloc='" + k + "' aria-pressed='" + (gtLoc === k) + "' title='" + (gtLoc === k ? "Bỏ lọc" : "Bấm để lọc danh sách bên dưới") + "'><span>" + t + "</span><strong>" + v + "</strong><small>" + g + "</small></button>"; };
+            var thang = cong(ds.filter(function (x) { return !x.HetKhauHao && x.NgayTinh; }), "KhauHaoThang");
+            var o = function (t, v, g) { return "<div class='ln-o'><span>" + t + "</span><strong title='" + tien(v) + " đ'>" + gon(v) + "</strong><small>" + g + "</small></div>"; };
+            $("#tsGtKpi").html(o("Tổng nguyên giá", ng, ds.length + " tài sản đang dùng") + o("Đã khấu hao", ng - con, ng ? kendo.toString((ng - con) / ng * 100, "n0") + "% nguyên giá" : "") + o("Giá trị còn lại", con, "Nguyên giá − đã khấu hao") +
+                o("Khấu hao mỗi tháng", thang, "Đường thẳng theo tỷ lệ năm") + oLoc("THIEU", "Thiếu nguyên giá / tỷ lệ", thieu, thieu ? "Bấm để xem và bổ sung" : "Đủ dữ liệu") + oLoc("HET", "Hết khấu hao, còn dùng", het.length, het.length ? "Bấm để xem — cân nhắc thay mới" : "Không có"));
+            var nhom = {}; ds.forEach(function (x) { var k = x.LoaiTaiSan || "Chưa phân loại"; (nhom[k] = nhom[k] || { n: 0, ng: 0, con: 0 }); nhom[k].n++; nhom[k].ng += x.NguyenGia; nhom[k].con += x.ConLai; });
+            var ks = Object.keys(nhom).filter(function (k) { return nhom[k].ng > 0; }).sort(function (a, b) { return nhom[b].ng - nhom[a].ng; }), lon = ks.length ? nhom[ks[0]].ng : 1;
+            $("#tsGtLoai").html(ks.slice(0, 10).map(function (k) { var v = nhom[k]; return "<div><span>" + E(k) + " <small>" + v.n + " tài sản</small></span><b>" + gon(v.con) + " / " + gon(v.ng) + "</b><i style='width:" + Math.max(4, v.ng / lon * 100) + "%'><u style='width:" + (v.ng ? v.con / v.ng * 100 : 0) + "%'></u></i></div>"; }).join("") || "<p class='ln-trong'>Chưa tài sản nào khai báo nguyên giá</p>");
+            luoi("#tsGtGrid", dsLuoi, [ten(), { field: "NguoiQuanLy", title: "Người giữ", width: 180 }, { field: "TrangThai", title: "Trạng thái", width: 150 }, so("NguyenGia", "Nguyên giá"),
+                { field: "TyLe", title: "Tỷ lệ năm", width: 100, attributes: { class: "text-right" }, headerAttributes: { class: "text-right" }, template: function (x) { return x.TyLe ? kendo.toString(x.TyLe, "n1") + "%" : ""; } },
+                { field: "NgayTinh", title: "Tính từ", width: 110, template: function (x) { return ngay(x.NgayTinh); } }, so("KhauHaoThang", "Khấu hao tháng"), so("DaKhauHao", "Đã khấu hao"), so("ConLai", "Còn lại"),
+                { field: "NgayHet", title: "Hết khấu hao", width: 130, template: function (x) { return x.HetKhauHao ? "<span class='ln-st'>Đã hết</span>" : ngay(x.NgayHet); } }, nut()], "GiaTriTaiSan", ["NguyenGia", "KhauHaoThang", "DaKhauHao", "ConLai"]);
+        }
+        function veChuY() {
+            var ds = duLieu.filter(function (x) { return x.ChuY.length; }), dem = {};
+            ds.forEach(function (x) { x.ChuY.forEach(function (k) { dem[k] = (dem[k] || 0) + 1; }); });
+            if (loc && !dem[loc]) loc = "";
+            $("#tsCyLoc").html("<button type='button' data-cy='' aria-pressed='" + !loc + "'>Tất cả <b>" + ds.length + "</b></button>" + Object.keys(CY).filter(function (k) { return dem[k]; }).map(function (k) { return "<button type='button' data-cy='" + k + "' data-t='" + CY[k][1] + "' aria-pressed='" + (loc === k) + "'>" + CY[k][0] + " <b>" + dem[k] + "</b></button>"; }).join(""));
+            var thuTu = Object.keys(CY);
+            ds = ds.filter(function (x) { return !loc || x.ChuY.indexOf(loc) >= 0; }).map(function (x) { return $.extend({ ViecCanLam: x.ChuY.map(function (k) { return CY[k][0]; }).join(", "), Muc: Math.min.apply(null, x.ChuY.map(function (k) { return thuTu.indexOf(k); })) }, x); }).sort(function (a, b) { return a.Muc - b.Muc || b.NguyenGia - a.NguyenGia; });
+            luoi("#tsCyGrid", ds, [ten(), { field: "ViecCanLam", title: "Việc cần làm", width: 300, template: function (x) { return x.ChuY.map(function (k) { return "<span class='ln-st' data-t='" + CY[k][1] + "'>" + CY[k][0] + (k === "CHUAXACNHAN" ? " " + x.SoNgayCho + " ngày" : "") + "</span>"; }).join(" "); } },
+                { field: "NguoiQuanLy", title: "Người giữ", width: 180 }, { field: "TrangThai", title: "Trạng thái", width: 150 }, so("ConLai", "Giá trị còn lại"), nut()], "TaiSanCanChuY", ["ConLai"]);
+        }
+        $("#tsTab").on("click", "[data-ts-tab]", function (e) { e.preventDefault(); e.stopPropagation(); history.replaceState(null, "", "#" + this.getAttribute("data-ts-tab")); mo(this.getAttribute("data-ts-tab")); });
+        // Lối tắt trong tab Tổng quan: nút có data-ts-goto thì chuyển sang tab tương ứng (các thẻ <a> điều hướng sang trang khác)
+        $("#tsPaneTongQuan").on("click", "[data-ts-goto]", function () { var t = this.getAttribute("data-ts-goto"); history.replaceState(null, "", "#" + t); mo(t); });
+        $("#tsCyLoc").on("click", "[data-cy]", function () { loc = this.getAttribute("data-cy"); veChuY(); });
+        $(document).on("hidden.bs.modal", function () { if (tab !== "danh-sach") tai(); });
+        var h = location.hash.slice(1);
+        if (/^(tong-quan|bieu-do|so-do|can-chu-y)$/.test(h)) { history.replaceState(null, "", "#quan-ly"); mo("quan-ly"); }   // 06/12: 4 tab đã bỏ (trùng tab Quản lý) → link cũ về Quản lý
+        else if (/^(quan-ly|ban-do|gia-tri|giao-nhan-xe|mua-giao)$/.test(h)) mo(h);
+        else if (!h) mo("quan-ly");   // 06/12: mở màn vào thẳng Bảng quản lý (dễ dùng nhất); Danh sách vẫn ở tab kế bên
+        tai();
+    });
+</script>

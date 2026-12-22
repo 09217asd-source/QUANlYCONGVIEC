@@ -1,0 +1,211 @@
+@{
+    ViewData["Title"] = "Dashboard tài chính dự án";
+}
+@* QLDA - Dashboard tài chính dự án. Nguồn: VIEW vw_DUAN_TAICHINH qua proxy /QuanLyDuAn/DashboardTaiChinh_Data (BE DashboardTaiChinh/get-all).
+   06/12/2026 (chủ dự án: «khi chọn bật qua view này, nó phải nằm trong view chính luôn»): bỏ Layout = null / trang HTML riêng → dùng layout chính
+   (header, menu, chân trang; cửa sổ phân hệ ?sbembed=1 tự ẩn khung). CSS gói trong .dtc, JS gói trong hàm; màu nhấn theo theme. *@
+<style>
+.dtc{--bg:#f6f4ef;--surface:var(--color-white,#fff);--surface2:#faf7f0;--line:var(--border-color,#e7e1d4);--fg:var(--font-color,#2a2620);--mut:#7c7566;
+ --honey:var(--primary-color,#d99214);--honey-soft:var(--primary-color-soft,#fbead0);--ok:#2f8f5b;--warn:#c9792a;--danger:#c5443f;--blue:#2d6fb3;
+ --r:12px;--tap:42px;}
+.dtc *{box-sizing:border-box}
+.dtc{color:var(--fg);font-size:14px;line-height:1.5}
+
+.dtc h1{font-size:1.25rem;margin:0 0 2px;display:flex;align-items:center;gap:9px}
+.dtc h1 svg{width:26px;height:26px;color:var(--honey)}
+.dtc .muted{color:var(--mut);font-size:.84rem}
+.dtc .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.dtc .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 13px;position:relative;overflow:hidden}
+.dtc .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--honey)}
+.dtc .kpi.b::before{background:var(--blue)}.dtc .kpi.g::before{background:var(--ok)}.dtc .kpi.d::before{background:var(--danger)}
+.dtc .kpi small{color:var(--mut);font-size:.72rem;text-transform:uppercase;letter-spacing:.03em;display:block}
+.dtc .kpi b{display:block;font-size:1.25rem;margin-top:3px;font-variant-numeric:tabular-nums}
+.dtc .kpi .s{font-size:.74rem;color:var(--mut);margin-top:1px}
+.dtc .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.dtc .bar .grow{flex:1;min-width:180px}
+.dtc input,.dtc select{font-family:inherit;font-size:.9rem;color:var(--fg);background:var(--surface);
+ border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-height:var(--tap);width:100%}
+.dtc .list{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.dtc .pc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:13px 14px;cursor:pointer;
+ display:flex;flex-direction:column;gap:9px;min-width:0;transition:box-shadow .15s,border-color .15s}
+.dtc .pc:hover{border-color:var(--honey);box-shadow:0 2px 10px rgba(217,146,20,.12)}
+.dtc .pc .top{display:flex;align-items:flex-start;gap:8px}
+.dtc .pc .ma{font-size:.72rem;font-weight:700;color:var(--honey);background:var(--honey-soft);padding:2px 7px;border-radius:6px;flex:none}
+.dtc .pc .tn{font-weight:600;font-size:.92rem;word-break:break-word;flex:1;min-width:0}
+.dtc .pc .cdt{font-size:.76rem;color:var(--mut)}
+.dtc .pc .val{font-size:1.02rem;font-weight:700;font-variant-numeric:tabular-nums}
+.dtc .prog{display:flex;flex-direction:column;gap:3px}
+.dtc .prog .pl{display:flex;justify-content:space-between;font-size:.74rem;color:var(--mut)}
+.dtc .prog .pl b{color:var(--fg);font-variant-numeric:tabular-nums}
+.dtc .pbar{height:7px;border-radius:999px;background:var(--line);overflow:hidden}
+.dtc .pbar>i{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.dtc .pbar.w>i{background:var(--warn)}.dtc .pbar.h>i{background:var(--honey)}.dtc .pbar.b>i{background:var(--blue)}
+.dtc .badges{display:flex;flex-wrap:wrap;gap:6px}
+.dtc .bdg{font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--surface2);color:var(--mut);border:1px solid var(--line)}
+.dtc .bdg.g{background:#e3f3ea;color:var(--ok);border-color:#bfe3cd}
+.dtc .bdg.w{background:var(--warning-bg, #faecd8);color:var(--warn);border-color:#eccfa6}
+.dtc .bdg.d{background:#f7e0df;color:var(--danger);border-color:#edbfbd}
+.dtc .empty{color:var(--mut);padding:26px;text-align:center;border:1px dashed var(--line);border-radius:var(--r);grid-column:1/-1}
+.dtc .ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-end;justify-content:center;z-index:30}
+.dtc .ov.open{display:flex}
+.dtc .sheet{background:var(--surface);width:100%;max-width:620px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0}
+.dtc .sheet-h{position:sticky;top:0;background:var(--surface);display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);z-index:2}
+.dtc .sheet-h b{flex:1;font-size:1rem}
+.dtc .ic{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--mut);width:34px;height:34px;
+ border-radius:9px;display:grid;place-items:center;cursor:pointer;flex:none}.ic svg{width:16px;height:16px}
+.dtc .sheet-b{padding:15px 16px;display:flex;flex-direction:column;gap:14px}
+.dtc .grp{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.dtc .grp>.gh{background:var(--surface2);padding:9px 12px;font-weight:700;font-size:.85rem;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px}
+.dtc .grp>.gh .dot{width:9px;height:9px;border-radius:999px;background:var(--honey);flex:none}
+.dtc .rows{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.dtc .rows .r{padding:9px 12px;border-bottom:1px solid var(--line);min-width:0}
+.dtc .rows .r:nth-child(odd){border-right:1px solid var(--line)}
+.dtc .rows .r small{color:var(--mut);font-size:.72rem;display:block}
+.dtc .rows .r b{font-size:.92rem;font-variant-numeric:tabular-nums;word-break:break-word}
+.dtc .rows .r.full{grid-column:1/-1}
+.dtc .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--fg);color:#fff;padding:9px 16px;border-radius:999px;font-size:.84rem;opacity:0;transition:.2s;z-index:50}
+.dtc .toast.on{opacity:1}
+/* 03/12/2026: tiêu đề thẻ gọn + đậm như các Dashboard khác (15px đậm, màu tiêu đề theo theme) */
+.dtc .pc .tn{font-size:15px;font-weight:700;line-height:1.3;color:var(--text-title-color,var(--fg))}
+.dtc .grp>.gh{font-size:15px;font-weight:700;line-height:1.3;color:var(--text-title-color,var(--fg));background:transparent}
+.dtc .sheet-h b{font-size:15px;font-weight:700;color:var(--text-title-color,var(--fg))}
+@@media(max-width:720px){.dtc .kpis{grid-template-columns:1fr 1fr}.dtc .list{grid-template-columns:1fr}}
+
+/* 06/12/2026: nằm trong layout chính — thẻ tiêu đề + nền như các màn khác; overlay chi tiết trên header */
+.dtc .ov{z-index:1060}.dtc .toast{z-index:1070}
+.dtc .dtc-dau{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:4px}.dtc .dtc-dau>div{flex:1;min-width:0}
+.dtc .ic{width:41px;height:41px}
+/* 06/12: danh sách lấp đầy màn (layout-2 data-fit-fill, ≥413px), nhiều thẻ thì cuộn bên trong; rỗng → thông báo giữa khung */
+.dtc .list{overflow:auto;align-content:start;min-height:var(--sb-ds-toi-thieu,413px)}
+.dtc .list.is-rong{display:flex;flex-direction:column}.dtc .list.is-rong>.empty{flex:1 1 auto;display:flex;align-items:center;justify-content:center}
+.dtc .dtc-dau>.btn{min-height:41px;display:inline-flex;align-items:center;flex:none}
+</style>
+<section class="content dtc">
+<div class="dtc-dau"><div>
+
+<h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l3-4 3 2 4-6"/></svg>Dashboard tài chính dự án</h1>
+<div class="muted">Tổng hợp theo dự án từ <b>vw_DUAN_TAICHINH</b> — hợp đồng, dự toán, nghiệm thu, vốn/giải ngân, thanh toán, tiến độ, rủi ro.</div>
+</div><a class="btn btn-light border" href="/QuanLyDuAn" title="Về Dự án, hợp đồng"><i class="fas fa-arrow-left mr-1" aria-hidden="true"></i>Dự án</a></div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="bar">
+  <div class="grow"><input id="q" placeholder="🔍 Tìm theo mã / tên dự án / chủ đầu tư…"></div>
+  <select id="sort" style="width:auto;min-width:180px">
+    <option value="GiaTriHD">Sắp xếp: Giá trị HĐ</option>
+    <option value="TongDaGiaiNgan">Đã giải ngân</option>
+    <option value="TienDoTrungBinh">Tiến độ TB</option>
+    <option value="SoRuiRoMo">Rủi ro mở</option>
+    <option value="TenDuAn">Tên dự án (A→Z)</option>
+  </select>
+</div>
+
+<div class="list is-rong" id="list" data-fit-fill><div class="empty">Đang tải…</div></div>
+
+<div class="ov" id="ov"><div class="sheet"><div class="sheet-h"><b id="dTitle"></b>
+  <button type="button" class="ic" id="dX" title="Đóng (Esc)" aria-label="Đóng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="sheet-b" id="dBody"></div>
+</div></div>
+<div class="toast" id="toast"></div>
+</section>
+<script>
+(function(){   // 06/12/2026: gói trong hàm — trang nằm trong layout chính, không đè biến toàn cục ($ của jQuery)
+const DATA_URL='@Url.Action("DashboardTaiChinh_Data", "QuanLyDuAn")';
+const q$=s=>document.querySelector(s);
+const vnd=n=>n==null?'—':Number(n).toLocaleString('vi-VN')+' ₫';
+const vshort=n=>{n=Number(n||0);if(n>=1e9)return (n/1e9).toFixed(n>=1e10?0:1).replace('.0','')+' tỷ';
+  if(n>=1e6)return (n/1e6).toFixed(0)+' tr';return n.toLocaleString('vi-VN')+' ₫'};
+const pct=(a,b)=>b>0?Math.min(100,Math.round(a/b*100)):0;
+function toast(m){const t=q$('#toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2200)}
+let DATA=[];
+
+async function load(){
+  try{
+    const r=await fetch(DATA_URL,{method:'POST',headers:{'Content-Type':'application/json'}});
+    const j=await r.json();
+    if(j&&j.IsSuccess===false)throw new Error(j.Message||'Lỗi tải dữ liệu');
+    let d=(j&&j.Data!==undefined)?j.Data:j;   // 06/12: dữ liệu có thể là chuỗi JSON / đối tượng bọc → luôn về mảng (trước lỗi «DATA.reduce is not a function»)
+    if(typeof d==='string'){try{d=JSON.parse(d)}catch(_){d=[]}}
+    if(!Array.isArray(d))d=(d&&Array.isArray(d.Data))?d.Data:(d&&Array.isArray(d.Items))?d.Items:(d&&Array.isArray(d.Result))?d.Result:[];
+    DATA=d;
+    renderKpis(); render();
+  }catch(e){q$('#list').classList.add('is-rong');q$('#list').innerHTML='<div class="empty">Lỗi tải: '+e.message+'</div>'}
+}
+function renderKpis(){
+  const n=DATA.length;
+  const ghd=DATA.reduce((s,x)=>s+Number(x.GiaTriHD||0),0);
+  const gn=DATA.reduce((s,x)=>s+Number(x.TongDaGiaiNgan||0),0);
+  const vkh=DATA.reduce((s,x)=>s+Number(x.TongVonKeHoach||0),0);
+  const rr=DATA.reduce((s,x)=>s+Number(x.SoRuiRoMo||0),0);
+  const hs=DATA.reduce((s,x)=>s+Number(x.SoHoSoChuaDu||0),0);
+  q$('#kpis').innerHTML=`
+    <div class="kpi b"><small>Số dự án</small><b>${n}</b><div class="s">trong danh mục</div></div>
+    <div class="kpi"><small>Tổng giá trị HĐ</small><b>${vshort(ghd)}</b><div class="s">${vnd(ghd)}</div></div>
+    <div class="kpi g"><small>Đã giải ngân</small><b>${vshort(gn)}</b><div class="s">${vkh>0?pct(gn,vkh)+'% kế hoạch vốn':'—'}</div></div>
+    <div class="kpi d"><small>Rủi ro mở / Hồ sơ thiếu</small><b>${rr} / ${hs}</b><div class="s">toàn danh mục</div></div>`;
+}
+function render(){
+  const q=q$('#q').value.trim().toLowerCase();
+  const sk=q$('#sort').value;
+  let rows=DATA.filter(x=>!q||sbCo([(x.MaDuAn||''),(x.TenDuAn||''),(x.ChuDauTu||'')].join(' '), q));
+  rows.sort((a,b)=> sk==='TenDuAn'
+    ? String(a.TenDuAn||'').localeCompare(String(b.TenDuAn||''),'vi')
+    : Number(b[sk]||0)-Number(a[sk]||0));
+  const L=q$('#list');
+  L.classList.toggle('is-rong',!rows.length);
+  if(!rows.length){L.innerHTML='<div class="empty">'+(DATA.length?'Không có dự án khớp.':'Không có dữ liệu')+'</div>';return}
+  L.innerHTML='';
+  rows.forEach(x=>{
+    const gn=Number(x.TongDaGiaiNgan||0), vkh=Number(x.TongVonKeHoach||0);
+    const tt=Number(x.TongDaThanhToan||0), tth=Number(x.TongKeHoachThanhToan||0);
+    const td=x.TienDoTrungBinh!=null?Math.round(x.TienDoTrungBinh):null;
+    const c=document.createElement('div');c.className='pc';
+    c.innerHTML=`
+      <div class="top"><span class="ma">${x.MaDuAn||'—'}</span><div class="tn">${x.TenDuAn||''}</div></div>
+      <div class="cdt">${x.ChuDauTu?('CĐT: '+x.ChuDauTu):'&nbsp;'}</div>
+      <div><span class="val">${vshort(x.GiaTriHD)}</span> <span class="muted" style="font-size:.76rem">giá trị HĐ · ${Number(x.SoGoiThau||0)} gói · HĐ ${vshort(x.TongGiaTriHopDong)}</span></div>
+      <div class="prog"><div class="pl"><span>Giải ngân / Kế hoạch vốn</span><b>${vkh>0?pct(gn,vkh)+'%':'—'}</b></div><div class="pbar g"><i style="width:${pct(gn,vkh)}%"></i></div></div>
+      <div class="prog"><div class="pl"><span>Thanh toán HĐ</span><b>${tth>0?pct(tt,tth)+'%':'—'}</b></div><div class="pbar b"><i style="width:${pct(tt,tth)}%"></i></div></div>
+      <div class="prog"><div class="pl"><span>Tiến độ trung bình</span><b>${td!=null?td+'%':'—'}</b></div><div class="pbar h"><i style="width:${td||0}%"></i></div></div>
+      <div class="badges">
+        ${Number(x.SoRuiRoMo)>0?`<span class="bdg d">⚠ ${x.SoRuiRoMo} rủi ro mở</span>`:`<span class="bdg g">✓ Không rủi ro mở</span>`}
+        ${Number(x.SoHoSoChuaDu)>0?`<span class="bdg w">📄 ${x.SoHoSoChuaDu} hồ sơ thiếu</span>`:''}
+        ${Number(x.TongNghiemThuKL)>0?`<span class="bdg">NT ${vshort(x.TongNghiemThuKL)}</span>`:''}
+      </div>`;
+    c.onclick=()=>openDetail(x);
+    L.appendChild(c);
+  });
+}
+function openDetail(x){
+  q$('#dTitle').textContent=(x.MaDuAn?x.MaDuAn+' · ':'')+(x.TenDuAn||'');
+  const gn=Number(x.TongDaGiaiNgan||0), vkh=Number(x.TongVonKeHoach||0);
+  const tt=Number(x.TongDaThanhToan||0), tth=Number(x.TongKeHoachThanhToan||0);
+  const r=(lab,val,full)=>`<div class="r${full?' full':''}"><small>${lab}</small><b>${val}</b></div>`;
+  q$('#dBody').innerHTML=`
+    <div class="grp"><div class="gh"><span class="dot" style="background:var(--blue)"></span>Tổng quan dự án</div>
+      <div class="rows">${r('Chủ đầu tư',x.ChuDauTu||'—',true)}${r('Giá trị HĐ',vnd(x.GiaTriHD))}${r('Tổng dự toán (dự án)',vnd(x.TongDuToan))}
+      ${r('Tiến độ dự án',x.TienDoDuAn!=null?x.TienDoDuAn+'%':'—')}${r('Tiến độ TB công tác',x.TienDoTrungBinh!=null?Math.round(x.TienDoTrungBinh)+'%':'—')}</div></div>
+
+    <div class="grp"><div class="gh"><span class="dot"></span>Đấu thầu & Hợp đồng</div>
+      <div class="rows">${r('Số gói thầu',Number(x.SoGoiThau||0)+' gói')}${r('Tổng giá trị hợp đồng',vnd(x.TongGiaTriHopDong))}
+      ${r('Kế hoạch thanh toán',vnd(x.TongKeHoachThanhToan))}${r('Đã thanh toán',vnd(x.TongDaThanhToan)+(tth>0?` (${pct(tt,tth)}%)`:''))}</div></div>
+
+    <div class="grp"><div class="gh"><span class="dot" style="background:var(--ok)"></span>Dự toán & Nghiệm thu</div>
+      <div class="rows">${r('Tổng dự toán chi tiết (BOQ)',vnd(x.TongDuToanChiTiet))}${r('Giá trị nghiệm thu KL',vnd(x.TongNghiemThuKL))}</div></div>
+
+    <div class="grp"><div class="gh"><span class="dot" style="background:var(--ok)"></span>Vốn & Giải ngân</div>
+      <div class="rows">${r('Tổng vốn kế hoạch',vnd(x.TongVonKeHoach))}${r('Đã giải ngân',vnd(x.TongDaGiaiNgan)+(vkh>0?` (${pct(gn,vkh)}%)`:''))}</div></div>
+
+    <div class="grp"><div class="gh"><span class="dot" style="background:var(--danger)"></span>Rủi ro & Hồ sơ pháp lý</div>
+      <div class="rows">${r('Rủi ro/vấn đề đang mở',Number(x.SoRuiRoMo||0))}${r('Hồ sơ pháp lý chưa đủ',Number(x.SoHoSoChuaDu||0))}</div></div>
+
+    <div class="muted" style="font-size:.76rem">Các con số bằng 0 nếu dự án chưa nhập dữ liệu ở phân hệ tương ứng. View chỉ đọc, không đổi dữ liệu.</div>`;
+  q$('#ov').classList.add('open');
+}
+q$('#dX').onclick=()=>q$('#ov').classList.remove('open');
+q$('#ov').onclick=e=>{if(e.target===q$('#ov'))q$('#ov').classList.remove('open')};
+q$('#q').oninput=render; q$('#sort').onchange=render;
+load();
+document.addEventListener('keydown',e=>{if(e.key==='Escape')q$('#ov').classList.remove('open')});
+})();
+</script>

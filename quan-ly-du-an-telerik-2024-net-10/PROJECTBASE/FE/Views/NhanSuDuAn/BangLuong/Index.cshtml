@@ -1,0 +1,791 @@
+﻿@using MODELS.COMMON
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@* 10/12/2026 (chủ dự án bỏ mục 1): bỏ thanh «Các bước» — nhóm chỉ còn 2 màn, đã có ở menu. @await Html.PartialAsync("_BuocCCSL", "bangluong") *@
+<script>
+
+    var duAnFilterLoaded = false;
+    var noiLamViecFilterLoaded = false;
+    var gridFilterLoaded = false;
+    var isLoadingNoiLamViec = false;
+    var isInitialLoading = true;
+
+    // ==========================================
+    // DỰ ÁN LOAD XONG
+    // ==========================================
+    function onDuAnDataBound(e) {
+
+        if (duAnFilterLoaded) return;
+
+        duAnFilterLoaded = true;
+
+        // Sau khi dự án load xong mới load nơi làm việc
+        loadNoiLamViec(true);
+    }
+
+    // ==========================================
+    // LOAD NƠI LÀM VIỆC
+    // ==========================================
+    function loadNoiLamViec(isFirstLoad) {
+
+        var ddl = $("#NoiLamViecIdFilter")
+            .data("kendoDropDownList");
+
+        if (!ddl) return;
+
+        isLoadingNoiLamViec = true;
+        noiLamViecFilterLoaded = false;
+
+        // Xóa lựa chọn cũ
+        ddl.value("");
+
+        // Đọc dữ liệu theo dự án đang chọn
+        ddl.dataSource.read();
+    }
+
+    // ==========================================
+    // NƠI LÀM VIỆC LOAD XONG
+    // ==========================================
+    function onNoiLamViecDataBound(e) {
+
+        var ddl = e.sender;
+
+        // 07/12: dự án có nơi làm việc → thêm mục «Chưa gán nơi làm việc» (GUID rỗng) để xem công chưa gán nơi (trước đây bị ẩn khỏi bảng lương)
+        var SB_NLV_RONG = "00000000-0000-0000-0000-000000000000";
+        if (ddl.dataSource.total() > 0 && !ddl.dataSource.data().some(function (x) { return x.Value === SB_NLV_RONG; })) {
+            ddl.dataSource.add({ Text: "Chưa gán nơi làm việc", Value: SB_NLV_RONG });
+            return; // add() nạp lại danh sách → DataBound chạy lại, xử lý tiếp ở lần đó
+        }
+
+        // Tự chọn phần tử đầu tiên
+        if (ddl.dataSource.total() > 0) {
+
+            var firstItem = ddl.dataSource.at(0);
+
+            ddl.value(firstItem.Value);
+        }
+        else {
+            ddl.value("");
+        }
+
+        noiLamViecFilterLoaded = true;
+        isLoadingNoiLamViec = false;
+
+        // Chỉ load Grid lần đầu sau khi cả 2 bộ lọc hoàn tất
+        if (isInitialLoading && !gridFilterLoaded) {
+
+            gridFilterLoaded = true;
+            isInitialLoading = false;
+
+            loadGridData();
+        }
+        else if (!isInitialLoading) {
+
+            // Khi thay đổi dự án, load nơi làm việc xong mới load Grid
+            loadGridData();
+        }
+    }
+
+    // ==========================================
+    // THAY ĐỔI DỰ ÁN
+    // ==========================================
+    function onDuAnChange(e) {
+
+        // Bỏ qua Change do khởi tạo
+        if (isInitialLoading) return;
+
+        loadNoiLamViec(false);
+    }
+
+    // ==========================================
+    // THAY ĐỔI NƠI LÀM VIỆC
+    // ==========================================
+    function onNoiLamViecChange(e) {
+
+        if (isLoadingNoiLamViec || isInitialLoading) return;
+
+        refreshGrid();
+    }
+
+    // ==========================================
+    // LOAD GRID
+    // ==========================================
+    function loadGridData() {
+
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (!grid) return;
+
+        grid.clearSelection();
+
+        grid.dataSource.page(1);
+    }
+
+    // ==========================================
+    // THÁNG / TÌM KIẾM
+    // ==========================================
+    function refreshGrid() {
+
+        if (!noiLamViecFilterLoaded) return;
+
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (grid) {
+            grid.clearSelection();
+            grid.dataSource.page(1);
+        }
+    }
+
+    // ==========================================
+    // FILTER GRID
+    // ==========================================
+    // Kỳ lương tính theo tháng địa phương. Tránh để thời điểm 0 giờ ngày 1 lùi về tháng trước khi chuyển sang UTC.
+    function blcThangGuiMayChu(date) {
+        if (!date || !Number.isFinite(date.getTime())) return null;
+        return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-01";
+    }
+
+    function gridDataFilter() {
+
+        return {
+            DuAnId: $("#DuAnIdFilter").data("kendoDropDownList").value(),
+            NoiLamViecId: $("#NoiLamViecIdFilter").data("kendoDropDownList").value(),
+            Thang: blcThangGuiMayChu($("#ThangFilter").data("kendoDatePicker").value()),
+            NhanSuId: (window.SBCotNhanSuLoc || null)   // 08/12: lọc tới 1 người khi bấm ở cột «Nhân sự»
+        };
+    }
+
+
+    function xuatBangLuong(){
+        showLoading(true);
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("ExportExcel", "BangLuongChinhLy")',
+            data: {
+                DuAnId: $("#DuAnIdFilter").data("kendoDropDownList").value(),
+                NoiLamViecId: $("#NoiLamViecIdFilter").data("kendoDropDownList").value(),
+                Thang: blcThangGuiMayChu($("#ThangFilter").data("kendoDatePicker").value())
+            },
+            success: function (res) {
+                showLoading(false);
+                if (res.Status && res.Data && res.Data.DocumentUrl) {
+                    var downloadUrl = res.Data.Host + res.Data.DocumentUrl;
+                    window.location.href = downloadUrl;
+                    //showSuccessNotify("Xuất bảng lương thành công");
+                } else {
+                    showErrorNotify(res.Message || "Xuất file thất bại");
+                }
+            },
+            error: function (xhr, status, error) {
+                showLoading(false);
+                showErrorNotify("Lỗi khi xuất file: " + error);
+            }
+        });
+    }
+    function xuatDanhSachGiaoDich(){
+        showLoading(true);
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("ExportExcel_GiaoDich", "BangLuongChinhLy")',
+            data: {
+                DuAnId: $("#DuAnIdFilter").data("kendoDropDownList").value(),
+                NoiLamViecId: $("#NoiLamViecIdFilter").data("kendoDropDownList").value(),
+                Thang: blcThangGuiMayChu($("#ThangFilter").data("kendoDatePicker").value())
+            },
+            success: function (res) {
+                showLoading(false);
+                if (res.Status && res.Data && res.Data.DocumentUrl) {
+                    var downloadUrl = res.Data.Host + res.Data.DocumentUrl;
+                    window.location.href = downloadUrl;
+                    //showSuccessNotify("Xuất bảng lương thành công");
+                } else {
+                    showErrorNotify(res.Message || "Xuất file thất bại");
+                }
+            },
+            error: function (xhr, status, error) {
+                showLoading(false);
+                showErrorNotify("Lỗi khi xuất file: " + error);
+            }
+        });
+    }
+
+    function xuatBangLuongTongHop(){
+        showLoading(true);
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("ExportExcel_TongHop", "BangLuongChinhLy")',
+            data: {
+                DuAnId: $("#DuAnIdFilter").data("kendoDropDownList").value(),
+                NoiLamViecId: $("#NoiLamViecIdFilter").data("kendoDropDownList").value(),
+                Thang: blcThangGuiMayChu($("#ThangFilter").data("kendoDatePicker").value())
+            },
+            success: function (res) {
+                showLoading(false);
+                if (res.Status && res.Data && res.Data.DocumentUrl) {
+                    var downloadUrl = res.Data.Host + res.Data.DocumentUrl;
+                    window.location.href = downloadUrl;
+                    //showSuccessNotify("Xuất bảng lương thành công");
+                } else {
+                    showErrorNotify(res.Message || "Xuất file thất bại");
+                }
+            },
+            error: function (xhr, status, error) {
+                showLoading(false);
+                showErrorNotify("Lỗi khi xuất file: " + error);
+            }
+        });
+    }
+
+
+    function chotBangLuong() {
+        var datePicker = $("#ThangFilter").data("kendoDatePicker");
+
+        var thang = datePicker.value() != null
+            ? kendo.toString(datePicker.value(), "MM/yyyy")
+            : "";
+
+        var duAnId = $("#DuAnIdFilter").data("kendoDropDownList").value();
+        var noiLamViecId = $("#NoiLamViecIdFilter").data("kendoDropDownList").value();
+        var kyLuong = blcThangGuiMayChu(datePicker.value());
+        if (!duAnId || !kyLuong) {
+            showErrorNotify("Ch?n d? ?n v? th?ng tr??c khi ch?t b?ng ti?n c?ng.");
+            return;
+        }
+
+        var ChotBangLuong = function () {
+            showLoading(true);
+
+            // Lấy toàn bộ dữ liệu bảng lương trên Grid
+            var grid = $("#gridData").data("kendoGrid");
+            var bangLuongChinhLis = [];
+
+            if (grid) {
+                bangLuongChinhLis = grid.dataSource.data().map(function (item) {
+                    return {
+                        STT: item.STT,
+                        HoTen: item.HoTen,
+                        MaNoiLamViec: item.MaNoiLamViec,
+                        TongGioCongThuong: item.TongGioCongThuong,
+                        TongGioCongOT: item.TongGioCongOT,
+                        TongGioCong: item.TongGioCong,
+                        DonGiaTrungBinh: item.DonGiaTrungBinh,
+                        ThanhTien: item.ThanhTien,
+                        GhiChu: item.GhiChu,
+                        IsDieuChinh: item.IsDieuChinh
+                    };
+                });
+            }
+
+            $.ajax({
+                url: '@Url.Action("ChotBangLuong", "BangLuongChinhLy")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    DuAnId: duAnId,
+                    NoiLamViecId: noiLamViecId,
+                    Thang: kyLuong,
+                    BangLuongChinhLis: bangLuongChinhLis
+                },
+                success: function (data) {
+                    if (data && data.IsSuccess) {
+                        showSuccessNotify("Chốt bảng tiền công thành công");
+                        refreshGrid();
+                    } else {
+                        showErrorNotify((data && data.Message) || errorMessage);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        };
+
+        return xoFunc.confirmDialogYesNo(
+            "Dữ liệu chấm công/sản lượng tháng " + thang + " sẽ bị KHOÁ, không cho chỉnh sửa (trừ khi mở khoá). Chốt bảng tiền công dự án?",
+            titleConfirm,
+            ChotBangLuong
+        );
+    }
+
+    function kiemTraNutChotBangLuong() {
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (!grid) return;
+
+        // Lấy dòng dữ liệu đầu tiên
+        var firstItem = grid.dataSource.data()[0];
+
+        // IsDieuChinh = false ⇒ tháng ĐÃ CHỐT (khoá): ẩn Chốt, hiện Mở khoá. Ngược lại: hiện Chốt, ẩn Mở khoá.
+        var daChot = (firstItem && firstItem.IsDieuChinh === false);
+        if (!firstItem || daChot) { $("#btnChotBangLuong").hide(); } else { $("#btnChotBangLuong").show(); }
+        if (daChot) { $("#btnMoKhoaBangLuong").show(); } else { $("#btnMoKhoaBangLuong").hide(); }
+    }
+
+    // 09/12/2026 — MỞ KHOÁ (gỡ chốt) tháng đang chọn: xác nhận → gọi BE (quyền DUYỆT) → tải lại lưới.
+    function moKhoaBangLuong() {
+        var dd = $("#DuAnIdFilter").data("kendoDropDownList"), dp = $("#ThangFilter").data("kendoDatePicker");
+        var duAnId = dd ? dd.value() : null, thangVal = dp ? dp.value() : null;
+        if (!duAnId || !thangVal) { if (window.showErrorNotify) showErrorNotify("Chọn dự án và tháng trước khi mở khoá."); return; }
+        var thangTxt = (thangVal.getMonth() + 1) + "/" + thangVal.getFullYear();
+        var doMoKhoa = function () {
+            $.ajax({
+                url: '@Url.Action("MoKhoaBangLuong", "BangLuongChinhLy")', type: "POST",
+                data: {
+                    DuAnId: duAnId,
+                    NoiLamViecId: ($("#NoiLamViecIdFilter").data("kendoDropDownList") || {}).value ? $("#NoiLamViecIdFilter").data("kendoDropDownList").value() : null,
+                    Thang: blcThangGuiMayChu(thangVal)
+                },
+                beforeSend: function () { if (window.showLoading) showLoading(true); },
+                success: function (r) {
+                    if (r && r.IsSuccess) { if (window.showSuccessNotify) showSuccessNotify("Đã mở khoá tháng " + thangTxt + " — sửa lại chấm công/sản lượng được."); var g = $("#gridData").data("kendoGrid"); if (g) g.dataSource.read(); }
+                    else { if (window.showErrorNotify) showErrorNotify(r && r.Message ? r.Message : "Mở khoá thất bại."); }
+                },
+                error: function () { if (window.showErrorNotify) showErrorNotify("Lỗi khi mở khoá."); },
+                complete: function () { if (window.showLoading) showLoading(false); }
+            });
+        };
+        if (window.xoFunc && xoFunc.confirmDialogYesNo) {
+            xoFunc.confirmDialogYesNo("Gỡ chốt bảng tiền công tháng " + thangTxt + "? Tháng sẽ mở để sửa lại; hệ thống lưu lịch sử + ảnh chụp số đã chốt để phục hồi.", "Mở khoá bảng tiền công", doMoKhoa);
+        } else if (confirm("Gỡ chốt bảng tiền công tháng " + thangTxt + "?")) { doMoKhoa(); }
+    }
+</script>
+
+<!-- Main content -->
+@* 06/12/2026 THIẾT KẾ LẠI (quy trình chi phí — nhóm Chấm công): bộ lọc MỘT hàng không nhãn (nhãn → chú thích khi rê chuột), nút sát lưới, bỏ khung/đệm thừa, tiêu đề ngắn. Chỉ CSS trong view (lớp .sbcl). *@
+<style>
+    .sbcl > .card { border-top-width: 1px !important; }
+    html body #idpagebodywrapper .sbcl .card .k-grid { margin-bottom: 0 !important; }   /* bảng nằm trong thẻ: lề 26px chung cộng thêm đáy thẻ → cách chân trang 53px; bỏ để layout-2 lấp đầy đúng 26px */
+    .sbcl .sbcl-loc { padding: 10px !important; }
+    .sbcl .sbcl-loc .form-row { display: flex !important; flex-wrap: wrap; gap: 8px; margin: 0 !important; align-items: center !important; }
+    .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 200px; max-width: none !important; width: auto !important; padding: 0 !important; margin: 0 !important; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 0 1 160px; min-width: 140px; }
+    .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    .sbcl .sbcl-loc .form-row > .form-group > label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .sbcl .sbcl-loc .form-row > .form-group .k-widget, .sbcl .sbcl-loc .form-row > .form-group .form-control { width: 100% !important; max-width: none !important; }
+    .sbcl .sbcl-loc .btn { min-height: 41px; min-width: 44px; }
+    .sbcl .k-grid-toolbar { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px !important; }
+    .sbcl .k-grid-toolbar > div { gap: 8px; }
+    .sbcl .k-grid-toolbar .btn, .sbcl .k-grid-toolbar .b12-mo, .sbcl .k-grid-toolbar .cn-mo { min-height: 41px; margin: 0 !important; white-space: nowrap; }
+    /* 06/12/2026: màn hẹp — nút giãn đều theo hàng, nút lẻ trải đủ hàng (không còn 1 nút lẻ loi hàng dưới) */
+    @@media (max-width: 991.98px) {
+        .sbcl .k-grid-toolbar > div { width: 100%; }
+        .sbcl .k-grid-toolbar > div > .btn, .sbcl .k-grid-toolbar > div > .dropdown, .sbcl .k-grid-toolbar > div > .b12-mo, .sbcl .k-grid-toolbar > div > .cn-mo { flex: 1 1 auto; min-width: max-content !important; justify-content: center; text-align: center; }
+        .sbcl .k-grid-toolbar > div > .dropdown > .btn { width: 100%; }
+    }
+    @@media (max-width: 767.98px) {
+        .sbcl .sbcl-loc .form-row > .form-group { flex: 1 1 100%; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-ngay { flex: 1 1 0; min-width: 0; }
+        .sbcl .sbcl-loc .form-row > .form-group.sbcl-nut { flex: 0 0 auto; }
+    }
+</style>
+@* 06/12: thẻ điện thoại gọn — tên · theo dõi; nơi làm việc; 3 ô số giờ/KL một hàng; đơn giá + thành tiền (ô sửa); ghi chú; nhãn ngắn. Chỉ CSS. *@
+<style>
+    @@media (max-width: 767.98px) {
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px 10px !important; align-items: start; padding: 10px 12px 12px !important; margin-bottom: 8px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td { order: 0 !important; font-size: 14px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td::before { font-size: 12px !important; margin: 0 0 1px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-title-cell] { grid-column: 1 / 3; grid-row: 1; padding: 0 !important; font-size: 15px !important; font-weight: 600 !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Theo dõi"] { grid-column: 3; grid-row: 1; justify-self: end; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Theo dõi"]::before { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Nơi làm việc"] { grid-column: 1 / -1; grid-row: 2; margin-top: -4px; color: var(--font-color) !important; font-size: 13px !important; font-weight: 400 !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Nơi làm việc"]::before { content: none !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Giờ công/Khối lượng"] { grid-column: 1; grid-row: 3; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Giờ OT/Khối lượng"] { grid-column: 2; grid-row: 3; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Tổng giờ công/Khối lượng"] { grid-column: 3; grid-row: 3; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Đơn giá TB giờ công/Khối lượng"] { grid-column: 1; grid-row: 4; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Thành tiền (sửa trực tiếp)"] { grid-column: 2 / -1; grid-row: 4; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ghi chú / Lý do điều chỉnh"] { grid-column: 1 / -1; grid-row: 5; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td:is([data-label="Thành tiền (sửa trực tiếp)"], [data-label="Ghi chú / Lý do điều chỉnh"]) .form-control { height: 41px !important; font-size: 14px !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Giờ công/Khối lượng"]::before { content: "Giờ/KL thường" !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Giờ OT/Khối lượng"]::before { content: "Giờ/KL OT" !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Tổng giờ công/Khối lượng"]::before { content: "Tổng" !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Đơn giá TB giờ công/Khối lượng"]::before { content: "Đơn giá TB" !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Thành tiền (sửa trực tiếp)"]::before { content: "Thành tiền" !important; }
+        html body #idpagebodywrapper #gridData.k-grid[data-cards] tbody > tr[data-uid] > td[data-label="Ghi chú / Lý do điều chỉnh"]::before { content: "Lý do điều chỉnh" !important; }
+    }
+</style>
+<script>$(function () { $(".sbcl .sbcl-loc .form-group > label").each(function () { var t = $(this).text().trim(); if (t) $(this).parent().attr("title", t); }); });</script>
+
+<section class="content sbcl" data-haicot="1" data-haicot-nhansu="1">
+    <h1 class="header-title" data-sb-kynhan="">Bảng tiền công sản lượng</h1>
+    @* 09/12/2026 (chủ dự án): hiện rõ thời gian đang chấm trên tiêu đề (helper tự nhận #ThangFilter) *@
+    <script src="~/js/sb-ky-nhan.js?v=20261209"></script>
+    @* 09/12/2026 (chủ dự án): lọc nhanh «Kỳ» — helper tự nhận #ThangFilter *@
+    <div data-sb-kyloc></div>
+    <script src="~/js/sb-ky-loc.js?v=20261209c"></script>
+
+    @if (Model.IsXem)
+    {
+        <div class="card mb-0">
+            <!-- Bộ lọc -->
+            <div class="sbcl-loc">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="small" for="DuAnIdFilter">Dự án</label>
+                        @(Html.Kendo().DropDownList()
+                            .Name("DuAnIdFilter")
+                            .AutoBind(true)
+                            .DataTextField("Text")
+                            .DataValueField("Value")
+                            .Filter(FilterType.Contains)
+                            .DataSource(source => source
+                                .Custom()
+                                .Transport(t => t.Read(r =>
+                                    r.Action(
+                                        "GetListDuAnByNhanSuChinhLyId_Combobox",
+                                        "ChamCongNhanSuDuAn"
+                                    )
+                                ))
+                            )
+                            .HtmlAttributes(new { @class = "form-control w-100" })
+                            .Events(e => e
+                                .DataBound("onDuAnDataBound")
+                                .Change("onDuAnChange")
+                            )
+                        )
+                    </div>
+                    <div class="form-group">
+                        <label class="small" for="NoiLamViecIdFilter">Nơi làm việc</label>
+                        @(Html.Kendo().DropDownList()
+                            .Name("NoiLamViecIdFilter")
+                            .AutoBind(false)
+                            .DataTextField("Text")
+                            .DataValueField("Value")
+                            .Filter(FilterType.Contains)
+                            .DataSource(source => source
+                                .Custom()
+                                .Transport(t => t.Read(r =>
+                                    r.Action(
+                                        "GetListNoiLamViecByDuAnId_Combobox",
+                                        "ChamCongNhanSuDuAn"
+                                    )
+                                    .Data(@<text>
+                                        function() {
+                                            return {
+                                                Id: $("#DuAnIdFilter")
+                                                    .data("kendoDropDownList")
+                                                    .value()
+                                            };
+                                        }
+                                    </text>)
+                                ))
+                            )
+                            .HtmlAttributes(new { @class = "form-control w-100" })
+                            .Events(e => e
+                                .DataBound("onNoiLamViecDataBound")
+                                .Change("onNoiLamViecChange")
+                            )
+                        )
+                    </div>
+                    <div class="form-group sbcl-ngay">
+                        <label class="small" for="ThangFilter">Tháng</label>
+                        @(Html.Kendo().DatePicker()
+                                            .Name("ThangFilter")
+                                            .Start(CalendarView.Year)
+                                            .Depth(CalendarView.Year)
+                                            .Format("MM/yyyy")
+                                            .Value(DateTime.Now)
+                                            .HtmlAttributes(new { @class = "form-control w-100 mw-100", @placeholder = "Chọn tháng" })
+                                            .Events(e => e.Change("refreshGrid"))
+                                            )
+                    </div>
+                    <div class="form-group sbcl-nut">
+                        <button type="button" class="btn btn-primary" onclick="refreshGrid()" title="Tải lại" aria-label="Tải lại">
+                            <i class="fas fa-search"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bảng lương -->
+            <div class="card-body p-0 border-top">
+                <input type="file" id="blcImportFile" accept=".xlsx,.xls" style="display:none" />@* 06/12: nút Import chuyển lên thanh nút lưới, hướng dẫn cột → chú thích nút *@
+                @(Html.Kendo().Grid<MODELS.QUANLYNHANSUCHINHLY.BANGLUONG.Dtos.MODELBangLuongChinhLy>()
+                            .Name("gridData")
+                            .HtmlAttributes(new { @class = "table table-hover table-sm mb-0" })
+                            /* Canh lề: STT / mã → giữa · chữ → trái · giờ công, tiền → phải */
+                            .Columns(columns =>
+                            {
+                                columns.Select().Width(50).Hidden()
+                                .HeaderHtmlAttributes(new { @class = "text-center" })
+                                .HtmlAttributes(new { @class = "text-center" });
+                                columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                                .Title("STT").Width(60).Filterable(false).Sortable(false)
+                                .HeaderHtmlAttributes(new { @class = "text-center" })
+                                .HtmlAttributes(new { @class = "text-center" });
+
+                                columns.Bound(c => c.HoTen).Title("Họ tên").Width(170)
+                                .HeaderHtmlAttributes(new { @class = "text-left" })
+                                .HtmlAttributes(new { @class = "text-left font-weight-bold" });
+
+                                columns.Bound(c => c.MaNoiLamViec).Title("Nơi làm việc").Width(150)
+                                .ClientTemplate("#: MaNoiLamViec || '' ##if (DaChiDanhSach) {#<div><span class='badge badge-light text-success border' style='white-space:normal' title='Dự án · tháng này đã chi theo danh sách chi trả thời vụ — dòng chỉ để đối chiếu, không vào chuyển khoản'><i class='fas fa-check-circle'></i> Đã chi theo danh sách</span></div>#}#")
+                                .HeaderHtmlAttributes(new { @class = "text-center" })
+                                .HtmlAttributes(new { @class = "text-center" });
+
+                                columns.Bound(c => c.TongGioCongThuong).Title("Giờ công/Khối lượng").Width(100)
+                                .HeaderHtmlAttributes(new { @class = "text-right" })
+                                .HtmlAttributes(new { @class = "text-right" });
+
+                                columns.Bound(c => c.TongGioCongOT).Title("Giờ OT/Khối lượng").Width(100)
+                                .HeaderHtmlAttributes(new { @class = "text-right" })
+                                .HtmlAttributes(new { @class = "text-right" });
+
+                                columns.Bound(c => c.TongGioCong).Title("Tổng giờ công/Khối lượng").Width(100)
+                                .HeaderHtmlAttributes(new { @class = "text-right" })
+                                .HtmlAttributes(new { @class = "text-right font-weight-bold" });
+
+                                columns.Bound(c => c.DonGiaTrungBinh).Title("Đơn giá TB giờ công/Khối lượng").Width(140)
+                                .HeaderHtmlAttributes(new { @class = "text-right" })
+                                .HtmlAttributes(new { @class = "text-right" });
+
+                                @* 09/12/2026: chỉ người có quyền SỬA mới sửa trực tiếp; chỉ-Xem → hiển thị read-only (Bảng tiền công trong nhóm Chấm công–Sản lượng mang tính chỉ xem) *@
+                                columns.Bound(c => c.ThanhTien).Title("Thành tiền (sửa trực tiếp)").Width(160)
+                                .ClientTemplate(Model.IsCapNhat
+                                    ? "<input type='text' inputmode='numeric' class='blc-tien form-control form-control-sm text-right' data-ns='#= NhanSuId #' data-goc='#= (ThanhTien||0) #' value='#= (ThanhTien||0) #' />"
+                                    : "<span class='text-right d-block font-weight-bold text-primary'>#= kendo.toString((ThanhTien||0),'n0') #</span>")
+                                .HeaderHtmlAttributes(new { @class = "text-right" })
+                                .HtmlAttributes(new { @class = "text-right" });
+
+                                columns.Bound(c => c.GhiChu).Title("Ghi chú / Lý do điều chỉnh").Width(260)
+                                .ClientTemplate(Model.IsCapNhat
+                                    ? "<input type='text' class='blc-ghichu form-control form-control-sm' data-ns='#= NhanSuId #' value=\"#: GhiChu || '' #\" placeholder='Lý do khi điều chỉnh...' />"
+                                    : "<span>#: GhiChu || '' #</span>")
+                                .HeaderHtmlAttributes(new { @class = "text-left" })
+                                .HtmlAttributes(new { @class = "text-left" });
+
+                                columns.Bound(c => c.NhanSuId).Title("Theo dõi").Width(140).Filterable(false).Sortable(false)
+                                .ClientTemplate("<span class='blc-badge' data-ns='#= NhanSuId #'></span>")
+                                .HeaderHtmlAttributes(new { @class = "text-center" })
+                                .HtmlAttributes(new { @class = "text-center" });
+                            })
+                            .Sortable()
+                            .AutoBind(false)
+                            .ToolBar(toolbar => toolbar.ClientTemplateId("GridToolbarTemplate"))
+                            .Resizable(x => x.Columns(true))
+                            .Scrollable(scrollable => scrollable.Endless(true)) @* 09/12/2026: cuộn vô hạn — tự tải trang kế khi cuộn tới đáy (pager dưới thành dự phòng) *@
+                            .EnableCustomBinding(true)
+                            .PersistSelection()
+                            .DataSource(dataSource => dataSource
+                            .Ajax()
+                            .Read(read => read.Action("GetList", "BangLuongChinhLy").Data("gridDataFilter"))
+                            .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                            .Events(e => e.Error("xoFunc.onErrorGrid"))
+                            )
+                            .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid"); e.DataBound("onBLCDataBound"); })
+                            .Pageable(pager => pager
+                            .Refresh(true).Input(true).Numeric(false)
+                            .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                            .NoRecords(n => n.Template("Không có dữ liệu"))
+                            )
+        </div>
+    </div>
+        }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+    <div class="d-flex flex-wrap align-items-center">
+        @if (Model.IsXem)
+        {
+                @* 09/12/2026 (chủ dự án): Bảng tiền công trong nhóm Chấm công–Sản lượng mang tính CHỈ XEM.
+                   Chốt sản lượng/lương chỉ cho người có quyền DUYỆT; sửa/điều chỉnh chỉ cho người có quyền SỬA. Người chỉ-Xem → chỉ còn Xuất Excel. *@
+                @if (Model.IsDuyet)
+                {
+                <button type="button" class="btn btn-sm btn-outline-info" onclick="chotBangLuong()" id="btnChotBangLuong">
+                    <i class="fas fa-check-square mr-1" aria-hidden="true"></i>Chốt bảng tiền công
+                </button>
+                @* 09/12/2026 (chủ dự án): mở khoá (gỡ chốt) đối xứng với chốt — chỉ quyền DUYỆT; ghi lịch sử + ảnh chụp để phục hồi. *@
+                <button type="button" class="btn btn-sm btn-outline-warning" onclick="moKhoaBangLuong()" id="btnMoKhoaBangLuong" style="display:none" title="Gỡ chốt tháng này để sửa lại chấm công/sản lượng — có ghi lịch sử (ai · khi · số dòng gỡ) và lưu ảnh chụp để phục hồi.">
+                    <i class="fas fa-lock-open mr-1" aria-hidden="true"></i>Mở khoá
+                </button>
+                }
+                @if (Model.IsCapNhat)
+                {
+                <button type="button" class="btn btn-sm btn-light border blc-luu-ds" onclick="blcLuuTatCa()" disabled title="Lưu TẤT CẢ ô Thành tiền đã sửa trong kỳ này cùng lúc — mỗi dòng ghi lịch sử (người sửa · thời gian · lý do), phục hồi được.">
+                    <i class="fas fa-save text-primary mr-1" aria-hidden="true"></i>Lưu điều chỉnh<span class="blc-luu-so"></span>
+                </button>
+                <button type="button" class="btn btn-sm btn-light border blc-phuchoi-ds" onclick="blcPhucHoiTatCa()" disabled title="Phục hồi các dòng ĐÃ điều chỉnh về giá trị gốc (có xác nhận) — ghi lịch sử người phục hồi.">
+                    <i class="fas fa-undo text-warning mr-1" aria-hidden="true"></i>Phục hồi<span class="blc-phuchoi-so"></span>
+                </button>
+                <button type="button" class="btn btn-sm btn-light border" onclick="blcImport()" title="Import điều chỉnh từ Excel — cột A = Mã nhân sự · B = Thành tiền mới · C = Lý do (dòng 1 là tiêu đề). Áp cho kỳ + nơi làm việc đang chọn.">
+                    <i class="fas fa-file-import text-primary mr-1" aria-hidden="true"></i>Import điều chỉnh
+                </button>
+                }
+                <div class="dropdown">
+                    <button type="button" class="btn btn-sm btn-light border dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fas fa-file-excel text-success mr-1" aria-hidden="true"></i>Xuất Excel
+                    </button>
+                    <div class="dropdown-menu">
+                        <button type="button" class="dropdown-item" onclick="xuatBangLuongTongHop()" id="btnBangLuongTongHop">Bảng lương tổng hợp</button>
+                        <button type="button" class="dropdown-item" onclick="xuatBangLuong()" id="btnXuatbangLuong">Bảng lương</button>
+                        <button type="button" class="dropdown-item" onclick="xuatDanhSachGiaoDich()" id="btnXuatDanhSachGiaoDich">Danh sách giao dịch</button>
+                    </div>
+                </div>
+        }
+    </div>
+</script>
+
+<style>
+    #gridData .blc-tien, #gridData .blc-ghichu { min-width: 90px; }
+    #gridData .blc-marked { background: var(--warning-bg, #fff3cd) !important; border-color: var(--warning-color, #ffc107) !important; font-weight: 700; }
+    /* 06/12: tháng đã chốt — số đã lưu lệch số tính lại theo công hiện tại → tô đỏ (chỉ đánh dấu, không chặn) */
+    #gridData .blc-lech { color: var(--danger, #dc3545) !important; border-color: var(--danger, #dc3545) !important; font-weight: 700; }
+    #gridData .blc-lech-nhan { color: var(--danger, #dc3545); font-size: 12px; white-space: nowrap; }
+    #gridData td { padding-top: 4px !important; padding-bottom: 4px !important; }
+</style>
+<script>
+    // ===== Sửa trực tiếp Thành tiền/Ghi chú + theo dõi + phục hồi (HR_LUONG_DIEUCHINH) =====
+    function blcKy() {
+        var dp = $("#ThangFilter").data("kendoDatePicker"); var d = dp ? dp.value() : null;
+        if (!d) d = new Date();
+        var dd = $("#DuAnIdFilter").data("kendoDropDownList"), dn = $("#NoiLamViecIdFilter").data("kendoDropDownList");
+        return { nam: d.getFullYear(), thang: d.getMonth() + 1, duAnId: dd ? dd.value() : null, noiLamViecId: dn ? dn.value() : null };
+    }
+    function onBLCDataBound(e) {
+        try { if (typeof kiemTraNutChotBangLuong === 'function') kiemTraNutChotBangLuong(e); } catch (ex) { }
+        $("#gridData .blc-tien").each(function () { var v = Number(String($(this).val()).replace(/[^0-9.-]/g, '')) || 0; $(this).val(v.toLocaleString('vi-VN')); });
+        blcDanhDauLech();
+        blcOverlay();
+    }
+    // 06/12 (chủ dự án): tháng đã chốt → Thành tiền là SỐ ĐÃ LƯU; lệch số tính lại theo công hiện tại → tô đỏ + chú thích (không chặn, không ghi)
+    function blcDanhDauLech() {
+        var g = $("#gridData").data("kendoGrid"); if (!g) return;
+        g.dataSource.view().forEach(function (it) {
+            if (!it || !it.LechTinhLai || !it.NhanSuId) return;
+            var luu = Number(it.ThanhTien || 0), tl = Number(it.ThanhTienTinhLai || 0);
+            var tip = 'Số đã chốt ' + luu.toLocaleString('vi-VN') + ' — tính lại theo công hiện tại ' + tl.toLocaleString('vi-VN')
+                + ' (chênh ' + (tl - luu).toLocaleString('vi-VN') + ')' + (it.LyDoChot ? ' · ' + it.LyDoChot : '');
+            var $tr = $("#gridData tr[data-uid='" + it.uid + "']");
+            $tr.find(".blc-tien").addClass('blc-lech').attr('title', tip);
+            var $b = $tr.find(".blc-badge");
+            if (!$.trim($b.html())) $b.html("<span class='blc-lech-nhan' title='" + tip.replace(/'/g, '&#39;') + "'><i class='fas fa-exclamation-triangle mr-1' aria-hidden='true'></i>Lệch số chốt</span>");
+        });
+    }
+    function blcOverlay() {
+        var k = blcKy();
+        $.getJSON("/BangLuongChinhLy/GetDieuChinh", { nam: k.nam, thang: k.thang, duAnId: k.duAnId, noiLamViecId: k.noiLamViecId }, function (r) {
+            if (!r || !r.data) return;
+            r.data.forEach(function (x) {
+                var ns = x.NhanSuId || x.nhanSuId; var ct = (x.TenChiTieu || x.tenChiTieu || '');
+                var goc = (x.GiaTriGoc != null ? x.GiaTriGoc : x.giaTriGoc) || 0;
+                var moi = (x.GiaTriMoi != null ? x.GiaTriMoi : (x.giaTriMoi != null ? x.giaTriMoi : (x.GiaTriDieuChinh != null ? x.GiaTriDieuChinh : x.giaTriDieuChinh))) || 0;
+                var ly = x.LyDo || x.lyDo || ''; var nguoi = x.NguoiSua || x.nguoiSua || ''; var ngay = (x.NgaySua || x.ngaySua || '').toString().substring(0, 10);
+                if (ct === 'ThanhTien' && ns) {
+                    var $inp = $("#gridData .blc-tien[data-ns='" + ns + "']");
+                    $inp.val(Number(moi).toLocaleString('vi-VN')).addClass('blc-marked')
+                        .attr('title', 'Đã điều chỉnh. Gốc: ' + Number(goc).toLocaleString('vi-VN') + (nguoi ? ' · ' + nguoi : '') + (ngay ? ' · ' + ngay : ''));
+                    $("#gridData .blc-badge[data-ns='" + ns + "']").html(
+                        "<span class='badge badge-warning' title='Giá trị gốc " + Number(goc).toLocaleString('vi-VN') + (ly ? ' · ' + ly : '') + "'>Đã sửa</span> " +
+                        "<button type='button' class='btn btn-sm btn-outline-secondary blc-restore' data-ns='" + ns + "' data-ct='ThanhTien' title='Phục hồi giá trị cũ'><i class='fas fa-undo'></i></button>");
+                }
+            });
+        });
+    }
+    $(document).on('change blur', '#gridData .blc-tien', function () {
+        var ns = $(this).data('ns'); if (!ns) return; var k = blcKy();
+        var moi = parseFloat(String($(this).val()).replace(/[^0-9.-]/g, '')) || 0;
+        var goc = parseFloat($(this).attr('data-goc')) || 0;
+        var ly = $("#gridData .blc-ghichu[data-ns='" + ns + "']").val() || '';
+        if (moi === goc) return; // khong doi -> bo qua
+        var self = this;
+        $.ajax({
+            url: "/BangLuongChinhLy/SaveDieuChinh", type: "POST", contentType: "application/json",
+            data: JSON.stringify({ DuAnId: k.duAnId, NoiLamViecId: k.noiLamViecId, NhanSuId: ns, Nam: k.nam, Thang: k.thang, TenChiTieu: 'ThanhTien', GiaTriGoc: goc, GiaTriDieuChinh: moi, LyDo: ly }),
+            success: function (r) { if (r && r.success) { $(self).addClass('blc-marked'); blcOverlay(); } else alert('Lưu điều chỉnh thất bại'); },
+            error: function () { alert('Lỗi khi lưu điều chỉnh'); }
+        });
+    });
+    function blcImport() { $("#blcImportFile").val(""); $("#blcImportFile").click(); }
+    $(document).on('change', '#blcImportFile', function () {
+        var f = this.files[0]; if (!f) return;
+        var dp = $("#ThangFilter").data("kendoDatePicker");
+        var fd = new FormData();
+        fd.append("file", f);
+        fd.append("duAnId", ($("#DuAnIdFilter").data("kendoDropDownList") || {}).value ? $("#DuAnIdFilter").data("kendoDropDownList").value() : "");
+        fd.append("noiLamViecId", ($("#NoiLamViecIdFilter").data("kendoDropDownList") || {}).value ? $("#NoiLamViecIdFilter").data("kendoDropDownList").value() : "");
+        fd.append("thang", blcThangGuiMayChu(dp && dp.value()) || "");
+        $.ajax({ url: "/BangLuongChinhLy/ImportDieuChinh", type: "POST", data: fd, processData: false, contentType: false,
+            success: function (r) { if (r && r.success) { alert("Đã import " + (r.count || 0) + " điều chỉnh."); var g = $("#gridData").data("kendoGrid"); if (g) g.dataSource.read(); } else alert("Import thất bại: " + (r.message || "")); },
+            error: function () { alert("Lỗi khi import"); } });
+    });
+    $(document).on('click', '#gridData .blc-restore', function () {
+        var ns = $(this).data('ns'); var ct = $(this).data('ct') || 'ThanhTien'; var k = blcKy();
+        if (!confirm('Phục hồi giá trị gốc của dòng này?')) return;
+        $.ajax({
+            url: "/BangLuongChinhLy/RestoreDieuChinh", type: "POST", contentType: "application/json",
+            data: JSON.stringify({ DuAnId: k.duAnId, NoiLamViecId: k.noiLamViecId, NhanSuId: ns, Nam: k.nam, Thang: k.thang, TenChiTieu: ct }),
+            success: function (r) { if (r && r.success) { var g = $("#gridData").data("kendoGrid"); if (g) g.dataSource.read(); } else alert('Phục hồi thất bại'); }
+        });
+    });
+
+    /* 08/12/2026 — LƯU / PHỤC HỒI HÀNG LOẠT điều chỉnh Thành tiền.
+       Dùng LẠI endpoint SaveDieuChinh / RestoreDieuChinh (mỗi dòng vẫn ghi lịch sử: người sửa · thời gian · lý do, phục hồi được).
+       «Cần lưu» = ô đã sửa (khác gốc) NHƯNG CHƯA đánh dấu .blc-marked (chưa lưu). Sửa lại ô đã lưu → bỏ dấu để lưu lại. */
+    function blcParseSo(v) { return parseFloat(String(v == null ? '' : v).replace(/[^0-9.-]/g, '')) || 0; }
+    function blcDsCanLuu() {
+        var a = [];
+        $("#gridData .blc-tien").each(function () {
+            if ($(this).hasClass('blc-marked')) return;                 // đã lưu, chưa sửa lại
+            var ns = $(this).data('ns'); if (!ns) return;
+            var moi = blcParseSo($(this).val()), goc = parseFloat($(this).attr('data-goc')) || 0;
+            if (moi === goc) return;                                     // không đổi
+            var ly = $("#gridData .blc-ghichu[data-ns='" + ns + "']").val() || '';
+            a.push({ ns: ns, moi: moi, goc: goc, ly: ly });
+        });
+        return a;
+    }
+    function blcDsPhucHoi() { var s = {}; $("#gridData .blc-restore").each(function () { var ns = $(this).data('ns'); if (ns) s[ns] = 1; }); return Object.keys(s); }
+    function blcCapNhatNut() {
+        var nl = blcDsCanLuu().length, np = blcDsPhucHoi().length;
+        $('.blc-luu-ds').prop('disabled', nl === 0); $('.blc-luu-so').text(nl ? (' (' + nl + ')') : '');
+        $('.blc-phuchoi-ds').prop('disabled', np === 0); $('.blc-phuchoi-so').text(np ? (' (' + np + ')') : '');
+    }
+    // sửa ô đã lưu → bỏ .blc-marked để được tính «cần lưu» lại; sửa lý do cũng bỏ dấu ô tiền cùng dòng
+    $(document).on('input', "#gridData .blc-tien", function () { $(this).removeClass('blc-marked'); setTimeout(blcCapNhatNut, 0); });
+    $(document).on('input', "#gridData .blc-ghichu", function () { var ns = $(this).data('ns'); if (ns) $("#gridData .blc-tien[data-ns='" + ns + "']").removeClass('blc-marked'); setTimeout(blcCapNhatNut, 0); });
+    // sau khi handler lưu-theo-blur sẵn có chạy xong (đánh dấu .blc-marked) → cập nhật lại số đếm nút
+    $(document).on('blur', "#gridData .blc-tien, #gridData .blc-ghichu", function () { setTimeout(blcCapNhatNut, 600); });
+
+    function blcLuuTatCa() {
+        var ds = blcDsCanLuu(); if (!ds.length) { blcCapNhatNut(); return; }
+        var k = blcKy();
+        var thieu = ds.filter(function (x) { return !$.trim(x.ly); }).length, lyChung = '';
+        if (thieu) { lyChung = prompt('Có ' + thieu + ' dòng chưa ghi lý do điều chỉnh.\nNhập lý do chung áp cho các dòng đó (để trống vẫn lưu):', '') || ''; }
+        $('.blc-luu-ds, .blc-phuchoi-ds').prop('disabled', true);
+        var i = 0, ok = 0, loi = 0;
+        (function tiep() {
+            if (i >= ds.length) {
+                blcOverlay(); setTimeout(blcCapNhatNut, 900);
+                var m = 'Đã lưu ' + ok + ' điều chỉnh' + (loi ? (' · ' + loi + ' lỗi') : '');
+                if (window.showSuccessNotify && !loi) showSuccessNotify(m); else if (window.showErrorNotify && loi) showErrorNotify(m); else alert(m);
+                return;
+            }
+            var x = ds[i++], ly = $.trim(x.ly) || lyChung;
+            $.ajax({
+                url: "/BangLuongChinhLy/SaveDieuChinh", type: "POST", contentType: "application/json",
+                data: JSON.stringify({ DuAnId: k.duAnId, NoiLamViecId: k.noiLamViecId, NhanSuId: x.ns, Nam: k.nam, Thang: k.thang, TenChiTieu: 'ThanhTien', GiaTriGoc: x.goc, GiaTriDieuChinh: x.moi, LyDo: ly }),
+                success: function (r) { if (r && r.success) { ok++; $("#gridData .blc-tien[data-ns='" + x.ns + "']").addClass('blc-marked'); } else loi++; tiep(); },
+                error: function () { loi++; tiep(); }
+            });
+        })();
+    }
+    function blcPhucHoiTatCa() {
+        var ns = blcDsPhucHoi(); if (!ns.length) { blcCapNhatNut(); return; }
+        if (!confirm('Phục hồi ' + ns.length + ' dòng đã điều chỉnh về giá trị gốc? (ghi lịch sử người phục hồi)')) return;
+        var k = blcKy(); $('.blc-luu-ds, .blc-phuchoi-ds').prop('disabled', true);
+        var i = 0, ok = 0;
+        (function tiep() {
+            if (i >= ns.length) { var g = $("#gridData").data("kendoGrid"); if (g) g.dataSource.read(); setTimeout(blcCapNhatNut, 900); var m = 'Đã phục hồi ' + ok + ' dòng'; if (window.showSuccessNotify) showSuccessNotify(m); else alert(m); return; }
+            var id = ns[i++];
+            $.ajax({
+                url: "/BangLuongChinhLy/RestoreDieuChinh", type: "POST", contentType: "application/json",
+                data: JSON.stringify({ DuAnId: k.duAnId, NoiLamViecId: k.noiLamViecId, NhanSuId: id, Nam: k.nam, Thang: k.thang, TenChiTieu: 'ThanhTien' }),
+                success: function (r) { if (r && r.success) ok++; tiep(); }, error: function () { tiep(); }
+            });
+        })();
+    }
+    (function blcNutInit() { var n = 0; (function thu() { var g = $("#gridData").data("kendoGrid"); if (g) { g.bind('dataBound', function () { setTimeout(blcCapNhatNut, 850); }); setTimeout(blcCapNhatNut, 850); return; } if (++n > 60) return; setTimeout(thu, 200); })(); })();
+</script>

@@ -1,0 +1,925 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Báo cáo tài chính";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // Trung tâm BÁO CÁO phân hệ kế toán — danh mục đầy đủ như phần mềm kế toán phổ biến (MISA/Fast),
+    // theo quy định mới nhất: BCTC (TT200/TT133), Sổ kế toán, Báo cáo thuế (TT80/2021 · NĐ123/TT78), Báo cáo quản trị.
+    // 4 báo cáo có số liệu thật (CĐKT/KQKD/LCTT/Giá thành); các báo cáo còn lại trình bày theo mẫu quy định, nối số liệu khi backend sẵn sàng.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<style>
+    .kt-bc-wrap { display: flex; gap: 14px; align-items: flex-start; }
+    .kt-bc-list { flex: 0 0 290px; max-height: calc(100vh - 170px); overflow: auto; border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; background: var(--color-white, #fff); padding: 6px; }
+    .kt-bc-grp { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--font-color, #6b7a8d); padding: 12px 10px 4px; }
+    .kt-bc-grp:first-child { padding-top: 4px; }
+    .kt-bc-item { display: flex; align-items: flex-start; gap: 9px; width: 100%; text-align: left; border: 0; background: none; color: var(--text-color, #243244); font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; cursor: pointer; line-height: 1.3; }
+    .kt-bc-item i { color: var(--primary-color); margin-top: 2px; width: 16px; text-align: center; flex: 0 0 auto; }
+    .kt-bc-item small { display: block; color: var(--font-color, #6b7a8d); font-size: 11px; }
+    .kt-bc-item:hover { background: var(--primary-color-soft); }
+    .kt-bc-item.active { background: var(--primary-color); color: var(--primary-color-contrast, #fff); }
+    .kt-bc-item.active i, .kt-bc-item.active small { color: var(--primary-color-contrast, #fff); }
+    .kt-bc-item .kt-tag { margin-left: auto; font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 10px; background: var(--bg-color, #eef1f5); color: var(--font-color, #6b7a8d); flex: 0 0 auto; }
+    .kt-bc-item .kt-tag.ok { background: #e6f6ef; color: var(--color-success-text, #17a673); }
+    .kt-bc-view { flex: 1 1 auto; min-width: 0; border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; background: var(--color-white, #fff); padding: 14px 16px; min-height: 420px; }
+    .kt-bc-rphead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+    .kt-bc-rphead h2 { font-size: 15px; font-weight: 700; margin: 0; color: var(--text-title-color); }
+    .kt-bc-rphead .reg { font-size: 11.5px; color: var(--font-color); }
+    .kt-bc-rpsub { font-size: 12px; color: var(--font-color); margin-bottom: 12px; }
+    .kt-bc-soon { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--border-color); border-radius: 8px; background: var(--bg-color, #f7f8fa); color: var(--font-color); font-size: 13px; }
+    .kt-bc-soon i { color: var(--color-warning, #e6922a); margin-right: 6px; }
+    /* Sổ & báo cáo TT133 */
+    .kt-tt-body { overflow-x: auto; }
+    .kt-tt-body .kt-report { min-width: 640px; }
+    .kt-tt-body .kt-report th.num, .kt-tt-body .kt-report td.num { text-align: right; white-space: nowrap; }
+    .kt-tt-body .kt-report td.ms { width: 56px; text-align: center; color: var(--font-color); }
+    .kt-tt-body .kt-report tr.row-sec td { font-weight: 700; color: var(--primary-color); background: var(--bg-color, #f7f8fa); }
+    .kt-tt-body .kt-report tr.row-open td, .kt-tt-body .kt-report tr.row-close td { font-style: italic; font-weight: 600; }
+    .kt-tt-body h3 { font-size: 13.5px; font-weight: 700; color: var(--text-title-color); margin: 18px 0 8px; }
+    .kt-tt-body .kt-tt-grp { margin-bottom: 18px; }
+    .kt-tt-ctl { margin-bottom: 10px; }
+    .kt-tt-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--font-color); margin-bottom: 10px; }
+    .kt-tt-meta b { color: var(--text-title-color); font-weight: 600; }
+    @@media print { .kt-bc-list, .kt-toolbar, .main-header, .main-sidebar, .main-footer { display: none !important; } .kt-bc-view { border: 0; padding: 0; } .kt-tt-body .kt-report { min-width: 0; font-size: 11px; } }
+    /* Màn hẹp: danh sách và khung báo cáo xếp dọc, CÙNG bề rộng (trước: align-items:flex-start làm khung báo cáo co theo nội dung, lệch với danh sách) */
+    @@media (max-width: 820px) { .kt-bc-wrap { flex-direction: column; align-items: stretch; } .kt-bc-list { flex-basis: auto; width: 100%; max-height: 260px; } .kt-bc-view { width: 100%; } }
+</style>
+
+<section class="content kt-page">
+    <div class="row">
+        <div class="col-md-12"><h1 class="header-title">Báo cáo kế toán<span class="kt-sub">Hệ thống báo cáo theo TT200 / TT133 · thuế TT80 · hóa đơn NĐ123</span></h1></div>
+    </div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" aria-label="Chế độ kế toán">
+                        <button type="button" class="active" data-cd="TT200" id="cd200">TT200</button>
+                        <button type="button" data-cd="TT133" id="cd133">TT133</button>
+                    </div>
+                    <div class="kt-field"><label>Từ ngày</label><input type="date" id="bcTu" class="kt-input" data-sb-ky-den="#bcDen" data-sb-ky-nut="#bcTai" /></div>
+                    <div class="kt-field"><label>Đến ngày</label><input type="date" id="bcDen" class="kt-input" /></div>
+                    <button type="button" class="kt-btn kt-btn-primary" id="bcTai"><i class="fas fa-sync-alt"></i> Lập báo cáo</button>
+                    <button type="button" class="kt-btn kt-btn-ghost" id="bcIn"><i class="fas fa-print"></i> In</button>
+                    <button type="button" class="kt-btn kt-btn-ghost" id="bcXls" title="Xuất mẫu báo cáo đang xem ra Excel (kể cả khi chưa có số liệu)"><i class="fas fa-file-excel"></i> Excel</button>
+                    @if (Model.IsThem)
+                    {
+                        <div class="kt-spacer"></div>
+                        <button type="button" class="kt-btn kt-btn-warn" id="bcKetChuyen" title="Kết chuyển DT/CP đến ngày Đến"><i class="fas fa-code-branch"></i> Kết chuyển cuối kỳ</button>
+                    }
+                </div>
+                <div id="bcMsg" class="kt-note mb-3" role="alert" hidden></div>
+
+                <div class="kt-bc-wrap">
+                    <aside class="kt-bc-list" id="bcList" aria-label="Danh mục báo cáo"></aside>
+                    <div class="kt-bc-view" id="bcView">
+                        <div class="kt-bc-panel" data-rp="CDKT">
+                            <div class="kt-bc-rphead"><h2>Bảng cân đối kế toán</h2><span class="reg">Mẫu B01-DN (TT200) · B01-DNN (TT133)</span></div>
+                            <div class="row">
+                                <div class="col-lg-6">
+                                    <div class="kt-report-head"><i class="fas fa-coins"></i> TÀI SẢN</div>
+                                    <table class="kt-report"><tbody id="cdktTS"></tbody><tfoot><tr class="row-total"><td>TỔNG CỘNG TÀI SẢN</td><td class="num" id="cdktTongTS">—</td></tr></tfoot></table>
+                                </div>
+                                <div class="col-lg-6">
+                                    <div class="kt-report-head"><i class="fas fa-landmark"></i> NGUỒN VỐN</div>
+                                    <table class="kt-report"><tbody id="cdktNV"></tbody><tfoot><tr class="row-total"><td>TỔNG CỘNG NGUỒN VỐN</td><td class="num" id="cdktTongNV">—</td></tr></tfoot></table>
+                                </div>
+                            </div>
+                            <div id="cdktCanDoi" class="kt-note mt-3 mb-0" hidden></div>
+                        </div>
+                        <div class="kt-bc-panel" data-rp="KQKD" hidden>
+                            <div class="kt-bc-rphead"><h2>Báo cáo kết quả hoạt động kinh doanh</h2><span class="reg">Mẫu B02-DN (TT200) · B02-DNN (TT133)</span></div>
+                            <table class="kt-report" style="max-width:760px"><thead><tr><th>Chỉ tiêu</th><th class="num" style="width:230px">Số tiền</th></tr></thead><tbody id="kqkdBody"></tbody></table>
+                        </div>
+                        <div class="kt-bc-panel" data-rp="LCTT" hidden>
+                            <div class="kt-bc-rphead"><h2>Báo cáo lưu chuyển tiền tệ</h2><span class="reg">Mẫu B03-DN (phương pháp trực tiếp)</span></div>
+                            <table class="kt-report" style="max-width:760px"><thead><tr><th>Chỉ tiêu (phương pháp trực tiếp)</th><th class="num" style="width:230px">Số tiền</th></tr></thead><tbody id="lcttBody"></tbody></table>
+                        </div>
+                        <div class="kt-bc-panel" data-rp="GT" hidden>
+                            <div class="kt-bc-rphead"><h2>Giá thành theo dự án</h2><span class="reg">Tập hợp CP 621·622·623·627·632 theo DuAnId</span></div>
+                            <div id="gridGT"></div>
+                            <p class="kt-hint"><i class="fas fa-info-circle"></i> <span>Giá thành = tổng chi phí sản xuất theo <code>DuAnId</code> (621·622·623·627·632).</span></p>
+                        </div>
+                        <div class="kt-bc-panel" data-rp="__tt" hidden>
+                            <div class="kt-bc-rphead"><h2 id="ttTen">—</h2><span class="reg" id="ttReg">—</span></div>
+                            <div class="kt-bc-rpsub" id="ttMo">—</div>
+                            <div class="kt-toolbar kt-tt-ctl" id="ttCtl" hidden></div>
+                            <div id="ttBody" class="kt-tt-body"></div>
+                            <div id="ttNote" class="kt-bc-soon" hidden></div>
+                        </div>
+                        <div class="kt-bc-panel" data-rp="__soon" hidden>
+                            <div class="kt-bc-rphead"><h2 id="soonTen">—</h2><span class="reg" id="soonReg">—</span></div>
+                            <div class="kt-bc-rpsub" id="soonMo">—</div>
+                            <div id="soonCols"></div>
+                            <div class="kt-bc-soon"><i class="fas fa-circle-info"></i> Báo cáo trình bày theo đúng mẫu quy định hiện hành. Số liệu hiển thị khi hoàn tất nối backend (SP tương ứng).</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <script id="kt133-engine">
+        /* ==========================================================================================
+           BỘ MÁY SỔ & BÁO CÁO THEO TT133/2016/TT-BTC (DN nhỏ và vừa, hình thức Nhật ký chung)
+           Đầu vào DUY NHẤT: dòng nhật ký (ketoan/buttoan-list: Ngay, SoChungTu, DienGiai, TenDuAn,
+           TaiKhoanNo, TaiKhoanCo, SoTien) + danh mục TK + TSCĐ → không cần API riêng cho từng mẫu.
+           Quy ước: du = ΣPS Nợ − ΣPS Có; đối tượng công nợ = dự án (nhật ký chưa có mã KH/NCC).
+           ========================================================================================== */
+        window.KT133 = (function () {
+            var CASH = ['111', '112', '113'];
+            function pd(s) {
+                if (!s) return null;
+                if (s instanceof Date) return s;
+                var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+                if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+                m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+                return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+            }
+            function has(tk, ps) { tk = String(tk || ''); for (var i = 0; i < ps.length; i++) if (tk.indexOf(ps[i]) === 0) return true; return false; }
+            function cap1(tk) { return String(tk || '').slice(0, 3); }
+            function sum(a, f) { var s = 0; for (var i = 0; i < a.length; i++) s += f ? f(a[i]) : a[i]; return s; }
+            function r2(v) { return Math.round(v * 100) / 100; }
+
+            // Chuẩn hóa nhật ký, sắp theo ngày → số chứng từ → thứ tự gốc
+            function chuan(raw) {
+                var L = [];
+                (raw || []).forEach(function (r, i) {
+                    var d = pd(r.Ngay || r.NgayHachToan || r.NgayChungTu), t = Number(r.SoTien || 0);
+                    if (!d || !t) return;
+                    L.push({ i: i, d: d, so: r.SoChungTu || '', dg: r.DienGiai || '', da: r.TenDuAn || '', no: String(r.TaiKhoanNo || '').trim(), co: String(r.TaiKhoanCo || '').trim(), t: t });
+                });
+                L.sort(function (a, b) { return a.d - b.d || (a.so < b.so ? -1 : a.so > b.so ? 1 : 0) || a.i - b.i; });
+                return L;
+            }
+            function truoc(L, d) { return L.filter(function (x) { return x.d < d; }); }
+            function trong(L, tu, den) { return L.filter(function (x) { return x.d >= tu && x.d <= den; }); }
+            // Số dư (Nợ − Có) của nhóm TK, tùy chọn lọc dòng
+            function du(L, ps, f) { var s = 0; L.forEach(function (x) { if (f && !f(x)) return; if (has(x.no, ps)) s += x.t; if (has(x.co, ps)) s -= x.t; }); return r2(s); }
+            function psNo(L, ps, f) { return r2(sum(L, function (x) { return has(x.no, ps) && (!f || f(x)) ? x.t : 0; })); }
+            function psCo(L, ps, f) { return r2(sum(L, function (x) { return has(x.co, ps) && (!f || f(x)) ? x.t : 0; })); }
+            function khong911(x) { return !has(x.no, ['911']) && !has(x.co, ['911']); }
+
+            // ---------- B01a-DNN: phân loại mọi TK vào chỉ tiêu (bao phủ 100% → luôn TS = NV) ----------
+            // [tiền tố, mã chỉ tiêu khi dư Nợ, mã chỉ tiêu khi dư Có, tách theo đối tượng?]; 1 mã = TK một phía (giữ dấu)
+            var QUY = [
+                ['1381', '135', '315'], ['1361', '133', '317'],
+                ['111', '110', '315'], ['112', '110', '315'], ['113', '110', '315'],
+                ['121', '121'], ['128', '122', '315'], ['228', '123'],
+                ['2293', '136'], ['2294', '142'], ['229', '124'],
+                ['131', '131', '312', 1], ['331', '132', '311', 1],
+                ['136', '134', '315'], ['138', '134', '315'], ['141', '134', '315'],
+                ['151', '141'], ['152', '141'], ['153', '141'], ['154', '141'], ['155', '141'], ['156', '141'], ['157', '141'],
+                ['2147', '162'], ['214', '152'], ['211', '151'], ['217', '161'], ['241', '170'],
+                ['133', '181', '315'], ['242', '182', '315'],
+                ['333', '134', '313'], ['334', '134', '314'], ['335', '134', '315'], ['3361', '134', '317'], ['336', '134', '315'], ['338', '134', '315'],
+                ['341', '134', '316'], ['352', '134', '318'], ['353', '134', '319'], ['356', '134', '320'],
+                ['4111', '411'], ['4112', '412'], ['4118', '413'], ['411', '411'], ['419', '414'], ['413', '415'], ['418', '416'], ['421', '417'],
+                ['1', '182', '315'], ['2', '182', '315'], ['3', '134', '315'], ['4', '413'],
+                ['5', '417'], ['6', '417'], ['7', '417'], ['8', '417'], ['9', '417']
+            ];
+            var NV1 = { '411': 1, '412': 1, '413': 1, '414': 1, '415': 1, '416': 1, '417': 1 };
+            function quyTac(tk) { for (var i = 0; i < QUY.length; i++) if (String(tk).indexOf(QUY[i][0]) === 0) return QUY[i]; return ['9', '417']; }
+            // Giá trị từng chỉ tiêu tại một thời điểm (L = các dòng đến thời điểm đó)
+            function giaTriB01(L) {
+                var nhom = {};   // khóa: tiền tố quy tắc | đối tượng
+                L.forEach(function (x) {
+                    [[x.no, x.t], [x.co, -x.t]].forEach(function (p) {
+                        var q = quyTac(p[0]), k = q[0] + '|' + (q[3] ? (x.da || '') : '');
+                        (nhom[k] = nhom[k] || { q: q, v: 0 }).v += p[1];
+                    });
+                });
+                var v = {};
+                function cong(ms, s) { v[ms] = r2((v[ms] || 0) + s); }
+                Object.keys(nhom).forEach(function (k) {
+                    var q = nhom[k].q, s = nhom[k].v;
+                    if (Math.abs(s) < 0.005) return;
+                    if (!q[2]) cong(q[1], NV1[q[1]] ? -s : s);      // một phía: tài sản giữ dấu, nguồn vốn đổi dấu
+                    else if (s > 0) cong(q[1], s); else cong(q[2], -s);
+                });
+                return v;
+            }
+            var B01A = [
+                ['', 'TÀI SẢN', 'sec'],
+                ['110', 'I. Tiền và các khoản tương đương tiền', 'b'],
+                ['120', 'II. Đầu tư tài chính', 'b', ['121', '122', '123', '124']],
+                ['121', '1. Chứng khoán kinh doanh'], ['122', '2. Đầu tư nắm giữ đến ngày đáo hạn'], ['123', '3. Đầu tư góp vốn vào đơn vị khác'], ['124', '4. Dự phòng tổn thất đầu tư tài chính (*)'],
+                ['130', 'III. Các khoản phải thu', 'b', ['131', '132', '133', '134', '135', '136']],
+                ['131', '1. Phải thu của khách hàng'], ['132', '2. Trả trước cho người bán'], ['133', '3. Vốn kinh doanh ở đơn vị trực thuộc'], ['134', '4. Phải thu khác'], ['135', '5. Tài sản thiếu chờ xử lý'], ['136', '6. Dự phòng phải thu khó đòi (*)'],
+                ['140', 'IV. Hàng tồn kho', 'b', ['141', '142']],
+                ['141', '1. Hàng tồn kho'], ['142', '2. Dự phòng giảm giá hàng tồn kho (*)'],
+                ['150', 'V. Tài sản cố định', 'b', ['151', '152']],
+                ['151', '- Nguyên giá'], ['152', '- Giá trị hao mòn lũy kế (*)'],
+                ['160', 'VI. Bất động sản đầu tư', 'b', ['161', '162']],
+                ['161', '- Nguyên giá'], ['162', '- Giá trị hao mòn lũy kế (*)'],
+                ['170', 'VII. XDCB dở dang', 'b'],
+                ['180', 'VIII. Tài sản khác', 'b', ['181', '182']],
+                ['181', '1. Thuế GTGT được khấu trừ'], ['182', '2. Tài sản khác'],
+                ['200', 'TỔNG CỘNG TÀI SẢN (200 = 110+120+130+140+150+160+170+180)', 't', ['110', '120', '130', '140', '150', '160', '170', '180']],
+                ['', 'NGUỒN VỐN', 'sec'],
+                ['300', 'I. Nợ phải trả', 'b', ['311', '312', '313', '314', '315', '316', '317', '318', '319', '320']],
+                ['311', '1. Phải trả người bán'], ['312', '2. Người mua trả tiền trước'], ['313', '3. Thuế và các khoản phải nộp Nhà nước'], ['314', '4. Phải trả người lao động'], ['315', '5. Phải trả khác'],
+                ['316', '6. Vay và nợ thuê tài chính'], ['317', '7. Phải trả nội bộ về vốn kinh doanh'], ['318', '8. Dự phòng phải trả'], ['319', '9. Quỹ khen thưởng, phúc lợi'], ['320', '10. Quỹ phát triển khoa học và công nghệ'],
+                ['400', 'II. Vốn chủ sở hữu', 'b', ['411', '412', '413', '414', '415', '416', '417']],
+                ['411', '1. Vốn góp của chủ sở hữu'], ['412', '2. Thặng dư vốn cổ phần'], ['413', '3. Vốn khác của chủ sở hữu'], ['414', '4. Cổ phiếu quỹ (*)'], ['415', '5. Chênh lệch tỷ giá hối đoái'], ['416', '6. Các quỹ thuộc vốn chủ sở hữu'], ['417', '7. Lợi nhuận sau thuế chưa phân phối'],
+                ['500', 'TỔNG CỘNG NGUỒN VỐN (500 = 300+400)', 't', ['300', '400']]
+            ];
+            function tinhTong(def, v) {
+                // tổng các nhóm theo thứ tự từ dưới lên để tổng cấp cao dùng được tổng cấp thấp
+                for (var k = def.length - 1; k >= 0; k--) { var d = def[k]; if (d[3]) v[d[0]] = r2(sum(d[3], function (m) { return v[m] || 0; })); }
+                for (var j = 0; j < def.length; j++) { var e = def[j]; if (e[3]) v[e[0]] = r2(sum(e[3], function (m) { return v[m] || 0; })); }
+                return v;
+            }
+            function b01a(L, den, dauNam) {
+                var cuoi = tinhTong(B01A, giaTriB01(L.filter(function (x) { return x.d <= den; })));
+                var dau = tinhTong(B01A, giaTriB01(truoc(L, dauNam)));
+                return { def: B01A, cuoi: cuoi, dau: dau, lech: r2((cuoi['200'] || 0) - (cuoi['500'] || 0)) };
+            }
+
+            // ---------- B02-DNN ----------
+            var B02 = [
+                ['01', '1. Doanh thu bán hàng và cung cấp dịch vụ'], ['02', '2. Các khoản giảm trừ doanh thu'],
+                ['10', '3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10 = 01 - 02)', 'b'], ['11', '4. Giá vốn hàng bán'],
+                ['20', '5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (20 = 10 - 11)', 'b'], ['21', '6. Doanh thu hoạt động tài chính'],
+                ['22', '7. Chi phí tài chính'], ['23', '- Trong đó: Chi phí lãi vay'], ['24', '8. Chi phí quản lý kinh doanh'],
+                ['30', '9. Lợi nhuận thuần từ hoạt động kinh doanh (30 = 20 + 21 - 22 - 24)', 'b'], ['31', '10. Thu nhập khác'], ['32', '11. Chi phí khác'],
+                ['40', '12. Lợi nhuận khác (40 = 31 - 32)', 'b'], ['50', '13. Tổng lợi nhuận kế toán trước thuế (50 = 30 + 40)', 'b'],
+                ['51', '14. Chi phí thuế TNDN'], ['60', '15. Lợi nhuận sau thuế thu nhập doanh nghiệp (60 = 50 - 51)', 't']
+            ];
+            function laiVay(x) { return has(x.no, ['635']) && (has(x.co, ['335', '341']) || /lãi\s*vay/i.test(x.dg)); }
+            function b02v(L, tu, den) {
+                var P = trong(L, tu, den).filter(khong911), v = {};
+                v['01'] = psCo(P, ['511']); v['02'] = psNo(P, ['511']); v['10'] = r2(v['01'] - v['02']);
+                v['11'] = r2(psNo(P, ['632']) - psCo(P, ['632'])); v['20'] = r2(v['10'] - v['11']);
+                v['21'] = r2(psCo(P, ['515']) - psNo(P, ['515'])); v['22'] = r2(psNo(P, ['635']) - psCo(P, ['635'])); v['23'] = psNo(P, ['635'], laiVay);
+                v['24'] = r2(psNo(P, ['642', '641']) - psCo(P, ['642', '641']));
+                v['30'] = r2(v['20'] + v['21'] - v['22'] - v['24']);
+                v['31'] = r2(psCo(P, ['711']) - psNo(P, ['711'])); v['32'] = r2(psNo(P, ['811']) - psCo(P, ['811'])); v['40'] = r2(v['31'] - v['32']);
+                v['50'] = r2(v['30'] + v['40']); v['51'] = r2(psNo(P, ['821']) - psCo(P, ['821'])); v['60'] = r2(v['50'] - v['51']);
+                return v;
+            }
+
+            // ---------- B03-DNN (trực tiếp + gián tiếp) ----------
+            function vaoLoai(dt) {
+                if (has(dt, ['511', '131', '3331'])) return '01';
+                if (has(dt, ['515'])) return '25';
+                if (has(dt, ['128', '228', '121'])) return '24';
+                if (has(dt, ['411'])) return '31';
+                if (has(dt, ['341'])) return '33';
+                if (has(dt, ['211', '213', '217', '241'])) return '22';
+                return '06';
+            }
+            function raLoai(dt) {
+                if (has(dt, ['334', '622'])) return '03';
+                if (has(dt, ['635'])) return '04';
+                if (has(dt, ['3334', '821'])) return '05';
+                if (has(dt, ['211', '213', '217', '241'])) return '21';
+                if (has(dt, ['128', '228', '121'])) return '23';
+                if (has(dt, ['341'])) return '34';
+                if (has(dt, ['411', '419'])) return '32';
+                if (has(dt, ['421'])) return '35';
+                if (has(dt, ['331', '151', '152', '153', '154', '155', '156', '621', '623', '627', '632', '641', '642', '133', '242'])) return '02';
+                return '07';
+            }
+            var B03_TT = [
+                ['', 'I. Lưu chuyển tiền từ hoạt động kinh doanh', 'sec'],
+                ['01', '1. Tiền thu từ bán hàng, cung cấp dịch vụ và doanh thu khác'], ['02', '2. Tiền chi trả cho người cung cấp hàng hóa, dịch vụ'], ['03', '3. Tiền chi trả cho người lao động'],
+                ['04', '4. Tiền lãi vay đã trả'], ['05', '5. Thuế thu nhập doanh nghiệp đã nộp'], ['06', '6. Tiền thu khác từ hoạt động kinh doanh'], ['07', '7. Tiền chi khác cho hoạt động kinh doanh'],
+                ['20', 'Lưu chuyển tiền thuần từ hoạt động kinh doanh', 'b', ['01', '02', '03', '04', '05', '06', '07']]
+            ];
+            var B03_GT = [
+                ['', 'I. Lưu chuyển tiền từ hoạt động kinh doanh', 'sec'],
+                ['01', '1. Lợi nhuận trước thuế'], ['', '2. Điều chỉnh cho các khoản', 'i'],
+                ['02', '- Khấu hao TSCĐ và BĐSĐT'], ['03', '- Các khoản dự phòng'], ['04', '- Lãi, lỗ chênh lệch tỷ giá hối đoái do đánh giá lại các khoản mục tiền tệ có gốc ngoại tệ'],
+                ['05', '- Lãi, lỗ từ hoạt động đầu tư'], ['06', '- Chi phí lãi vay'], ['07', '- Các khoản điều chỉnh khác (chênh lệch đối chiếu với phương pháp trực tiếp)'],
+                ['08', '3. Lợi nhuận từ hoạt động kinh doanh trước thay đổi vốn lưu động', 'b', ['01', '02', '03', '04', '05', '06', '07']],
+                ['09', '- Tăng, giảm các khoản phải thu'], ['10', '- Tăng, giảm hàng tồn kho'], ['11', '- Tăng, giảm các khoản phải trả (không kể lãi vay phải trả, thuế TNDN phải nộp)'],
+                ['12', '- Tăng, giảm chi phí trả trước'], ['13', '- Tăng, giảm chứng khoán kinh doanh'], ['14', '- Tiền lãi vay đã trả'], ['15', '- Thuế thu nhập doanh nghiệp đã nộp'],
+                ['16', '- Tiền thu khác từ hoạt động kinh doanh'], ['17', '- Tiền chi khác cho hoạt động kinh doanh'],
+                ['20', 'Lưu chuyển tiền thuần từ hoạt động kinh doanh', 'b', ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17']]
+            ];
+            var B03_CHUNG = [
+                ['', 'II. Lưu chuyển tiền từ hoạt động đầu tư', 'sec'],
+                ['21', '1. Tiền chi để mua sắm, xây dựng TSCĐ, BĐSĐT và các tài sản dài hạn khác'], ['22', '2. Tiền thu từ thanh lý, nhượng bán TSCĐ, BĐSĐT và các tài sản dài hạn khác'],
+                ['23', '3. Tiền chi cho vay, đầu tư góp vốn vào đơn vị khác'], ['24', '4. Tiền thu hồi cho vay, đầu tư góp vốn vào đơn vị khác'], ['25', '5. Tiền thu lãi cho vay, cổ tức và lợi nhuận được chia'],
+                ['30', 'Lưu chuyển tiền thuần từ hoạt động đầu tư', 'b', ['21', '22', '23', '24', '25']],
+                ['', 'III. Lưu chuyển tiền từ hoạt động tài chính', 'sec'],
+                ['31', '1. Tiền thu từ phát hành cổ phiếu, nhận vốn góp của chủ sở hữu'], ['32', '2. Tiền trả lại vốn góp cho các chủ sở hữu, mua lại cổ phiếu của doanh nghiệp đã phát hành'],
+                ['33', '3. Tiền thu từ đi vay'], ['34', '4. Tiền trả nợ gốc vay và nợ thuê tài chính'], ['35', '5. Cổ tức, lợi nhuận đã trả cho chủ sở hữu'],
+                ['40', 'Lưu chuyển tiền thuần từ hoạt động tài chính', 'b', ['31', '32', '33', '34', '35']],
+                ['50', 'Lưu chuyển tiền thuần trong kỳ (50 = 20 + 30 + 40)', 'b', ['20', '30', '40']],
+                ['60', 'Tiền và tương đương tiền đầu kỳ'], ['61', 'Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ'],
+                ['70', 'Tiền và tương đương tiền cuối kỳ (70 = 50 + 60 + 61)', 't', ['50', '60', '61']]
+            ];
+            function b03v(L, tu, den, gianTiep) {
+                var P = trong(L, tu, den), v = {};
+                ['01', '02', '03', '04', '05', '06', '07', '21', '22', '23', '24', '25', '31', '32', '33', '34', '35'].forEach(function (k) { v[k] = 0; });
+                P.forEach(function (x) {
+                    var vao = has(x.no, CASH), ra = has(x.co, CASH);
+                    if (vao && ra) return;                                     // chuyển tiền nội bộ giữa quỹ / ngân hàng
+                    if (vao) { var a = vaoLoai(x.co); v[a] = r2(v[a] + x.t); }
+                    else if (ra) { var b = raLoai(x.no); v[b] = r2(v[b] - x.t); }
+                });
+                v['60'] = du(truoc(L, tu), CASH); v['61'] = 0;
+                if (gianTiep) {
+                    var ttiep = r2(v['01'] + v['02'] + v['03'] + v['04'] + v['05'] + v['06'] + v['07']);
+                    var D = truoc(L, tu), C = L.filter(function (x) { return x.d <= den; });
+                    function delta(ps) { return r2(du(C, ps) - du(D, ps)); }
+                    var kq = b02v(L, tu, den);
+                    var g = { '01': kq['50'], '02': psCo(P.filter(khong911), ['214']), '03': r2(-delta(['229', '352'])), '04': 0, '05': r2(-kq['21']), '06': kq['23'] };
+                    g['09'] = r2(-delta(['131', '136', '138', '141', '133']));
+                    g['10'] = r2(-delta(['151', '152', '153', '154', '155', '156', '157']));
+                    g['11'] = r2(-delta(['331', '333', '334', '335', '336', '338', '353', '356']));
+                    g['12'] = r2(-delta(['242'])); g['13'] = r2(-delta(['121']));
+                    g['14'] = v['04']; g['15'] = v['05']; g['16'] = 0; g['17'] = 0;
+                    var conLai = r2(g['01'] + g['02'] + g['03'] + g['04'] + g['05'] + g['06'] + g['09'] + g['10'] + g['11'] + g['12'] + g['13'] + g['14'] + g['15']);
+                    g['07'] = r2(ttiep - conLai);
+                    Object.keys(g).forEach(function (k) { v[k] = g[k]; });
+                }
+                tinhTong((gianTiep ? B03_GT : B03_TT).concat(B03_CHUNG), v);
+                return v;
+            }
+
+            // ---------- F01-DNN: bảng cân đối tài khoản (TK cấp 1) ----------
+            function f01(L, tu, den) {
+                var D = truoc(L, tu), P = trong(L, tu, den), m = {};
+                function o(tk) { var k = cap1(tk); return m[k] = m[k] || { tk: k, dau: 0, no: 0, co: 0 }; }
+                D.forEach(function (x) { o(x.no).dau += x.t; o(x.co).dau -= x.t; });
+                P.forEach(function (x) { o(x.no).no += x.t; o(x.co).co += x.t; });
+                return Object.keys(m).sort().map(function (k) {
+                    var r = m[k], cuoi = r2(r.dau + r.no - r.co);
+                    return { tk: k, dauNo: r.dau > 0 ? r2(r.dau) : 0, dauCo: r.dau < 0 ? r2(-r.dau) : 0, no: r2(r.no), co: r2(r.co), cuoiNo: cuoi > 0 ? cuoi : 0, cuoiCo: cuoi < 0 ? -cuoi : 0 };
+                }).filter(function (r) { return r.dauNo || r.dauCo || r.no || r.co; });
+            }
+
+            // ---------- Sổ chi tiết theo TK (dùng cho S03b, S04b, S05, S15, S17, S19, S23, S24 …) ----------
+            function soChiTiet(L, ps, tu, den, f) {
+                var lien = function (x) { return (has(x.no, ps) !== has(x.co, ps)) && (!f || f(x)); };   // bỏ dòng nội bộ cùng nhóm TK
+                var dau = du(truoc(L, tu), ps, f), s = dau, rows = [];   // số dư đầu kỳ cũng theo đúng bộ lọc (đối tượng)
+                trong(L, tu, den).forEach(function (x) {
+                    if (!lien(x)) return;
+                    var laNo = has(x.no, ps), no = laNo ? x.t : 0, co = laNo ? 0 : x.t;
+                    s = r2(s + no - co);
+                    rows.push({ x: x, tk: laNo ? x.no : x.co, dt: laNo ? x.co : x.no, no: no, co: co, du: s });
+                });
+                return { dau: dau, rows: rows, no: r2(sum(rows, function (r) { return r.no; })), co: r2(sum(rows, function (r) { return r.co; })), cuoi: s };
+            }
+            // Theo đối tượng (dự án) cho công nợ / doanh thu
+            function theoDoiTuong(L, ps, tu, den) {
+                var m = {};
+                L.forEach(function (x) { if (has(x.no, ps) !== has(x.co, ps)) m[x.da || '(Không gắn dự án)'] = 1; });
+                return Object.keys(m).sort().map(function (k) {
+                    var ten = k === '(Không gắn dự án)' ? '' : k;
+                    return { ten: k, so: soChiTiet(L, ps, tu, den, function (x) { return (x.da || '') === ten; }) };
+                });
+            }
+
+            return { pd: pd, has: has, chuan: chuan, truoc: truoc, trong: trong, du: du, psNo: psNo, psCo: psCo, khong911: khong911, CASH: CASH,
+                     b01a: b01a, B02: B02, b02v: b02v, B03_TT: B03_TT, B03_GT: B03_GT, B03_CHUNG: B03_CHUNG, b03v: b03v, f01: f01, soChiTiet: soChiTiet, theoDoiTuong: theoDoiTuong };
+        })();
+    </script>
+    <script>
+        $(function () {
+            var DANHMUC = [
+                { nhom: "Báo cáo tài chính · TT133 (DN nhỏ và vừa)", cd: "TT133", items: [
+                    { ma: "B01A", tt: 1, ten: "Báo cáo tình hình tài chính", reg: "Mẫu B01a-DNN", mo: "Bắt buộc. Số cuối kỳ và số đầu năm theo chỉ tiêu (mã số 110 → 500)." },
+                    { ma: "B01B", tt: 1, ten: "Báo cáo tình hình tài chính (dạng cân đối tài khoản)", reg: "Mẫu B01b-DNN", mo: "Lựa chọn thay cho B01a-DNN: trình bày theo số dư tài khoản." },
+                    { ma: "B02", tt: 1, ten: "Báo cáo kết quả hoạt động kinh doanh", reg: "Mẫu B02-DNN", mo: "Bắt buộc. Kỳ này so với cùng kỳ năm trước; loại trừ bút toán kết chuyển 911." },
+                    { ma: "B03TT", tt: 1, ten: "Báo cáo lưu chuyển tiền tệ (trực tiếp)", reg: "Mẫu B03-DNN", mo: "Khuyến khích lập. Phân loại theo tài khoản đối ứng với 111/112." },
+                    { ma: "B03GT", tt: 1, ten: "Báo cáo lưu chuyển tiền tệ (gián tiếp)", reg: "Mẫu B03-DNN", mo: "Khuyến khích lập. Điều chỉnh lợi nhuận trước thuế theo biến động vốn lưu động." },
+                    { ma: "B09", tt: 1, ten: "Bản thuyết minh báo cáo tài chính", reg: "Mẫu B09-DNN", mo: "Bắt buộc. Phần số liệu lấy tự động; phần chính sách kế toán điền theo đơn vị." },
+                    { ma: "F01", tt: 1, ten: "Bảng cân đối tài khoản", reg: "Mẫu F01-DNN", mo: "Phụ biểu gửi cơ quan thuế: dư đầu kỳ · phát sinh · dư cuối kỳ TK cấp 1." }
+                ]},
+                { nhom: "Sổ kế toán · TT133 (Nhật ký chung)", cd: "TT133", items: [
+                    { ma: "S03A", tt: 1, ten: "Sổ Nhật ký chung", reg: "Mẫu S03a-DNN", mo: "Toàn bộ nghiệp vụ theo trình tự thời gian." },
+                    { ma: "S03A1", tt: 1, ten: "Sổ Nhật ký thu tiền", reg: "Mẫu S03a1-DNN", mo: "Nghiệp vụ ghi Nợ TK 111, 112." },
+                    { ma: "S03A2", tt: 1, ten: "Sổ Nhật ký chi tiền", reg: "Mẫu S03a2-DNN", mo: "Nghiệp vụ ghi Có TK 111, 112." },
+                    { ma: "S03A3", tt: 1, ten: "Sổ Nhật ký mua hàng", reg: "Mẫu S03a3-DNN", mo: "Mua chịu: ghi Có TK 331." },
+                    { ma: "S03A4", tt: 1, ten: "Sổ Nhật ký bán hàng", reg: "Mẫu S03a4-DNN", mo: "Bán chịu: Nợ TK 131 / Có TK 511." },
+                    { ma: "S03B", tt: 1, ten: "Sổ Cái", reg: "Mẫu S03b-DNN", mo: "Phát sinh và số dư theo từng tài khoản.", tk: "111" },
+                    { ma: "S04A", tt: 1, ten: "Sổ quỹ tiền mặt", reg: "Mẫu S04a-DNN", mo: "Thu · chi · tồn quỹ TK 111." },
+                    { ma: "S04B", tt: 1, ten: "Sổ kế toán chi tiết quỹ tiền mặt", reg: "Mẫu S04b-DNN", mo: "Chi tiết TK 111 kèm TK đối ứng." },
+                    { ma: "S05", tt: 1, ten: "Sổ tiền gửi ngân hàng", reg: "Mẫu S05-DNN", mo: "Gửi vào · rút ra · còn lại TK 112." },
+                    { ma: "S06", tt: 1, ten: "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", reg: "Mẫu S06-DNN", mo: "Theo giá trị (nhật ký chưa ghi số lượng).", tk: "156" },
+                    { ma: "S07", tt: 1, ten: "Bảng tổng hợp chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", reg: "Mẫu S07-DNN", mo: "Tồn đầu · nhập · xuất · tồn cuối theo TK 151–157 (giá trị)." },
+                    { ma: "S08", tt: 1, ten: "Thẻ kho (Sổ kho)", reg: "Mẫu S08-DNN", mo: "Theo dõi số lượng nhập · xuất · tồn từng mặt hàng." },
+                    { ma: "S09", tt: 1, ten: "Sổ tài sản cố định", reg: "Mẫu S09-DNN", mo: "Ghi tăng, khấu hao, giá trị còn lại TSCĐ." },
+                    { ma: "S10", tt: 1, ten: "Sổ theo dõi TSCĐ và công cụ, dụng cụ tại nơi sử dụng", reg: "Mẫu S10-DNN", mo: "Theo bộ phận / dự án sử dụng." },
+                    { ma: "S11", tt: 1, ten: "Thẻ tài sản cố định", reg: "Mẫu S11-DNN", mo: "Thông tin và hao mòn từng TSCĐ." },
+                    { ma: "S12", tt: 1, ten: "Sổ chi tiết thanh toán với người mua (người bán)", reg: "Mẫu S12-DNN", mo: "Công nợ TK 131 / 331 theo đối tượng (dự án).", tk: "131", tkChon: ["131", "331"] },
+                    { ma: "S13", tt: 1, ten: "Sổ chi tiết thanh toán với người mua (người bán) bằng ngoại tệ", reg: "Mẫu S13-DNN", mo: "Công nợ có gốc ngoại tệ." },
+                    { ma: "S14", tt: 1, ten: "Sổ theo dõi thanh toán bằng ngoại tệ", reg: "Mẫu S14-DNN", mo: "Thu chi bằng ngoại tệ." },
+                    { ma: "S15", tt: 1, ten: "Sổ chi tiết tiền vay", reg: "Mẫu S15-DNN", mo: "TK 341 theo đối tượng cho vay.", tk: "341" },
+                    { ma: "S16", tt: 1, ten: "Sổ chi tiết bán hàng", reg: "Mẫu S16-DNN", mo: "Doanh thu TK 511 và giảm trừ theo dự án." },
+                    { ma: "S17", tt: 1, ten: "Sổ chi phí sản xuất, kinh doanh", reg: "Mẫu S17-DNN", mo: "TK 154 · 632 · 642 · 635 · 811.", tk: "154", tkChon: ["154", "632", "642", "635", "811"] },
+                    { ma: "S18", tt: 1, ten: "Thẻ tính giá thành sản phẩm, dịch vụ", reg: "Mẫu S18-DNN", mo: "Giá thành từng dự án (621 · 622 · 623 · 627 · 154 · 632)." },
+                    { ma: "S19", tt: 1, ten: "Sổ chi tiết các tài khoản", reg: "Mẫu S19-DNN", mo: "Chi tiết một tài khoản theo đối tượng (dự án).", tk: "131" },
+                    { ma: "S20", tt: 1, ten: "Sổ chi tiết phát hành cổ phiếu", reg: "Mẫu S20-DNN", mo: "Theo dõi cổ phiếu phát hành." },
+                    { ma: "S21", tt: 1, ten: "Sổ chi tiết cổ phiếu quỹ", reg: "Mẫu S21-DNN", mo: "TK 419.", tk: "419" },
+                    { ma: "S22", tt: 1, ten: "Sổ chi tiết đầu tư chứng khoán", reg: "Mẫu S22-DNN", mo: "TK 121, 228.", tk: "121", tkChon: ["121", "228"] },
+                    { ma: "S23", tt: 1, ten: "Sổ theo dõi chi tiết vốn góp của chủ sở hữu", reg: "Mẫu S23-DNN", mo: "TK 411.", tk: "411" },
+                    { ma: "S24", tt: 1, ten: "Sổ chi phí đầu tư xây dựng", reg: "Mẫu S24-DNN", mo: "TK 241 theo công trình (dự án).", tk: "241" },
+                    { ma: "S25", tt: 1, ten: "Sổ theo dõi thuế GTGT", reg: "Mẫu S25-DNN", mo: "Đầu vào 133 · đầu ra 3331 · số phải nộp." },
+                    { ma: "S26", tt: 1, ten: "Sổ chi tiết thuế GTGT được hoàn lại", reg: "Mẫu S26-DNN", mo: "TK 133 ghi Có đối ứng tiền (hoàn thuế)." },
+                    { ma: "S27", tt: 1, ten: "Sổ chi tiết thuế GTGT được miễn giảm", reg: "Mẫu S27-DNN", mo: "TK 3331 ghi Nợ đối ứng 711 (miễn giảm)." }
+                ]},
+                { nhom: "Báo cáo tài chính (TT200)", cd: "TT200", items: [
+                    { ma: "CDKT", ten: "Bảng cân đối kế toán", reg: "B01-DN / B01-DNN", ready: true },
+                    { ma: "KQKD", ten: "Kết quả hoạt động kinh doanh", reg: "B02-DN / B02-DNN", ready: true },
+                    { ma: "LCTT", ten: "Lưu chuyển tiền tệ", reg: "B03-DN", ready: true },
+                    { ma: "TMBCTC", ten: "Thuyết minh báo cáo tài chính", reg: "B09-DN / B09-DNN", mo: "Chính sách kế toán & chi tiết chỉ tiêu CĐKT, KQKD.", cols: ["Chỉ tiêu", "Thuyết minh", "Số cuối kỳ", "Số đầu năm"] }
+                ]},
+                { nhom: "Sổ kế toán (TT200)", cd: "TT200", items: [
+                    { ma: "NKC", ten: "Sổ nhật ký chung", reg: "Mẫu S03a-DN", mo: "Nghiệp vụ theo trình tự thời gian.", cols: ["Ngày CT", "Số CT", "Diễn giải", "TK Nợ", "TK Có", "Số tiền"] },
+                    { ma: "SOCAI", ten: "Sổ cái tài khoản", reg: "Mẫu S03b-DN", mo: "Phát sinh & số dư theo tài khoản.", cols: ["Ngày", "Số CT", "Diễn giải", "TK đối ứng", "Nợ", "Có", "Số dư"] },
+                    { ma: "SOCT", ten: "Sổ chi tiết tài khoản", reg: "Mẫu S38-DN", mo: "Chi tiết theo đối tượng (dự án, KH, NCC).", cols: ["Ngày", "Số CT", "Diễn giải", "Nợ", "Có", "Số dư"] },
+                    { ma: "CDPS", ten: "Bảng cân đối số phát sinh", reg: "Mẫu F01-DNN", mo: "Dư đầu · phát sinh · dư cuối toàn bộ TK.", cols: ["TK", "Tên TK", "ĐK Nợ", "ĐK Có", "PS Nợ", "PS Có", "CK Nợ", "CK Có"] },
+                    { ma: "SOQUY", ten: "Sổ quỹ tiền mặt", reg: "Mẫu S07-DN", mo: "Thu · chi · tồn quỹ tiền mặt (TK 111).", cols: ["Ngày", "Số phiếu", "Diễn giải", "Thu", "Chi", "Tồn"] },
+                    { ma: "SONH", ten: "Sổ tiền gửi ngân hàng", reg: "Mẫu S08-DN", mo: "Biến động tiền gửi (TK 112).", cols: ["Ngày", "Số CT", "Diễn giải", "Thu", "Chi", "Số dư"] },
+                    { ma: "CNPT", ten: "Sổ chi tiết công nợ phải thu", reg: "TK 131", mo: "Công nợ phải thu theo khách hàng.", cols: ["Đối tượng", "Dư đầu", "PS Nợ", "PS Có", "Dư cuối"] },
+                    { ma: "CNPTR", ten: "Sổ chi tiết công nợ phải trả", reg: "TK 331", mo: "Công nợ phải trả theo nhà cung cấp.", cols: ["Đối tượng", "Dư đầu", "PS Nợ", "PS Có", "Dư cuối"] }
+                ]},
+                { nhom: "Báo cáo thuế (TT80/2021 · NĐ123/TT78)", items: [
+                    { ma: "TKGTGT", ten: "Tờ khai thuế GTGT", reg: "Mẫu 01/GTGT", mo: "GTGT đầu ra − đầu vào trong kỳ.", cols: ["Chỉ tiêu", "Giá trị HHDV", "Thuế GTGT"] },
+                    { ma: "BKBR", ten: "Bảng kê hóa đơn bán ra", reg: "PL 01-1/GTGT", mo: "Hóa đơn đầu ra.", cols: ["Số HĐ", "Ngày", "Khách hàng", "MST", "Doanh thu", "Thuế"] },
+                    { ma: "BKMV", ten: "Bảng kê hóa đơn mua vào", reg: "PL 01-2/GTGT", mo: "Hóa đơn đầu vào.", cols: ["Số HĐ", "Ngày", "Nhà cung cấp", "MST", "Giá trị", "Thuế"] },
+                    { ma: "QTTNDN", ten: "Quyết toán thuế TNDN", reg: "Mẫu 03/TNDN", mo: "Thu nhập chịu thuế · thuế TNDN phải nộp.", cols: ["Chỉ tiêu", "Số tiền"] },
+                    { ma: "QTTNCN", ten: "Quyết toán thuế TNCN", reg: "Mẫu 05/QTT-TNCN", mo: "Thu nhập, giảm trừ, thuế TNCN người LĐ.", cols: ["Họ tên", "MST", "Thu nhập", "Giảm trừ", "Thuế"] },
+                    { ma: "BCHD", ten: "Báo cáo tình hình sử dụng hóa đơn", reg: "BC26 (NĐ123)", mo: "Hóa đơn đã dùng, hủy, xóa, tồn.", cols: ["Loại HĐ", "Tồn đầu", "Phát hành", "Sử dụng", "Hủy/Xóa", "Tồn cuối"] }
+                ]},
+                { nhom: "Báo cáo quản trị", items: [
+                    { ma: "GT", ten: "Giá thành theo dự án", reg: "621·622·623·627·632", ready: true },
+                    { ma: "THCN", ten: "Tổng hợp công nợ", reg: "Phải thu · Phải trả", mo: "Công nợ theo đối tượng, tuổi nợ.", cols: ["Đối tượng", "Phải thu", "Phải trả", "Quá hạn"] },
+                    { ma: "DTCP", ten: "Doanh thu – Chi phí theo dự án", reg: "P&L dự án", mo: "Lãi/lỗ từng dự án.", cols: ["Dự án", "Doanh thu", "Chi phí", "Lợi nhuận", "Tỷ suất"] }
+                ]}
+            ];
+
+            var CD = 'TT200', curMa = 'CDKT';
+            var api = { bc: '@Url.Action("KtBaoCao", "KeToan")', gt: '@Url.Action("KtGiaThanh", "KeToan")', ketchuyen: '@Url.Action("KtKetChuyen", "KeToan")' };
+            function n0(v) { return (Number(v || 0)).toLocaleString('vi-VN'); }
+            function params() { return { cheDo: CD, tuNgay: $('#bcTu').val(), denNgay: $('#bcDen').val() }; }
+            function rowHtml(r) { return '<tr class="' + (r.Bold ? 'row-bold' : '') + '"><td class="' + (r.Indent ? 'indent' : '') + '">' + (r.Ten || '') + '</td><td class="num">' + n0(r.SoTien) + '</td></tr>'; }
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]; }); }
+
+            // ======= Danh mục theo chế độ kế toán (nhóm không ghi cd: hiện ở cả hai chế độ) =======
+            var map = {};
+            try { var cdLuu = localStorage.getItem('ktCheDoBaoCao'); if (cdLuu === 'TT133' || cdLuu === 'TT200') CD = cdLuu; } catch (e) { }
+            var KHUNG = {   // mẫu chưa có nguồn dữ liệu trong hệ thống: hiện khung theo mẫu + ghi chú
+                S08: { cols: ['Ngày', 'Số phiếu nhập', 'Số phiếu xuất', 'Diễn giải', 'Ngày nhập, xuất', 'SL nhập', 'SL xuất', 'SL tồn', 'Ký xác nhận'], note: 'Cần dữ liệu số lượng nhập · xuất · tồn theo từng mặt hàng, từng kho (phân hệ kho). Nhật ký kế toán hiện chỉ ghi giá trị.' },
+                S13: { cols: ['Ngày', 'Số CT', 'Diễn giải', 'TK đối ứng', 'Tỷ giá', 'PS Nợ (ngoại tệ)', 'PS Nợ (VND)', 'PS Có (ngoại tệ)', 'PS Có (VND)', 'Số dư'], note: 'Cần theo dõi nguyên tệ và tỷ giá trên bút toán (chưa có trong nhật ký).' },
+                S14: { cols: ['Ngày', 'Số CT', 'Diễn giải', 'Tỷ giá', 'Thu (ngoại tệ)', 'Chi (ngoại tệ)', 'Tồn (ngoại tệ)', 'Quy đổi VND'], note: 'Cần theo dõi nguyên tệ và tỷ giá trên bút toán (chưa có trong nhật ký).' },
+                S20: { cols: ['Ngày', 'Số CT', 'Diễn giải', 'Loại cổ phiếu', 'Số lượng', 'Mệnh giá', 'Giá phát hành', 'Thành tiền'], note: 'Áp dụng cho công ty cổ phần có phát hành cổ phiếu; cần dữ liệu số lượng, mệnh giá.' }
+            };
+            function veDanhMuc() {
+                var html = ''; map = {};
+                DANHMUC.forEach(function (g) {
+                    if (g.cd && g.cd !== CD) return;
+                    html += '<div class="kt-bc-grp">' + esc(g.nhom) + '</div>';
+                    g.items.forEach(function (it) {
+                        map[it.ma] = it;
+                        var coSo = it.ready || (it.tt && !KHUNG[it.ma]);
+                        html += '<button type="button" class="kt-bc-item' + (it.ma === curMa ? ' active' : '') + '" data-ma="' + it.ma + '">' +
+                            '<i class="fas ' + (coSo ? 'fa-file-invoice-dollar' : 'fa-file-lines') + '"></i>' +
+                            '<span>' + esc(it.ten) + '<small>' + esc(it.reg || '') + '</small></span>' +
+                            '<span class="kt-tag' + (coSo ? ' ok' : '') + '">' + (coSo ? 'Số liệu' : 'Mẫu') + '</span>' +
+                            '</button>';
+                    });
+                });
+                $('#bcList').html(html);
+                $('#cd200,#cd133').removeClass('active').filter('[data-cd="' + CD + '"]').addClass('active');
+            }
+
+            // ======= Dữ liệu cho sổ/báo cáo TT133: nhật ký + danh mục TK + TSCĐ (giữ theo chế độ + ngày Đến) =======
+            var urlTT = { nk: '@Url.Action("KtButToanList", "KeToan")', tk: '@Url.Action("KtTaiKhoan", "KeToan")', ts: '@Url.Action("KtTscdList", "KeToan")' };
+            var khoTT = {}, tenTK = {};
+            function layTT(lamMoi) {
+                var den = $('#bcDen').val() || '', khoa = CD + '|' + den;
+                if (!lamMoi && khoTT[khoa]) return khoTT[khoa];
+                var d = $.Deferred();
+                var a = $.getJSON(urlTT.nk, { cheDo: CD, denNgay: den }),   // không gửi Từ ngày: cần cả phát sinh trước kỳ để tính số dư đầu kỳ
+                    b = $.getJSON(urlTT.tk, { cheDo: CD }),
+                    c = $.getJSON(urlTT.ts, {});
+                // .then(chỉ lấy dữ liệu) để $.when luôn nhận đúng một giá trị mỗi nguồn (jqXHR trả mảng [data, status, xhr])
+                function du1(x) { return x; }
+                $.when(a.then(du1), b.then(du1), c.then(du1, function () { return { Data: [] }; })).done(function (nk, tk, ts) {
+                    nk = nk || {}; tk = tk || {}; ts = ts || {};
+                    if (nk.IsSuccess === false) { d.reject(nk.Message || 'Không đọc được nhật ký'); return; }
+                    var dsTK = tk.Data && (tk.Data[CD] || (Array.isArray(tk.Data) ? tk.Data : [])) || [];
+                    dsTK.forEach(function (x) { tenTK[CD + x.sh] = x.ten; });
+                    d.resolve({ L: KT133.chuan(Array.isArray(nk.Data) ? nk.Data : []), ts: Array.isArray(ts.Data) ? ts.Data : [], tk: dsTK });
+                }).fail(function () { d.reject('Không gọi được dữ liệu kế toán (ketoan/buttoan-list).'); });
+                khoTT[khoa] = d.promise();
+                d.fail(function () { delete khoTT[khoa]; });
+                return khoTT[khoa];
+            }
+
+            // ======= Định dạng =======
+            function so(v) { v = Number(v || 0); if (Math.abs(v) < 0.005) return '-'; var t = Math.abs(v).toLocaleString('vi-VN', { maximumFractionDigits: 0 }); return v < 0 ? '(' + t + ')' : t; }
+            function soT(v) { return Math.abs(Number(v || 0)) < 0.005 ? '' : so(v); }
+            function ngay(d) { if (!d) return ''; if (!(d instanceof Date)) d = KT133.pd(d); if (!d) return ''; return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); }
+            function tk(sh) { var t = tenTK[CD + sh] || tenTK[CD + String(sh).slice(0, 3)]; return t ? sh + ' · ' + t : sh; }
+            function bang(cols, body, foot) {
+                return '<table class="kt-report"><thead><tr>' + cols.map(function (c) { var n = typeof c === 'string' ? [c] : c; return '<th class="' + (n[1] ? 'num' : '') + '">' + esc(n[0]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+                    (body || '<tr><td colspan="' + cols.length + '" style="text-align:center;color:var(--font-color);padding:18px">— Không có phát sinh trong kỳ —</td></tr>') + '</tbody>' + (foot ? '<tfoot>' + foot + '</tfoot>' : '') + '</table>';
+            }
+            function td(v, cls) { return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</td>'; }
+            function tr(cells, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' + cells.join('') + '</tr>'; }
+            function meta(o) { return '<div class="kt-tt-meta">' + Object.keys(o).map(function (k) { return '<span>' + esc(k) + ': <b>' + esc(o[k]) + '</b></span>'; }).join('') + '</div>'; }
+            // Bảng theo định nghĩa chỉ tiêu [mã số, tên, kiểu] với nhiều cột giá trị
+            function bangChiTieu(def, cotTen, cacCot) {
+                var body = def.map(function (d) {
+                    if (d[2] === 'sec') return tr([td(esc(d[1])), td('', 'ms')].concat(cacCot.map(function () { return td(''); })), 'row-sec');
+                    if (d[2] === 'i') return tr([td(esc(d[1]), 'indent'), td('', 'ms')].concat(cacCot.map(function () { return td(''); })));
+                    var cls = d[2] === 't' ? 'row-total' : d[2] === 'b' ? 'row-bold' : '';
+                    return tr([td(esc(d[1]), d[2] ? '' : 'indent'), td(d[0], 'ms')].concat(cacCot.map(function (c) { return td(so(c.v[d[0]]), 'num'); })), cls);
+                }).join('');
+                return bang([cotTen, 'Mã số'].concat(cacCot.map(function (c) { return [c.ten, 1]; })), body);
+            }
+            function namTruoc(d) { var x = new Date(d); x.setFullYear(x.getFullYear() - 1); return x; }
+
+            // Sổ chi tiết một TK: dư đầu kỳ, từng nghiệp vụ, cộng phát sinh, dư cuối kỳ (Nợ/Có tách cột)
+            function bangSoChiTiet(r, nhan) {
+                nhan = nhan || {};
+                function duCot(v) { return [td(v > 0 ? so(v) : '', 'num'), td(v < 0 ? so(-v) : '', 'num')]; }
+                var body = tr([td(''), td(''), td('Số dư đầu kỳ'), td('')].concat([td('', 'num'), td('', 'num')]).concat(duCot(r.dau)), 'row-open');
+                r.rows.forEach(function (x) {
+                    body += tr([td(ngay(x.x.d)), td(esc(x.x.so)), td(esc(x.x.dg) + (x.x.da && !nhan.anDA ? ' <small class="text-muted">· ' + esc(x.x.da) + '</small>' : '')), td(esc(x.dt)), td(soT(x.no), 'num'), td(soT(x.co), 'num')].concat(duCot(x.du)));
+                });
+                body += tr([td(''), td(''), td('Cộng số phát sinh'), td(''), td(so(r.no), 'num'), td(so(r.co), 'num'), td(''), td('')], 'row-bold');
+                body += tr([td(''), td(''), td('Số dư cuối kỳ'), td(''), td(''), td('')].concat(duCot(r.cuoi)), 'row-close');
+                return bang(['Ngày', 'Số CT', 'Diễn giải', 'TK đối ứng', [nhan.no || 'PS Nợ', 1], [nhan.co || 'PS Có', 1], ['Dư Nợ', 1], ['Dư Có', 1]], body);
+            }
+            function bangTheoDoiTuong(ds, cotDT) {
+                var body = '', t = { dau: 0, no: 0, co: 0, cuoi: 0 };
+                ds.forEach(function (o) {
+                    t.dau += o.so.dau; t.no += o.so.no; t.co += o.so.co; t.cuoi += o.so.cuoi;
+                    body += tr([td(esc(o.ten)), td(so(o.so.dau > 0 ? o.so.dau : 0), 'num'), td(so(o.so.dau < 0 ? -o.so.dau : 0), 'num'), td(so(o.so.no), 'num'), td(so(o.so.co), 'num'), td(so(o.so.cuoi > 0 ? o.so.cuoi : 0), 'num'), td(so(o.so.cuoi < 0 ? -o.so.cuoi : 0), 'num')]);
+                });
+                var foot = tr([td('Tổng cộng'), td(so(t.dau > 0 ? t.dau : 0), 'num'), td(so(t.dau < 0 ? -t.dau : 0), 'num'), td(so(t.no), 'num'), td(so(t.co), 'num'), td(so(t.cuoi > 0 ? t.cuoi : 0), 'num'), td(so(t.cuoi < 0 ? -t.cuoi : 0), 'num')], 'row-total');
+                return bang([cotDT || 'Đối tượng (dự án)', ['Dư đầu Nợ', 1], ['Dư đầu Có', 1], ['PS Nợ', 1], ['PS Có', 1], ['Dư cuối Nợ', 1], ['Dư cuối Có', 1]], body, foot);
+            }
+
+            // ======= Vẽ từng mẫu =======
+            var VE = {
+                B01A: function (c) {
+                    var r = KT133.b01a(c.L, c.den, c.dauNam);
+                    return meta({ 'Tại ngày': ngay(c.den), 'Số đầu năm': ngay(c.dauNam), 'Đơn vị tính': 'Đồng' }) +
+                        bangChiTieu(r.def, 'TÀI SẢN / NGUỒN VỐN', [{ ten: 'Số cuối kỳ', v: r.cuoi }, { ten: 'Số đầu năm', v: r.dau }]) +
+                        '<div class="kt-note mt-3 mb-0 ' + (Math.abs(r.lech) < 1 ? 'ok' : 'warn') + '">' + (Math.abs(r.lech) < 1 ? '<i class="fas fa-check-circle"></i>Tổng tài sản (200) = Tổng nguồn vốn (500).' : '<i class="fas fa-exclamation-triangle"></i>Chênh lệch ' + so(r.lech) + ' đ — kiểm tra bút toán.') + '</div>';
+                },
+                B01B: function (c) {
+                    function duTai(Lx) { var m = {}; Lx.forEach(function (x) { var a = x.no.slice(0, 3), b = x.co.slice(0, 3); m[a] = (m[a] || 0) + x.t; m[b] = (m[b] || 0) - x.t; }); return m; }
+                    var dau = duTai(KT133.truoc(c.L, c.dauNam)), cuoi = duTai(c.L.filter(function (x) { return x.d <= c.den; }));
+                    var tks = Object.keys($.extend({}, dau, cuoi)).sort();
+                    function phan(ten, loc, dauBang) {
+                        var body = '', t1 = 0, t2 = 0;
+                        tks.filter(loc).forEach(function (k) {
+                            var a = (dau[k] || 0) * dauBang, b = (cuoi[k] || 0) * dauBang; if (Math.abs(a) < 0.005 && Math.abs(b) < 0.005) return;
+                            t1 += a; t2 += b; body += tr([td(k, 'ms'), td(esc(tk(k).replace(/^\d+ · /, ''))), td(so(b), 'num'), td(so(a), 'num')]);
+                        });
+                        return { body: tr([td(''), td(ten), td(''), td('')], 'row-sec') + body + tr([td(''), td('Cộng ' + ten.toLowerCase()), td(so(t2), 'num'), td(so(t1), 'num')], 'row-total'), t1: t1, t2: t2 };
+                    }
+                    var ts = phan('TÀI SẢN (loại 1, 2)', function (k) { return k[0] === '1' || k[0] === '2'; }, 1);
+                    var nv = phan('NGUỒN VỐN (loại 3, 4)', function (k) { return k[0] === '3' || k[0] === '4'; }, -1);
+                    var ln = phan('LỢI NHUẬN CHƯA KẾT CHUYỂN (loại 5–9)', function (k) { return k[0] >= '5'; }, -1);
+                    return meta({ 'Tại ngày': ngay(c.den), 'Đơn vị tính': 'Đồng' }) +
+                        bang([['Số hiệu TK'], 'Tên tài khoản', ['Số cuối kỳ', 1], ['Số đầu năm', 1]], ts.body + nv.body + ln.body,
+                            tr([td(''), td('TỔNG NGUỒN VỐN (loại 3, 4 + lợi nhuận chưa kết chuyển)'), td(so(nv.t2 + ln.t2), 'num'), td(so(nv.t1 + ln.t1), 'num')], 'row-total'));
+                },
+                B02: function (c) {
+                    var nay = KT133.b02v(c.L, c.tu, c.den), truoc = KT133.b02v(c.L, namTruoc(c.tu), namTruoc(c.den));
+                    return meta({ 'Kỳ này': ngay(c.tu) + ' – ' + ngay(c.den), 'Kỳ trước': ngay(namTruoc(c.tu)) + ' – ' + ngay(namTruoc(c.den)), 'Đơn vị tính': 'Đồng' }) +
+                        bangChiTieu(KT133.B02, 'CHỈ TIÊU', [{ ten: 'Năm nay', v: nay }, { ten: 'Năm trước', v: truoc }]);
+                },
+                B03TT: function (c) { return veB03(c, false); },
+                B03GT: function (c) { return veB03(c, true); },
+                B09: function (c) {
+                    var r = KT133.b01a(c.L, c.den, c.dauNam), nay = KT133.b02v(c.L, c.tu, c.den), truoc = KT133.b02v(c.L, namTruoc(c.tu), namTruoc(c.den));
+                    function muc(def, cot) { return bangChiTieu(def, 'Chỉ tiêu', cot); }
+                    var dsB01 = r.def.filter(function (d) { return d[0] && /^(110|120|130|140|150|160|170|180|300|311|312|313|314|315|316|400|411|417)$/.test(d[0]); });
+                    var dsB02 = KT133.B02.filter(function (d) { return /^(01|02|11|21|22|24|31|32|51)$/.test(d[0]); });
+                    return '<div class="kt-tt-grp"><h3>I. Đặc điểm hoạt động của doanh nghiệp</h3><p class="small text-muted mb-1">1. Hình thức sở hữu vốn · 2. Lĩnh vực kinh doanh · 3. Ngành nghề kinh doanh · 4. Chu kỳ sản xuất, kinh doanh thông thường · 5. Đặc điểm hoạt động trong kỳ ảnh hưởng đến BCTC — <i>đơn vị điền khi lập</i>.</p></div>' +
+                        '<div class="kt-tt-grp"><h3>II. Kỳ kế toán, đơn vị tiền tệ sử dụng trong kế toán</h3><p class="small mb-1">Kỳ kế toán năm bắt đầu 01/01, kết thúc 31/12. Đơn vị tiền tệ: Đồng Việt Nam (VND). Kỳ lập báo cáo: ' + ngay(c.tu) + ' – ' + ngay(c.den) + '.</p></div>' +
+                        '<div class="kt-tt-grp"><h3>III. Chuẩn mực và chế độ kế toán áp dụng</h3><p class="small mb-1">Chế độ kế toán doanh nghiệp nhỏ và vừa ban hành theo Thông tư 133/2016/TT-BTC; hình thức kế toán Nhật ký chung trên máy vi tính.</p></div>' +
+                        '<div class="kt-tt-grp"><h3>IV. Các chính sách kế toán áp dụng</h3><p class="small mb-1">Ghi nhận tiền và tương đương tiền · Nợ phải thu (theo dõi theo đối tượng/dự án) · Hàng tồn kho (giá gốc) · TSCĐ (nguyên giá, khấu hao đường thẳng) · Doanh thu, chi phí (dồn tích) · Thuế TNDN — <i>đơn vị bổ sung chi tiết</i>.</p></div>' +
+                        '<div class="kt-tt-grp"><h3>V. Thông tin bổ sung cho các khoản mục trình bày trong Báo cáo tình hình tài chính</h3>' + muc(dsB01, [{ ten: 'Số cuối kỳ', v: r.cuoi }, { ten: 'Số đầu năm', v: r.dau }]) + '</div>' +
+                        '<div class="kt-tt-grp"><h3>VI. Thông tin bổ sung cho các khoản mục trình bày trong Báo cáo kết quả hoạt động kinh doanh</h3>' + muc(dsB02, [{ ten: 'Năm nay', v: nay }, { ten: 'Năm trước', v: truoc }]) + '</div>' +
+                        '<div class="kt-tt-grp"><h3>VII. Thông tin khác</h3><p class="small text-muted mb-1">Sự kiện phát sinh sau ngày kết thúc kỳ kế toán, thông tin so sánh, thông tin về hoạt động liên tục — <i>đơn vị điền khi lập</i>.</p></div>';
+                },
+                F01: function (c) {
+                    var ds = KT133.f01(c.L, c.tu, c.den), t = { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 }, body = '';
+                    ds.forEach(function (r) {
+                        t.a += r.dauNo; t.b += r.dauCo; t.c += r.no; t.d += r.co; t.e += r.cuoiNo; t.f += r.cuoiCo;
+                        body += tr([td(r.tk, 'ms'), td(esc(tk(r.tk).replace(/^\d+ · /, ''))), td(soT(r.dauNo), 'num'), td(soT(r.dauCo), 'num'), td(soT(r.no), 'num'), td(soT(r.co), 'num'), td(soT(r.cuoiNo), 'num'), td(soT(r.cuoiCo), 'num')]);
+                    });
+                    var lech = Math.abs(t.a - t.b) + Math.abs(t.c - t.d) + Math.abs(t.e - t.f);
+                    return meta({ 'Kỳ': ngay(c.tu) + ' – ' + ngay(c.den), 'Đơn vị tính': 'Đồng' }) +
+                        bang([['Số hiệu TK'], 'Tên tài khoản', ['Đầu kỳ Nợ', 1], ['Đầu kỳ Có', 1], ['Phát sinh Nợ', 1], ['Phát sinh Có', 1], ['Cuối kỳ Nợ', 1], ['Cuối kỳ Có', 1]], body,
+                            tr([td(''), td('Tổng cộng'), td(so(t.a), 'num'), td(so(t.b), 'num'), td(so(t.c), 'num'), td(so(t.d), 'num'), td(so(t.e), 'num'), td(so(t.f), 'num')], 'row-total')) +
+                        '<div class="kt-note mt-3 mb-0 ' + (lech < 1 ? 'ok' : 'warn') + '">' + (lech < 1 ? '<i class="fas fa-check-circle"></i>Tổng Nợ = Tổng Có ở cả 3 cặp cột.' : '<i class="fas fa-exclamation-triangle"></i>Bảng chưa cân — kiểm tra bút toán.') + '</div>';
+                },
+                S03A: function (c) {
+                    var P = KT133.trong(c.L, c.tu, c.den), body = '', stt = 0, t = 0;
+                    P.forEach(function (x) {
+                        t += x.t;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(ngay(x.d)), td(esc(x.dg) + (x.da ? ' <small class="text-muted">· ' + esc(x.da) + '</small>' : '')), td(++stt, 'ms'), td(esc(x.no)), td(so(x.t), 'num'), td('', 'num')]);
+                        body += tr([td(''), td(''), td(''), td(''), td(++stt, 'ms'), td(esc(x.co)), td('', 'num'), td(so(x.t), 'num')]);
+                    });
+                    return bang(['Ngày ghi sổ', 'Số CT', 'Ngày CT', 'Diễn giải', 'STT dòng', 'Số hiệu TK', ['Phát sinh Nợ', 1], ['Phát sinh Có', 1]], body,
+                        tr([td(''), td(''), td(''), td('Cộng chuyển sang trang sau'), td(''), td(''), td(so(t), 'num'), td(so(t), 'num')], 'row-total'));
+                },
+                S03A1: function (c) {
+                    var cash = KT133.CASH, P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.has(x.no, cash) && !KT133.has(x.co, cash); }), t = [0, 0, 0, 0], body = '';
+                    P.forEach(function (x) {
+                        var a = KT133.has(x.co, ['511']) ? x.t : 0, b = KT133.has(x.co, ['131']) ? x.t : 0, k = a || b ? 0 : x.t;
+                        t[0] += x.t; t[1] += a; t[2] += b; t[3] += k;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg)), td(esc(x.no)), td(so(x.t), 'num'), td(soT(a), 'num'), td(soT(b), 'num'), td(soT(k), 'num'), td(k ? esc(x.co) : '')]);
+                    });
+                    return bang(['Ngày', 'Số CT', 'Diễn giải', 'Ghi Nợ TK', ['Số tiền', 1], ['Có 511', 1], ['Có 131', 1], ['Có TK khác', 1], 'Số hiệu TK khác'], body,
+                        tr([td(''), td(''), td('Cộng'), td(''), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(so(t[2]), 'num'), td(so(t[3]), 'num'), td('')], 'row-total'));
+                },
+                S03A2: function (c) {
+                    var cash = KT133.CASH, P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.has(x.co, cash) && !KT133.has(x.no, cash); }), t = [0, 0, 0, 0, 0], body = '';
+                    P.forEach(function (x) {
+                        var a = KT133.has(x.no, ['331']) ? x.t : 0, b = KT133.has(x.no, ['642']) ? x.t : 0, e = KT133.has(x.no, ['334']) ? x.t : 0, k = a || b || e ? 0 : x.t;
+                        t[0] += x.t; t[1] += a; t[2] += b; t[3] += e; t[4] += k;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg)), td(esc(x.co)), td(so(x.t), 'num'), td(soT(a), 'num'), td(soT(b), 'num'), td(soT(e), 'num'), td(soT(k), 'num'), td(k ? esc(x.no) : '')]);
+                    });
+                    return bang(['Ngày', 'Số CT', 'Diễn giải', 'Ghi Có TK', ['Số tiền', 1], ['Nợ 331', 1], ['Nợ 642', 1], ['Nợ 334', 1], ['Nợ TK khác', 1], 'Số hiệu TK khác'], body,
+                        tr([td(''), td(''), td('Cộng'), td(''), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(so(t[2]), 'num'), td(so(t[3]), 'num'), td(so(t[4]), 'num'), td('')], 'row-total'));
+                },
+                S03A3: function (c) {
+                    var P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.has(x.co, ['331']) && !KT133.has(x.no, KT133.CASH); }), t = [0, 0, 0, 0], body = '';
+                    P.forEach(function (x) {
+                        var a = KT133.has(x.no, ['156']) ? x.t : 0, b = KT133.has(x.no, ['152']) ? x.t : 0, k = a || b ? 0 : x.t;
+                        t[0] += a; t[1] += b; t[2] += k; t[3] += x.t;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg)), td(soT(a), 'num'), td(soT(b), 'num'), td(k ? esc(x.no) : ''), td(soT(k), 'num'), td(so(x.t), 'num')]);
+                    });
+                    return bang(['Ngày', 'Số CT', 'Diễn giải', ['Nợ 156 Hàng hóa', 1], ['Nợ 152 Nguyên vật liệu', 1], 'Nợ TK khác', ['Số tiền', 1], ['Có 331 Phải trả người bán', 1]], body,
+                        tr([td(''), td(''), td('Cộng'), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(''), td(so(t[2]), 'num'), td(so(t[3]), 'num')], 'row-total'));
+                },
+                S03A4: function (c) {
+                    var P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.has(x.no, ['131']) && KT133.has(x.co, ['511']); }), t = [0, 0, 0, 0], body = '';
+                    P.forEach(function (x) {
+                        var a = KT133.has(x.co, ['5111']) ? x.t : 0, b = KT133.has(x.co, ['5112']) ? x.t : 0, e = a || b ? 0 : x.t;
+                        t[0] += x.t; t[1] += a; t[2] += b; t[3] += e;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg) + (x.da ? ' <small class="text-muted">· ' + esc(x.da) + '</small>' : '')), td(so(x.t), 'num'), td(soT(a), 'num'), td(soT(b), 'num'), td(soT(e), 'num')]);
+                    });
+                    return bang(['Ngày', 'Số CT', 'Diễn giải', ['Phải thu từ người mua (Nợ 131)', 1], ['Có 5111 Hàng hóa', 1], ['Có 5112 Thành phẩm', 1], ['Có 5113 Dịch vụ / khác', 1]], body,
+                        tr([td(''), td(''), td('Cộng'), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(so(t[2]), 'num'), td(so(t[3]), 'num')], 'row-total'));
+                },
+                S03B: function (c) { return meta({ 'Tài khoản': tk(c.tk) }) + bangSoChiTiet(KT133.soChiTiet(c.L, [c.tk], c.tu, c.den)); },
+                S04A: function (c) {
+                    var r = KT133.soChiTiet(c.L, ['111'], c.tu, c.den), body = tr([td(''), td(''), td(''), td('Số tồn đầu kỳ'), td('', 'num'), td('', 'num'), td(so(r.dau), 'num')], 'row-open');
+                    r.rows.forEach(function (x) { body += tr([td(ngay(x.x.d)), td(x.no ? esc(x.x.so) : ''), td(x.co ? esc(x.x.so) : ''), td(esc(x.x.dg)), td(soT(x.no), 'num'), td(soT(x.co), 'num'), td(so(x.du), 'num')]); });
+                    body += tr([td(''), td(''), td(''), td('Cộng phát sinh'), td(so(r.no), 'num'), td(so(r.co), 'num'), td('')], 'row-bold');
+                    body += tr([td(''), td(''), td(''), td('Số tồn cuối kỳ'), td(''), td(''), td(so(r.cuoi), 'num')], 'row-close');
+                    return bang(['Ngày', 'Số phiếu thu', 'Số phiếu chi', 'Diễn giải', ['Thu', 1], ['Chi', 1], ['Tồn', 1]], body);
+                },
+                S04B: function (c) { return meta({ 'Tài khoản': tk('111') }) + bangSoChiTiet(KT133.soChiTiet(c.L, ['111'], c.tu, c.den)); },
+                S05: function (c) { return meta({ 'Tài khoản': tk('112') }) + bangSoChiTiet(KT133.soChiTiet(c.L, ['112'], c.tu, c.den), { no: 'Thu (gửi vào)', co: 'Chi (rút ra)' }); },
+                S06: function (c) { return meta({ 'Tài khoản': tk(c.tk), 'Ghi chú': 'theo giá trị' }) + bangSoChiTiet(KT133.soChiTiet(c.L, [c.tk], c.tu, c.den), { no: 'Nhập', co: 'Xuất' }); },
+                S07: function (c) {
+                    var m = {};
+                    c.L.forEach(function (x) { [x.no, x.co].forEach(function (k) { if (/^15[1-7]/.test(k)) m[k] = 1; }); });
+                    var t = [0, 0, 0, 0], body = '';
+                    Object.keys(m).sort().forEach(function (k) {
+                        var r = KT133.soChiTiet(c.L, [k], c.tu, c.den); if (!r.dau && !r.no && !r.co) return;
+                        t[0] += r.dau; t[1] += r.no; t[2] += r.co; t[3] += r.cuoi;
+                        body += tr([td(k, 'ms'), td(esc(tk(k).replace(/^\d+ · /, ''))), td(so(r.dau), 'num'), td(so(r.no), 'num'), td(so(r.co), 'num'), td(so(r.cuoi), 'num')]);
+                    });
+                    return bang([['Số hiệu TK'], 'Tên vật liệu, dụng cụ, sản phẩm, hàng hóa (theo TK)', ['Tồn đầu kỳ', 1], ['Nhập trong kỳ', 1], ['Xuất trong kỳ', 1], ['Tồn cuối kỳ', 1]], body,
+                        tr([td(''), td('Cộng'), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(so(t[2]), 'num'), td(so(t[3]), 'num')], 'row-total'));
+                },
+                S09: function (c) {
+                    var ds = c.ts.filter(function (x) { return !/CCDC/i.test(x.Loai || ''); }), t = [0, 0, 0], body = '';
+                    ds.forEach(function (x) {
+                        var ng = +x.NguyenGia || 0, ky = +x.SoKyKhauHao || 0, da = +x.GiaTriDaKH || 0;
+                        t[0] += ng; t[1] += da; t[2] += ng - da;
+                        body += tr([td(ngay(x.NgaySuDung)), td(esc(x.Ma || '')), td(esc(x.Ten || '')), td(esc(x.TaiKhoanTS || '')), td(so(ng), 'num'), td(ky || '', 'num'), td(soT(ky ? ng / ky : 0), 'num'), td(so(da), 'num'), td(so(ng - da), 'num')]);
+                    });
+                    return bang(['Ngày ghi tăng', 'Mã TS', 'Tên TSCĐ', 'TK', ['Nguyên giá', 1], ['Số kỳ KH', 1], ['Mức KH/kỳ', 1], ['Hao mòn lũy kế', 1], ['Giá trị còn lại', 1]], body,
+                        tr([td(''), td(''), td('Cộng'), td(''), td(so(t[0]), 'num'), td(''), td(''), td(so(t[1]), 'num'), td(so(t[2]), 'num')], 'row-total'));
+                },
+                S10: function (c) {
+                    var nhom = {};
+                    c.ts.forEach(function (x) { var k = x.BoPhan || x.TenDuAn || 'Chưa phân bổ nơi sử dụng'; (nhom[k] = nhom[k] || []).push(x); });
+                    var keys = Object.keys(nhom).sort();
+                    if (!keys.length) return bang(['Mã', 'Tên TSCĐ / CCDC', 'Loại', ['Nguyên giá', 1], 'Ngày sử dụng', ['Còn lại', 1]], '');
+                    return keys.map(function (k) {
+                        var body = nhom[k].map(function (x) { var ng = +x.NguyenGia || 0; return tr([td(esc(x.Ma || '')), td(esc(x.Ten || '')), td(esc(x.Loai || '')), td(so(ng), 'num'), td(ngay(x.NgaySuDung)), td(so(ng - (+x.GiaTriDaKH || 0)), 'num')]); }).join('');
+                        return '<div class="kt-tt-grp"><h3>Nơi sử dụng: ' + esc(k) + '</h3>' + bang(['Mã', 'Tên TSCĐ / CCDC', 'Loại', ['Nguyên giá', 1], 'Ngày sử dụng', ['Còn lại', 1]], body) + '</div>';
+                    }).join('');
+                },
+                S11: function (c) {
+                    var x = c.ts.filter(function (y) { return String(y.Id) === String(c.ts11); })[0] || c.ts[0];
+                    if (!x) return bang(['Chỉ tiêu', 'Nội dung'], '');
+                    var ng = +x.NguyenGia || 0, ky = +x.SoKyKhauHao || 0, da = +x.GiaTriDaKH || 0;
+                    var dong = [['Mã tài sản', x.Ma], ['Tên, quy cách TSCĐ', x.Ten], ['Loại / nhóm', [x.Loai, x.NhomTS].filter(Boolean).join(' · ')], ['Bộ phận / dự án sử dụng', x.BoPhan || x.TenDuAn || ''], ['Ngày đưa vào sử dụng', ngay(x.NgaySuDung)],
+                        ['Tài khoản tài sản / khấu hao / chi phí', [x.TaiKhoanTS, x.TaiKhoanKH, x.TaiKhoanChiPhi].filter(Boolean).join(' · ')], ['Phương pháp khấu hao', x.PhuongPhap || 'Đường thẳng'], ['Nguyên giá', so(ng)], ['Số kỳ khấu hao', ky || ''],
+                        ['Mức khấu hao mỗi kỳ', soT(ky ? ng / ky : 0)], ['Giá trị hao mòn lũy kế', so(da)], ['Giá trị còn lại', so(ng - da)], ['Trạng thái', x.TrangThai || '']];
+                    return bang(['Chỉ tiêu', 'Nội dung'], dong.map(function (d) { return tr([td(esc(d[0])), td(esc(d[1] == null ? '' : d[1]))]); }).join(''));
+                },
+                S12: function (c) { return veTheoDoiTuong(c, [c.tk], 'Đối tượng thanh toán (dự án)'); },
+                S15: function (c) { return veTheoDoiTuong(c, ['341'], 'Đối tượng cho vay (dự án)'); },
+                S16: function (c) {
+                    var P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.khong911(x) && (KT133.has(x.co, ['511']) || KT133.has(x.no, ['511'])); }), nhom = {};
+                    P.forEach(function (x) { (nhom[x.da || '(Không gắn dự án)'] = nhom[x.da || '(Không gắn dự án)'] || []).push(x); });
+                    var keys = Object.keys(nhom).sort();
+                    if (!keys.length) return bang(['Ngày', 'Số CT', 'Diễn giải', 'TK đối ứng', ['Doanh thu', 1], ['Giảm trừ', 1]], '');
+                    return keys.map(function (k) {
+                        var a = 0, b = 0, body = nhom[k].map(function (x) { var dt = KT133.has(x.co, ['511']) ? x.t : 0, gt = dt ? 0 : x.t; a += dt; b += gt; return tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg)), td(esc(dt ? x.no : x.co)), td(soT(dt), 'num'), td(soT(gt), 'num')]); }).join('');
+                        return '<div class="kt-tt-grp"><h3>' + esc(k) + '</h3>' + bang(['Ngày', 'Số CT', 'Diễn giải', 'TK đối ứng', ['Doanh thu', 1], ['Giảm trừ', 1]], body,
+                            tr([td(''), td(''), td('Cộng · Doanh thu thuần ' + so(a - b)), td(''), td(so(a), 'num'), td(so(b), 'num')], 'row-total')) + '</div>';
+                    }).join('');
+                },
+                S17: function (c) { return meta({ 'Tài khoản': tk(c.tk) }) + bangSoChiTiet(KT133.soChiTiet(c.L, [c.tk], c.tu, c.den, KT133.khong911), { no: 'Ghi Nợ (chi phí)', co: 'Ghi Có (giảm, kết chuyển)' }); },
+                S19: function (c) { return veTheoDoiTuong(c, [c.tk], 'Đối tượng (dự án)'); },
+                S21: function (c) { return meta({ 'Tài khoản': tk('419') }) + bangSoChiTiet(KT133.soChiTiet(c.L, ['419'], c.tu, c.den)); },
+                S22: function (c) { return meta({ 'Tài khoản': tk(c.tk) }) + bangSoChiTiet(KT133.soChiTiet(c.L, [c.tk], c.tu, c.den)); },
+                S23: function (c) { return veTheoDoiTuong(c, ['411'], 'Chủ sở hữu / nguồn góp (theo dự án ghi nhận)'); },
+                S24: function (c) { return veTheoDoiTuong(c, ['241'], 'Công trình (dự án)'); },
+                S25: function (c) {
+                    var P = KT133.trong(c.L, c.tu, c.den).filter(function (x) { return KT133.has(x.no, ['133', '3331']) || KT133.has(x.co, ['133', '3331']); }), t = [0, 0, 0, 0], body = '';
+                    P.forEach(function (x) {
+                        var a = KT133.has(x.no, ['133']) ? x.t : 0, b = KT133.has(x.co, ['133']) ? x.t : 0, e = KT133.has(x.no, ['3331']) ? x.t : 0, f = KT133.has(x.co, ['3331']) ? x.t : 0;
+                        t[0] += a; t[1] += b; t[2] += e; t[3] += f;
+                        body += tr([td(ngay(x.d)), td(esc(x.so)), td(esc(x.dg)), td(soT(a), 'num'), td(soT(b), 'num'), td(soT(e), 'num'), td(soT(f), 'num')]);
+                    });
+                    var D = KT133.truoc(c.L, c.tu), C = c.L.filter(function (x) { return x.d <= c.den; });
+                    var vao = KT133.du(C, ['133']), ra = -KT133.du(C, ['3331']);
+                    return meta({ 'Dư đầu kỳ 133': so(KT133.du(D, ['133'])), 'Dư đầu kỳ 3331': so(-KT133.du(D, ['3331'])) }) +
+                        bang(['Ngày', 'Số CT', 'Diễn giải', ['133 Nợ (đầu vào)', 1], ['133 Có (đã khấu trừ, hoàn)', 1], ['3331 Nợ (khấu trừ, nộp)', 1], ['3331 Có (đầu ra)', 1]], body,
+                            tr([td(''), td(''), td('Cộng phát sinh'), td(so(t[0]), 'num'), td(so(t[1]), 'num'), td(so(t[2]), 'num'), td(so(t[3]), 'num')], 'row-total')) +
+                        '<div class="kt-note mt-3 mb-0"><i class="fas fa-calculator"></i>Cuối kỳ: thuế GTGT đầu vào chưa khấu trừ ' + so(vao) + ' · thuế GTGT đầu ra còn phải nộp ' + so(ra) + ' · số phải nộp sau bù trừ <b>' + so(Math.max(0, ra - vao)) + '</b> (còn được khấu trừ chuyển kỳ sau ' + so(Math.max(0, vao - ra)) + ').</div>';
+                },
+                S26: function (c) {
+                    var r = KT133.soChiTiet(c.L, ['133'], c.tu, c.den, function (x) { return KT133.has(x.co, ['133']) && KT133.has(x.no, KT133.CASH.concat(['1388'])); });
+                    return meta({ 'Nội dung': 'Thuế GTGT đầu vào được hoàn (Có 133 / Nợ 111, 112, 1388)' }) + bangSoChiTiet({ dau: 0, rows: r.rows, no: r.no, co: r.co, cuoi: r.no - r.co }, { no: 'Phát sinh Nợ', co: 'Số được hoàn' });
+                },
+                S27: function (c) {
+                    var r = KT133.soChiTiet(c.L, ['3331'], c.tu, c.den, function (x) { return KT133.has(x.no, ['3331']) && KT133.has(x.co, ['711']); });
+                    return meta({ 'Nội dung': 'Thuế GTGT được miễn, giảm (Nợ 3331 / Có 711)' }) + bangSoChiTiet({ dau: 0, rows: r.rows, no: r.no, co: r.co, cuoi: r.no - r.co }, { no: 'Số được miễn giảm', co: 'Điều chỉnh' });
+                }
+            };
+            function veB03(c, gt) {
+                var def = (gt ? KT133.B03_GT : KT133.B03_TT).concat(KT133.B03_CHUNG);
+                var nay = KT133.b03v(c.L, c.tu, c.den, gt), truoc = KT133.b03v(c.L, namTruoc(c.tu), namTruoc(c.den), gt);
+                var cuoi = KT133.du(c.L.filter(function (x) { return x.d <= c.den; }), KT133.CASH);
+                return meta({ 'Kỳ này': ngay(c.tu) + ' – ' + ngay(c.den), 'Phương pháp': gt ? 'gián tiếp' : 'trực tiếp', 'Đơn vị tính': 'Đồng' }) +
+                    bangChiTieu(def, 'CHỈ TIÊU', [{ ten: 'Năm nay', v: nay }, { ten: 'Năm trước', v: truoc }]) +
+                    '<div class="kt-note mt-3 mb-0 ' + (Math.abs(nay['70'] - cuoi) < 1 ? 'ok' : 'warn') + '">' + (Math.abs(nay['70'] - cuoi) < 1 ? '<i class="fas fa-check-circle"></i>Tiền cuối kỳ (70) khớp số dư TK 111 + 112.' : '<i class="fas fa-exclamation-triangle"></i>Tiền cuối kỳ (70) lệch số dư 111 + 112: ' + so(nay['70'] - cuoi)) + '</div>';
+            }
+            function veTheoDoiTuong(c, ps, cotDT) {
+                var ds = KT133.theoDoiTuong(c.L, ps, c.tu, c.den).filter(function (o) { return o.so.dau || o.so.no || o.so.co; });
+                return meta({ 'Tài khoản': ps.map(tk).join(', ') }) + '<div class="kt-tt-grp"><h3>Tổng hợp theo đối tượng</h3>' + bangTheoDoiTuong(ds, cotDT) + '</div>' +
+                    ds.map(function (o) { return '<div class="kt-tt-grp"><h3>' + esc(o.ten) + '</h3>' + bangSoChiTiet(o.so, { anDA: true }) + '</div>'; }).join('');
+            }
+
+            // Ô chọn tài khoản / tài sản cho các sổ cần chọn
+            function veDieuKhien(it, data) {
+                var $c = $('#ttCtl').empty().prop('hidden', true);
+                if (it.ma === 'S11') {
+                    if (!data.ts.length) return;
+                    var s = '<div class="kt-field"><label>Tài sản</label><select class="kt-input" id="ttTs">' + data.ts.map(function (x) { return '<option value="' + esc(x.Id) + '"' + (String(x.Id) === String(it.ts11) ? ' selected' : '') + '>' + esc((x.Ma ? x.Ma + ' · ' : '') + (x.Ten || '')) + '</option>'; }).join('') + '</select></div>';
+                    $c.html(s).prop('hidden', false);
+                    $('#ttTs').on('change', function () { it.ts11 = this.value; veTT(it); });
+                    return;
+                }
+                if (!it.tk) return;
+                var html;
+                if (it.tkChon) html = '<select class="kt-input" id="ttTk">' + it.tkChon.map(function (k) { return '<option value="' + k + '"' + (k === (it.tkDang || it.tk) ? ' selected' : '') + '>' + esc(tk(k)) + '</option>'; }).join('') + '</select>';
+                else html = '<input class="kt-input" id="ttTk" list="ttTkDs" value="' + esc(it.tkDang || it.tk) + '" style="width:140px" /><datalist id="ttTkDs">' + data.tk.map(function (x) { return '<option value="' + esc(x.sh) + '">' + esc(x.ten) + '</option>'; }).join('') + '</datalist>';
+                $c.html('<div class="kt-field"><label>Tài khoản</label>' + html + '</div>').prop('hidden', false);
+                $('#ttTk').on('change', function () { var v = $.trim(this.value); if (!/^\d{3,}$/.test(v)) return; it.tkDang = v; veTT(it); });
+            }
+
+            function veTT(it) {
+                $('#ttTen').text(it.ten); $('#ttReg').text(it.reg || ''); $('#ttMo').text(it.mo || '');
+                $('#ttNote').prop('hidden', true).empty();
+                if (KHUNG[it.ma]) {
+                    $('#ttCtl').prop('hidden', true).empty();
+                    $('#ttBody').html(bang(KHUNG[it.ma].cols, ''));
+                    $('#ttNote').html('<i class="fas fa-circle-info"></i>' + esc(KHUNG[it.ma].note)).prop('hidden', false);
+                    return;
+                }
+                $('#ttBody').html('<div class="text-muted small py-4 text-center"><i class="fas fa-circle-notch fa-spin mr-2"></i>Đang lập ' + esc(it.ten.toLowerCase()) + '…</div>');
+                layTT().done(function (data) {
+                    if (curMa !== it.ma) return;
+                    veDieuKhien(it, data);
+                    var tu = KT133.pd($('#bcTu').val()) || new Date(new Date().getFullYear(), 0, 1), den = KT133.pd($('#bcDen').val()) || new Date();
+                    var c = { L: data.L, ts: data.ts, tu: tu, den: den, dauNam: new Date(tu.getFullYear(), 0, 1), tk: it.tkDang || it.tk, ts11: it.ts11 };
+                    try { $('#ttBody').html(VE[it.ma](c)); }
+                    catch (e) { $('#ttBody').html('<div class="kt-note warn"><i class="fas fa-exclamation-triangle"></i>Không lập được báo cáo: ' + esc(e.message) + '</div>'); }
+                    if (!data.L.length) $('#ttNote').html('<i class="fas fa-circle-info"></i>Chưa có bút toán nào theo chế độ ' + CD + ' đến ngày ' + ngay(den) + '.').prop('hidden', false);
+                }).fail(function (m) {
+                    // Chưa lấy được số liệu: VẪN lập mẫu trắng (số liệu '-') để in/xuất Excel, kèm ghi chú lý do
+                    if (curMa !== it.ma) return;
+                    var tu = KT133.pd($('#bcTu').val()) || new Date(new Date().getFullYear(), 0, 1), den = KT133.pd($('#bcDen').val()) || new Date();
+                    var c = { L: [], ts: [], tu: tu, den: den, dauNam: new Date(tu.getFullYear(), 0, 1), tk: it.tkDang || it.tk, ts11: it.ts11 };
+                    try { $('#ttBody').html(VE[it.ma](c)); }
+                    catch (e) { $('#ttBody').html('<div class="kt-note warn"><i class="fas fa-exclamation-triangle"></i>' + esc(m) + '</div>'); return; }
+                    $('#ttNote').html('<i class="fas fa-circle-info"></i>Mẫu trắng (chưa có số liệu): ' + esc(m) + ' Vẫn có thể In hoặc xuất Excel để lập tay.').prop('hidden', false);
+                });
+            }
+
+            function showPanel(ma) {
+                var it = map[ma]; if (!it) return;
+                curMa = ma;
+                $('#bcList .kt-bc-item').removeClass('active').filter('[data-ma="' + ma + '"]').addClass('active');
+                $('.kt-bc-panel').prop('hidden', true);
+                if (ma === 'S18') { $('.kt-bc-panel[data-rp="GT"]').prop('hidden', false); loadGT(); return; }   // Thẻ tính giá thành = giá thành theo dự án
+                if (it.tt) { $('.kt-bc-panel[data-rp="__tt"]').prop('hidden', false); veTT(it); return; }
+                if (it.ready) { $('.kt-bc-panel[data-rp="' + ma + '"]').prop('hidden', false); loadReady(ma); }
+                else {
+                    $('#soonTen').text(it.ten); $('#soonReg').text(it.reg || ''); $('#soonMo').text(it.mo || '');
+                    var cols = it.cols || [];
+                    $('#soonCols').html(cols.length
+                        ? '<table class="kt-report"><thead><tr>' + cols.map(function (c, i) { return '<th class="' + (i ? 'num' : '') + '">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody><tr><td colspan="' + cols.length + '" style="text-align:center;color:var(--font-color);padding:18px">— Chưa có dữ liệu trong kỳ —</td></tr></tbody></table>'
+                        : '');
+                    $('.kt-bc-panel[data-rp="__soon"]').prop('hidden', false);
+                }
+            }
+            function lapLai(lamMoi) { var it = map[curMa]; if (!it) return; if (it.tt) { if (lamMoi) khoTT = {}; veTT(it); } else if (it.ready) loadReady(curMa); else if (curMa === 'S18') loadGT(); }
+            veDanhMuc();
+
+            function loadCDKT() {
+                $.getJSON(api.bc, $.extend({ loai: 'CDKT' }, params())).done(function (res) {
+                    var d = (res && res.Data) || {};
+                    $('#cdktTS').html((d.TaiSan || []).map(rowHtml).join(''));
+                    $('#cdktNV').html((d.NguonVon || []).map(rowHtml).join(''));
+                    $('#cdktTongTS').text(n0(d.TongTaiSan)); $('#cdktTongNV').text(n0(d.TongNguonVon));
+                    var lech = Math.abs(Number(d.TongTaiSan || 0) - Number(d.TongNguonVon || 0));
+                    $('#cdktCanDoi').prop('hidden', false).removeClass('ok warn').addClass(lech < 1 ? 'ok' : 'warn')
+                        .html(lech < 1 ? '<i class="fas fa-check-circle"></i>Tài sản = Nguồn vốn.' : '<i class="fas fa-exclamation-triangle"></i>Chênh lệch ' + n0(lech) + ' đ — kiểm tra bút toán.');
+                });
+            }
+            function loadKQKD() { $.getJSON(api.bc, $.extend({ loai: 'KQKD' }, params())).done(function (res) { $('#kqkdBody').html(((res && res.Data && res.Data.Rows) || []).map(rowHtml).join('')); }); }
+            function loadLCTT() { $.getJSON(api.bc, $.extend({ loai: 'LCTT' }, params())).done(function (res) { $('#lcttBody').html(((res && res.Data && res.Data.Rows) || []).map(rowHtml).join('')); }); }
+
+            var gtGrid = $("#gridGT").kendoGrid({
+                dataSource: { transport: { read: function (o) { $.getJSON(api.gt, params()).done(function (r) { o.success(Array.isArray(r && r.Data) ? r.Data : []); }).fail(function () { o.success([]); }); } }, aggregate: [{ field: "Tong", aggregate: "sum" }], pageSize: 50 },
+                autoBind: false, scrollable: false, sortable: true, resizable: true,
+                columns: [
+                    { field: "TenDuAn", title: "Dự án", width: 240, footerTemplate: "<strong>Tổng</strong>" },
+                    { field: "NvlTrucTiep", title: "621 NVL TT", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(NvlTrucTiep||0,'n0') #" },
+                    { field: "NhanCong", title: "622 Nhân công", width: 130, attributes: { "class": "text-right" }, template: "#= kendo.toString(NhanCong||0,'n0') #" },
+                    { field: "MayThiCong", title: "623 Máy TC", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(MayThiCong||0,'n0') #" },
+                    { field: "ChiPhiChung", title: "627 CP chung", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(ChiPhiChung||0,'n0') #" },
+                    { field: "GiaVon", title: "632 Giá vốn", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(GiaVon||0,'n0') #" },
+                    { field: "Tong", title: "Tổng giá thành", width: 150, attributes: { "class": "text-right font-weight-bold" }, template: "#= kendo.toString(Tong||0,'n0') #", footerTemplate: "<strong>#= kendo.toString(sum||0,'n0') #</strong>" }
+                ]
+            }).data("kendoGrid");
+            function loadGT() { gtGrid.resize(true); gtGrid.dataSource.read(); }
+
+            function loadReady(ma) { if (ma === 'CDKT') loadCDKT(); else if (ma === 'KQKD') loadKQKD(); else if (ma === 'LCTT') loadLCTT(); else if (ma === 'GT') loadGT(); }
+
+            $('#bcList').on('click', '.kt-bc-item', function () { showPanel($(this).data('ma')); });
+            $('#bcTai').on('click', function () { lapLai(true); });
+            $('#bcTu,#bcDen').on('change', function () { var it = map[curMa]; if (it && it.tt) veTT(it); });
+            $("#cd200,#cd133").on("click", function () {
+                CD = this.dataset.cd;
+                try { localStorage.setItem('ktCheDoBaoCao', CD); } catch (e) { }
+                veDanhMuc();
+                if (!map[curMa]) curMa = $('#bcList .kt-bc-item').first().data('ma');
+                showPanel(curMa);
+            });
+            $('#bcIn').on('click', function () { window.print(); });
+            // Xuất Excel mẫu báo cáo đang xem (bảng có số liệu hoặc mẫu trắng); tiêu đề, kỳ, chế độ kế toán ở đầu tệp
+            $('#bcXls').on('click', function () {
+                var $p = $('.kt-bc-panel:not([hidden])').first();
+                var bangs = $p.find('table').filter(function () { return $(this).closest('[hidden]').length === 0; });
+                if (!bangs.length) { alert('Mẫu này chưa có bảng để xuất.'); return; }
+                var it = map[curMa] || {}, ten = it.ten || 'BaoCao';
+                var dau = '<h3>' + esc(ten) + '</h3>' + (it.mo ? '<div>' + esc(it.mo) + '</div>' : '') +
+                    '<div>Chế độ: ' + esc(CD) + ' · Từ ngày ' + esc(ngay($('#bcTu').val()) || '') + ' đến ngày ' + esc(ngay($('#bcDen').val()) || '') + '</div><br/>';
+                var html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel'><head><meta charset='utf-8'><style>table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}</style></head><body>" +
+                    dau + bangs.map(function () { return this.outerHTML; }).get().join('<br/>') + '</body></html>';
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' }));
+                a.download = (curMa || 'BaoCao') + '_' + CD + '_' + new Date().toISOString().slice(0, 10) + '.xls';
+                document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+            });
+            $('#bcKetChuyen').on('click', function () {
+                var den = $('#bcDen').val(); if (!den) { alert('Chọn ngày Đến để kết chuyển.'); return; }
+                if (!confirm('Kết chuyển doanh thu/chi phí đến ' + den + '?')) return;
+                var $b = $(this).prop('disabled', true);
+                $.post(api.ketchuyen, { denNgay: den, cheDo: CD }).done(function (r) {
+                    if (r && r.IsSuccess) { var d = r.Data || {}; $('#bcMsg').prop('hidden', false).removeClass('warn').addClass('ok').html('<i class="fas fa-check-circle"></i>' + (d.Message || 'Đã kết chuyển')); if (map[curMa] && map[curMa].ready) loadReady(curMa); }
+                    else $('#bcMsg').prop('hidden', false).removeClass('ok').addClass('warn').text('BE từ chối: ' + ((r && r.Message) || 'không rõ'));
+                }).fail(function () { $('#bcMsg').prop('hidden', false).removeClass('ok').addClass('warn').text('Chưa gọi được BE kết chuyển.'); }).always(function () { $b.prop('disabled', false); });
+            });
+
+            var y = new Date().getFullYear(); $('#bcTu').val(y + '-01-01'); $('#bcDen').val(y + '-12-31');
+            if (!map[curMa]) curMa = $('#bcList .kt-bc-item').first().data('ma');
+            showPanel(curMa);
+        });
+    </script>
+}

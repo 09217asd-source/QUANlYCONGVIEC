@@ -1,0 +1,192 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Hệ thống tài khoản";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // Phase 2 — Hệ thống tài khoản (TT200 + TT133). Giao diện hệ thống: section.content + header-title + card + Kendo Grid + .btn/.badge.
+    // Phân quyền xem: Model.IsXem (GetPhanQuyen của KeToanController). Demo: seed JS phản chiếu KT_TAIKHOAN DEV; thật nạp qua KtTaiKhoan (BE).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row">
+        <div class="col-md-12"><h1 class="header-title">Hệ thống tài khoản<span class="kt-sub">Danh mục tài khoản TT200 &amp; TT133</span></h1></div>
+    </div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="card ktk-card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" aria-label="Chế độ kế toán">
+                        <button type="button" class="active" id="btTT200" data-cd="TT200">TT200</button>
+                        <button type="button" id="btTT133" data-cd="TT133">TT133</button>
+                    </div>
+                    <span class="kt-tlabel" id="tkDem"></span>
+                    <div class="kt-spacer"></div>
+                    <input type="text" id="tkTim" class="kt-input" style="min-width:260px" placeholder="🔍  Tìm số hiệu / tên tài khoản…" aria-label="Tìm tài khoản" />
+                    @if (Model.IsThem)
+                    {
+                        <button type="button" class="kt-btn kt-btn-primary" id="tkThem"><i class="fas fa-plus"></i> Thêm tài khoản</button>
+                    }
+                    <span id="tkCongCu"></span>
+                    <a class="kt-btn kt-btn-ghost" href="/KeToan/ButToan"><i class="fas fa-book"></i> Bút toán · Sổ cái</a>
+                </div>
+                <div id="gridTaiKhoan"></div>
+            </div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <style>
+        .ktk-card #gridTaiKhoan { border: 0; }
+        .ktk-card #gridTaiKhoan .k-grouping-row td { background: var(--primary-color-soft) !important; color: var(--primary-color); font-weight: 700; }
+        .ktk-card #gridTaiKhoan .ktk-sh { font-weight: 700; color: var(--primary-color); }
+        .ktk-card #gridTaiKhoan .ktk-ten-2 { padding-left: 16px; }
+        .ktk-card #gridTaiKhoan .ktk-ten-3 { padding-left: 32px; color: var(--font-color); }
+        /* 04/12/2026 — form Thêm / Sửa tài khoản theo hình: lưới 2 cột nhãn trên; TK mới = phần đầu (TK cấp trên) cố định + đuôi; ô chỉ xem nhạt nhẹ */
+        .ktk-form .ktk-luoi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+        .ktk-form .ktk-o { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
+        .ktk-form .ktk-o > span { font-size: 13px; font-weight: 600; color: var(--text-color); }
+        .ktk-form .form-control, .ktk-form .k-combobox { width: 100%; min-height: 41px; }
+        .ktk-form .ktk-chiXem { background: color-mix(in srgb, var(--bg-color, #f3f6fa) 55%, var(--color-white, #fff)); color: color-mix(in srgb, var(--text-color, #374151) 82%, var(--color-white, #fff)); }
+        .ktk-form .ktk-ghep { display: flex; align-items: stretch; border: 1px solid var(--border-color, #d6dbe3); border-radius: 8px; overflow: hidden; background: var(--color-white, #fff); }
+        .ktk-form .ktk-ghep b[data-dau] { display: flex; align-items: center; padding: 0 10px; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--bg-color, #f3f6fa) 55%, var(--color-white, #fff)); border-right: 1px solid var(--border-color, #d6dbe3); color: var(--text-color); }
+        .ktk-form .ktk-ghep b[data-dau]:empty { display: none; }
+        .ktk-form .ktk-ghep input { border: 0 !important; border-radius: 0; flex: 1; min-width: 0; }
+        .ktk-form .ktk-goi { font-size: 11.5px; color: var(--font-color); }
+        .ktk-form .ktk-chan { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+        .ktk-form .ktk-chan .kt-btn { min-width: 110px; min-height: 41px; justify-content: center; }
+        @@media (max-width: 575.98px) { .ktk-form .ktk-luoi { grid-template-columns: 1fr; } .ktk-form .ktk-chan .kt-btn { flex: 1 1 0; } }
+    </style>
+    <script src="~/js/kt-taikhoan-seed.js" asp-append-version="true"></script>
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var CD = 'TT200';
+            // Thứ tự nhóm theo kế toán (loại 1→9) thay vì abc
+            var THUTU = { "Tài sản": 1, "Nợ phải trả": 2, "Vốn chủ sở hữu": 3, "Doanh thu": 4, "Thu nhập khác": 5, "Chi phí": 6, "Xác định KQ": 7 };
+            function rows() {
+                return ((window.KT_TAIKHOAN_SEED && window.KT_TAIKHOAN_SEED[CD]) || []).map(function (a) {
+                    return { SoHieu: a.sh, Ten: a.ten, CapTK: a.cap, SoHieuCha: a.cha || '', Nhom: ((THUTU[a.loai] || 9) + '. ' + a.loai), TinhChat: a.tc };
+                });
+            }
+            window.ktkBadge = function (tc) { var c = tc === 'Dư Nợ' ? 'success' : tc === 'Dư Có' ? 'danger' : 'warning'; return '<span class="badge badge-' + c + '">' + tc + '</span>'; };
+            window.ktkTen = function (d) { var cls = d.CapTK > 2 ? 'ktk-ten-3' : (d.CapTK > 1 ? 'ktk-ten-2' : ''); return '<span class="' + cls + '">' + d.Ten + '</span>'; };
+            var QUYEN = { them: @(Model.IsThem ? "true" : "false"), sua: @(Model.IsCapNhat ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+            window.ktkThaoTac = function (d) {
+                var h = '';
+                if (QUYEN.them) h += '<button type="button" class="sbkt-nut-dk ktk-con" title="Thêm tài khoản con" data-sh="' + d.SoHieu + '"><i class="fas fa-plus"></i></button>';
+                if (QUYEN.sua) h += '<button type="button" class="sbkt-nut-dk ktk-sua" title="Sửa" data-sh="' + d.SoHieu + '"><i class="fas fa-pen"></i></button>';
+                if (QUYEN.xoa && d.CapTK > 1) h += '<button type="button" class="sbkt-nut-dk ktk-xoa" title="Xóa" data-sh="' + d.SoHieu + '" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i></button>';
+                return h;
+            };
+            function tim(sh) { return ((window.KT_TAIKHOAN_SEED && window.KT_TAIKHOAN_SEED[CD]) || []).filter(function (a) { return a.sh === sh; })[0]; }
+            function napTaiKhoan() {
+                return $.getJSON('@Url.Action("KtTaiKhoan", "KeToan")', { cheDo: CD }).done(function (res) {
+                    var d = res && res.Data; if (d && (d.TT200 || d.TT133)) { window.KT_TAIKHOAN_SEED = d; reload(); }
+                });
+            }
+            var TINH_CHAT = ['Dư Nợ', 'Dư Có', 'Lưỡng tính', 'Không có số dư'];
+            // 04/12/2026 (hình «Thêm tài khoản»): THÊM MỚI = chọn TK cấp trên (tên tự hiện) · TK mới = số hiệu cấp trên (cố định) + đuôi gõ thêm · đặt tên.
+            // SỬA giữ như cũ (số hiệu, TK cha khoá). API lưu không đổi (taikhoan-luu: SoHieu, SoHieuCha, Ten, TinhChat).
+            function moForm(sua, cha) {
+                var a = sua ? tim(sua) : null, p = cha ? tim(cha) : null, esc = function (t) { return $('<div>').text(t == null ? '' : t).html(); };
+                var DS = (window.KT_TAIKHOAN_SEED && window.KT_TAIKHOAN_SEED[CD]) || [];
+                var html = a
+                    ? '<form class="ktk-form"><div class="ktk-luoi"><label class="ktk-o"><span>Chế độ</span><input class="form-control" value="' + CD + '" disabled></label>' +
+                      '<label class="ktk-o"><span>TK cha</span><input class="form-control" value="' + esc(a.cha || '') + '" disabled></label>' +
+                      '<label class="ktk-o"><span>Số hiệu</span><input class="form-control" value="' + esc(a.sh) + '" disabled></label>' +
+                      '<label class="ktk-o"><span>Tên tài khoản <b class="text-danger">*</b></span><input class="form-control" name="Ten" value="' + esc(a.ten) + '" required></label>'
+                    : '<form class="ktk-form"><div class="ktk-luoi"><label class="ktk-o"><span>TK cấp trên</span><input name="SoHieuCha" class="ktk-cha"></label>' +
+                      '<label class="ktk-o"><span>Tên tài khoản cấp trên</span><input class="form-control ktk-chiXem" data-ten-cha readonly placeholder="Tên tự hiện theo TK cấp trên"></label>' +
+                      '<label class="ktk-o"><span>TK mới <b class="text-danger">*</b></span><span class="ktk-ghep"><b data-dau></b><input class="form-control" name="Duoi" inputmode="numeric" placeholder="đuôi" required></span><small class="ktk-goi" data-goi>Đầu là TK cấp trên + đuôi tạo mới</small></label>' +
+                      '<label class="ktk-o"><span>Tên tài khoản <b class="text-danger">*</b></span><input class="form-control" name="Ten" placeholder="Đặt tên" required></label>';
+                html += '<label class="ktk-o"><span>Tính chất</span><select class="form-control" name="TinhChat">' + TINH_CHAT.map(function (t) { var cur = a ? a.tc : (p ? p.tc : 'Lưỡng tính'); return '<option' + (t === cur ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></label>' +
+                    (a ? '' : '<label class="ktk-o"><span>Chế độ</span><input class="form-control ktk-chiXem" value="' + CD + '" readonly></label>') + '</div>' +
+                    '<div class="ktk-chan"><button type="button" class="kt-btn" data-huy>Huỷ</button><button type="submit" class="kt-btn kt-btn-primary"><i class="fas fa-save"></i> Lưu</button></div></form>';
+                var $w = $('<div></div>').html(html).appendTo('body');
+                var w = $w.kendoWindow({ title: a ? 'Sửa tài khoản ' + a.sh : 'Thêm tài khoản', modal: true, width: Math.min(640, $(window).width() - 24), actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow');
+                w.center().open();
+                $w.on('click', '[data-huy]', function () { w.close(); });
+                var cb = null;
+                function datCha(sh) {
+                    var x = sh ? tim(sh) : null;
+                    $w.find('[data-ten-cha]').val(x ? x.ten : '');
+                    $w.find('[data-dau]').text(x ? x.sh : '');
+                    if (x) $w.find('[name=TinhChat]').val(x.tc);
+                    // gợi ý đuôi kế tiếp: số con hiện có + 1
+                    var con = x ? DS.filter(function (y) { return y.cha === x.sh; }).length : 0;
+                    $w.find('[name=Duoi]').attr('placeholder', x ? String(con + 1) : 'số hiệu').val('').trigger('input');
+                }
+                if (!a) {
+                    cb = $w.find('.ktk-cha').kendoComboBox({
+                        dataSource: DS.map(function (x) { return { sh: x.sh, nhan: x.sh + ' — ' + x.ten }; }), dataTextField: 'nhan', dataValueField: 'sh',
+                        filter: 'contains', suggest: true, placeholder: 'Chọn TK cấp trên (trống = TK cấp 1)', clearButton: true,
+                        popup: { appendTo: $w }, height: 280, change: function () { var v = this.value(); if (v && !tim(v)) { this.value(''); v = ''; } datCha(v); }
+                    }).data('kendoComboBox');
+                    if (p) { cb.value(p.sh); datCha(p.sh); } else datCha('');
+                    $w.find('[name=Duoi]').on('input', function () {
+                        var dau = $w.find('[data-dau]').text(), so = dau + this.value.trim();
+                        $w.find('[data-goi]').html(this.value.trim() ? 'Số hiệu mới: <b>' + esc(so) + '</b>' + (tim(so) ? ' — <span class="text-danger">đã có</span>' : '') : 'Đầu là TK cấp trên + đuôi tạo mới');
+                    });
+                    setTimeout(function () { (p ? $w.find('[name=Duoi]') : $w.find('.ktk-cha').closest('.k-combobox').find('input')).trigger('focus'); }, 150);
+                }
+                $w.find('form').on('submit', function (e) {
+                    e.preventDefault();
+                    var f = this, chaSh = a ? (a.cha || '') : (cb ? (cb.value() || '') : ''), soHieu = a ? a.sh : (chaSh + (f.Duoi.value || '').trim());
+                    if (!a) {
+                        if (!(f.Duoi.value || '').trim()) { alert('Nhập đuôi số hiệu tài khoản mới.'); return; }
+                        if (tim(soHieu)) { alert('Số hiệu ' + soHieu + ' đã có.'); return; }
+                    }
+                    SBKT.api('taikhoan-luu', { CheDo: CD, SoHieu: soHieu, SoHieuCha: chaSh, Ten: f.Ten.value.trim(), TinhChat: f.TinhChat.value })
+                        .then(function () { w.close(); napTaiKhoan(); if (window.toastr) toastr.success('Đã lưu tài khoản ' + soHieu + '.'); })
+                        .catch(function (er) { alert(er.message); });
+                });
+            }
+            $('#tkThem').on('click', function () { moForm(null, null); });
+            $('#gridTaiKhoan').on('click', '.ktk-con', function () { moForm(null, this.dataset.sh); })
+                .on('click', '.ktk-sua', function () { moForm(this.dataset.sh, null); })
+                .on('click', '.ktk-xoa', function () {
+                    var sh = this.dataset.sh;
+                    if (!confirm('Xóa tài khoản ' + sh + '? Chỉ xóa được tài khoản chi tiết chưa phát sinh bút toán.')) return;
+                    SBKT.api('taikhoan-xoa', { CheDo: CD, SoHieu: sh }).then(function () { napTaiKhoan(); }).catch(function (er) { alert(er.message); });
+                });
+            $('#tkCongCu').append(SBKT.thanhCongCu({
+                nhap: QUYEN.them ? 'TAIKHOAN' : null, cheDo: function () { return CD; }, xong: napTaiKhoan,
+                xuat: function () { SBKT.xuatLuoi($('#gridTaiKhoan'), 'He_thong_tai_khoan_' + CD); }
+            }));
+            function dem() { $('#tkDem').text(((window.KT_TAIKHOAN_SEED && window.KT_TAIKHOAN_SEED[CD]) || []).length + ' tài khoản · ' + CD); }
+            $("#gridTaiKhoan").kendoGrid({
+                dataSource: { data: rows(), group: { field: "Nhom", dir: "asc" } },
+                scrollable: false, sortable: true,
+                columns: [
+                    { field: "SoHieu", title: "Số hiệu", width: 130, template: "<span class='ktk-sh'>#= SoHieu #</span>" },
+                    { field: "Ten", title: "Tên tài khoản", width: 420, template: "#= ktkTen(data) #" },
+                    { field: "CapTK", title: "Cấp", width: 80, attributes: { "class": "text-center" } },
+                    { field: "SoHieuCha", title: "TK cha", width: 110, attributes: { "class": "text-center text-muted" } },
+                    { field: "TinhChat", title: "Tính chất", width: 150, attributes: { "class": "text-center" }, template: "#= ktkBadge(TinhChat) #" },
+                    { field: "Nhom", hidden: true, groupHeaderTemplate: "<strong>#= value.substring(3) #</strong>" },
+                    { title: "", width: 130, attributes: { "class": "text-right" }, template: "#= ktkThaoTac(data) #" }
+                ]
+            });
+            dem();
+            function reload() { $("#gridTaiKhoan").data("kendoGrid").dataSource.data(rows()); dem(); }
+            $("#btTT200,#btTT133").on("click", function () {
+                CD = this.dataset.cd;
+                $("#btTT200,#btTT133").removeClass('active'); $(this).addClass('active');
+                reload();
+            });
+            $("#tkTim").on("input", function () {
+                var q = this.value.trim();
+                $("#gridTaiKhoan").data("kendoGrid").dataSource.filter(q ? { logic: "or", filters: [{ field: "SoHieu", operator: "contains", value: q }, { field: "Ten", operator: "contains", value: q }] } : {});
+            });
+            $.getJSON('@Url.Action("KtTaiKhoan", "KeToan")', { cheDo: 'TT200' }).done(function (res) {
+                var d = res && res.Data; if (d && d.TT200 && d.TT200.length) { window.KT_TAIKHOAN_SEED = d; reload(); }
+            });
+        });
+    </script>
+}

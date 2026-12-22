@@ -1,0 +1,109 @@
+@using MODELS.COMMON
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Thống kê báo cáo chấm công";
+}
+@*
+    09/12/2026 (chủ dự án) — «Thống kê báo cáo chấm công» (nhóm menu Chấm công – Sản lượng dự án):
+    tab «Tổng quan» + «Nhật ký» của Chấm công nhanh (sb-chamnhanh.js) tách khỏi màn Chấm công sản lượng.
+    · Cột trái = DANH SÁCH THẺ dự án (không phải combobox): #DuAnIdFilter được sb-duan-toi.js tự đổi thành danh sách thẻ + ô tìm + QR
+      (tự áp cho mọi trang dưới /ChamCongNhanSuDuAn), chỉ «dự án của tôi».
+    · Chưa chọn dự án → không nạp dữ liệu, chỉ hiện lời nhắc. Tab «Nhật ký» hiện theo quyền của module (không có thì tự ẩn).
+    · Không quyền mới: cùng quyền Xem màn Chấm công sản lượng; dữ liệu theo dự án do module xét.
+*@
+<section class="content tkbc" aria-label="Thống kê báo cáo chấm công">
+    @if (!Model.IsXem)
+    {
+        <div class="tkbc-rong"><i class="fas fa-lock" aria-hidden="true"></i>Bạn chưa có quyền xem chức năng này.</div>
+    }
+    else
+    {
+        <div class="tkbc-khung">
+            <aside class="tkbc-trai" aria-label="Chọn dự án">
+                <div class="form-group mb-0">
+                    <label class="sr-only" for="DuAnIdFilter">Dự án</label>
+                    @(Html.Kendo().DropDownList()
+                        .Name("DuAnIdFilter")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .OptionLabel("Chọn dự án")
+                        .Filter(FilterType.Contains)
+                        .NoDataTemplate("Không có dữ liệu")
+                        .DataSource(source => source.Custom().Transport(t => t.Read(r => r.Action("GetListDuAnByNhanSuChinhLyId_Combobox", "ChamCongNhanSuDuAn"))))
+                        .Events(e => e.Change("tkbcDoiDuAn"))
+                        .HtmlAttributes(new { @class = "form-control w-100" }))
+                </div>
+            </aside>
+            <div class="tkbc-phai">
+                <div class="tkbc-tabs" role="tablist" aria-label="Thống kê báo cáo">
+                    <button type="button" class="tkbc-tab on" data-tab="tq" role="tab" aria-selected="true"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i>Tổng quan</button>
+                    <button type="button" class="tkbc-tab" data-tab="log" role="tab" aria-selected="false"><i class="fas fa-history mr-1" aria-hidden="true"></i>Nhật ký</button>
+                </div>
+                <div id="tkbcChuaChon" class="tkbc-rong" role="status"><i class="fas fa-hand-point-left" aria-hidden="true"></i>Chọn một dự án ở cột bên trái để xem tổng quan và nhật ký chấm công.</div>
+                <div id="tkbcHost" data-an-vitri="1" style="display:none"></div>
+            </div>
+        </div>
+    }
+</section>
+<style>
+    .tkbc-khung { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 10px; align-items: stretch; }
+    .tkbc-trai, .tkbc-phai { background: var(--color-white, #fff); border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--sb-bo-khung, 10px); padding: 10px; min-width: 0; }
+    .tkbc-trai { min-height: 413px; display: flex; flex-direction: column; }
+    .tkbc-trai .sbdl-ds { max-height: none; flex: 1 1 auto; }
+    .tkbc-phai { min-height: 443px; display: flex; flex-direction: column; }
+    .tkbc-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; border-bottom: 1px solid var(--border-color, #e2e7ee); margin: -4px -4px 8px; padding: 0 4px; }
+    .tkbc-tab { flex: 0 0 auto; white-space: nowrap; min-height: 41px; padding: 0 14px; border: 0; background: none; font-weight: 600; color: var(--font-color, #333); opacity: .75; border-bottom: 2px solid transparent; }
+    .tkbc-tab.on { opacity: 1; color: var(--primary-color, #1769aa); border-bottom-color: var(--primary-color, #1769aa); }
+    .tkbc-rong { flex: 1 1 auto; min-height: 413px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 24px 16px; color: var(--font-color, #475569); opacity: .75; font-size: 14px; }
+    .tkbc-rong i { font-size: 26px; opacity: .5; }
+    #tkbcHost { flex: 1 1 auto; min-width: 0; }
+    /* bản nhúng: dự án đã chọn ở cột trái, tab đã có ở thanh trên, vị trí đã ở thẻ dự án → ẩn phần trùng */
+    html body #idpagebodywrapper #tkbcHost :is(.cn-dau, .cn-tab, .cn-gps, .cn-tq-qr) { display: none !important; }
+    html body #idpagebodywrapper #tkbcHost .cn-loc > select.da { display: none !important; }
+    .cn-mo, .b12-mo { display: none !important; }
+    @@media (max-width: 767.98px) {
+        .tkbc-khung { grid-template-columns: 1fr; }
+        .tkbc-trai { min-height: 0; }
+        .tkbc-trai .sbdl-ds { max-height: 42vh; }
+    }
+</style>
+<script>
+    (function () {
+        var daNhung = null, tab = "tq";
+        function host() { return document.getElementById("tkbcHost"); }
+        function daId() { try { var d = $("#DuAnIdFilter").data("kendoDropDownList"); return d ? (d.value() || "") : ""; } catch (e) { return ""; } }
+        // tab con có trong bản nhúng (theo quyền) → hiện nút trên thanh; không có → ẩn
+        function dongBo() {
+            var h = host(); if (!h) return;
+            document.querySelectorAll(".tkbc-tab").forEach(function (t) {
+                var b = h.querySelector(".cn-tab button[data-tab='" + t.getAttribute("data-tab") + "']");
+                if (b) t.style.display = b.style.display === "none" ? "none" : "";
+            });
+        }
+        function bamTabCon() {
+            var h = host(), bd = Date.now();
+            (function cho() {
+                var b = h && h.querySelector(".cn-tab button[data-tab='" + tab + "']");
+                if (b) { dongBo(); if (!b.classList.contains("on")) b.click(); return; }
+                if (Date.now() - bd < 8000) setTimeout(cho, 150);
+            })();
+        }
+        function nap() {
+            var h = host(), rong = document.getElementById("tkbcChuaChon"), da = daId();
+            if (!h || !rong) return;
+            if (!da) { daNhung = null; h.innerHTML = ""; h.style.display = "none"; rong.style.display = ""; return; }   // chưa chọn dự án → không nạp
+            rong.style.display = "none"; h.style.display = "";
+            if (!window.SBChamNhanh || !SBChamNhanh.nhung) { h.innerHTML = "<div class='tkbc-rong'>Chưa nạp được Chấm công nhanh — tải lại trang.</div>"; return; }
+            // xoá host trước: nhung() trả bản cũ nếu đã nhúng → đổi dự án phải nhúng lại
+            if (daNhung !== da) { daNhung = da; h.innerHTML = ""; try { SBChamNhanh.nhung(h, { duAnId: da, tab: tab }); } catch (e) { } }
+            bamTabCon();
+        }
+        window.tkbcDoiDuAn = function () { nap(); };
+        $(document).on("click", ".tkbc-tab", function () {
+            tab = this.getAttribute("data-tab");
+            document.querySelectorAll(".tkbc-tab").forEach(function (b) { var on = b.getAttribute("data-tab") === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+            if (daId()) bamTabCon();
+        });
+        $(function () { try { if (new URLSearchParams(location.search).get("tab") === "nhatky") $(".tkbc-tab[data-tab='log']").trigger("click"); } catch (e) { } });
+    })();
+</script>

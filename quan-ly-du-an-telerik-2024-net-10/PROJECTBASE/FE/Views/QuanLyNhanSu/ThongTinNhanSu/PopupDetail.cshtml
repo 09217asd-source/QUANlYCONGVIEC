@@ -1,0 +1,1705 @@
+﻿@model MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostThongTinNhanSuRequest
+@{
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+
+    var selectedPhuCapId = Model?.PhuCapId == null ? "" : Model.PhuCapId.ToString();
+    var selectedIsChamCong = Model?.IsChamCong == false ? "false" : "true";
+    var selectedIsActived = Model?.IsActived == false ? "false" : "true";
+    var ngayKyHopDongDefault = Model?.NgayKyHopDong ?? new DateTime(2026, 1, 1);
+}
+
+<script>
+    /* [02/12] HOÃN KHỞI TẠO LƯỚI Ở TAB ẨN — mở popup chậm vì 16 lưới ở các tab chưa mở mỗi lưới ~250ms (mỗi lần dựng lưới bắt trình duyệt tính lại bố cục cả trang).
+       Lưới nằm trong tab ẩn chỉ được ghi nhận; khởi tạo khi: (1) có code đọc $("#luoi").data("kendoGrid") (vd *_GetListData lúc lưu, *_AddData),
+       (2) mở tab đó, (3) trình duyệt rảnh (lần lượt từng lưới), (4) trước khi lưu (tatCa). Không đổi dữ liệu/hành vi lưới. */
+    (function ($, w) {
+        if (!$ || !$.fn.kendoGrid) return;
+        if (!w.ttnsHoanGrid) {
+            var cho = {}, gocGrid = $.fn.kendoGrid, gocData = $.fn.data;
+            var chay1 = function (id) { var x = cho[id]; if (!x) return; delete cho[id]; try { gocGrid.apply($(x[0]), x[1]); } catch (e) { if (w.console) console.error(e); } };
+            $.fn.kendoGrid = function () {
+                var el = this[0];
+                if (w.ttnsHoanGrid.bat && this.length === 1 && el && el.id && !gocData.call(this, "kendoGrid") && $(el).closest("#nhanSuTabContent > .tab-pane:not(.active)").length) {
+                    cho[el.id] = [el, arguments]; return this;
+                }
+                return gocGrid.apply(this, arguments);
+            };
+            $.fn.data = function (k) {
+                if (k === "kendoGrid" && arguments.length === 1) for (var i = 0; i < this.length; i++) { var e = this[i], id = e && e.id; if (id && cho[id] && cho[id][0] === e) chay1(id); }
+                return gocData.apply(this, arguments);
+            };
+            $(document).on("shown.bs.tab", "a[data-toggle='tab'], a[data-bs-toggle='tab']", function () { var h = $(this).attr("href"); if (h && h.charAt(0) === "#" && w.ttnsHoanGrid) w.ttnsHoanGrid.vung($(h)); });
+            w.ttnsHoanGrid = {
+                bat: false,
+                moi: function () { cho = {}; this.bat = true; },
+                vung: function ($v) { Object.keys(cho).forEach(function (id) { if ($v.find(cho[id][0]).length || $v.is(cho[id][0])) chay1(id); }); },
+                tatCa: function () { Object.keys(cho).forEach(chay1); },
+                nen: function () {
+                    var ric = w.requestIdleCallback || function (f) { return setTimeout(f, 60); };
+                    ric(function () { var ids = Object.keys(cho); if (!ids.length) return; if (!document.body.contains(cho[ids[0]][0])) { delete cho[ids[0]]; } else chay1(ids[0]); w.ttnsHoanGrid.nen(); }, { timeout: 2000 });
+                }
+            };
+        }
+        w.ttnsHoanGrid.moi();
+    })(window.jQuery, window);
+</script>
+
+<script>
+    window.selectedPhuCapId = "@selectedPhuCapId";
+
+    function getKendoDropDownValue(selector) {
+        var ddl = $(selector).data("kendoDropDownList");
+        return ddl ? ddl.value() : $(selector).val();
+    }
+
+    function getKendoDropDownText(selector) {
+        var ddl = $(selector).data("kendoDropDownList");
+        if (ddl) return ddl.value() ? (ddl.text() || "") : "";
+        var $el = $(selector);
+        return $el.is("select") && $el.val() ? $el.find("option:selected").text() : "";
+    }
+
+    function getKendoNumericValue(selector) {
+        var box = $(selector).data("kendoNumericTextBox");
+        return box ? (box.value() || 0) : ($(selector).val() || 0);
+    }
+
+    function htmlEncode(value) {
+        return $("<div/>").text(value || "").html();
+    }
+
+    function isNhanVienChinhThuc() {
+        var value = getKendoDropDownValue("#LoaiNhanVienId");
+        return value === "1" || value === 1;
+    }
+
+    /* ---------- Hero summary ---------- */
+    function getInitials(name) {
+        var parts = (name || "").trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) return "";
+        var last = parts[parts.length - 1].charAt(0);
+        var first = parts.length > 1 ? parts[0].charAt(0) : "";
+        return (first + last).toUpperCase();
+    }
+
+    function syncHeroAvatar() {
+        var $src = $("#img_AnhDaiDien");
+        var src = $src.length ? ($src.attr("src") || "") : "";
+        var hasImg = !!src && src !== "#" && $src.css("display") !== "none";
+
+        // Ẩn/hiện bằng lớp Bootstrap (d-none / d-flex), không ghi style
+        if (hasImg) {
+            $("#heroAvatarImg").off("error.ns").one("error.ns", function () {
+                // Ảnh không tải được → về chữ viết tắt, tránh hiện biểu tượng ảnh hỏng
+                $(this).addClass("d-none").removeAttr("src");
+                var initialsErr = getInitials($("#HoTen").val());
+                $("#heroAvatarFallback").html(initialsErr ? htmlEncode(initialsErr) : '<i class="fas fa-user"></i>').removeClass("d-none").addClass("d-flex");
+            }).attr("src", src).removeClass("d-none");
+            $("#heroAvatarFallback").removeClass("d-flex").addClass("d-none");
+        } else {
+            $("#heroAvatarImg").addClass("d-none");
+            var initials = getInitials($("#HoTen").val());
+            $("#heroAvatarFallback").html(initials ? htmlEncode(initials) : '<i class="fas fa-user"></i>').removeClass("d-none").addClass("d-flex");
+        }
+    }
+
+    @{
+        var __homNay = DateTime.Today;
+        var __lcbHt = (Model?.ListLuongCoBan ?? new List<MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests.PostNhanSu_LuongCoBanRequest>())
+            .Where(x => x.NgayApDung.HasValue && x.NgayApDung.Value.Date <= __homNay && (x.LuongCoBan ?? 0) > 0)
+            .OrderByDescending(x => x.NgayApDung).Select(x => x.LuongCoBan).FirstOrDefault();
+        double __luongHH = __lcbHt ?? (Model?.MucLuong != null ? Convert.ToDouble(Model.MucLuong) : 0);
+    }
+    window.ttnsLuongHienHuong = @Html.Raw(Convert.ToDouble(__luongHH).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    function syncHeroSummary() {
+        var hoTen = ($("#HoTen").val() || "").trim();
+        var maNS = ($("#MaNhanSu").val() || "").trim();
+
+        $("#heroHoTen").text(hoTen || "Nhân sự mới");
+        $("#heroMaNS").text(maNS || "—");
+        $("#heroPhongBan").text(getKendoDropDownText("#PhongBanId") || getKendoDropDownText("#DonViId") || "—");
+        $("#heroChucVu").text(getKendoDropDownText("#ChucVuId") || getKendoDropDownText("#ChucDanhId") || "—");
+        $("#heroLoaiNS").text(getKendoDropDownText("#LoaiNhanVienId") || "—");
+
+        var isActive = getKendoDropDownValue("#IsActived");
+        var off = isActive === "false" || isActive === false;
+        $("#heroStatus").toggleClass("badge-secondary", off).toggleClass("badge-success", !off);
+        $("#heroStatusText").text(off ? "Ngừng làm việc" : "Đang làm");
+
+        // 03/12/2026: popup mới không có ô #MucLuong → lấy lương cơ bản hiệu lực hôm nay (= Quá trình thâm niên), dự phòng Mức lương hồ sơ
+        var mucLuong = getKendoNumericValue("#MucLuong") || window.ttnsLuongHienHuong || 0;
+        $("#heroLuong").text((mucLuong ? kendo.toString(Number(mucLuong), "n0") : "0") + " đ");
+
+        var phuCap = getKendoDropDownText("#PhuCapId");
+        $("#heroPhuCap").text(phuCap || "Chưa chọn");
+        $("#heroHinhThucLuong").text(getKendoDropDownText("#HinhThucTraLuong") || "Hình thức trả lương");
+
+        var ngayVao = $("#NgayVaoCty").data("kendoDatePicker");
+        var ngayVaoVal = ngayVao ? ngayVao.value() : null;
+        $("#heroNgayVao").text(ngayVaoVal ? kendo.toString(ngayVaoVal, "dd/MM/yyyy") : "—");
+        $("#heroLoaiHopDong").text(getKendoDropDownText("#LoaiHopDongId") || "Loại hợp đồng");
+
+        syncHeroAvatar();
+    }
+
+    function syncNgayVaoCtyFromHopDong() {
+        var ngayKy = $("#NgayKyHopDong").data("kendoDatePicker");
+        var ngayVao = $("#NgayVaoCty").data("kendoDatePicker");
+
+        if (!ngayKy || !ngayVao) return;
+
+        var ngayVaoValue = ngayVao.value();
+        var ngayKyValue = ngayKy.value();
+
+        if (!ngayVaoValue && ngayKyValue) {
+            ngayVao.value(ngayKyValue);
+            $("#NgayVaoCty").trigger("change");
+        }
+    }
+
+    function ngayKyHopDong_onChange() {
+        syncNgayVaoCtyFromHopDong();
+    }
+
+    function refreshSalaryInfo() {
+        if (typeof syncHeroSummary === "function") syncHeroSummary();
+
+        var loai = getKendoDropDownValue("#LoaiNhanVienId");
+        var loaiText = getKendoDropDownText("#LoaiNhanVienId") || "";
+        var mucLuongBox = $("#MucLuong").data("kendoNumericTextBox");
+        var chucVu = $("#ChucVuId").data("kendoDropDownList");
+        var chucVuText = chucVu && chucVu.value() ? chucVu.text() : "";
+        var mucLuong = getKendoNumericValue("#MucLuong");
+
+        if (mucLuongBox) mucLuongBox.enable(true);
+
+        var html = "";
+        var isOfficial = (loai === "1" || loai === 1);
+        if (isOfficial) {
+            html = "<b>Nhân viên chính thức</b> — lương cơ bản <b>tự tính theo tháng</b>: "
+                 + "<b>Hệ số lương × Lương tối thiểu vùng</b>."
+                 + (chucVuText
+                        ? " Hệ số lấy theo bậc của chức vụ <b>" + htmlEncode(chucVuText) + "</b> (thang bảng lương) và quá trình nâng bậc."
+                        : " <span style='color:var(--primary-color,#c15f3c);'>Hãy chọn <b>Chức vụ</b> để gắn thang bảng lương/hệ số.</span>")
+                 + " Cộng BHXH và phụ cấp (cơm trưa, xăng xe). "
+                 + "<span style='opacity:.85'>Khi nghỉ việc: đặt <b>Ngày kết thúc HĐ</b> — hệ thống tự loại khỏi bảng lương các tháng sau mà vẫn tính đúng các tháng đã làm.</span>";
+        } else if (loai === "3" || loai === 3) {
+            html = "<b>Cộng tác viên</b> — trả theo <b>Lương khoán tháng</b> (khoán trọn gói / theo ngày công / theo tháng), nhập ở mục Lương khoán theo kỳ. "
+                 + "Không áp hệ số × LTTV và không trừ BHXH chuẩn như nhân viên chính thức.";
+        } else if (loaiText) {
+            html = "Loại nhân sự: <b>" + htmlEncode(loaiText) + "</b>. "
+                 + (mucLuong ? "Mức lương trực tiếp: <b>" + kendo.toString(mucLuong, "n0") + " đ</b>." : "Cấu hình mức lương theo loại này.");
+        }
+
+        $("#salaryAutoText").html(html);
+        $("#salaryAutoInfo").toggle(!!html);
+    }
+
+    function phuCapId_onDataBound(e) {
+        var ddl = e.sender;
+        var selectedValue = (window.selectedPhuCapId || "").toLowerCase();
+
+        if (selectedValue) {
+            var data = ddl.dataSource.data();
+            for (var i = 0; i < data.length; i++) {
+                var itemValue = ((data[i].Value || data[i].value || "") + "").toLowerCase();
+                if (itemValue === selectedValue) {
+                    ddl.value(data[i].Value || data[i].value);
+                    break;
+                }
+            }
+        }
+
+        refreshSalaryInfo();
+    }
+
+    var phuCapId_onChange = refreshSalaryInfo;
+    var chucVuId_onChange = refreshSalaryInfo;
+    var loaiNhanVienId_onChange = refreshSalaryInfo;
+
+    function donViId_onChange() {
+        var phongBan = $("#PhongBanId").data("kendoDropDownList");
+        if (phongBan && phongBan.dataSource) {
+            phongBan.value("");
+            phongBan.dataSource.read();
+        }
+        syncHeroSummary();
+    }
+
+    function onTrinhDoChuyenMonChange() {
+        var val = getKendoDropDownValue("#TrinhDoChuyenMonId");
+        if (val === "7" || val === 7) {
+            $("#divTrinhDoChuyenMonKhac").show();
+        } else {
+            $("#divTrinhDoChuyenMonKhac").hide();
+            $("#TrinhDoChuyenMonKhac").val("");
+        }
+    }
+
+    function readURL(e) {
+        if (e && e.files && e.files[0] && e.files[0].rawFile) {
+            var reader = new FileReader();
+            reader.onload = function (e1) {
+                $("#img_AnhDaiDien").attr("src", e1.target.result).show();
+                $("#avatarPlaceholder").removeClass("d-flex d-inline-flex d-block").addClass("d-none");
+                syncHeroAvatar();
+            };
+            reader.readAsDataURL(e.files[0].rawFile);
+            return;
+        }
+
+        var input = document.getElementById("uploadFileBase");
+        if (!input || !input.files || !input.files[0]) return;
+
+        var r = new FileReader();
+        r.onload = function (ev) {
+            $("#img_AnhDaiDien").attr("src", ev.target.result).show();
+            $("#avatarPlaceholder").removeClass("d-flex d-inline-flex d-block").addClass("d-none");
+            syncHeroAvatar();
+        };
+        r.readAsDataURL(input.files[0]);
+    }
+
+    function closePopUp() {
+        if (typeof refreshNhanSuGrid === "function") refreshNhanSuGrid();
+        if (typeof hideModal === "function") hideModal();
+    }
+</script>
+
+<div class="modal-content d-flex flex-column border-0 rounded-0 overflow-hidden" id="modalLoading" data-popup="tall">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmThongTinNhanSu", autocomplete = "off", @class = "d-flex flex-column flex-grow-1 overflow-hidden h-100 mb-0" }))
+    {
+        @Html.AntiForgeryToken()
+        @Html.HiddenFor(model => model.IsEdit)
+        @Html.HiddenFor(model => model.IsView)
+        @Html.HiddenFor(model => model.IsChangeProfile)
+        @Html.HiddenFor(model => model.Id)
+        @Html.HiddenFor(model => model.HinhAnh)
+        @Html.HiddenFor(model => model.FolderUpload)
+        @Html.HiddenFor(model => model.BacLuong)
+        @Html.HiddenFor(model => model.HeSoLuong)
+        @Html.HiddenFor(model => model.BacLuongId)
+        @Html.HiddenFor(model => model.NgachLuongId)
+
+        @* ===================== THANH TIÊU ĐỀ =====================
+           [02/12] Bỏ nút đóng dư (cửa sổ đã có nút tắt + nút «Đóng» ở chân). Khi nằm trong cửa sổ Kendo, tiêu đề đã ở thanh cửa sổ → ẩn cả thanh này (CSS .ttns-hdr). *@
+        <div class="modal-header ttns-hdr d-flex align-items-center rounded-0 flex-shrink-0 px-4 py-2" data-popup-header>
+            <div class="d-flex align-items-center overflow-hidden">
+                <span class="bg-primary text-white rounded-lg shadow-sm flex-shrink-0 mr-3" aria-hidden="true"><i class="fas fa-user-tie fa-fw"></i></span>
+                <h5 class="h5 font-weight-bold text-primary text-truncate mb-0">
+                    @* [04/12] sửa hồ sơ (có Id) hiện «Cập nhật» — ShowUpdatePopup không gán IsEdit (chỉ đổi phần hiển thị, không đổi lưu) *@
+                    @(Model.IsChangeProfile ? "Thay đổi hồ sơ cá nhân" : ((Model.IsEdit || Model.Id != Guid.Empty) ? "Cập nhật hồ sơ thông tin nhân sự" : "Thêm mới hồ sơ thông tin nhân sự"))
+                </h5>
+            </div>
+        </div>
+
+        @* ===================== HỒ SƠ + 3 THẺ CHỈ SỐ (trình bày lại 02/12) ===================== *@
+        <section class="ttns-hero flex-shrink-0" aria-label="Tóm tắt hồ sơ">
+            <div class="ttns-hero__nguoi">
+                @* Khung ảnh cố định (cắt cân giữa) *@
+                <span class="ttns-hero__anh">
+                    <img id="heroAvatarImg" alt="" width="56" height="56" class="w-100 h-100 rounded-circle d-none" />
+                    <span id="heroAvatarFallback" class="w-100 h-100 rounded-circle d-flex align-items-center justify-content-center"><i class="fas fa-user" aria-hidden="true"></i></span>
+                </span>
+                <div class="ttns-hero__ten">
+                    <div class="ttns-hero__dong1">
+                        <h4 class="text-truncate mb-0" id="heroHoTen">Nhân sự mới</h4>
+                        <span class="ttns-the">Mã NS: <b id="heroMaNS">—</b></span>
+                        <span class="badge badge-pill badge-success" id="heroStatus"><i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i><span id="heroStatusText">Đang làm</span></span>
+                    </div>
+                    <ul class="ttns-hero__meta">
+                        <li title="Phòng ban"><i class="far fa-building fa-fw" aria-hidden="true"></i><span>Phòng:</span> <b id="heroPhongBan">—</b></li>
+                        <li title="Chức vụ"><i class="fas fa-briefcase fa-fw" aria-hidden="true"></i><span>Chức vụ:</span> <b id="heroChucVu">—</b></li>
+                        <li title="Loại nhân sự"><i class="fas fa-users fa-fw" aria-hidden="true"></i><span>Loại NS:</span> <b id="heroLoaiNS">—</b></li>
+                    </ul>
+                </div>
+                @* 07/12/2026: thẻ QR chấm công riêng cạnh tên (SBChamNhanh.qrNguoi; chưa phát thẻ / không quyền → tự ẩn) *@
+                @if (Model.Id != Guid.Empty) { <button type="button" class="sbqr-nho sbqr-ng" data-sbqr-ns="@Model.Id"></button> }
+            </div>
+            <div class="ttns-hero__so">
+                <div class="ttns-o">
+                    <span class="ttns-o__ic is-luong"><i class="fas fa-wallet" aria-hidden="true"></i></span>
+                    <div class="ttns-o__nd"><small>Lương hiện hưởng</small><b id="heroLuong">0 đ</b><span>/ tháng</span></div>
+                </div>
+                <div class="ttns-o">
+                    <span class="ttns-o__ic is-pc"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i></span>
+                    <div class="ttns-o__nd"><small>Phụ cấp</small><b id="heroPhuCap">Chưa chọn</b><span id="heroHinhThucLuong">Hình thức trả lương</span></div>
+                </div>
+                <div class="ttns-o">
+                    <span class="ttns-o__ic is-ngay"><i class="far fa-calendar-check" aria-hidden="true"></i></span>
+                    <div class="ttns-o__nd"><small>Ngày vào công ty</small><b id="heroNgayVao">—</b><span id="heroLoaiHopDong">Loại hợp đồng</span></div>
+                </div>
+            </div>
+        </section>
+        <style>
+            .k-window .ttns-hdr { display: none !important; }
+            .ttns-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 14px 24px; background: var(--card-bg, #fff); border-bottom: 1px solid var(--border-color, #e9edf2); }
+            .ttns-hero__nguoi { display: flex; align-items: center; gap: 14px; flex: 1 1 340px; min-width: 0; }
+            .ttns-hero__anh { width: 56px; height: 56px; flex: 0 0 56px; padding: 2px; border: 1px solid var(--border-color, #e9edf2); border-radius: 50%; overflow: hidden; background: var(--bg-card, #fff); }
+            .ttns-hero__anh img { object-fit: cover; }
+            #heroAvatarFallback { background: var(--primary-color-soft, #eaf4ee); color: var(--primary-color-ink, var(--primary-color)); font-weight: 700; font-size: 16px; }
+            .ttns-hero__ten { min-width: 0; flex: 1 1 auto; }
+            .ttns-hero__dong1 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 4px; }
+            .ttns-hero__dong1 h4 { max-width: 100%; color: var(--text-title-color, inherit); font-size: 14pt; font-weight: 700; }
+            .ttns-the { padding: 2px 8px; border: 1px solid var(--border-color, #e9edf2); border-radius: 6px; color: var(--font-color); font-size: 9pt; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; } /* 05/12: mã dài không tràn mép (điện thoại) */
+            .ttns-the b { color: var(--text-title-color, inherit); }
+            #heroStatus { font-size: 9pt; font-weight: 500; padding: 3px 9px; }
+            .ttns-hero__meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 0; list-style: none; color: var(--font-color); font-size: 9.5pt; }
+            .ttns-hero__meta li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; white-space: nowrap; }
+            .ttns-hero__meta i { color: var(--primary-color); opacity: .8; }
+            .ttns-hero__meta b { overflow: hidden; text-overflow: ellipsis; color: var(--text-color, inherit); font-weight: 600; }
+            .ttns-hero__so { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: 2 1 520px; min-width: 0; }
+            .ttns-o { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-color, #e9edf2); border-radius: 12px; background: var(--grid-alt-bg, #f7f9fb); }
+            .ttns-o__ic { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 10px; background: var(--primary-color-soft, #eaf4ee); color: var(--primary-color); font-size: 15px; }
+            .ttns-o__ic.is-ngay { background: var(--color-warning-bg, #fff4e5); color: var(--color-warning-text, #b26a00); }
+            .ttns-o__nd { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+            .ttns-o__nd > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .ttns-o__nd small { color: var(--font-color); font-size: 8.5pt; }
+            .ttns-o__nd b { color: var(--text-title-color, inherit); font-size: 11.5pt; font-variant-numeric: tabular-nums; }
+            .ttns-o__nd span { color: var(--font-color); font-size: 8.5pt; }
+            @@media (max-width: 767.98px) {
+                .ttns-hero { padding: 10px 13px; gap: 10px; }
+                /* 03/12: 3 thẻ thành 1 hàng gọn, không xếp chồng chiếm nửa màn hình */
+                .ttns-hero__so { grid-template-columns: repeat(3, minmax(0, 1fr)); flex-basis: 100%; gap: 6px; }
+                .ttns-o { padding: 6px 8px; gap: 6px; border-radius: 10px; }
+                .ttns-o__ic { width: 26px; height: 26px; flex-basis: 26px; border-radius: 8px; font-size: 12px; }
+                .ttns-o__nd b { font-size: 10pt; }
+                .ttns-o__nd span { display: none; }
+            }
+            /* 03/12: nhường chỗ cho nội dung tab — màn hẹp / thấp ẩn 3 thẻ; cuộn nội dung xuống thì thu gọn phần đầu */
+            @@media (max-width: 991.98px), (max-height: 860px) {
+                .ttns-hero { padding: 8px 13px; gap: 8px; }
+                .ttns-hero__so { display: none; }
+                .ttns-hero__anh { width: 40px; height: 40px; flex-basis: 40px; }
+                .ttns-tim { margin-top: 8px !important; }
+                .ttns-tabbar { margin-top: 8px !important; }
+            }
+            .ttns-hero { margin-bottom: 0 !important; }   /* theme chung cộng 26px dưới section → thừa chỗ trong form */
+            .ttns-hero.ttns-thu { padding-top: 6px; padding-bottom: 6px; }
+            .ttns-hero.ttns-thu .ttns-hero__so, .ttns-hero.ttns-thu .ttns-hero__meta { display: none; }
+            .ttns-hero.ttns-thu .ttns-hero__anh { width: 32px; height: 32px; flex-basis: 32px; }
+            .ttns-hero.ttns-thu .ttns-hero__dong1 { margin-bottom: 0; }
+            /* 03/12: ô tìm nhanh ô nhập (mọi tab) */
+            .ttns-tim { position: relative; display: flex; align-items: center; gap: 8px; height: 41px; padding: 0 12px; border: 1px solid var(--border-color, #e2e7ee); border-radius: 10px; background: var(--color-white, #fff); flex-shrink: 0; }
+            .ttns-tim > i { color: var(--font-color, #8a94a3); }
+            .ttns-tim input { flex: 1; min-width: 0; height: 38px; border: 0 !important; outline: none; box-shadow: none !important; background: transparent; font-size: 14px; padding: 0 !important; }
+            .ttns-tim__kq { position: absolute; left: -1px; right: -1px; top: calc(100% + 4px); z-index: 30; max-height: 320px; overflow: auto; background: var(--color-white, #fff); border: 1px solid var(--border-color, #e2e7ee); border-radius: 10px; box-shadow: 0 12px 28px rgba(20, 28, 40, .14); padding: 4px; }
+            .ttns-tim__kq button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13.5px; color: var(--text-color, #4c5768); cursor: pointer; }
+            .ttns-tim__kq button i { width: 16px; color: var(--primary-color, #3166b3); }
+            .ttns-tim__kq button small { margin-left: auto; color: var(--font-color, #8a94a3); font-size: 12px; white-space: nowrap; }
+            .ttns-tim__kq button.on, .ttns-tim__kq button:hover { background: color-mix(in srgb, var(--primary-color, #3166b3) 8%, transparent); }
+            .ttns-tim__kq .ttns-tim__rong { padding: 10px; color: var(--font-color, #8a94a3); font-size: 13px; }
+            .ttns-sang { animation: ttnsSang 1.6s ease-out; border-radius: 8px; }
+            @@keyframes ttnsSang { 0%, 40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #3166b3) 35%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+        </style>
+
+        @* 03/12/2026: tìm nhanh ô cần nhập ở mọi tab — chọn kết quả → chuyển tab, cuộn tới, đặt con trỏ *@
+        @* ===== [04/12] GỌN TAB + Ô NHẬP (người dùng: «thiết kế cho gọn gàng các tab và các ô input dễ thao tác và dễ dùng nhất») =====
+           - ô tìm + thanh tab cùng 1 hàng, tab dạng chip phẳng (không khung/viền/mũi tên), nút ▦ mở lưới tất cả mục
+           - ô nhập cao 41px, bo đều, nhãn 1 dòng, khoảng cách đều; chân popup 1 hàng trên điện thoại (nút phụ chỉ icon) *@
+        <style>
+            .ttns-dh { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 24px; background: var(--card-bg, #fff); border-bottom: 1px solid var(--border-color, #e9edf2); }
+            .ttns-dh .ttns-tim:not(#_) { order: 2; flex: 0 0 260px; margin: 0 !important; height: 41px; border-radius: var(--sb-bo-o, 8px); transition: flex-basis .15s; }
+            .ttns-dh .ttns-tim:focus-within { flex-basis: 360px; }
+            .ttns-dh .ttns-tabbar:not(#_) { order: 1; flex: 1 1 0; width: 0; min-width: 0;   /* bề rộng 0 → cửa sổ Kendo không giãn theo 16 tab */ margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: transparent !important; gap: 4px; }
+            .ttns-tabcuon { scrollbar-width: none; padding: 0 !important; min-width: 0; flex: 1 1 auto; }
+            .ttns-tabcuon::-webkit-scrollbar { display: none; }
+            #nhanSuTab.nav:not(#_) { display: flex !important; gap: 4px; border: 0 !important; background: transparent !important; }
+            #nhanSuTab.nav:not(#_) .nav-item { flex: 0 0 auto; margin: 0 !important; }
+            #nhanSuTab.nav:not(#_) .nav-link { display: inline-flex !important; align-items: center; gap: 6px; height: 41px; padding: 0 14px !important; margin: 0 !important; border: 1px solid transparent !important; border-radius: var(--sb-bo-o, 8px) !important; background: transparent !important; color: var(--text-color, #4c5768) !important; font-size: 13.5px; font-weight: 500; white-space: nowrap; box-shadow: none !important; }
+            #nhanSuTab.nav:not(#_) .nav-link i { color: var(--font-color, #8a94a3); }
+            #nhanSuTab.nav:not(#_) .nav-link:hover { background: var(--grid-alt-bg, #f4f6f9) !important; }
+            #nhanSuTab.nav:not(#_) .nav-link.active { background: var(--primary-color-soft, #eaf1fb) !important; border-color: color-mix(in srgb, var(--primary-color, #3166b3) 25%, transparent) !important; color: var(--primary-color, #3166b3) !important; font-weight: 600; }
+            #nhanSuTab.nav:not(#_) .nav-link.active i { color: var(--primary-color, #3166b3); }
+            #nhanSuTab.nav:not(#_) .nav-link::after, #nhanSuTab.nav:not(#_) .nav-link::before { display: none !important; }
+            .ttns-tabbar [data-dir]:not(#_) { width: 32px; height: 41px; padding: 0; border: 0 !important; background: transparent !important; color: var(--font-color, #8a94a3); margin: 0 !important; }
+            .ttns-tabbar [data-dir]:not(#_):disabled { opacity: .3; }
+            .ttns-tatca { display: inline-flex; align-items: center; justify-content: center; width: 41px; height: 41px; border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--sb-bo-o, 8px); background: var(--color-white, #fff); color: var(--primary-color, #3166b3); }
+            .ttns-tatca[aria-expanded="true"] { background: var(--primary-color-soft, #eaf1fb); }
+            .ttns-mucds { position: absolute; z-index: 40; top: calc(100% + 4px); left: 24px; right: 24px; max-height: min(70vh, 460px); overflow: auto; padding: 10px; background: var(--color-white, #fff); border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--sb-bo-khung, 10px); box-shadow: 0 12px 32px rgba(15, 23, 42, .16); }
+            .ttns-mucds__dau { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 8px; color: var(--text-title-color, inherit); }
+            .ttns-mucds__tat { width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--font-color, #8a94a3); }
+            .ttns-mucds__tim { display: flex; align-items: center; gap: 8px; width: 100%; height: 41px; margin-bottom: 10px; padding: 0 12px; border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--sb-bo-o, 8px); background: var(--grid-alt-bg, #f7f9fb); color: var(--font-color, #8a94a3); text-align: left; font-size: 14px; }
+            .ttns-mucds__tim span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .ttns-tim__tat { display: none; flex: 0 0 32px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--font-color, #8a94a3); }
+            .ttns-mucds__luoi { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+            .ttns-mucds__luoi button { display: flex; align-items: center; gap: 8px; min-height: 41px; padding: 0 12px; border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--sb-bo-o, 8px); background: var(--color-white, #fff); color: var(--text-color, #4c5768); text-align: left; font-size: 13.5px; }
+            .ttns-mucds__luoi button i { width: 18px; color: var(--primary-color, #3166b3); }
+            .ttns-mucds__luoi button.on { background: var(--primary-color-soft, #eaf1fb); border-color: color-mix(in srgb, var(--primary-color, #3166b3) 30%, transparent); color: var(--primary-color, #3166b3); font-weight: 600; }
+
+            /* ô nhập trong mọi tab: cao 41px, bo đều, nhãn 1 dòng, khoảng cách đều */
+            #nhanSuTabContent .form-group { margin-bottom: 14px; }
+            #nhanSuTabContent .form-group > label:not(.custom-control-label):not(.hrm-avatar-box) { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-bottom: 5px; font-size: 13px; font-weight: 600; color: var(--text-color, #4c5768); white-space: nowrap; overflow: hidden; }
+            #nhanSuTabContent .form-group > label > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+            #nhanSuTabContent .form-group > label .btn-sm:not(#_) { flex: 0 0 auto; height: 24px !important; min-height: 24px !important; width: auto !important; margin-left: auto; padding: 0 8px !important; font-size: 12px !important; line-height: 22px; border-radius: 6px !important; }
+            #nhanSuTabContent input.form-control:not([type=checkbox]):not([type=radio]), #nhanSuTabContent select.form-control,
+            #nhanSuTabContent .k-widget.k-dropdown, #nhanSuTabContent .k-widget.k-combobox, #nhanSuTabContent .k-widget.k-datepicker, #nhanSuTabContent .k-widget.k-numerictextbox, #nhanSuTabContent .k-widget.k-multiselect, #nhanSuTabContent .k-textbox { min-height: 41px; border-radius: var(--sb-bo-o, 8px) !important; }
+            #nhanSuTabContent .k-widget.k-dropdown .k-dropdown-wrap, #nhanSuTabContent .k-widget.k-datepicker .k-picker-wrap, #nhanSuTabContent .k-widget.k-combobox .k-dropdown-wrap, #nhanSuTabContent .k-widget.k-numerictextbox .k-numeric-wrap { min-height: 39px; border-radius: var(--sb-bo-o, 8px) !important; display: flex; align-items: center; }
+            #nhanSuTabContent .form-control::placeholder { color: var(--text-muted, #a3acb9); }
+            #nhanSuTabContent .form-group .field-validation-error, #nhanSuTabContent .form-group .text-danger.small { display: block; margin-top: 3px; }
+            #nhanSuTabContent textarea.form-control { min-height: 82px; border-radius: var(--sb-bo-o, 8px); }
+
+            @@media (max-width: 991.98px) {
+                .ttns-dh { padding: 6px 13px; }
+                .ttns-dh .ttns-tim:not(#_) { flex-basis: 200px; }
+            }
+            @@media (max-width: 767.98px) {
+                .ttns-dh { padding: 6px 10px; gap: 6px; }
+                /* ô tìm thu thành nút 🔍 41px; bấm → phủ cả hàng */
+                .ttns-dh .ttns-tim:not(#_) { flex: 0 0 41px; width: 41px; padding: 0; justify-content: center; cursor: pointer; }
+                .ttns-dh .ttns-tim:not(#_) input { display: none; }
+                .ttns-dh.tim-mo .ttns-tim:not(#_) { position: absolute; z-index: 41; left: 10px; right: 10px; width: auto; padding: 0 12px; justify-content: flex-start; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); }
+                .ttns-dh.tim-mo .ttns-tim:not(#_) input { display: block; }
+                .ttns-dh.tim-mo .ttns-tim__tat { display: inline-flex; align-items: center; justify-content: center; }
+                .ttns-tabbar [data-dir]:not(#_) { display: none !important; }   /* điện thoại vuốt ngang + nút ▦ */
+                #nhanSuTab.nav:not(#_) .nav-link { padding: 0 12px !important; font-size: 13px; }
+                .ttns-mucds { left: 10px; right: 10px; }
+                .ttns-mucds__luoi { grid-template-columns: 1fr 1fr; }
+                .ttns-hero__meta { flex-wrap: nowrap !important; overflow: hidden; }
+                .ttns-hero__meta li > span { display: none; }
+                .ttns-hero__meta li { flex: 0 1 auto; }
+                /* chân popup 1 hàng: nút phụ chỉ icon, «Lưu hồ sơ» giãn hết phần còn lại */
+                .ttns-chan:not(#_) { flex-wrap: nowrap !important; gap: 8px; padding: 8px 10px !important; }
+                .ttns-chan:not(#_) > *, .ttns-chan:not(#_) > div > * { margin: 0 !important; }
+                .ttns-chan:not(#_) > div { flex: 1 1 auto; flex-wrap: nowrap !important; gap: 8px; min-width: 0; }
+                .ttns-chan:not(#_) .ttns-chu { display: none; }
+                .ttns-chan:not(#_) .btn:not(#btnLuu) { flex: 0 0 41px !important; width: 41px !important; min-width: 41px !important; max-width: 41px; height: 41px !important; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; }
+                .ttns-chan:not(#_) .btn:not(#btnLuu) i { margin: 0 !important; }
+                .ttns-chan:not(#_) #boxTaoNhanhTaiKhoan { flex: 0 0 auto; }
+                .ttns-chan:not(#_) #btnLuu { flex: 1 1 auto !important; width: auto !important; height: 41px; }
+                /* ô nhập điện thoại: 16px chữ (iOS không tự phóng to), ảnh thẻ gọn ngang */
+                #nhanSuTabContent input.form-control, #nhanSuTabContent select.form-control, #nhanSuTabContent textarea.form-control, #nhanSuTabContent .k-input { font-size: 15px !important; }
+                #nhanSuTabContent .form-group { margin-bottom: 12px; }
+                #nhanSuTabContent .hrm-avatar-box { max-width: 120px !important; height: 150px !important; margin: 0 auto 4px !important; }
+            }
+        </style>
+        @* [04/12] gọn: ô tìm + thanh tab chung MỘT hàng (.ttns-dh); điện thoại ô tìm thu thành nút 🔍, bấm mới mở rộng *@
+        <div class="ttns-dh flex-shrink-0">
+        <div class="ttns-tim" role="search" title="Tìm ô cần nhập">
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <input type="search" id="ttnsTimO" placeholder="Tìm ô cần nhập: CCCD, ngân hàng, quê quán, hợp đồng…" autocomplete="off" aria-label="Tìm ô cần nhập" aria-controls="ttnsTimKq">
+            <button type="button" class="ttns-tim__tat" aria-label="Đóng tìm kiếm" title="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button>
+            <div class="ttns-tim__kq" id="ttnsTimKq" role="listbox" hidden></div>
+        </div>
+        @* ===================== THANH TAB NGANG (cuộn ngang + nút lùi / tới) ===================== *@
+        <div class="ttns-tabbar d-flex align-items-center">
+            <button type="button" class="btn btn-light border btn-sm flex-shrink-0 d-none mr-1" data-dir="-1" title="Tab trước" aria-label="Lùi tab">
+                <i class="fas fa-chevron-left fa-fw" aria-hidden="true"></i>
+            </button>
+
+            <div class="flex-grow-1 overflow-auto ttns-tabcuon">
+                <ul class="nav nav-tabs nav-justified bg-white d-block position-relative text-nowrap border-0" id="nhanSuTab" role="tablist">
+                    <li class="nav-item d-inline-block"><a class="nav-link active" data-toggle="tab" data-bs-toggle="tab" href="#tabThongTinChung" role="tab" aria-selected="true"><i class="far fa-id-card fa-fw" aria-hidden="true"></i><span>Thông tin chung</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabDienBienBacLuong" role="tab" aria-selected="false"><i class="fas fa-coins fa-fw" aria-hidden="true"></i><span>Bậc lương & đãi ngộ</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabLuongHangThang" role="tab" aria-selected="false"><i class="fas fa-calculator fa-fw" aria-hidden="true"></i><span>Lương hằng tháng</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabDienBienChucDanh" role="tab" aria-selected="false"><i class="fas fa-award fa-fw" aria-hidden="true"></i><span>Chức danh & ngạch bậc</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabQuanLyHopDong" role="tab" aria-selected="false"><i class="far fa-file-alt fa-fw" aria-hidden="true"></i><span>Hợp đồng</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabQuaTrinhDaoTao" role="tab" aria-selected="false"><i class="fas fa-graduation-cap fa-fw" aria-hidden="true"></i><span>Đào tạo ngành nghề</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabQuanHeGiaDinh" role="tab" aria-selected="false"><i class="fas fa-home fa-fw" aria-hidden="true"></i><span>Quan hệ gia đình</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabViTriCongTac" role="tab" aria-selected="false"><i class="fas fa-exchange-alt fa-fw" aria-hidden="true"></i><span>Quá trình điều động</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabLopDaoTaoBoiDuong" role="tab" aria-selected="false"><i class="fas fa-chalkboard-teacher fa-fw" aria-hidden="true"></i><span>Đào tạo bồi dưỡng</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabTheoDoiChuyenCongTacNghiHuu" role="tab" aria-selected="false"><i class="fas fa-user-clock fa-fw" aria-hidden="true"></i><span>Luân chuyển / Nghỉ hưu</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabQuaTrinhCongTac" role="tab" aria-selected="false"><i class="fas fa-briefcase fa-fw" aria-hidden="true"></i><span>Quá trình công tác</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabDanhHieuPhongTang" role="tab" aria-selected="false"><i class="fas fa-trophy fa-fw" aria-hidden="true"></i><span>Danh hiệu thi đua</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabLichSuPhapLuat" role="tab" aria-selected="false"><i class="fas fa-balance-scale fa-fw" aria-hidden="true"></i><span>Lịch sử pháp luật</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabDiNuocNgoai" role="tab" aria-selected="false"><i class="fas fa-plane fa-fw" aria-hidden="true"></i><span>Đi nước ngoài</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabQuaTrinhLichSu" role="tab" aria-selected="false"><i class="fas fa-history fa-fw" aria-hidden="true"></i><span>Quá trình lịch sử</span></a></li>
+                    <li class="nav-item d-inline-block"><a class="nav-link" data-toggle="tab" data-bs-toggle="tab" href="#tabKhenThuongKyLuat" role="tab" aria-selected="false"><i class="fas fa-shield-alt fa-fw" aria-hidden="true"></i><span>Khen thưởng, kỷ luật</span></a></li>
+                </ul>
+            </div>
+
+            <button type="button" class="btn btn-light border btn-sm flex-shrink-0 d-none ml-1" data-dir="1" title="Tab tiếp theo" aria-label="Tới tab">
+                <i class="fas fa-chevron-right fa-fw" aria-hidden="true"></i>
+            </button>
+            @* [04/12] tất cả mục (16 tab) dạng lưới — chọn nhanh, không phải cuộn tìm tab *@
+            <button type="button" class="ttns-tatca flex-shrink-0" id="ttnsTatCa" title="Tất cả mục hồ sơ" aria-label="Tất cả mục hồ sơ" aria-haspopup="true" aria-expanded="false"><i class="fas fa-th-large" aria-hidden="true"></i></button>
+            <div class="ttns-mucds" id="ttnsMucDs" role="menu" hidden>
+                <button type="button" class="ttns-mucds__tim" data-tim><i class="fas fa-search" aria-hidden="true"></i><span>Tìm ô cần nhập: CCCD, ngân hàng, quê quán…</span></button>
+                <div class="ttns-mucds__dau"><b>Mục hồ sơ</b><button type="button" class="ttns-mucds__tat" data-tat aria-label="Đóng"><i class="fas fa-times" aria-hidden="true"></i></button></div>
+                <div class="ttns-mucds__luoi"></div>
+            </div>
+        </div>
+        </div>
+
+        @* ===================== NỘI DUNG TAB (cuộn riêng) ===================== *@
+        <main class="modal-body flex-grow-1 overflow-auto bg-light px-3 px-lg-4 pt-3 pb-3">
+            <div class="tab-content" id="nhanSuTabContent">
+                <div class="tab-pane fade show active" id="tabThongTinChung" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabThongTinChung.cshtml", Model)
+                </div>
+                @{
+                    var origIsView = Model.IsView;
+                    if (Model.IsChangeProfile)
+                    {
+                        Model.IsView = true;
+                    }
+                }
+                <div class="tab-pane fade" id="tabDienBienBacLuong" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabDienBienBacLuong.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabLuongHangThang" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabLuongHangThang.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabDienBienChucDanh" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabDienBienChucDanh.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabQuanLyHopDong" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabQuanLyHopDong.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabQuaTrinhDaoTao" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabQuaTrinhDaoTao.cshtml", Model)
+                </div>
+                @{
+                    if (Model.IsChangeProfile)
+                    {
+                        Model.IsView = origIsView;
+                    }
+                }
+                <div class="tab-pane fade" id="tabQuanHeGiaDinh" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabQuanHeGiaDinh.cshtml", Model)
+                </div>
+                @{
+                    if (Model.IsChangeProfile)
+                    {
+                        Model.IsView = true;
+                    }
+                }
+                <div class="tab-pane fade" id="tabViTriCongTac" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabViTriCongTac.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabLopDaoTaoBoiDuong" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabLopDaoTaoBoiDuong.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabTheoDoiChuyenCongTacNghiHuu" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabTheoDoiChuyenCongTacNghiHuu.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabQuaTrinhCongTac" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabQuaTrinhCongTacDang.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabDanhHieuPhongTang" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabDanhHieuPhongTang.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabLichSuPhapLuat" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabLichSuPhapLuat.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabDiNuocNgoai" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabDiNuocNgoai.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabQuaTrinhLichSu" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabQuaTrinhLichSu.cshtml", Model)
+                </div>
+                <div class="tab-pane fade" id="tabKhenThuongKyLuat" role="tabpanel">
+                    @Html.Partial("~/Views/QuanLyNhanSu/ThongTinNhanSu/PartialView_Tab/_tabKhenThuongKyLuat.cshtml", Model)
+                </div>
+                @{
+                    Model.IsView = origIsView;
+                }
+            </div>
+        </main>
+
+        @* ===================== CHÂN POPUP ===================== *@
+        <div class="modal-footer ttns-chan d-flex align-items-center justify-content-between flex-wrap bg-white border-top flex-shrink-0 px-4 py-2">
+            <button type="button" class="btn btn-light border my-1" onclick="closePopUp();" title="Đóng" aria-label="Đóng">
+                <i class="fas fa-arrow-left mr-1" aria-hidden="true"></i> <span class="ttns-chu">Đóng</span>
+            </button>
+
+            <div class="d-flex align-items-center flex-wrap justify-content-end my-1">
+                @if (!Model.DaCoTaiKhoan && !Model.IsChangeProfile)
+                {
+                    <div id="boxTaoNhanhTaiKhoan" class="d-inline-flex align-items-center mr-2">
+                        <button type="button" id="btnMoTaoNhanhTaiKhoan" class="btn btn-outline-primary" title="Tạo nhanh tài khoản" aria-label="Tạo nhanh tài khoản">
+                            <i class="fas fa-user-check mr-1" aria-hidden="true"></i> <span class="ttns-chu">Tạo nhanh tài khoản</span>
+                        </button>
+                        <div id="wrapTaoNhanhTaiKhoan" class="d-none">
+                            <div class="alert alert-primary rounded-lg d-flex align-items-center flex-nowrap px-2 py-1 mb-0">
+                                <div class="mr-2">
+                                    <script>
+                                        window.onVaiTroTaoNhanhDataBound = function (e) {
+                                            var raw = this.dataSource.data();
+                                            if (!raw || !raw.length) return;
+                                            var removeDiacritics = function (str) {
+                                                return (str || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+                                            };
+                                            var exclude = ["quan tri", "truong phong", "lanh dao", "quan ly"];
+                                            var hasExcluded = false;
+                                            for (var i = 0; i < raw.length; i++) {
+                                                var unsigned = removeDiacritics(raw[i].Text);
+                                                if (exclude.some(function (k) { return unsigned.indexOf(k) !== -1; })) {
+                                                    hasExcluded = true;
+                                                    break;
+                                                }
+                                            }
+                                            if (!hasExcluded) { /* 07/12: tài khoản mới mặc định «Nhân viên (cơ bản)» (site.js sbChonVaiTroMacDinh) */ if (window.sbChonVaiTroMacDinh) sbChonVaiTroMacDinh(this); return; }
+
+                                            var filtered = [];
+                                            for (var j = 0; j < raw.length; j++) {
+                                                var unsignedItem = removeDiacritics(raw[j].Text);
+                                                if (!exclude.some(function (k) { return unsignedItem.indexOf(k) !== -1; })) {
+                                                    filtered.push(raw[j]);
+                                                }
+                                            }
+                                            this.dataSource.data(filtered);
+                                        };
+                                    </script>
+                                    @(Html.Kendo().DropDownList()
+                                                                .Name("VaiTroTaoNhanhId")
+                                                                .DataTextField("Text")
+                                                                .DataValueField("Value")
+                                                                .Filter(FilterType.Contains)
+                                                                .OptionLabel("-- Chọn vai trò --")
+                                                                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "VaiTro"); })))
+                                                                .Events(e => e.DataBound("onVaiTroTaoNhanhDataBound"))
+                                                                .HtmlAttributes(new { @class = "form-control" }))
+                        </div>
+                        <button type="button" id="btnConfirmTaoTaiKhoan" class="btn btn-sm btn-success mr-1">
+                            <i class="fas fa-check mr-1" aria-hidden="true"></i> Tạo
+                        </button>
+                        <button type="button" id="btnHuyTaoTaiKhoan" class="btn btn-sm btn-light border" title="Hủy" aria-label="Hủy">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+                        }
+
+                @if (!Model.IsEdit && Model.Id == Guid.Empty && !Model.IsChangeProfile)
+                {
+                    <button type="button" id="btnLuuTiep" class="btn btn-light border mr-2" title="Lưu &amp; Thêm tiếp" aria-label="Lưu và thêm tiếp">
+                        <i class="fas fa-plus mr-1" aria-hidden="true"></i> <span class="ttns-chu">Lưu &amp; Thêm tiếp</span>
+                    </button>
+                }
+
+                <button type="submit" id="btnLuu" class="btn btn-primary">
+                    <i class="fas fa-check mr-1" aria-hidden="true"></i> Lưu hồ sơ
+                </button>
+            </div>
+        </div>
+
+        @* ===================== HỘP THÔNG TIN TÀI KHOẢN KHI TẠO THÀNH CÔNG (modal Bootstrap) ===================== *@
+        <div class="modal fade" id="modalTaiKhoanSuccess" tabindex="-1" role="dialog" aria-labelledby="accSuccessTitle" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header d-flex align-items-center px-4 py-3" data-popup-header>
+                        <span class="bg-success text-white rounded-lg shadow-sm flex-shrink-0 mr-3" aria-hidden="true"><i class="fas fa-check fa-fw"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h6 class="h6 font-weight-bold text-primary mb-0" id="accSuccessTitle">Tạo tài khoản thành công</h6>
+                            <small class="d-block text-muted">Thông tin tài khoản đăng nhập hệ thống của nhân sự</small>
+                        </div>
+                        <button type="button" class="btn btn-light border rounded-circle flex-shrink-0 ml-3" data-dismiss="modal" data-bs-dismiss="modal" title="Đóng" aria-label="Đóng">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    <div class="modal-body px-4 pt-3 pb-4">
+                        <div class="bg-light border rounded-lg p-3 mb-3">
+                            <div class="small text-muted mb-3">Nhân sự: <b class="text-body" id="accSuccessHoTen"></b></div>
+
+                            <div class="form-group mb-3">
+                                <label for="accSuccessUsername" class="small font-weight-bold text-muted mb-1">Tên đăng nhập (Username):</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="accSuccessUsername" readonly class="form-control bg-white font-weight-bold text-primary" />
+                                    <div class="input-group-append">
+                                        <button type="button" class="btn btn-outline-secondary" id="btnCopyUsername" title="Sao chép">
+                                            <i class="fas fa-copy mr-1" aria-hidden="true"></i> Chép
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group mb-0">
+                                <label for="accSuccessPassword" class="small font-weight-bold text-muted mb-1">Mật khẩu mặc định (Password):</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="accSuccessPassword" readonly class="form-control bg-white font-weight-bold text-body" />
+                                    <div class="input-group-append">
+                                        <button type="button" class="btn btn-outline-secondary" id="btnTogglePassword" title="Ẩn/hiện mật khẩu">
+                                            <i class="fas fa-eye-slash" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary" id="btnCopyPassword" title="Sao chép">
+                                            <i class="fas fa-copy mr-1" aria-hidden="true"></i> Chép
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="alert alert-primary rounded-lg d-flex align-items-center small px-3 py-2 mb-0">
+                            <i class="fas fa-info-circle fa-lg flex-shrink-0 mr-2" aria-hidden="true"></i>
+                            <span>Vui lòng lưu lại thông tin tài khoản hoặc gửi cho nhân sự. Hệ thống sẽ yêu cầu đổi mật khẩu ở lần đăng nhập đầu tiên.</span>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-primary" data-dismiss="modal" data-bs-dismiss="modal">
+                            <i class="fas fa-check mr-1" aria-hidden="true"></i> Đã ghi nhận &amp; Đóng
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+<script>
+    function removeFormItem(param, name) {
+        for (var i = param.length - 1; i >= 0; i--) {
+            if (param[i].name === name) param.splice(i, 1);
+        }
+    }
+
+    function pushFieldValue(param, name, selector, type) {
+        removeFormItem(param, name);
+        var value = type === "number" ? getKendoNumericValue(selector) : getKendoDropDownValue(selector);
+        param.push({ name: name, value: value });
+    }
+
+    function buildFormData($form) {
+        syncNgayVaoCtyFromHopDong();
+
+        var param = $form.serializeArray();
+
+        // Số
+        pushFieldValue(param, "MucLuong", "#MucLuong", "number");
+        pushFieldValue(param, "ThuTu", "#ThuTu", "number");
+        pushFieldValue(param, "CanNang", "#CanNang", "number");
+
+        // Dropdowns
+        [
+            "IsActived",
+            "PhuCapId",
+            "IsChamCong",
+            "ChucVuId",
+            "ChucDanhId",
+            "DonViId",
+            "PhongBanId",
+            "LoaiNhanVienId",
+            "LoaiHopDongId",
+            "HinhThucTraLuong",
+            "GioiTinhId",
+            "QuocTichId",
+            "DanTocId",
+            "TonGiaoId",
+            "TrinhDoHocVanId",
+            "TrinhDoChuyenMonId",
+            "QuanLyNhaNuocId",
+            "TinhTrangHonNhan"
+        ].forEach(function (name) {
+            pushFieldValue(param, name, "#" + name, "dropdown");
+        });
+
+        // Checkbox IsDangVien
+        removeFormItem(param, "IsDangVien");
+        param.push({ name: "IsDangVien", value: $("#IsDangVien").is(":checked") });
+
+        // Dữ liệu phụ cấp khác
+        var listPhuCap = typeof gridDataPhuCap_GetListData === "function"
+            ? (gridDataPhuCap_GetListData() || [])
+            : [];
+        param.push({ name: "Json_ListPhuCap", value: JSON.stringify(listPhuCap) });
+
+        // 04/12/2026: lưới Lương cơ bản nằm trong vùng ẩn (tab = sheet Quá trình thâm niên của Sổ lương, sửa trực tiếp ở đó) → KHÔNG gửi,
+        // tránh ghi đè số vừa sửa trong sheet bằng danh sách cũ / danh sách rỗng
+        if (typeof gridLuongCoBan_GetListData === "function" && $("#gridDataLuongCoBan").length && !$("#gridDataLuongCoBan").closest("[hidden]").length) {
+            param.push({ name: "Json_ListLuongCoBan", value: JSON.stringify(gridLuongCoBan_GetListData() || []) });
+        }
+        if (typeof gridDienBienBacLuong_GetListData === "function") {
+            param.push({ name: "Json_ListDienBienBacLuong", value: JSON.stringify(gridDienBienBacLuong_GetListData() || []) });
+        }
+        if (typeof gridDienBienChucDanh_GetListData === "function") {
+            param.push({ name: "Json_ListDienBienChucDanh", value: JSON.stringify(gridDienBienChucDanh_GetListData() || []) });
+        }
+        if (typeof gridQuanLyHopDong_GetListData === "function") {
+            param.push({ name: "Json_ListHopDong", value: JSON.stringify(gridQuanLyHopDong_GetListData() || []) });
+        }
+        if (typeof gridQuaTrinhDaoTao_GetListData === "function") {
+            param.push({ name: "Json_ListQuaTrinhDaoTao", value: JSON.stringify(gridQuaTrinhDaoTao_GetListData() || []) });
+        }
+        if (typeof gridQHGiaDinh_GetListData === "function") {
+            param.push({ name: "Json_ListQuanHeGiaDinh", value: JSON.stringify(gridQHGiaDinh_GetListData() || []) });
+        }
+        if (typeof gridVtriCongTac_GetListData === "function") {
+            param.push({ name: "Json_ListViTriCongTac", value: JSON.stringify(gridVtriCongTac_GetListData() || []) });
+        }
+        if (typeof gridTheoDoiChuyenCongTacNghiHuu_GetListData === "function") {
+            param.push({ name: "Json_ListTheoDoiCongTacNghiHuu", value: JSON.stringify(gridTheoDoiChuyenCongTacNghiHuu_GetListData() || []) });
+        }
+        if (typeof gridQuaTrinhCongTac_GetListData === "function") {
+            param.push({ name: "Json_ListQuaTrinhCongTac", value: JSON.stringify(gridQuaTrinhCongTac_GetListData() || []) });
+        }
+        if (typeof gridDanhHieuPhongTang_GetListData === "function") {
+            param.push({ name: "Json_ListDanhHieuPhongTang", value: JSON.stringify(gridDanhHieuPhongTang_GetListData() || []) });
+        }
+        if (typeof gridLichSuPhapLuat_GetListData === "function") {
+            param.push({ name: "Json_ListLichSuPhapLuat", value: JSON.stringify(gridLichSuPhapLuat_GetListData() || []) });
+        }
+        if (typeof gridDiNuocNgoai_GetListData === "function") {
+            param.push({ name: "Json_ListDiNuocNgoai", value: JSON.stringify(gridDiNuocNgoai_GetListData() || []) });
+        }
+        if (typeof gridQuaTrinhLichSu_GetListData === "function") {
+            param.push({ name: "Json_ListQuaTrinhLichSu", value: JSON.stringify(gridQuaTrinhLichSu_GetListData() || []) });
+        }
+
+        return param;
+    }
+
+    function uploadFile() {
+        var upload = $("#uploadFileBase").data("kendoUpload");
+        if (!upload || typeof upload.getFiles !== "function") return $.Deferred().resolve().promise();
+
+        var files = upload.getFiles();
+        if (!files || files.length === 0) return $.Deferred().resolve().promise();
+
+        if (window.FormData === undefined) {
+            showErrorNotify("Vui lòng cập nhật trình duyệt web của bạn!");
+            return $.Deferred().resolve().promise();
+        }
+
+        var data = new FormData();
+        data.append("FolderName", $("#FolderUpload").val() || "");
+
+        for (var i = 0; i < files.length; i++) {
+            if (files[i] && files[i].rawFile) data.append("file", files[i].rawFile);
+        }
+
+        return $.ajax({
+            type: "POST",
+            url: "/Home/UploadFile",
+            contentType: false,
+            processData: false,
+            data: data
+        });
+    }
+
+    $(function () {
+        var $form = $("#frmThongTinNhanSu");
+        var validator = $form.kendoValidator().data("kendoValidator");
+        var isSaving = false;
+
+        $form.find("span.field-validation-valid").hide();
+
+        var ngayKy = $("#NgayKyHopDong").data("kendoDatePicker");
+        if (ngayKy && !ngayKy.value()) {
+            ngayKy.value(new Date(2026, 0, 1));
+            $("#NgayKyHopDong").trigger("change");
+        }
+
+        var chamCong = $("#IsChamCong").data("kendoDropDownList");
+        if (chamCong && !chamCong.value()) {
+            chamCong.value("true");
+        }
+
+        syncNgayVaoCtyFromHopDong();
+        refreshSalaryInfo();
+        onTrinhDoChuyenMonChange();
+
+        setTimeout(function () {
+            syncNgayVaoCtyFromHopDong();
+            refreshSalaryInfo();
+            onTrinhDoChuyenMonChange();
+        }, 150);
+
+        // Dropdown remote có thể bind muộn -> đồng bộ lại hero
+        setTimeout(syncHeroSummary, 600);
+        setTimeout(syncHeroSummary, 1500);
+
+        // Cập nhật hero khi nhập liệu ở tab Thông tin chung
+        $("#tabThongTinChung").on("change input", "input, select, textarea", function () {
+            syncHeroSummary();
+        });
+
+        // Theo dõi ảnh đại diện thay đổi trong partial
+        var imgEl = document.getElementById("img_AnhDaiDien");
+        if (imgEl && window.MutationObserver) {
+            new MutationObserver(syncHeroAvatar).observe(imgEl, { attributes: true, attributeFilter: ["src", "style"] });
+        }
+
+        // Mũi tên dưới tab đang chọn: hinova (.nav.nav-tabs.nav-justified.bg-white .nav-link.active::after)
+        var $tabBar = $("#nhanSuTab");
+        // Khung cuộn ngang của thanh tab là div bọc ul (div.flex-grow-1.overflow-auto)
+        var tabScroller = $tabBar.parent()[0];
+        var $mainScroll = $("#nhanSuTabContent").closest(".modal-body");
+
+        // Tab ngang: chuyển tab
+        $tabBar.on("click", ".nav-link", function (e) {
+            e.preventDefault();
+            var targetSelector = $(this).attr("href");
+            if (!targetSelector || targetSelector.indexOf("#") !== 0) return;
+
+            $tabBar.find(".nav-link").removeClass("active").attr("aria-selected", "false");
+            $(this).addClass("active").attr("aria-selected", "true");
+
+            // Cuộn tab đang chọn vào giữa thanh tab
+            var bar = tabScroller;
+            var item = this.parentNode;
+            if (bar && item) {
+                bar.scrollLeft = item.offsetLeft - (bar.clientWidth - item.clientWidth) / 2;
+            }
+
+            updateTabScrollButtons();
+
+            $("#nhanSuTabContent > .tab-pane").removeClass("show active");
+            var $targetPane = $(targetSelector);
+            if ($targetPane.length) {
+                $targetPane.addClass("show active");
+                $mainScroll.scrollTop(0);
+                if (window.ttnsHoanGrid) window.ttnsHoanGrid.vung($targetPane);   // [02/12] lưới hoãn của tab này
+
+                $targetPane.find("[data-role='grid']").each(function () {
+                    var grid = $(this).data("kendoGrid");
+                    if (grid) grid.resize();
+                });
+            }
+        });
+
+        // ===== Nút lùi / tới của thanh tab =====
+        // Nút lùi / tới: chỉ hiện (bỏ lớp d-none) khi tab tràn khỏi khung
+        var $tabScrollBtns = $(tabScroller).siblings("[data-dir]");
+        var $btnPrev = $tabScrollBtns.filter('[data-dir="-1"]');
+        var $btnNext = $tabScrollBtns.filter('[data-dir="1"]');
+        var tabHasOverflow = false;
+
+        function updateTabScrollButtons() {
+            var bar = tabScroller;
+            if (!bar) return;
+
+            var hadOverflow = tabHasOverflow;
+            var overflow = bar.scrollWidth > bar.clientWidth + 2;
+            $tabScrollBtns.toggleClass("d-none", !overflow);
+
+            // Hiện/ẩn nút làm khung tab đổi rộng -> đo lại lần nữa
+            if (hadOverflow !== overflow) {
+                overflow = bar.scrollWidth > bar.clientWidth + 2;
+                $tabScrollBtns.toggleClass("d-none", !overflow);
+            }
+            tabHasOverflow = overflow;
+
+            var maxScroll = bar.scrollWidth - bar.clientWidth;
+            var atStart = bar.scrollLeft <= 2;
+            var atEnd = bar.scrollLeft >= maxScroll - 2;
+
+            $btnPrev.prop("disabled", !overflow || atStart);
+            $btnNext.prop("disabled", !overflow || atEnd);
+        }
+
+        // Bấm nút: cuộn khoảng 70% chiều rộng khung, dừng đúng mép tab
+        $tabScrollBtns.off("click.nsTabs").on("click.nsTabs", function () {
+            var bar = tabScroller;
+            if (!bar) return;
+            var dir = parseInt($(this).data("dir"), 10) || 1;
+            var target = bar.scrollLeft + dir * bar.clientWidth * 0.7;
+
+            // Căn theo mép tab gần nhất để tab không bị cắt đôi
+            var items = bar.querySelectorAll(".nav-item");
+            for (var i = 0; i < items.length; i++) {
+                var left = items[i].offsetLeft;
+                if (dir > 0 && left + items[i].offsetWidth > target + bar.clientWidth) {
+                    target = left + items[i].offsetWidth - bar.clientWidth;
+                    break;
+                }
+                if (dir < 0 && left >= target) {
+                    target = left;
+                    break;
+                }
+            }
+
+            bar.scrollLeft = Math.max(0, Math.min(target, bar.scrollWidth - bar.clientWidth));
+        });
+
+        // Cuộn bằng con lăn chuột dọc -> cuộn ngang thanh tab
+        tabScroller.addEventListener("wheel", function (ev) {
+            if (!tabHasOverflow) return;
+            if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+                this.scrollLeft += ev.deltaY;
+                ev.preventDefault();
+            }
+        }, { passive: false });
+
+        $(tabScroller).on("scroll.nsTabs", updateTabScrollButtons);
+
+        updateTabScrollButtons();
+        $(window).off("resize.nsTabs").on("resize.nsTabs", updateTabScrollButtons);
+
+        // Theo dõi thay đổi kích thước khung (popup Kendo mở/resize, sidebar...)
+        if (window.ResizeObserver) {
+            var tabRO = new ResizeObserver(updateTabScrollButtons);
+            tabRO.observe(tabScroller);
+            tabRO.observe(document.getElementById("nhanSuTab"));
+        }
+
+        // Định vị lần đầu (popup Kendo có hiệu ứng mở -> gọi lại vài lần)
+        setTimeout(updateTabScrollButtons, 200);
+        setTimeout(updateTabScrollButtons, 500);
+        setTimeout(updateTabScrollButtons, 1000);
+
+        // [04/12] nút ▦ «Tất cả mục»: lưới mọi tab, chọn là chuyển tab; Esc / bấm ngoài / ✕ để đóng
+        (function () {
+            var $nut = $("#ttnsTatCa"), $ds = $("#ttnsMucDs"), $luoi = $ds.find(".ttns-mucds__luoi");
+            if (!$nut.length) return;
+            function dong() { $ds.prop("hidden", true); $nut.attr("aria-expanded", "false"); }
+            function mo() {
+                $luoi.empty();
+                $tabBar.find(".nav-link").each(function () {
+                    var $a = $(this), $b = $("<button type='button' role='menuitem'>").append($a.find("i").first().clone()).append($("<span>").text($a.text().trim()));
+                    $b.toggleClass("on", $a.hasClass("active")).on("click", function () { dong(); $a.trigger("click"); });
+                    $luoi.append($b);
+                });
+                $ds.prop("hidden", false); $nut.attr("aria-expanded", "true");
+                setTimeout(function () { $luoi.find("button.on").trigger("focus"); }, 0);
+            }
+            $nut.on("click", function (e) { e.stopPropagation(); $ds.prop("hidden") ? mo() : dong(); });
+            $ds.on("click", "[data-tat]", dong).on("click", function (e) { e.stopPropagation(); })
+               .on("click", "[data-tim]", function () { dong(); var $dh = $(".ttns-dh"); $dh.addClass("tim-mo"); setTimeout(function () { $("#ttnsTimO").trigger("focus"); }, 0); });
+            $(document).off(".ttnsMuc").on("click.ttnsMuc", function () { if (!$ds.prop("hidden")) dong(); });
+            $(document).on("keydown.ttnsMuc", function (e) { if (e.key === "Escape" && !$ds.prop("hidden")) { e.stopPropagation(); dong(); } });
+        })();
+
+        // [04/12] điện thoại: ô tìm thu thành nút 🔍 — bấm mở phủ cả hàng, rời ô khi trống thì thu lại
+        (function () {
+            var $dh = $(".ttns-dh"), $o = $("#ttnsTimO");
+            if (!$dh.length || !$o.length) return;
+            $dh.find(".ttns-tim__tat").on("click", function (e) { e.stopPropagation(); $o.val("").trigger("input"); $("#ttnsTimKq").prop("hidden", true); $dh.removeClass("tim-mo"); });
+            $dh.find(".ttns-tim").on("click", function () {
+                if (window.matchMedia("(max-width: 1199.98px)").matches && !$dh.hasClass("tim-mo"))   /* [06/12] màn < 1200 cũng thu ô tìm thành nút 🔍 → chỗ cho tab */ { $dh.addClass("tim-mo"); setTimeout(function () { $o.trigger("focus"); }, 0); }
+            });
+            $o.on("blur", function () { setTimeout(function () { if (!$.trim($o.val()) && !$dh.find(".ttns-tim").is(":focus-within")) $dh.removeClass("tim-mo"); }, 200); })
+              .on("keydown", function (e) { if (e.key === "Escape") { $o.val("").trigger("input"); $dh.removeClass("tim-mo"); $o.trigger("blur"); } });
+        })();
+
+        // 14/12/2026 — «Tài khoản Telegram»: có tên thì thông báo nhắn theo tên, trống thì nhắn theo SĐT hồ sơ.
+        // Lưu riêng (bảng HR_NHANSU_TELEGRAM, đồng bộ tài khoản đăng nhập gắn hồ sơ) sau khi hồ sơ lưu xong; chỉ gửi khi có đổi.
+        var ttnsTelegram = (function () {
+            var $o = $("#ttnsTelegram"), $g = $("#ttnsTelegramGhi"), $gui = $("#ttnsTelegramGui"), gocGui = null, goc = "", laMoi = @((Model.IsEdit || Model.Id != Guid.Empty) ? "false" : "true");
+            var GHI = "Thông báo gửi qua tài khoản này; để trống thì gửi theo số điện thoại.";
+            function chuan(v) {
+                v = $.trim(v || "").replace(/^(https?:\/\/)?(www\.)?(t\.me|telegram\.me)\//i, "").replace(/^\u0040+/, "").replace(/\/+$/, "");
+                return v;
+            }
+            function hopLe(v) { return v === "" || /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v); }
+            function goi(lenh, d) {
+                return $.ajax({ url: "/ThongTinNhanSu/NsnApi/" + lenh, type: "POST", contentType: "application/json", data: JSON.stringify(d || {}) });
+            }
+            if ($o.length && !laMoi) {
+                goi("tg-doc", { Id: "@Model.Id" }).done(function (r) {
+                    var d = r && r.IsSuccess ? r.Data : null; if (!d) return;
+                    goc = d.TelegramUsername || ""; $o.val(goc ? "@@" + goc : "");
+                    var tt = { DALIENKET: "Đã liên kết Telegram — thông báo đang gửi qua tài khoản này.", KHONGTIMTHAY: "Chưa tìm thấy tài khoản Telegram này — hệ thống sẽ thử lại, kiểm tra lại tên.",
+                               NGOAILE: "Quản trị đã đặt ngoại lệ không nhắn Telegram cho người này.", KHOA: "Đã khoá nhắn Telegram (nghỉ việc)." }[d.TrangThai];
+                    if (!d.SoTaiKhoan) tt = "Hồ sơ chưa có tài khoản đăng nhập — tên Telegram được giữ, nhắn khi có tài khoản.";
+                    else if (!goc && !tt) tt = d.SoDienThoai ? "Đang nhắn theo số điện thoại " + d.SoDienThoai + "." : "Chưa có tên Telegram và số điện thoại — chưa nhắn được.";
+                    // 14/12: mặc định không gửi — admin chọn ở đây (cùng nguồn Phân quyền «Thông báo · Nhận qua Telegram»)
+                    if (d.CoTheChon && d.SoTaiKhoan) { gocGui = !!d.DuocGui; $gui.prop("checked", gocGui); $("#ttnsTelegramGuiNhan").removeClass("d-none"); }
+                    if (!d.DuocGui && d.SoTaiKhoan && d.TrangThai !== "KHOA") tt = "Chưa được chọn gửi Telegram — mặc định không gửi" + (d.CoTheChon ? ", tick ô bên dưới để gửi." : " (admin chọn ở Phân quyền).");
+                    if (tt) $g.text(tt);
+                });
+            }
+            $o.on("input", function () { $o.removeClass("k-invalid"); $g.removeClass("text-danger").text(GHI); });
+            return {
+                kiemTra: function () {
+                    if (!$o.length) return true;
+                    var v = chuan($o.val());
+                    if (hopLe(v)) return true;
+                    $o.addClass("k-invalid"); $g.addClass("text-danger").text("Tên Telegram 5–32 ký tự chữ, số, gạch dưới (bắt đầu bằng chữ), không cần \u0040.");
+                    $('#nhanSuTab .nav-link[href="#tabThongTinChung"]').trigger("click"); $o.trigger("focus");
+                    return false;
+                },
+                luu: function () {
+                    if (!$o.length) return $.when();
+                    var v = chuan($o.val());
+                    var gui = gocGui === null ? null : $gui.prop("checked"), doiGui = gui !== null && gui !== gocGui;
+                    if (v.toLowerCase() === goc.toLowerCase() && (!laMoi || v === "") && !doiGui) return $.when();
+                    var d = laMoi ? { Tim: $.trim($("#MaNhanSu").val() || ""), GiaTri: v } : { Id: "@Model.Id", GiaTri: v };
+                    if (doiGui) d.TgGui = gui;
+                    return goi(laMoi ? "tg-them" : "tg-luu", d).then(function (r) {
+                        if (r && r.IsSuccess) { goc = v; if (doiGui) gocGui = gui; return; }
+                        showErrorNotify("Đã lưu hồ sơ nhưng chưa lưu được tài khoản Telegram: " + ((r && r.Message) || "lỗi không rõ"));
+                    }, function () { showErrorNotify("Đã lưu hồ sơ nhưng chưa lưu được tài khoản Telegram."); return $.when(); });
+                }
+            };
+        })();
+
+        function saveForm(isContinue) {
+            if (isSaving) return;
+            if (window.ttnsHoanGrid) window.ttnsHoanGrid.tatCa();   // [02/12] đủ mọi lưới trước khi đọc dữ liệu lưu
+
+            syncNgayVaoCtyFromHopDong();
+
+            if (validator && !validator.validate()) {
+                if ($("#tabThongTinChung .k-invalid, #tabThongTinChung .k-input.k-invalid").length) {
+                    $('#nhanSuTab .nav-link[href="#tabThongTinChung"]').trigger("click");
+                }
+                return;
+            }
+            if (!ttnsTelegram.kiemTra()) return;
+
+            isSaving = true;
+            showLoadingElement(true, "modalLoading");
+
+            var saveUrl = (@(Model.IsChangeProfile ? "true" : "false") || $("#IsChangeProfile").val() === "true" || $("#IsChangeProfile").val() === "True")
+                ? "/ThongTinNhanSu/UpdateProfile"
+                : "/ThongTinNhanSu/Post";
+
+            $.when(uploadFile()).then(function () {
+                return $.ajax({
+                    url: saveUrl,
+                    type: "POST",
+                    data: buildFormData($form)
+                });
+            }).then(function (data) {
+                // 14/12: hồ sơ lưu xong mới lưu tên Telegram (hồ sơ mới tìm theo Mã nhân sự)
+                if (!(data && data.IsSuccess)) return data;
+                return ttnsTelegram.luu().then(function () { return data; }, function () { return data; });
+            }).done(function (data) {
+                if (data && data.IsSuccess) {
+                    showSuccessNotify(isContinue ? addSuccess : (data.Data ? updateSuccess : addSuccess));
+
+                    if (isContinue) {
+                        reloadModal('@Url.Action("ShowInsertPopup", "ThongTinNhanSu")');
+                    } else {
+                        closePopUp();
+                    }
+                } else {
+                    showErrorNotify((data && data.Message) ? data.Message : "Không thể lưu dữ liệu.");
+                }
+            }).fail(function () {
+                showErrorNotify("Có lỗi xảy ra trong quá trình upload/lưu dữ liệu.");
+            }).always(function () {
+                showLoadingElement(false, "modalLoading");
+                isSaving = false;
+            });
+        }
+
+        $("#btnLuuTiep").off("click.save").on("click.save", function (e) {
+            e.preventDefault();
+            saveForm(true);
+        });
+
+        $form.off("submit.save").on("submit.save", function (e) {
+            e.preventDefault();
+            saveForm(false);
+        });
+
+        // Tạo nhanh tài khoản
+        $("#btnMoTaoNhanhTaiKhoan").off("click").on("click", function () {
+            $(this).addClass("d-none");
+            $("#wrapTaoNhanhTaiKhoan").removeClass("d-none");
+            if (window.sbChonVaiTroMacDinh) sbChonVaiTroMacDinh($("#VaiTroTaoNhanhId").data("kendoDropDownList"));   // 07/12: mặc định quyền cơ bản
+        });
+
+        $("#btnHuyTaoTaiKhoan").off("click").on("click", function () {
+            $("#wrapTaoNhanhTaiKhoan").addClass("d-none");
+            var ddl = $("#VaiTroTaoNhanhId").data("kendoDropDownList");
+            if (ddl) ddl.value("");
+            $("#btnMoTaoNhanhTaiKhoan").removeClass("d-none");
+        });
+
+        $("#btnConfirmTaoTaiKhoan").off("click").on("click", function () {
+            var vaiTroId = getKendoDropDownValue("#VaiTroTaoNhanhId");
+            if (!vaiTroId) {
+                showErrorNotify("Vui lòng chọn vai trò!");
+                return;
+            }
+
+            var maNhanSu = ($("#MaNhanSu").val() || "").trim();
+            if (!maNhanSu) {
+                showErrorNotify("Vui lòng nhập Mã nhân sự!");
+                return;
+            }
+
+            var hoTen = ($("#HoTen").val() || "").trim();
+            if (!hoTen) {
+                showErrorNotify("Vui lòng nhập Họ tên!");
+                return;
+            }
+
+            showLoadingElement(true, "modalLoading");
+
+            var ngaySinhPicker = $("#NgaySinh").data("kendoDatePicker");
+            var ngaySinhVal = ngaySinhPicker && ngaySinhPicker.value()
+                ? kendo.toString(ngaySinhPicker.value(), "yyyy-MM-dd")
+                : $("#NgaySinh").val();
+
+            $.ajax({
+                url: "@Url.Action("TaoNhanhTaiKhoan", "ThongTinNhanSu")",
+                type: "POST",
+                data: {
+                    MaNV: maNhanSu,
+                    NhanSuId: "@Model.Id", // 06/12/2026 — gắn TK vào hồ sơ đang mở
+                    HoTen: hoTen,
+                    VaiTroId: vaiTroId,
+                    DonViId: getKendoDropDownValue("#DonViId"),
+                    PhongBanId: getKendoDropDownValue("#PhongBanId"),
+                    ChucVuID: getKendoDropDownValue("#ChucVuId"),
+                    Email: ($("#Email").val() || "").trim(),
+                    SoDienThoai: ($("#SoDienThoai").val() || "").trim(),
+                    NgaySinh: ngaySinhVal,
+                    GioiTinh: getKendoDropDownValue("#GioiTinhId"),
+                    AnhDaiDien: $("#HinhAnh").val() || ""
+                },
+                success: function (res) {
+                    if (res && res.IsSuccess) {
+                        $("#btnHuyTaoTaiKhoan").trigger("click");
+                        $("#boxTaoNhanhTaiKhoan").remove();
+
+                        var uName = (res.Data && res.Data.UserName) || (res.Data && res.Data.userName) || maNhanSu;
+                        var pwd = (res.Data && res.Data.Password) || (res.Data && res.Data.password) || "[cấu hình máy chủ]";
+
+                        showModalTaiKhoanSuccess(uName, pwd, hoTen);
+                    } else {
+                        showErrorNotify((res && res.Message) ? res.Message : "Tạo tài khoản thất bại!");
+                    }
+                },
+                error: function () {
+                    showErrorNotify("Có lỗi xảy ra khi tạo tài khoản!");
+                },
+                complete: function () {
+                    showLoadingElement(false, "modalLoading");
+                }
+            });
+        });
+
+        // Modal thông tin tài khoản
+        function copyAccountInfo(text, $btn) {
+            if (!text) return;
+            function notifyCopied() {
+                if (typeof showSuccessNotify === "function") showSuccessNotify("Đã sao chép: " + text);
+                if ($btn && $btn.length) {
+                    var oldHtml = $btn.html();
+                    $btn.html('<i class="fas fa-check text-success mr-1"></i> Xong');
+                    setTimeout(function () { $btn.html(oldHtml); }, 1500);
+                }
+            }
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(notifyCopied).catch(function () {
+                    fallbackCopy(text);
+                });
+            } else {
+                fallbackCopy(text);
+            }
+            function fallbackCopy(val) {
+                var $temp = $("<input>");
+                $("body").append($temp);
+                $temp.val(val).select();
+                try {
+                    document.execCommand("copy");
+                    notifyCopied();
+                } catch (e) {
+                    if (typeof showErrorNotify === "function") showErrorNotify("Không thể sao chép!");
+                }
+                $temp.remove();
+            }
+        }
+
+        function showModalTaiKhoanSuccess(userName, password, hoTen) {
+            $("#accSuccessHoTen").text(hoTen || "");
+            $("#accSuccessUsername").val(userName || "");
+            $("#accSuccessPassword").val(password || "").attr("type", "text");
+            $("#btnTogglePassword").html('<i class="fas fa-eye-slash"></i>');
+            openAccountModal();
+        }
+
+        $("#btnCopyUsername").off("click").on("click", function () {
+            copyAccountInfo($("#accSuccessUsername").val(), $(this));
+        });
+
+        $("#btnCopyPassword").off("click").on("click", function () {
+            copyAccountInfo($("#accSuccessPassword").val(), $(this));
+        });
+
+        $("#btnTogglePassword").off("click").on("click", function () {
+            var $pwd = $("#accSuccessPassword");
+            if ($pwd.attr("type") === "password") {
+                $pwd.attr("type", "text");
+                $(this).html('<i class="fas fa-eye-slash"></i>');
+            } else {
+                $pwd.attr("type", "password");
+                $(this).html('<i class="fas fa-eye"></i>');
+            }
+        });
+        // ===== Hộp thông tin tài khoản (modal Bootstrap) =====
+        // Đưa ra body khi mở để nổi trên cửa sổ Kendo; z-index đặt lúc chạy theo khung popup
+        var $accModal = $("#modalTaiKhoanSuccess");
+        var $accHome = $accModal.parent();
+        function openAccountModal() {
+            var baseZ = parseInt($("#modalLoading").closest(".k-window, .modal").css("z-index"), 10) || 1050;
+            $accModal.appendTo("body")
+                .one("show.bs.modal", function () { $accModal.css("z-index", baseZ + 20); })
+                .one("shown.bs.modal", function () { $(".modal-backdrop").last().css("z-index", baseZ + 10); })
+                .one("hidden.bs.modal", function () { $accModal.appendTo($accHome); })
+                .modal({ backdrop: "static", keyboard: true, show: true });
+        }
+
+        // ===== Kích thước popup: do CSS dùng chung lo (hn-shared.css mục 3f, data-popup="tall") =====
+        // Chỉ cần căn giữa cửa sổ Kendo và co giãn widget khi đổi cỡ màn hình.
+        var $root = $("#modalLoading");
+        var win = $root.closest(".k-window-content").data("kendoWindow");
+        function fitProfileWindow() {
+            if (win) { win.wrapper.addClass("border-0 shadow-lg"); win.center(); }
+            if (window.kendo) kendo.resize($root);
+            updateTabScrollButtons();
+        }
+        fitProfileWindow();
+        setTimeout(fitProfileWindow, 200); // cửa sổ Kendo có hiệu ứng mở
+        $(window).off("resize.nsProfile").on("resize.nsProfile", fitProfileWindow);
+        if (win) win.one("close", function () { $(window).off("resize.nsProfile"); });
+
+        // ===== Partial cũ: đổi lớp tự đặt sang lớp Bootstrap (view không còn CSS riêng) =====
+        //  hrm-card        → card card-body (thẻ trắng bo góc)
+        //  hrm-card-header → hàng tiêu đề d-flex + kẻ dưới
+        //  hrm-card-icon   → ô icon badge badge-primary (nền nhạt màu chính – hinova)
+        //  hrm-card-title  → chữ tiêu đề đậm
+        //  text-rose-500   → text-danger (dấu * bắt buộc)
+        var classMap = [
+            ["hrm-card", "card card-body border rounded-lg shadow-sm mb-3"],
+            ["hrm-card-header", "d-flex flex-nowrap align-items-center border-bottom pb-2 mb-3"],
+            ["hrm-card-icon", "badge badge-primary rounded-lg flex-shrink-0 p-2 mr-2"],
+            ["hrm-card-title", "h6 font-weight-bold text-body text-truncate mb-0"],
+            ["text-rose-500", "text-danger font-weight-bold"]
+        ];
+        $.each(classMap, function (_, m) {
+            $root.find("." + m[0]).removeClass(m[0]).addClass(m[1]);
+        });
+        $root.find(".badge.badge-primary.rounded-lg > i").addClass("fa-fw");
+
+        // Ô ảnh đại diện (.profile-pic): ẩn khung chọn tệp Kendo – bấm vào ảnh để chọn
+        $root.find(".profile-pic .k-upload").addClass("d-none");
+        $root.find(".profile-pic input[type='file']").addClass("d-none");
+
+    });
+</script>
+
+<script>
+    // [02/12] hết phần dựng popup: thôi hoãn, khởi tạo dần các lưới còn chờ khi trình duyệt rảnh
+    if (window.ttnsHoanGrid) { window.ttnsHoanGrid.bat = false; setTimeout(function () { window.ttnsHoanGrid.nen(); }, 600); }
+</script>
+<script>
+    // 03/12/2026 — tìm nhanh ô cần nhập (nhãn ô + tên tab, không phân biệt dấu); chọn → chuyển tab, cuộn tới ô, đặt con trỏ, nháy sáng
+    (function () {
+        var $in = $("#ttnsTimO"), $kq = $("#ttnsTimKq"), ds = [], chon = -1;
+        if (!$in.length) return;
+        var bd = function (s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim(); };
+        var E = function (v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+        function chiMuc() {
+            var kq = [], daCo = {};
+            $("#nhanSuTab .nav-link").each(function () { var t = $(this).text().trim(); if (t) kq.push({ loai: "tab", ten: t, tab: $(this).attr("href") }); });
+            $("#nhanSuTabContent label").each(function () {
+                var t = $(this).clone().find("button, .btn").remove().end().text().replace(/\*/g, "").replace(/\s+/g, " ").trim(), $p = $(this).closest(".tab-pane");   // [04/12] bỏ chữ nút trong nhãn (vd «Quét CCCD»)
+                if (!t || t.length > 80 || !$p.length) return;
+                var o = this.htmlFor ? document.getElementById(this.htmlFor) : null;
+                if (!o) { var $c = $(this).closest(".form-group, [class*='col-'], .row > div"); o = $c.find("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea").get(0) || $c.find("input").get(0); }
+                var k = $p.attr("id") + "|" + t; if (daCo[k]) return; daCo[k] = 1;
+                kq.push({ loai: "o", ten: t, tab: "#" + $p.attr("id"), tabTen: $("#nhanSuTab .nav-link[href='#" + $p.attr("id") + "']").text().trim(), lab: this, o: o });
+            });
+            return kq;
+        }
+        function ve(q) {
+            var b = bd(q); chon = -1;
+            if (!b) { $kq.prop("hidden", true).empty(); return; }
+            var tu = b.split(" ");
+            ds = chiMuc().filter(function (x) { var h = bd(x.ten + " " + (x.tabTen || "")); return tu.every(function (w) { return h.indexOf(w) >= 0; }); })
+                .sort(function (a, c) { return (bd(a.ten).indexOf(b) === 0 ? 0 : 1) - (bd(c.ten).indexOf(b) === 0 ? 0 : 1); }).slice(0, 15);
+            $kq.html(ds.length ? ds.map(function (x, i) {
+                return "<button type='button' role='option' data-i='" + i + "'><i class='fas " + (x.loai === "tab" ? "fa-folder-open" : "fa-i-cursor") + "' aria-hidden='true'></i><span>" + E(x.ten) + "</span><small>" + E(x.loai === "tab" ? "mở tab" : x.tabTen) + "</small></button>";
+            }).join("") : "<div class='ttns-tim__rong'>Không thấy ô nào khớp «" + E(q) + "».</div>").prop("hidden", false);
+        }
+        function den(x) {
+            if (!x) return;
+            $kq.prop("hidden", true);
+            var $a = $("#nhanSuTab .nav-link[href='" + x.tab + "']");
+            if ($a.length && !$a.hasClass("active")) $a.trigger("click");
+            if (x.loai === "tab") return;
+            setTimeout(function () {
+                var $lab = $(x.lab), $khoi = $lab.closest(".form-group, [class*='col-']"); if (!$khoi.length) $khoi = $lab.parent();
+                if (window.ttnsMucMo) $lab.closest(".ttns-muc").each(function () { window.ttnsMucMo(this, true); });   // [06/12] ô nằm trong khối đang thu gọn → mở khối trước khi cuộn tới
+                var main = $("#nhanSuTabContent").closest(".modal-body")[0];
+                if (main && $lab[0]) { var r = $lab[0].getBoundingClientRect(), m = main.getBoundingClientRect(); main.scrollTop += r.top - m.top - 60; }
+                $khoi.removeClass("ttns-sang"); void ($khoi[0] && $khoi[0].offsetWidth); $khoi.addClass("ttns-sang");
+                var o = x.o, $w = o ? $(o).closest(".k-widget") : $();
+                var f = $w.length ? ($w.find("input:visible").first()[0] || $w[0]) : o;
+                if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); }
+            }, 180);
+        }
+        $in.on("input", function () { ve(this.value); })
+           .on("keydown", function (e) {
+               var n = $kq.find("button").length;
+               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!n) return; chon = (chon + (e.key === "ArrowDown" ? 1 : -1) + n) % n; $kq.find("button").removeClass("on").eq(chon).addClass("on")[0].scrollIntoView({ block: "nearest" }); }
+               else if (e.key === "Enter") { e.preventDefault(); den(ds[chon >= 0 ? chon : 0]); }
+               else if (e.key === "Escape") { $kq.prop("hidden", true); }
+           })
+           .on("focus", function () { if (this.value) ve(this.value); });
+        $kq.on("mousedown", "button", function (e) { e.preventDefault(); den(ds[+this.getAttribute("data-i")]); });
+        $in.on("blur", function () { setTimeout(function () { $kq.prop("hidden", true); }, 150); });
+        // cuộn nội dung tab xuống → thu gọn phần đầu (thêm chỗ cho ô nhập); về đầu → hiện lại
+        var $main = $("#nhanSuTabContent").closest(".modal-body"), $hero = $(".ttns-hero").first(), thu = false;
+        $main.on("scroll", function () { var y = this.scrollTop, t = thu ? y > 4 : y > 60; if (t !== thu) { thu = t; $hero.toggleClass("ttns-thu", t); } });   // ngưỡng trễ: không nhấp nháy
+    })();
+</script>
+
+@* ===================== [06/12/2026] GỌN HỒ SƠ: bớt thông tin cùng lúc, thao tác nhanh =====================
+   - Thanh tab: chỉ 5 mục hay dùng; 11 mục còn lại vào nút «Mục khác» (lưới ▦ sẵn có) — mục đang mở vẫn hiện trên thanh.
+   - Tab Thông tin chung: mỗi khối là một dòng thu gọn được (bấm tiêu đề); mặc định mở «Cơ bản» + «Công tác»;
+     dòng tiêu đề cho biết «đã nhập x/y» và «thiếu n ô bắt buộc». KHÔNG bỏ ô nào → Lưu/kiểm tra giữ nguyên;
+     lưu bị chặn vì thiếu ô → tự mở khối có ô lỗi và cuộn tới. Nhớ khối mở/đóng trên máy (localStorage ttnsMucMo).
+   - Bỏ khoảng trắng thừa: dải trống dưới phần tên, lề thanh tab, lề thẻ. *@
+<style>
+    #frmThongTinNhanSu .ttns-hero { margin-bottom: 0 !important; }
+    #frmThongTinNhanSu .ttns-dh { padding-top: 6px !important; padding-bottom: 6px !important; border-bottom: 1px solid var(--border-color, #e2e7ee); background: var(--bg-card, #fff); }
+    #frmThongTinNhanSu #nhanSuTab { margin-bottom: 0 !important; }
+    #frmThongTinNhanSu #nhanSuTab .nav-item.ttns-phu:not(.dang-xem) { display: none !important; }
+    #frmThongTinNhanSu .ttns-tatca.ttns-tatca--chu { width: auto !important; min-width: max-content; padding: 0 12px; gap: 6px; display: inline-flex; align-items: center; }
+    #frmThongTinNhanSu .ttns-tatca__chu { font-weight: 600; font-size: 13px; }
+    #frmThongTinNhanSu .ttns-tatca__hien, #frmThongTinNhanSu .ttns-tatca__mui { display: none; }
+    @@media (max-width: 767.98px) {   /* điện thoại: không dải tab cuộn (bị cắt) — một nút ghi tên mục đang mở, bấm chọn mục khác */
+        #frmThongTinNhanSu .ttns-dh .ttns-tabcuon, #frmThongTinNhanSu .ttns-dh .ttns-tabbar [data-dir] { display: none !important; }
+        #frmThongTinNhanSu .ttns-dh .ttns-tabbar:not(#_) { flex: 1 1 0; }
+        #frmThongTinNhanSu .ttns-tatca.ttns-tatca--chu { flex: 1 1 auto; justify-content: flex-start; height: 41px; padding: 0 14px; }
+        #frmThongTinNhanSu .ttns-tatca__chu { display: none; }
+        #frmThongTinNhanSu .ttns-tatca__hien { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; font-size: 14px; }
+        #frmThongTinNhanSu .ttns-tatca__mui { display: inline-block; font-size: 12px; }
+    }
+    /* [06/12] tab Bậc lương: khung «Phụ cấp khác» cùng kiểu khung sheet — bỏ lề âm .row/đệm cột (gây vạch cuộn ngang dưới đáy) */
+    #tabDienBienBacLuong > section > .card-body > .table-responsive { overflow: visible; }
+    #tabDienBienBacLuong > section > .card-body > .table-responsive > .row { margin: 0; }
+    #tabDienBienBacLuong > section > .card-body > .table-responsive > .row > [class*='col-'] { padding: 0; }
+    #tabDienBienBacLuong > section > .card-body > .table-responsive .k-grid { margin-bottom: 0; }
+    #frmThongTinNhanSu main.modal-body { padding-top: 10px !important; }
+    #frmThongTinNhanSu #nhanSuTab .nav-link { padding: 0 12px !important; }
+    @@media (min-width: 768px) and (max-width: 1199.98px) {   /* ô tìm thu thành nút 🔍, bấm mới mở rộng phủ hàng — nhường chỗ cho tab */
+        #frmThongTinNhanSu .ttns-dh .ttns-tim:not(#_) { flex: 0 0 41px; width: 41px; padding: 0; justify-content: center; cursor: pointer; }
+        #frmThongTinNhanSu .ttns-dh .ttns-tim:not(#_) input { display: none; }
+        #frmThongTinNhanSu .ttns-dh.tim-mo .ttns-tim:not(#_) { position: absolute; z-index: 41; left: 13px; right: 13px; width: auto; padding: 0 12px; justify-content: flex-start; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); }
+        #frmThongTinNhanSu .ttns-dh.tim-mo .ttns-tim:not(#_) input { display: block; }
+        #frmThongTinNhanSu .ttns-dh.tim-mo .ttns-tim__tat { display: inline-flex; align-items: center; justify-content: center; }
+    }
+
+    #tabThongTinChung .ttns-muc { padding: 0 !important; margin-bottom: 10px !important; overflow: hidden; }
+    #tabThongTinChung .ttns-muc > .ttns-muc__dau { cursor: pointer; user-select: none; min-height: 52px; padding: 8px 14px !important; margin: 0 !important; gap: 10px; }
+    #tabThongTinChung .ttns-muc > .ttns-muc__dau:hover { background: var(--primary-color-soft, #eaf1fb); }
+    #tabThongTinChung .ttns-muc > .ttns-muc__dau:focus-visible { outline: 2px solid var(--primary-color, #3166b3); outline-offset: -2px; }
+    #tabThongTinChung .ttns-muc > .ttns-muc__dau .h6 { flex: 0 1 auto; }
+    #tabThongTinChung .ttns-muc__tt { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: 12px; color: var(--text-muted, #6b7280); white-space: nowrap; }
+    #tabThongTinChung .ttns-muc__thieu { color: var(--danger, #dc3545); font-weight: 600; }
+    #tabThongTinChung .ttns-muc__du { color: var(--success, #28a745); }
+    #tabThongTinChung .ttns-muc__mui { width: 16px; text-align: center; color: var(--primary-color, #3166b3); transition: transform .15s; }
+    #tabThongTinChung .ttns-muc.mo .ttns-muc__mui { transform: rotate(180deg); }
+    #tabThongTinChung .ttns-muc.mo > .ttns-muc__dau { border-bottom: 1px solid var(--border-color, #e2e7ee) !important; }
+    #tabThongTinChung .ttns-muc:not(.mo) > .ttns-muc__dau { border-bottom: 0 !important; }
+    #tabThongTinChung .ttns-muc:not(.mo) > .ttns-muc__than { display: none; }
+    #tabThongTinChung .ttns-muc > .ttns-muc__than { padding: 14px 14px 4px; }
+    #tabThongTinChung .ttns-muc__than .form-group { margin-bottom: 12px; }
+    #tabThongTinChung .ttns-muc__than .row > [class*="col-"] { margin-bottom: 0; }
+    #tabThongTinChung .ttns-muc__than .custom-checkbox { margin-top: 26px !important; }
+    #tabThongTinChung .ttns-mucnut { display: flex; justify-content: center; margin: 0; }
+    #tabThongTinChung .ttns-mucnut .btn { min-height: 36px; min-width: max-content; }
+    /* tab danh sách (Hợp đồng, Gia đình, Quá trình…): bỏ khung thẻ ngoài + tiêu đề trùng tên tab (JS gắn .ttns-phang), thanh nút lưới gọn */
+    #nhanSuTabContent > .tab-pane > section.ttns-phang { border: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; }
+    #nhanSuTabContent > .tab-pane > section.ttns-phang > .ttns-trungten { display: none !important; }
+    #nhanSuTabContent > .tab-pane > section.ttns-phang .k-grid-toolbar { padding: 8px 10px !important; min-height: 0 !important; }
+    @@media (max-width: 575.98px) {
+        #tabThongTinChung .ttns-muc__tt .ttns-muc__so { display: none; }
+        #tabThongTinChung .ttns-muc__dai { display: none; }
+        #tabThongTinChung .ttns-muc > .ttns-muc__dau .h6 { white-space: normal !important; overflow: visible !important; line-height: 1.3; }
+        #tabThongTinChung .ttns-muc > .ttns-muc__than { padding: 10px 10px 2px; }
+    }
+</style>
+<script>
+    $(function () {
+        setTimeout(function () {
+            var $form = $("#frmThongTinNhanSu"); if (!$form.length) return;
+
+            // 12/12/2026 P1-5 — tab Lương & đãi ngộ / Hợp đồng = dòng SYS_MENU con (admin bật/tắt ở /VaiTro); không có quyền thì gỡ tab + nội dung
+            [[@(FE.Helpers.Common.CoTab(User?.Identity?.Name, "thongtinnhansu_luongcontroller") ? "true" : "false"), ["#tabDienBienBacLuong", "#tabLuongHangThang"]],
+             [@(FE.Helpers.Common.CoTab(User?.Identity?.Name, "thongtinnhansu_hopdongcontroller") ? "true" : "false"), ["#tabQuanLyHopDong"]]].forEach(function (x) {
+                if (x[0]) return;
+                x[1].forEach(function (h) { $('#nhanSuTab .nav-link[href="' + h + '"]').closest(".nav-item").remove(); $(h).remove(); });
+                if (x[1][0] === "#tabDienBienBacLuong") $("#heroLuong").closest(".ttns-o").remove();
+            });
+            // ---- 1) Thanh tab: 5 mục chính, còn lại vào «Mục khác» ----
+            var CHINH = ["#tabThongTinChung", "#tabDienBienBacLuong", "#tabLuongHangThang", "#tabQuanLyHopDong", "#tabQuanHeGiaDinh"];
+            var $tabs = $("#nhanSuTab .nav-item"), soPhu = 0;
+            $tabs.each(function () {
+                var h = $(this).find(".nav-link").attr("href");
+                if (CHINH.indexOf(h) < 0) { $(this).addClass("ttns-phu"); soPhu++; }
+            });
+            function danhDau() {
+                var $on = $tabs.removeClass("dang-xem").filter(function () { return $(this).find(".nav-link").hasClass("active"); }).addClass("dang-xem");
+                $("#ttnsTatCa .ttns-tatca__hien").text($.trim($on.find(".nav-link").first().text()) || "Mục hồ sơ");   // điện thoại: nút ghi tên mục đang mở
+            }
+            danhDau();
+            $("#nhanSuTab").on("shown.bs.tab click", ".nav-link", function () { setTimeout(function () { danhDau(); $(window).trigger("resize"); }, 0); });
+            var $tc = $("#ttnsTatCa");
+            if ($tc.length && !$tc.find(".ttns-tatca__chu").length) {
+                $tc.addClass("ttns-tatca--chu").attr("title", "Các mục hồ sơ khác").append("<span class='ttns-tatca__chu'>Mục khác (" + soPhu + ")</span><span class='ttns-tatca__hien'></span><i class='fas fa-chevron-down ttns-tatca__mui' aria-hidden='true'></i>");
+                danhDau();
+            }
+
+            // ---- 1b) Tab danh sách: thẻ ngoài chỉ gồm (tiêu đề + lưới) → làm phẳng, ẩn tiêu đề trùng tên tab ----
+            $("#nhanSuTabContent > .tab-pane").not("#tabThongTinChung").filter(function () { return $(this).children("section").length === 1; }).children("section").each(function () {   // chỉ tab MỘT khối (tab nhiều khối như Bậc lương giữ thẻ cho đồng bộ)
+                var $s = $(this), $dau = $s.children().first();
+                if (!$s.find(".k-grid, [data-role='grid'], div[id^='grid']").length) return;   // chỉ tab có lưới (lưới tab ẩn khởi tạo sau → nhận theo id="grid…")
+                var chiTieuDe = $dau.children().length && $dau.children().toArray().every(function (c) { return $(c).is(".badge, h1, h2, h3, h4, h5, h6"); });
+                $s.addClass("ttns-phang");
+                if (chiTieuDe) $dau.addClass("ttns-trungten");
+            });
+
+            // ---- 2) Tab Thông tin chung: khối thu gọn được ----
+            var $tab = $("#tabThongTinChung"), KHOA = "ttnsMucMo", MAC_DINH = { "section-general": 1, "section-organization": 1 };
+            var nho = {}; try { nho = JSON.parse(localStorage.getItem(KHOA) || "{}") || {}; } catch (e) { nho = {}; }
+            var $muc = $tab.find("section[id^='section-']");
+            if (!$muc.length) return;
+
+            function oCua($s) {   // các ô dữ liệu của khối: mỗi .form-group một ô (ô đầu tiên có name)
+                var ds = [];
+                $s.find(".ttns-muc__than .form-group").each(function () {
+                    var $g = $(this), el = $g.find("[name]").filter(function () {
+                        return this.name !== "__RequestVerificationToken" && this.type !== "hidden" && this.type !== "file" && this.type !== "button";
+                    })[0];
+                    if (!el) return;
+                    var batBuoc = $g.children("label").first().find(".text-danger, .text-rose-500").length > 0;
+                    var co = el.type === "checkbox" ? el.checked : $.trim($(el).val() || "") !== "" && String($(el).val()) !== "00000000-0000-0000-0000-000000000000";
+                    ds.push({ co: co, bb: batBuoc });
+                });
+                return ds;
+            }
+            function veTT($s) {
+                var ds = oCua($s), co = 0, thieu = 0;
+                $.each(ds, function (_, o) { if (o.co) co++; else if (o.bb) thieu++; });
+                var $tt = $s.find(".ttns-muc__tt");
+                $tt.find(".ttns-muc__so").text(ds.length ? "Đã nhập " + co + "/" + ds.length : "");
+                $tt.find(".ttns-muc__thieu").html(thieu ? "<i class='fas fa-exclamation-circle' aria-hidden='true'></i> Thiếu " + thieu + "<span class='ttns-muc__dai'> ô bắt buộc</span>" : "").attr("title", thieu ? "Còn " + thieu + " ô bắt buộc chưa nhập" : null).toggle(!!thieu);
+                $tt.find(".ttns-muc__du").toggle(!thieu && ds.length > 0 && co === ds.length);
+            }
+            function datMo(s, mo, khongNho) {
+                var $s = $(s); $s.toggleClass("mo", !!mo);
+                $s.children(".ttns-muc__dau").attr("aria-expanded", mo ? "true" : "false");
+                if (!khongNho) { nho[s.id] = mo ? 1 : 0; try { localStorage.setItem(KHOA, JSON.stringify(nho)); } catch (e) { } }
+                if (mo) $(window).trigger("resize");
+            }
+            window.ttnsMucMo = function (s, mo) { datMo(s, mo !== false, true); };
+
+            $muc.each(function () {
+                var $s = $(this), $dau = $s.children().first();
+                if (!$dau.length || $s.hasClass("ttns-muc")) return;
+                $s.addClass("ttns-muc");
+                $dau.addClass("ttns-muc__dau").attr({ role: "button", tabindex: 0 });
+                $dau.nextAll().wrapAll("<div class='ttns-muc__than'></div>");
+                $dau.append("<span class='ttns-muc__tt'><span class='ttns-muc__thieu' style='display:none'></span><span class='ttns-muc__so'></span><i class='fas fa-check-circle ttns-muc__du' style='display:none' title='Đã nhập đủ' aria-label='Đã nhập đủ'></i><i class='fas fa-chevron-down ttns-muc__mui' aria-hidden='true'></i></span>");
+                var mo = Object.prototype.hasOwnProperty.call(nho, this.id) ? !!nho[this.id] : !!MAC_DINH[this.id];
+                datMo(this, mo, true);
+                veTT($s);
+            });
+            $tab.on("click", ".ttns-muc__dau", function (e) {
+                if ($(e.target).closest("a, button, input, .k-widget", this).length) return;   // chỉ xét phần tử TRONG dòng tiêu đề (cả cửa sổ Kendo cũng là .k-widget)
+                var s = $(this).parent()[0]; datMo(s, !$(s).hasClass("mo"));
+            }).on("keydown", ".ttns-muc__dau", function (e) {
+                if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $(this).trigger("click"); }
+            });
+            // con trỏ vào ô trong khối đang thu gọn (Tab bàn phím / tìm ô) → mở khối
+            $tab.on("focusin", ".ttns-muc__than", function () { var s = $(this).parent()[0]; if (!$(s).hasClass("mo")) datMo(s, true, true); });
+
+            // nút Mở hết / Thu gọn
+            // một nút: còn khối đóng → «Mở hết», đã mở hết → «Thu gọn» (chỉ giữ 2 khối chính)
+            var $nut = $("<div class='ttns-mucnut'><button type='button' class='btn btn-light border btn-sm'></button></div>"), $b = $nut.find("button");
+            function veNut() { var conDong = $muc.not(".mo").length > 0; $b.html(conDong ? "<i class='fas fa-angle-double-down mr-1' aria-hidden='true'></i>Mở hết các mục" : "<i class='fas fa-angle-double-up mr-1' aria-hidden='true'></i>Thu gọn").data("mo", conDong); }
+            $muc.last().after($nut); veNut();   // [06/12] nút ở cuối danh sách mục — không chiếm một hàng riêng trên đầu
+            $b.on("click", function () { var mo = $b.data("mo"); $muc.each(function () { datMo(this, mo || !!MAC_DINH[this.id]); }); veNut(); });
+            $tab.on("click keydown focusin", ".ttns-muc__dau, .ttns-muc__than", function () { setTimeout(veNut, 0); });
+
+            // cập nhật «đã nhập x/y» khi sửa ô
+            var hen = null;
+            $tab.on("change input", ":input", function () {
+                var $s = $(this).closest(".ttns-muc"); clearTimeout(hen);
+                hen = setTimeout(function () { ($s.length ? $s : $muc).each(function () { veTT($(this)); }); }, 250);
+            });
+            setTimeout(function () { $muc.each(function () { veTT($(this)); }); }, 800);   // Kendo gán giá trị xong
+
+            // lưu bị chặn vì thiếu ô → mở khối có lỗi, cuộn tới ô lỗi đầu tiên
+            var v = $form.data("kendoValidator");
+            if (v) v.bind("validate", function (e) {
+                if (e.valid) return;
+                var $loi = $tab.find(".k-invalid");
+                $loi.closest(".ttns-muc").each(function () { datMo(this, true, true); });
+                $muc.each(function () { veTT($(this)); });
+                setTimeout(function () {
+                    var o = $loi.first().closest(".form-group")[0], main = $tab.closest(".modal-body")[0];
+                    if (o && main) { var r = o.getBoundingClientRect(), m = main.getBoundingClientRect(); main.scrollTop += r.top - m.top - 20; }
+                }, 60);
+            });
+        }, 0);
+    });
+</script>
+@* [06/12/2026] ĐẦU HỒ SƠ GỌN + LƯỚI TRỐNG CÓ LỜI NHẮC — tiêu đề ngắn, bỏ ô «—», điện thoại 2 dòng (tên + mã / trạng thái + loại); tab danh sách chưa có dòng → khung «Chưa có …» thay vì trống trơn *@
+<style>
+    #frmThongTinNhanSu .ttns-hero__meta li.ttns-trong { display: none !important; }
+    @@media (max-width: 575.98px) {   /* [06/12] ô ngắn (chọn/ngày/số) liền nhau → 2 cột; ô và nhãn canh đáy cho thẳng hàng */
+        #tabThongTinChung .row > .ttns-nua:not(#_) { flex: 0 0 50%; max-width: 50%; display: flex; }
+        #tabThongTinChung .row > .ttns-nua > .form-group:not(#_) { flex: 1 1 auto; display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; height: auto; min-width: 0; }
+        #tabThongTinChung .row > .ttns-nua > .form-group > label, #tabThongTinChung .row > .ttns-nua > .form-group > .k-widget:not(#_) { flex: 0 0 auto !important; width: 100%; max-width: 100%; }
+        #tabThongTinChung .row > .ttns-nua > .form-group > label { margin-top: auto; }
+        #tabThongTinChung .row > .ttns-nua.ttns-nua--trai { padding-right: 5px; }
+        #tabThongTinChung .row > .ttns-nua.ttns-nua--phai { padding-left: 5px; }
+        #tabThongTinChung .ttns-nua .k-dropdown .k-input { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* nút ghim bản đồ trong nhãn: chỉ icon, không làm cao dòng nhãn (vùng bấm nới bằng ::before) */
+        #tabThongTinChung label .dc-nut:not(#_) { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 18px; min-width: 0 !important; min-height: 0 !important; margin: 0 0 0 6px; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; vertical-align: -2px; }
+        #tabThongTinChung label .dc-nut::before { content: ""; position: absolute; inset: -11px -9px; }
+    }
+    @@media (max-width: 767.98px) {   /* ảnh thẻ: một hàng ngang nhỏ thay khối 150px giữa màn */
+        #section-general .ttns-anhcot { flex-direction: row !important; justify-content: flex-start !important; gap: 12px; margin-bottom: 12px !important; }
+        #section-general label.hrm-avatar-box:not(#_) { width: 60px !important; height: 80px !important; min-height: 0 !important; max-height: 80px; flex: 0 0 60px; margin: 0; }
+        #section-general label.hrm-avatar-box #avatarPlaceholder { padding: 0 !important; }
+        #section-general label.hrm-avatar-box #avatarPlaceholder > div:not(.hrm-avatar-icon-circle) { display: none !important; }
+        #section-general label.hrm-avatar-box .hrm-avatar-icon-circle { margin: 0 !important; }
+        #section-general .ttns-anhcot::after { content: "Ảnh thẻ 3×4 — bấm vào khung để tải hoặc đổi ảnh (JPG, PNG)"; color: var(--font-color, #6b7686); font-size: 12px; line-height: 1.4; }
+    }
+    #frmThongTinNhanSu .ttns-luoirong::after { content: attr(data-rong); display: flex; align-items: center; justify-content: center; min-height: 120px; margin: 4px 10px 10px; padding: 16px; border: 1px dashed var(--border-color, #d6dde6); border-radius: var(--sb-bo-khung, 10px); color: var(--font-color, #6b7686); font-size: 13px; text-align: center; background: color-mix(in srgb, var(--primary-color) 3%, transparent); }
+    #frmThongTinNhanSu .ttns-luoirong > .k-grid-header, #frmThongTinNhanSu .ttns-luoirong > .k-grid-content, #frmThongTinNhanSu .ttns-luoirong > .k-grid-pager, #frmThongTinNhanSu .ttns-luoirong .k-grid-norecords { display: none !important; }
+    @@media (max-width: 575.98px) {
+        #frmThongTinNhanSu .ttns-hero__ten:not(#_) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+        #frmThongTinNhanSu .ttns-hero__dong1:not(#_) { display: contents; }
+        #frmThongTinNhanSu .ttns-hero__dong1 h4 { order: 1; flex: 0 1 auto; min-width: 0; font-size: 16px; }
+        #frmThongTinNhanSu .ttns-hero__dong1 .ttns-the { order: 2; flex: 0 0 auto; padding: 1px 8px; font-size: 12px; }
+        #frmThongTinNhanSu .ttns-hero__ten::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
+        #frmThongTinNhanSu .ttns-hero__dong1 .badge { order: 3; }
+        #frmThongTinNhanSu .ttns-hero__ten > .ttns-hero__meta { order: 3; flex: 1 1 0; min-width: 0; }
+        #frmThongTinNhanSu .ttns-hero__anh:not(#_) { width: 44px; height: 44px; flex-basis: 44px; }
+    }
+</style>
+<script>
+    $(function () {
+        var $form = $("#frmThongTinNhanSu"); if (!$form.length) return;
+        // tiêu đề popup: bỏ chữ thừa để không bị cắt (điện thoại chỉ «Hồ sơ nhân sự»)
+        var $t = $form.closest(".k-window").find(".k-window-title").first();
+        function veTieuDe() {
+            var goc = $t.attr("data-sb-realtitle") || $t.text(); if (!/hồ sơ thông tin nhân sự/i.test(goc)) return;
+            var ngan = window.matchMedia("(max-width: 575.98px)").matches ? "Hồ sơ nhân sự" : goc.replace(/hồ sơ thông tin nhân sự/i, "hồ sơ nhân sự");
+            if ($t.text() !== ngan) $t.text(ngan);
+        }
+        veTieuDe(); $(window).off("resize.ttnsTieuDe").on("resize.ttnsTieuDe", veTieuDe);
+        if ($t[0]) new MutationObserver(veTieuDe).observe($t[0], { childList: true, characterData: true, subtree: true });   // showModal đặt lại tiêu đề sau khi nạp
+        // ô tóm tắt rỗng («—») thì ẩn
+        function veMeta() { $form.find(".ttns-hero__meta li").each(function () { var v = $.trim($(this).find("b").text()); $(this).toggleClass("ttns-trong", !v || v === "—" || v === "-"); }); }
+        $form.find("#section-general label.hrm-avatar-box").parent().addClass("ttns-anhcot");
+        // ô ngắn liền nhau (chọn / ngày / số) ghép đôi → 2 cột trên điện thoại; số lẻ thì ô cuối giữ cả hàng
+        $form.find("#tabThongTinChung section[id^='section-'] .row").each(function () {
+            var chay = [];
+            function chot() { for (var i = 0; i + 1 < chay.length; i += 2) { $(chay[i]).addClass("ttns-nua ttns-nua--trai"); $(chay[i + 1]).addClass("ttns-nua ttns-nua--phai"); } chay = []; }
+            $(this).children("[class*='col-']").each(function () {
+                var $c = $(this), $g = $c.children(".form-group");
+                var ngan = $g.length === 1 && !$c.hasClass("ttns-anhcot") && $g.find(".k-dropdown, .k-datepicker, .k-numerictextbox, input[type='date'], input[type='number']").length >= 1 && !$g.find("textarea, .k-multiselect, .k-upload").length && $g.find("input:visible, .k-widget").length <= 2;
+                if (ngan) chay.push(this); else chot();
+            });
+            chot();
+        });   // cột ảnh thẻ (CSS điện thoại: một hàng ngang)
+        veMeta(); $form.find(".ttns-hero__meta b").each(function () { new MutationObserver(veMeta).observe(this, { childList: true, characterData: true, subtree: true }); });
+        // lưới trống → khung «Chưa có …» theo tên tab
+        function veLuoi() {
+            $form.find("#nhanSuTabContent .k-grid").each(function () {
+                var g = $(this).data("kendoGrid"); if (!g) return;
+                var ten = $.trim($("#nhanSuTab a[href='#" + $(this).closest(".tab-pane").attr("id") + "']").text()) || "dữ liệu";
+                function ve() { var rong = g.dataSource.total() === 0 && !g.dataSource.filter(); g.wrapper.toggleClass("ttns-luoirong", rong).attr("data-rong", "Chưa có " + ten.toLowerCase() + " — bấm nút Thêm ở trên để nhập"); }
+                if (!g._ttnsRong) { g._ttnsRong = 1; g.bind("dataBound", ve); }
+                ve();
+            });
+        }
+        $form.on("shown.bs.tab click", "#nhanSuTab a", function () { setTimeout(veLuoi, 400); setTimeout(veLuoi, 1500); });
+        setTimeout(veLuoi, 1500);
+    });
+</script>
+<script src="~/js/sb-ns-batbuoc.js?v=20261206a"></script>@* [06/12/2026] SĐT + CCCD bắt buộc khi THÊM MỚI (chặn), hồ sơ cũ khi sửa chỉ cảnh báo đỏ *@

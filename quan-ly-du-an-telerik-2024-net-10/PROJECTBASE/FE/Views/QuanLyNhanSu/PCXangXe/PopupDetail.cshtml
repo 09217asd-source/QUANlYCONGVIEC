@@ -1,0 +1,418 @@
+@model MODELS.QUANLYNHANSU.PCXANGXE.Requests.PostPhuCapXangXeRequest
+
+<style>
+    #gridDataChiTiet .k-grid-content {
+        height: 240px!important;
+    }
+</style>
+
+<script>
+    window.chucDanhLookup = window.chucDanhLookup || {};
+
+    function napDanhSachChucDanh() {
+        $.ajax({
+            url: '@Url.Action("GetList_Combobox", "ChucDanh")',
+            type: 'GET',
+            async: false,
+            success: function (res) {
+                if (res && res.length) {
+                    for (var i = 0; i < res.length; i++) {
+                        var v = res[i].Value || res[i].value;
+                        var t = res[i].Text || res[i].text;
+                        if (v) {
+                            window.chucDanhLookup[v] = t;
+                            window.chucDanhLookup[String(v).toLowerCase()] = t;
+                            window.chucDanhLookup[String(v).toUpperCase()] = t;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    napDanhSachChucDanh();
+
+    function renderChucDanhGrid(data) {
+        if (!data) return "";
+
+        var raw = data.ChucDanhIds;
+        if (raw && typeof raw.toJSON === "function") {
+            raw = raw.toJSON();
+        }
+
+        var items = [];
+        if (raw != null) {
+            if (typeof raw === "string") {
+                items = raw.split(",");
+            } else if (typeof raw === "object" && typeof raw.length === "number") {
+                for (var i = 0; i < raw.length; i++) {
+                    items.push(raw[i]);
+                }
+            }
+        }
+
+        if (items.length === 0 && data.ChucDanhId) {
+            items = String(data.ChucDanhId).split(",");
+        }
+
+        var lookup = window.chucDanhLookup || {};
+        if (items.length > 0) {
+            var names = [];
+            for (var j = 0; j < items.length; j++) {
+                var item = items[j];
+                if (!item) continue;
+
+                if (typeof item === "object") {
+                    var text = item.Text || item.text || item.TenGoi;
+                    if (text) {
+                        names.push(text);
+                        continue;
+                    }
+                    item = item.Value || item.value || item.Id || item.id || "";
+                }
+
+                var idStr = String(item).trim();
+                if (!idStr) continue;
+
+                var lookupName = lookup[idStr]
+                              || lookup[idStr.toLowerCase()]
+                              || lookup[idStr.toUpperCase()];
+                names.push(lookupName || idStr);
+            }
+
+            if (names.length > 0) {
+                return names.join(", ");
+            }
+        }
+        return data.TenChucDanh || "";
+    }
+
+    function gridChiTiet_GetListData() {
+        var listData = [];
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.closeCell();
+
+            function layDanhSachId(rawVal, fallbackStr) {
+                if (rawVal && typeof rawVal.toJSON === "function") {
+                    rawVal = rawVal.toJSON();
+                }
+                var res = [];
+                if (rawVal != null) {
+                    if (typeof rawVal === "string") {
+                        res = rawVal.split(",");
+                    } else if (typeof rawVal === "object" && typeof rawVal.length === "number") {
+                        for (var k = 0; k < rawVal.length; k++) {
+                            var el = rawVal[k];
+                            if (typeof el === "object" && el != null) {
+                                el = el.Value || el.value || el.Id || el.id || "";
+                            }
+                            if (el) res.push(String(el).trim());
+                        }
+                    }
+                }
+                if (res.length === 0 && fallbackStr) {
+                    res = String(fallbackStr).split(",");
+                }
+                return res.map(function (x) { return String(x).trim(); }).filter(function (x) { return x.length > 0; });
+            }
+
+            var data = grid.dataSource.data();
+            for (var i = 0; i < data.length; i++) {
+                var item = data[i];
+                var ids = layDanhSachId(item.ChucDanhIds, item.ChucDanhId);
+
+                listData.push({
+                    Id: item.Id && item.Id !== '@Guid.Empty' ? item.Id : '@Guid.Empty',
+                    PhuCapId: '@Model.Id',
+                    ChucDanhIds: ids,
+                    ChucDanhId: ids.join(','),
+                    PhuCap: parseInt(item.PhuCap) || 0,
+                    IsDeleted: false
+                });
+            }
+
+            var destroyed = grid.dataSource._destroyed || [];
+            for (var j = 0; j < destroyed.length; j++) {
+                var dItem = destroyed[j];
+                if (dItem.Id && dItem.Id !== '@Guid.Empty') {
+                    var dIds = layDanhSachId(dItem.ChucDanhIds, dItem.ChucDanhId);
+
+                    listData.push({
+                        Id: dItem.Id,
+                        PhuCapId: '@Model.Id',
+                        ChucDanhIds: dIds,
+                        ChucDanhId: dIds.join(','),
+                        PhuCap: parseInt(dItem.PhuCap) || 0,
+                        IsDeleted: true
+                    });
+                }
+            }
+        }
+        return listData;
+    }
+
+    function gridChiTiet_AddData() {
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.add({
+                Id: '@Guid.Empty',
+                PhuCapId: '@Model.Id',
+                ChucDanhIds: [],
+                ChucDanhId: '',
+                PhuCap: 0
+            });
+        }
+    }
+
+    function gridChiTiet_Delete(button) {
+        var row = $(button).closest("tr");
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        if (grid) {
+            grid.removeRow(row);
+        }
+    }
+</script>
+
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmPCXangXe", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm cấu hình phụ cấp xăng xe</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa cấu hình phụ cấp xăng xe</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body shadow">
+            <input type="hidden" id="IsEdit" name="IsEdit" value="@(Model.IsEdit ? "true" : "false")" />
+            <input type="hidden" id="Id" name="Id" value="@Model.Id" />
+
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label font-weight-bold">Ngày áp dụng <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DatePickerFor(model => model.NgayApDung)
+                        .Format("dd/MM/yyyy")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "dd/MM/yyyy" }))
+                    @Html.ValidationMessageFor(model => model.NgayApDung, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label class="form-label font-weight-bold">Trạng thái <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DropDownListFor(model => model.IsActived)
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .BindTo(SYS_CONFIG.TRANG_THAI)
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.IsActived, "", new { @class = "text-danger" })
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-12 mb-3">
+                    <label class="form-label font-weight-bold">Mô tả</label>
+                    @(Html.Kendo().TextAreaFor(model => model.MoTa)
+                        .Rows(2)
+                        .Placeholder("Nhập mô tả / căn cứ điều chỉnh phụ cấp xăng xe...")
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.MoTa, "", new { @class = "text-danger" })
+                </div>
+            </div>
+
+            <!-- KENDO GRID EDITABLE CHO CHI TIẾT PHỤ CẤP XĂNG XE -->
+            <div class="row">
+                <div class="col-md-12">
+                    @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PCXANGXE.Requests.PostPhuCapXangXeChiTietRequest>()
+                        .Name("gridDataChiTiet")
+                        .HtmlAttributes(new { @class = "table table-hover" })
+                        .Columns(columns =>
+                        {
+                            columns.Command(command =>
+                            {
+                                command.Custom("Delete").Template("<button type='button' class='btn btn-outline-danger btn-sm' onclick='gridChiTiet_Delete(this)' title='Xóa dòng'><i class='fa fa-trash'></i></button>");
+                            }).Title("").HtmlAttributes(new { style = "text-align:center" }).Width(60);
+                            columns.Bound(c => c.ChucDanhIds).Title("Chức danh (*)").ClientTemplate("#= renderChucDanhGrid(data) #").Width(500);
+                            columns.Bound(c => c.PhuCap).Title("Mức % xăng xe (0–100, % LTTV)").Format("{0:n0}%").HtmlAttributes(new { style = "text-align:right!important" });
+                        })
+                        .Editable(editable => editable.Mode(GridEditMode.InCell).DisplayDeleteConfirmation(false))
+                        .ToolBar(toolbar => { toolbar.ClientTemplateId("gridChiTiet_ToolBar"); })
+                        .Scrollable(s => s.Height("auto"))
+                        .BindTo(Model.ChiTiets ?? new List<MODELS.QUANLYNHANSU.PCXANGXE.Requests.PostPhuCapXangXeChiTietRequest>())
+                        .DataSource(dataSource => dataSource
+                            .Ajax()
+                            .Batch(true)
+                            .ServerOperation(false)
+                            .Model(m =>
+                            {
+                                m.Id(p => p.Id);
+                                m.Field(p => p.Id).DefaultValue(Guid.Empty);
+                                m.Field(p => p.PhuCapId).DefaultValue(Model.Id);
+                                m.Field(p => p.ChucDanhIds).DefaultValue(new List<string>());
+                                m.Field(p => p.PhuCap).DefaultValue(0);
+                            })
+                        )
+                        .Events(e => e.Edit("gridChiTiet_OnEdit"))
+                        .Navigatable(true)
+                        .NoRecords(n => n.Template("Chưa có mức phụ cấp nào"))
+                    )
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i> Đóng</button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                @if (!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fad fa-save"></i> Lưu và thêm </button>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<script id="gridChiTiet_ToolBar" type="text/x-kendo-template">
+    <div class="d-flex justify-content-between align-items-center w-100">
+        <span style="font-size:15px;font-weight:700;line-height:1.3;color:var(--text-title-color,\#1f2937)"><i class="fas fa-list-ol mr-2" style="font-size:14px;color:var(--primary-color)"></i>Bảng mức phụ cấp theo chức danh</span>
+        <button type="button" class="btn btn-sm btn-primary" onclick="gridChiTiet_AddData()">
+            <i class="fas fa-plus"></i> Thêm mức
+        </button>
+    </div>
+</script>
+
+<script>
+    // Ràng buộc ô nhập % xăng xe: 0-100, số nguyên (chặn nhập số tiền ngay tại editor)
+    function gridChiTiet_OnEdit(e) {
+        try {
+            if (!e || !e.container) return;
+            var input = e.container.find("input[name='PhuCap']");
+            var ntb = input.data("kendoNumericTextBox");
+            if (ntb) { ntb.setOptions({ min: 0, max: 100, decimals: 0, format: "n0", step: 1, round: false }); }
+        } catch (ex) { }
+    }
+
+    $(document).ready(function () {
+        $("#frmPCXangXe").find("span.field-validation-valid").hide();
+        var validator = $("#frmPCXangXe").kendoValidator().data("kendoValidator");
+
+        function thuThapDuLieuForm() {
+            var chiTiets = gridChiTiet_GetListData();
+            var seen = {};
+
+            for (var j = 0; j < chiTiets.length; j++) {
+                if (!chiTiets[j].IsDeleted) {
+                    var pcXang = Number(chiTiets[j].PhuCap);
+                    if (isNaN(pcXang) || pcXang < 0 || pcXang > 100) {
+                        showErrorNotify("Mức xăng xe phải là PHẦN TRĂM từ 0 đến 100 (vd 90 = 90% lương tối thiểu vùng). KHÔNG nhập số tiền. Giá trị '" + chiTiets[j].PhuCap + "' không hợp lệ.");
+                        return null;
+                    }
+                    var ids = chiTiets[j].ChucDanhIds || [];
+                    if (ids.length === 0) {
+                        showErrorNotify("Vui lòng chọn ít nhất 1 chức danh cho từng dòng");
+                        return null;
+                    }
+                    for (var k = 0; k < ids.length; k++) {
+                        var cid = (ids[k] || "").trim().toLowerCase();
+                        if (!cid) continue;
+                        if (seen[cid]) {
+                            var lookup = window.chucDanhLookup || {};
+                            var cName = lookup[cid] || lookup[ids[k].trim()] || ids[k];
+                            showErrorNotify("Chức danh [" + cName + "] bị trùng lặp giữa các mức phụ cấp");
+                            return null;
+                        }
+                        seen[cid] = true;
+                    }
+                }
+            }
+
+            var formData = $("#frmPCXangXe").serializeArray();
+            for (var i = 0; i < chiTiets.length; i++) {
+                formData.push({ name: `ChiTiets[${i}].Id`, value: chiTiets[i].Id });
+                formData.push({ name: `ChiTiets[${i}].PhuCapId`, value: chiTiets[i].PhuCapId });
+                formData.push({ name: `ChiTiets[${i}].PhuCap`, value: chiTiets[i].PhuCap });
+                formData.push({ name: `ChiTiets[${i}].ChucDanhId`, value: chiTiets[i].ChucDanhId });
+                formData.push({ name: `ChiTiets[${i}].IsDeleted`, value: chiTiets[i].IsDeleted });
+
+                var itemIds = chiTiets[i].ChucDanhIds || [];
+                for (var m = 0; m < itemIds.length; m++) {
+                    formData.push({ name: `ChiTiets[${i}].ChucDanhIds[${m}]`, value: itemIds[m] });
+                }
+            }
+            return formData;
+        }
+
+        // Thêm tiếp
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCXangXe")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "PCXangXe")';
+                            reloadModal(url);
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Lưu
+        $("#frmPCXangXe").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) {
+                var param = thuThapDuLieuForm();
+                if (!param) return;
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                    url: '@Url.Action("Post", "PCXangXe")',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data) {
+                                showSuccessNotify(updateSuccess);
+                            } else {
+                                showSuccessNotify(addSuccess);
+                            }
+                            closePopUp();
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(errorMessage);
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+    });
+
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>

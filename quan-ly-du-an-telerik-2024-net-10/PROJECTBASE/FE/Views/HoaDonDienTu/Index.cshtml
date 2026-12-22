@@ -1,0 +1,383 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Hóa đơn điện tử";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // Phân hệ HÓA ĐƠN ĐIỆN TỬ (NĐ123/2020 + TT78/2021) — module độc lập. Phase 3: đầu ra/vào (KT_HOADON) + bảng kê thuế GTGT.
+    // Giao diện hệ thống: section.content + header-title + info-box + card + Bootstrap nav-tabs/modal + Kendo Grid. Màu từ theme-*. Phân quyền: Model.IsXem/IsThem.
+}
+<section class="content">
+    <div class="row">
+        @* 07/12/2026: lớp KHÔNG bắt đầu bằng «col-» — script.js ẩn cả .row khi cha trực tiếp của .header-title là col-* (tiêu đề lên breadcrumb), làm ẩn luôn nút lối vào *@
+        <div class="d-flex col-md-12 flex-wrap align-items-center" style="gap:10px;">
+            <h1 class="header-title mb-0">Hóa đơn điện tử</h1>
+            <span class="badge badge-light border ml-1">Phân hệ Kế toán · Hóa đơn · Thuế</span>
+            <a class="btn btn-sm btn-outline-secondary ml-auto" href="/KeToan/Index" data-ketoan-window id="hdVeKeToan"><i class="fas fa-calculator" aria-hidden="true"></i> Về Kế toán</a>
+        </div>
+    </div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        @* 03/12/2026: «Kỳ kê khai» tách khỏi hàng thẻ số liệu → thanh lọc 1 dòng (sb-ky-loc.js: chọn nhanh kỳ · từ → đến; Lọc · Ghi sổ); 3 thẻ thuế chia đều, cao bằng nhau *@
+        <style>
+            .hd-ky { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 13px; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--border-color, #e2e7ee); border-radius: var(--radius-control, 10px); background: var(--color-white, #fff); }
+            .hd-ky__nut { display: inline-flex; gap: 8px; margin-left: auto; }
+            .hd-ky__nut .btn { display: inline-flex; align-items: center; gap: 6px; height: 41px; padding: 0 16px; border: 1px solid var(--border-color, #e2e7ee); background: var(--color-white, #fff); color: var(--primary-color); border-radius: var(--radius-control, 10px); font-weight: 600; }
+            .hd-ky__nut .btn:hover { background: var(--primary-color-soft); border-color: var(--primary-color); }
+            .hd-kpi .info-box { height: calc(100% - 16px); }
+            /* 04/12/2026: dòng «Bằng chữ» chỉ đọc — chữ nghiêng, nhạt nhẹ theo theme */
+            #hdModal .hd-chu #fChu { height: auto; min-height: 41px; white-space: normal; overflow-wrap: anywhere; font-style: italic; color: color-mix(in srgb, var(--text-color, #1f2937) 82%, transparent); background: var(--bg-color, #f7f9fc); }
+            #hdModal .k-dropdown { width: 100%; }
+            /* 04/12/2026: hàng nút trên lưới (.hd-hang) cân đối — CSS ở sb-chuan-giao-dien.css */
+            @@media (max-width: 767.98px) { .hd-ky__nut { margin-left: 0; width: 100%; } .hd-ky__nut .btn { flex: 1; justify-content: center; } }
+        </style>
+        <div class="hd-ky" role="group" aria-label="Kỳ kê khai">
+            <input type="date" id="hdTu" class="form-control" data-sb-ky-den="#hdDen" data-sb-ky-nut="#hdTai" data-sb-ky-nhan="Kỳ kê khai" /><input type="date" id="hdDen" class="form-control" />
+            <span class="hd-ky__nut">
+                <button type="button" class="btn" id="hdTai"><i class="fas fa-filter" aria-hidden="true"></i>Lọc</button>
+                <button type="button" class="btn" id="hdRaSoat" title="Rà soát hàng loạt: cảnh báo thiếu/lệch, chưa ghi sổ; xuất Excel"><i class="fas fa-list-check" aria-hidden="true"></i>Rà soát</button>
+                @if (Model.IsThem || Model.IsCapNhat)
+                {<button type="button" class="btn" id="hdGhiSo" title="Ghi sổ kế toán các hóa đơn đã lập trong kỳ (Nợ 131/Có 5111·5113, 33311; Nợ 642·1331/Có 331)"><i class="fas fa-book" aria-hidden="true"></i>Ghi sổ</button>}
+            </span>
+        </div>
+        <div class="row hd-kpi">
+            <div class="col-md-4 col-sm-6"><div class="info-box"><span class="info-box-icon bg-success"><i class="fas fa-file-export"></i></span><div class="info-box-content"><span class="info-box-text">Thuế GTGT đầu ra</span><span class="info-box-number" id="hdThueRa">—</span></div></div></div>
+            <div class="col-md-4 col-sm-6"><div class="info-box"><span class="info-box-icon bg-info"><i class="fas fa-file-import"></i></span><div class="info-box-content"><span class="info-box-text">Thuế GTGT đầu vào</span><span class="info-box-number" id="hdThueVao">—</span></div></div></div>
+            <div class="col-md-4 col-sm-12"><div class="info-box"><span class="info-box-icon bg-primary"><i class="fas fa-balance-scale"></i></span><div class="info-box-content"><span class="info-box-text">Thuế phải nộp (kỳ)</span><span class="info-box-number" id="hdPhaiNop">—</span></div></div></div>
+        </div>
+
+        <div class="card">
+            <div class="card-body">
+                <ul class="nav nav-tabs" role="tablist">
+                    <li class="nav-item"><a class="nav-link active" data-toggle="tab" href="#tabRa" role="tab">Hóa đơn đầu ra</a></li>
+                    <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tabVao" role="tab">Hóa đơn đầu vào</a></li>
+                    <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tabThue" role="tab">Bảng kê thuế GTGT</a></li>
+                </ul>
+                <div class="tab-content pt-3">
+                    <div class="tab-pane fade show active" id="tabRa" role="tabpanel">
+                        <div class="mb-2 d-flex flex-wrap align-items-center hd-hang" style="gap:8px;">
+                            <span class="text-muted small">Nguồn lập: đợt thanh toán hợp đồng / phiếu thu.</span>
+                            @if (Model.IsThem)
+                            {
+                                <button type="button" class="btn btn-sm btn-primary ml-auto" data-lap="RA"><i class="fas fa-plus"></i> Lập hóa đơn đầu ra</button>
+                            }
+                            <span class="hd-congcu" data-grid="#gridRa" data-ten="Hoa_don_dau_ra"></span>
+                        </div>
+                        <div id="gridRa" data-nhom-luoi="TrangThai:Trạng thái,DoiTac:Khách hàng,TenDuAn:Dự án,NgayLap:Tháng:thang" data-nhom-tien="TongThanhToan"></div>
+                    </div>
+                    <div class="tab-pane fade" id="tabVao" role="tabpanel">
+                        <div class="mb-2 d-flex flex-wrap align-items-center hd-hang" style="gap:8px;">
+                            <span class="text-muted small">Nhập từ phiếu chi / đề nghị thanh toán gắn nhà cung cấp.</span>
+                            @if (Model.IsThem)
+                            {
+                                <button type="button" class="btn btn-sm btn-primary ml-auto" data-lap="VAO"><i class="fas fa-plus"></i> Nhập hóa đơn đầu vào</button>
+                            }
+                            <span class="hd-congcu" data-grid="#gridVao" data-ten="Hoa_don_dau_vao"></span>
+                        </div>
+                        <div id="gridVao" data-nhom-luoi="TrangThai:Trạng thái,DoiTac:Nhà cung cấp,TenDuAn:Dự án,NgayLap:Tháng:thang" data-nhom-tien="TongThanhToan"></div>
+                    </div>
+                    <div class="tab-pane fade" id="tabThue" role="tabpanel">
+                        <div class="mb-2 text-right"><span class="hd-congcu" data-grid="#gridThue" data-ten="Bang_ke_thue_GTGT" data-chi-xuat="1"></span></div>
+                        <p class="text-muted">Bảng kê thuế GTGT theo kỳ (nguồn lập tờ khai <b>01/GTGT</b>). Chọn kỳ ở thẻ “Kỳ kê khai” rồi bấm Lọc.</p>
+                        <div id="gridThue"></div>
+                        <p class="text-muted small mt-3"><i class="fas fa-info-circle text-primary mr-1"></i> Phát hành/ký số/gửi CQT & xuất XML 01/GTGT dùng tài khoản + chữ ký số của công ty (Phase sau). Demo không phát hành hóa đơn thật.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* ---- Modal lập/sửa hóa đơn ---- *@
+        <div class="modal fade" id="hdModal" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog modal-lg" role="document">
+                <div class="modal-content">
+                    <div class="modal-header"><h5 class="modal-title" id="hdModalTitle">Lập hóa đơn</h5><button type="button" class="close" data-dismiss="modal" aria-label="Đóng"><span>&times;</span></button></div>
+                    <div class="modal-body">
+                        <input type="hidden" id="fId" /><input type="hidden" id="fLoai" />
+                        <div class="form-row">
+                            <div class="form-group col-md-2"><label>Mẫu số</label><input type="text" id="fMauSo" class="form-control" value="1" /></div>
+                            <div class="form-group col-md-3"><label>Ký hiệu</label><input type="text" id="fKyHieu" class="form-control" placeholder="C26TAA" /></div>
+                            <div class="form-group col-md-3"><label>Số hóa đơn</label><input type="text" id="fSo" class="form-control" placeholder="0000001" /></div>
+                            <div class="form-group col-md-4"><label>Ngày lập</label><input type="date" id="fNgay" class="form-control" /></div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group col-md-6" id="fDoiTacWrap"><label id="fDoiTacLbl">Khách hàng</label><input type="text" id="fDoiTac" class="form-control" placeholder="Gõ để chọn khách trong danh mục" list="fKhDs" autocomplete="off" /><input type="hidden" id="fCdtId" /><datalist id="fKhDs"></datalist><small id="fKhNote" class="text-muted"></small></div>
+                            <div class="form-group col-md-3"><label>MST</label><input type="text" id="fMST" class="form-control" placeholder="Mã số thuế" /></div>
+                            <div class="form-group col-md-3"><label>Dự án (tùy chọn)</label><input type="text" id="fDuAn" class="form-control" placeholder="Mã/tên dự án" list="fDaDs" autocomplete="off" /><datalist id="fDaDs"></datalist></div>
+                        </div>
+                        <div class="form-group"><label>Nội dung</label><input type="text" id="fNoiDung" class="form-control" placeholder="Hàng hóa/dịch vụ" /></div>
+                        @* 04/12/2026 (hình Drive «HĐ GTGT mua vào/bán ra»): mô tả khoản chi · thanh toán từ TK · người duyệt · bằng chữ — lưu bảng phụ KT_HOADON_THEM *@
+                        <div class="form-group"><label id="fMoTaLbl">Mô tả khoản chi <small class="text-muted">(nếu có)</small></label><input type="text" id="fMoTa" class="form-control" maxlength="1000" placeholder="Chi cho việc gì, thuộc khoản nào…" /></div>
+                        <div class="form-row align-items-end">
+                            <div class="form-group col-md-5" id="fNhomWrap"><label>Nhóm doanh thu <small class="text-muted">(TK ghi sổ)</small></label><select id="fNhom" class="form-control"><option value="LICENSE">Bản quyền phần mềm — 5111</option><option value="TRIENKHAI" selected>Triển khai, cài đặt — 5113</option><option value="TUVAN">Tư vấn, thiết kế — 5113</option><option value="BAOTRI">Bảo trì, hỗ trợ, thuê bao — 5113</option><option value="KHAC">Khác — 5113</option></select></div>
+                            <div class="form-group col-md-5" id="fTkWrap" hidden><label>TK chi phí <small class="text-muted">(Nợ khi ghi sổ)</small></label><input type="text" id="fTkCP" class="form-control" list="fTkDs" placeholder="642 (TT133: 6422)" /><datalist id="fTkDs"><option value="642">Chi phí quản lý (TT200)</option><option value="6422">Chi phí quản lý (TT133)</option><option value="154">Chi phí SXKD dở dang (dự án)</option><option value="632">Giá vốn</option><option value="641">Chi phí bán hàng</option><option value="242">Chi phí trả trước</option><option value="211">TSCĐ</option></datalist></div>
+                            <div class="form-group col-md-4"><label class="d-flex align-items-center" style="gap:6px;cursor:pointer"><input type="checkbox" id="fKCT" /> Không chịu thuế GTGT (KCT)</label><small class="text-muted">Khác thuế suất 0% — vd phần mềm, dịch vụ phần mềm theo Luật thuế GTGT (xác nhận với kế toán)</small></div>
+                        </div>
+                        <div class="form-row align-items-end">
+                            <div class="form-group col-md-3"><label>Tiền trước thuế</label><input type="text" id="fTruoc" class="form-control text-right" inputmode="numeric" placeholder="0" /></div>
+                            <div class="form-group col-md-2"><label>Thuế suất</label><select id="fTS" class="form-control"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
+                            <div class="form-group col-md-3"><label>Tiền thuế</label><input type="text" id="fThue" class="form-control text-right" readonly /></div>
+                            <div class="form-group col-md-4"><label>Tổng thanh toán</label><input type="text" id="fTong" class="form-control text-right font-weight-bold" readonly /></div>
+                        </div>
+                        <div class="form-group hd-chu"><label>Bằng chữ</label><div id="fChu" class="form-control" aria-readonly="true"></div></div>
+                        <div class="form-row">
+                            <div class="form-group col-md-4"><label id="fTkTTLbl">Thanh toán từ TK</label><select id="fTkTT" class="form-control"></select></div>
+                            <div class="form-group col-md-4"><label>Người duyệt</label><select id="fNguoiDuyet" class="form-control"></select></div>
+                            <div class="form-group col-md-4"><label>Trạng thái</label><select id="fTrangThai" class="form-control"><option>Nháp</option><option>Đã lập</option><option>Đã cấp mã CQT</option><option>Đã gửi</option><option>Điều chỉnh</option><option>Thay thế</option><option>Hủy</option></select></div>
+                        </div>
+                        <div id="fMsg" class="alert alert-warning" role="alert" hidden></div>
+                    </div>
+                    <div class="modal-footer flex-wrap">
+                        <div class="d-flex flex-wrap align-items-center mr-auto" style="gap:8px">
+                            <label for="fOcrFile" class="btn btn-outline-info mb-0" style="cursor:pointer" title="Chụp/chọn ảnh hóa đơn → tự điền số, ngày, MST, tiền, thuế"><i class="fas fa-wand-magic-sparkles"></i> Quét ảnh HĐ (OCR)</label>
+                            <input type="file" id="fOcrFile" accept="image/*" style="display:none" />
+                            <button type="button" class="btn btn-outline-primary" id="fDinhKem" hidden><i class="fas fa-paperclip"></i> Đính kèm hóa đơn (PDF/XML)</button>
+                            <span id="fOcrTT" class="small text-muted"></span>
+                        </div>
+                        <button type="button" class="btn btn-secondary" data-dismiss="modal">Đóng</button>
+                        <button type="button" class="btn btn-primary" id="fLuu"><i class="fas fa-save"></i> Lưu hóa đơn</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</section>
+
+@if (Model.IsXem)
+{
+    <script src="~/js/sb-vietqr.js" asp-append-version="true"></script>
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script src="~/js/sb-phieuchi.js" asp-append-version="true"></script>
+    <script src="~/js/sb-ocr.js" asp-append-version="true"></script>   @* 05/12: lõi OCR + module hóa đơn (HddtOcr) đã gộp chung trong sb-ocr.js *@
+    <script src="~/js/sb-hddt-rasoat.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var api = {
+                list: '@Url.Action("HdList", "HoaDonDienTu")', save: '@Url.Action("HdSave", "HoaDonDienTu")',
+                del: '@Url.Action("HdDelete", "HoaDonDienTu")', thue: '@Url.Action("HdThueKe", "HoaDonDienTu")'
+            };
+            var canThem = @(Model.IsThem ? "true" : "false"), canXoa = @(Model.IsXoa ? "true" : "false");
+            function money(v) { return (Number(v || 0)).toLocaleString('vi-VN'); }
+            // Kendo đánh giá template ở phạm vi global → gắn vào window
+            window.badgeTT = function (t) {
+                var m = { 'Đã cấp mã CQT': 'success', 'Đã gửi': 'info', 'Đã lập': 'primary', 'Đã nhận': 'primary', 'Nháp': 'secondary', 'Hủy': 'danger', 'Điều chỉnh': 'warning', 'Thay thế': 'warning' };
+                return '<span class="badge badge-' + (m[t] || 'secondary') + '">' + (t || '') + '</span>';
+            };
+            function cols(loai) {
+                var c = [
+                    { title: "", width: 50, attributes: { "class": "text-center" }, template: function (r) { return SBKT.nutDinhKem('HOADON', r.Id, HDDK[String(r.Id || '').toLowerCase()] || 0); } },
+                    { title: "Mẫu/Ký hiệu", width: 130, template: "#= (MauSo||'') + '/' + (KyHieu||'') #" },
+                    { field: "SoHoaDon", title: "Số HĐ", width: 100 },
+                    { field: "NgayLap", title: "Ngày", width: 100 },
+                    { field: "DoiTac", title: loai === 'RA' ? "Khách hàng" : "Nhà cung cấp", width: 200 },
+                    { field: "TenDuAn", title: "Dự án", width: 160 },
+                    { field: "TienTruocThue", title: "Trước thuế", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(TienTruocThue||0,'n0') #" },
+                    { field: "ThueSuat", title: "TS", width: 60, attributes: { "class": "text-center" }, template: "#= KhongChiuThue ? 'KCT' : ThueSuat + '%' #" },
+                    { field: "TienThue", title: "Tiền thuế", width: 120, attributes: { "class": "text-right" }, template: "#= kendo.toString(TienThue||0,'n0') #" },
+                    { field: "TongThanhToan", title: "Tổng", width: 130, attributes: { "class": "text-right font-weight-bold" }, template: "#= kendo.toString(TongThanhToan||0,'n0') #" },
+                    { field: "TrangThai", title: "Trạng thái", width: 140, attributes: { "class": "text-center" }, template: "#= badgeTT(TrangThai) ##= ButToanId ? ' <i class=\\'fas fa-book text-success\\' title=\\'Đã ghi sổ kế toán\\'></i>' : '' #" }
+                ];
+                if (loai === 'RA') c.push({ title: "", width: 46, attributes: { "class": "text-center" }, template: '<button type="button" class="btn btn-sm btn-link p-0 hd-qr" title="Mã VietQR để khách chuyển khoản"><i class="fas fa-qrcode"></i></button>' });
+                if (canThem || canXoa) c.push({ title: "", width: 90, attributes: { "class": "text-center" }, template: '<button type="button" class="btn btn-sm btn-link p-0 hd-edit" title="Sửa"><i class="fas fa-edit"></i></button> # if(' + (canXoa ? 'true' : 'false') + '){ # <button type="button" class="btn btn-sm btn-link text-danger p-0 hd-del" title="Xóa"><i class="fas fa-trash"></i></button> # } #' });
+                return c;
+            }
+            function makeGrid(sel, loai) {
+                $(sel).kendoGrid({
+                    dataSource: { transport: { read: function (o) { $.getJSON(api.list, { loai: loai, tuNgay: $('#hdTu').val(), denNgay: $('#hdDen').val() }).done(function (r) { o.success(Array.isArray(r && r.Data) ? r.Data : []); }).fail(function () { o.success([]); }); } }, pageSize: 20 },
+                    autoBind: true, scrollable: false, sortable: true, pageable: true, resizable: true, columns: cols(loai),
+                    dataBound: function () { hdDemDk(this); }
+                });
+            }
+            // Đính kèm hóa đơn gốc (PDF/XML/ảnh) + nhập/xuất Excel — bộ công cụ chung Kế toán (sb-kt-congcu.js)
+            var HDDK = {}, hdDangDem = false;
+            function hdDemDk(g) {
+                if (hdDangDem) return;
+                var ids = g.dataSource.view().map(function (r) { return r.Id; }).filter(Boolean);
+                SBKT.demDinhKem('HOADON', ids).then(function (m) { HDDK = $.extend(HDDK, m || {}); hdDangDem = true; g.refresh(); hdDangDem = false; });
+            }
+            $('.hd-congcu').each(function () {
+                var $s = $(this), sel = $s.data('grid'), ten = $s.data('ten');
+                $s.append(SBKT.thanhCongCu({ nhap: (canThem && !$s.data('chi-xuat')) ? 'HOADON' : null, xong: function () { reloadAll(); }, xuat: function () { SBKT.xuatLuoi($(sel), ten); } }));
+            });
+            $('#fDinhKem').on('click', function () { var id = $('#fId').val(); if (id) SBKT.dinhKem('HOADON', id, 'Hóa đơn ' + ($('#fKyHieu').val() || '') + ' ' + ($('#fSo').val() || '')); });
+            makeGrid('#gridRa', 'RA'); makeGrid('#gridVao', 'VAO');
+            $('#gridThue').kendoGrid({
+                dataSource: { transport: { read: function (o) { $.getJSON(api.thue, { tuNgay: $('#hdTu').val(), denNgay: $('#hdDen').val() }).done(function (r) { o.success((r && r.Data && Array.isArray(r.Data.ChiTiet)) ? r.Data.ChiTiet : []); }).fail(function () { o.success([]); }); } } },
+                autoBind: false, scrollable: false, columns: [
+                    { field: "Loai", title: "Loại", width: 90, template: "#= Loai=='RA'?'Đầu ra':'Đầu vào' #" },
+                    { field: "ThueSuat", title: "Thuế suất", width: 100, attributes: { "class": "text-center" }, template: "#= ThueSuat #%" },
+                    { field: "SoHD", title: "Số HĐ", width: 90, attributes: { "class": "text-center" } },
+                    { field: "TruocThue", title: "Doanh số chưa thuế", attributes: { "class": "text-right" }, template: "#= kendo.toString(TruocThue||0,'n0') #" },
+                    { field: "Thue", title: "Tiền thuế", width: 150, attributes: { "class": "text-right" }, template: "#= kendo.toString(Thue||0,'n0') #" },
+                    { field: "Tong", title: "Tổng thanh toán", width: 160, attributes: { "class": "text-right font-weight-bold" }, template: "#= kendo.toString(Tong||0,'n0') #" }
+                ]
+            });
+
+            function loadKpi() {
+                $.getJSON(api.thue, { tuNgay: $('#hdTu').val(), denNgay: $('#hdDen').val() }).done(function (r) {
+                    var d = (r && r.Data) || {};
+                    $('#hdThueRa').text(money(d.ThueRa) + ' đ'); $('#hdThueVao').text(money(d.ThueVao) + ' đ'); $('#hdPhaiNop').text(money(d.PhaiNop) + ' đ');
+                });
+            }
+            function reloadAll() { $('#gridRa').data('kendoGrid').dataSource.read(); $('#gridVao').data('kendoGrid').dataSource.read(); $('#gridThue').data('kendoGrid').dataSource.read(); loadKpi(); }
+            $('#hdTai').on('click', reloadAll);
+            $('#hdGhiSo').on('click', function () {
+                if (!confirm('Ghi sổ kế toán các hóa đơn đã lập từ ' + $('#hdTu').val() + ' đến ' + $('#hdDen').val() + '?\n(Hóa đơn Nháp/Hủy và đã ghi sổ được bỏ qua)')) return;
+                var b = $(this).prop('disabled', true);
+                $.post('@Url.Action("HdGhiSo", "HoaDonDienTu")', { tuNgay: $('#hdTu').val(), denNgay: $('#hdDen').val(), cheDo: 'TT200' })
+                    .done(function (r) { alert(r && r.IsSuccess ? ((r.Data && r.Data.Message) || 'Đã ghi sổ') : ('Không ghi sổ được: ' + ((r && r.Message) || ''))); reloadAll(); })
+                    .fail(function () { alert('Chưa gọi được máy chủ.'); }).always(function () { b.prop('disabled', false); });
+            });
+            $('a[href="#tabRa"],a[href="#tabVao"]').on('shown.bs.tab', function () { $($(this).attr('href') === '#tabRa' ? '#gridRa' : '#gridVao').data('kendoGrid').resize(true); });
+            $('a[href="#tabThue"]').on('shown.bs.tab', function () { var g = $('#gridThue').data('kendoGrid'); g.resize(true); g.dataSource.read(); });
+            loadKpi();
+            // Mở thẳng một tab: /KeToan/HoaDonDienTu?tab=vao|thue (menu cửa sổ Kế toán) hoặc #tabVao / #tabThue
+            (function () {
+                var mo = '@(ViewBag.MoTab ?? "")' || (new URLSearchParams(location.search).get('tab') || '') || (location.hash || '').replace('#tab', '');
+                mo = String(mo).toLowerCase();
+                var dich = mo === 'vao' ? '#tabVao' : mo === 'thue' ? '#tabThue' : '';
+                if (dich) $('a[href="' + dich + '"]').tab('show');
+                if (/[?&]sbembed=1/.test(location.search)) $('#hdVeKeToan').hide();
+            })();
+
+            // ----- Modal lập/sửa -----
+            function tinhThue() {
+                $('#fTS').prop('disabled', $('#fKCT').prop('checked'));
+                var truoc = Number(($('#fTruoc').val() || '').replace(/[^\d]/g, '')) || 0, ts = $('#fKCT').prop('checked') ? 0 : (Number($('#fTS').val()) || 0);
+                var thue = Math.round(truoc * ts / 100); $('#fThue').val(money(thue)); $('#fTong').val(money(truoc + thue)); $('#fChu').text(truoc && window.SBPhieuChi ? SBPhieuChi.docTien(truoc + thue) : '');
+            }
+            $('#fTruoc,#fTS,#fKCT').on('input change', tinhThue);
+            // Phase 15: nhóm doanh thu từ danh mục (TK 511x + thuế gợi ý / KCT); đổi nhóm thì gợi ý thuế suất
+            var NHOMDT = {};
+            function napNhomDT(sau) { $.getJSON('/KeToan/NhomDtDanhSach').done(function (r) {
+                var l = (r && r.IsSuccess && r.Data) || []; if (!l.length) return;
+                $('#fNhom').html(l.filter(function (x) { return x.IsActived; }).map(function (x) { NHOMDT[x.Ma] = x; return '<option value="' + x.Ma + '">' + $('<i>').text(x.Ten).html() + ' — ' + x.TaiKhoanTT200 + (x.KhongChiuThue ? ' · KCT' : (x.ThueSuatMacDinh != null ? ' · ' + Number(x.ThueSuatMacDinh) + '%' : '')) + '</option>'; }).join(''));
+                if (sau) sau();
+            }); }
+            napNhomDT();
+            $('#fNhom').on('change', function () {
+                var n = NHOMDT[this.value]; if (!n) return;
+                if (n.KhongChiuThue) $('#fKCT').prop('checked', true);
+                else { $('#fKCT').prop('checked', false); if (n.ThueSuatMacDinh != null && $('#fTS option[value="' + Number(n.ThueSuatMacDinh) + '"]').length) $('#fTS').val(String(Number(n.ThueSuatMacDinh))); }
+                tinhThue();
+            });
+            // Phase 21: khách hàng dùng chung (DM_CHUDAUTU) — chọn khách tự điền MST; chọn dự án tự điền khách của dự án
+            var KH = null;
+            function napKhach() {
+                if (KH) return $.Deferred().resolve(KH).promise();
+                return $.getJSON('@Url.Action("HdKhachHang", "HoaDonDienTu")').then(function (x) {
+                    KH = (x && x.Data) || { Khach: [], DuAn: [] };
+                    $('#fKhDs').html(KH.Khach.map(function (k) { return '<option value="' + $('<i>').text(k.Ten).html() + '">' + $('<i>').text((k.MST ? 'MST ' + k.MST + ' · ' : '') + k.Ma).html() + '</option>'; }).join(''));
+                    $('#fDaDs').html(KH.DuAn.map(function (d) { return '<option value="' + $('<i>').text(d.Ma + ' - ' + d.Ten).html() + '"></option>'; }).join(''));
+                    return KH;
+                }, function () { KH = { Khach: [], DuAn: [] }; return KH; });
+            }
+            function khTheoTen(t) { t = (t || '').trim().toLowerCase(); return KH && t ? KH.Khach.find(function (k) { return (k.Ten || '').toLowerCase() === t; }) : null; }
+            function ganKhach(k) {
+                if (!k) { $('#fCdtId').val(''); $('#fKhNote').text($('#fLoai').val() === 'RA' && $('#fDoiTac').val() ? 'Chưa có trong danh mục — khi lưu sẽ khớp theo MST/tên' : ''); return; }
+                $('#fCdtId').val(k.Id); $('#fDoiTac').val(k.Ten);
+                // MST theo khách; MST do lần chọn trước tự điền thì xoá khi đổi sang khách chưa có MST (MST người dùng gõ tay thì giữ)
+                if (k.MST) $('#fMST').val(k.MST).data('tu', 1); else if ($('#fMST').data('tu')) $('#fMST').val('').data('tu', 0);
+                $('#fKhNote').text('✓ Khách trong danh mục' + (k.DiaChi ? ' · ' + k.DiaChi : ''));
+            }
+            $('#fMST').on('input', function () { $(this).data('tu', 0); });
+            $('#fDoiTac').on('change input', function () { if ($('#fLoai').val() !== 'RA') return; ganKhach(khTheoTen(this.value)); });
+            $('#fDuAn').on('change', function () {
+                if (!KH || $('#fLoai').val() !== 'RA') return; var v = this.value, ma = v.indexOf(' - ') > 0 ? v.slice(0, v.indexOf(' - ')) : v;
+                var d = KH.DuAn.find(function (x) { return x.Ma === ma || (x.Ma + ' - ' + x.Ten) === v; }); if (!d || !d.ChuDauTuId) return;
+                if ($('#fCdtId').val() && $('#fCdtId').val() !== String(d.ChuDauTuId)) return;   // đã chọn khách khác thì giữ
+                ganKhach(KH.Khach.find(function (k) { return String(k.Id) === String(d.ChuDauTuId); }));
+            });
+            // Danh mục cho «Thanh toán từ TK» (tài khoản chuyển — như phiếu chi) và «Người duyệt» — nạp một lần, ô chọn có tìm
+            var THEM = null;
+            function napThem() {
+                if (THEM) return THEM;
+                function lay(url) { return $.getJSON(url).then(function (d) { return $.isArray(d) ? d : ((d && d.Data) || []); }, function () { return $.Deferred().resolve([]).promise(); }); }
+                function tao(sel, ds, nhan) {
+                    var $s = $(sel), co = !!(window.kendo && $.fn.kendoDropDownList);
+                    var dl = ds.map(function (x) { return { Text: x.Text || x.text || '', Value: String(x.Value || x.value || '') }; });
+                    if (co) $s.kendoDropDownList({ dataTextField: 'Text', dataValueField: 'Value', dataSource: dl, optionLabel: nhan, filter: 'contains', popup: { appendTo: $('#hdModal') }, height: 320 });
+                    else $s.html('<option value="">' + nhan + '</option>' + dl.map(function (x) { return '<option value="' + $('<i>').text(x.Value).html() + '">' + $('<i>').text(x.Text).html() + '</option>'; }).join(''));
+                }
+                THEM = $.when(lay('@Url.Action("GetList_Combobox", "TAIKHOANCHUYEN")'), lay('@Url.Action("GetAllComBoBoxHoTen", "TaiKhoan")')).then(function (tk, nd) {
+                    tao('#fTkTT', tk, '-- Chọn tài khoản --'); tao('#fNguoiDuyet', nd, '-- Chọn người duyệt --');
+                });
+                return THEM;
+            }
+            function datDs(sel, v, ten) {
+                var $s = $(sel), k = $s.data('kendoDropDownList'); v = v ? String(v).toLowerCase() : '';
+                if (k) {
+                    var it = v && k.dataSource.data().find(function (x) { return String(x.Value).toLowerCase() === v; });
+                    if (v && !it && ten) { k.dataSource.add({ Text: ten, Value: v }); }
+                    k.value(it ? it.Value : v);
+                } else {
+                    var $o = $s.find('option').filter(function () { return this.value.toLowerCase() === v; });
+                    if (v && !$o.length && ten) $s.append($('<option>').val(v).text(ten));
+                    $s.val($o.length ? $o.val() : v);
+                }
+            }
+            function giaTriDs(sel) { var $s = $(sel), k = $s.data('kendoDropDownList'); return k ? { v: k.value(), t: k.value() ? k.text() : '' } : { v: $s.val() || '', t: $s.val() ? $s.find('option:selected').text() : '' }; }
+            function openModal(loai, row) {
+                $('#fMsg').prop('hidden', true); $('#fCdtId').val(''); $('#fKhNote').text(''); $('#fMST').data('tu', 0);
+                $('#fDoiTac').attr('list', loai === 'RA' ? 'fKhDs' : null);
+                napKhach().then(function () { if (loai === 'RA' && row && row.ChuDauTuId) { var k = KH.Khach.find(function (x) { return String(x.Id) === String(row.ChuDauTuId); }); if (k) { $('#fCdtId').val(k.Id); $('#fKhNote').text('✓ Khách trong danh mục'); } } });
+                $('#fLoai').val(loai); $('#fDoiTacLbl').text(loai === 'RA' ? 'Khách hàng' : 'Nhà cung cấp');
+                $('#fNhomWrap').prop('hidden', loai !== 'RA'); $('#fTkWrap').prop('hidden', loai !== 'VAO');
+                if (!Object.keys(NHOMDT).length) napNhomDT(function () { $('#fNhom').val((row && row.NhomDoanhThu) || 'TRIENKHAI'); });
+                $('#fNhom').val((row && row.NhomDoanhThu) || ($('#fNhom option[value="TRIENKHAI"]').length ? 'TRIENKHAI' : $('#fNhom option:first').val())); $('#fTkCP').val((row && row.TaiKhoanChiPhi) || ''); $('#fKCT').prop('checked', !!(row && row.KhongChiuThue));
+                $('#hdModalTitle').text((row ? 'Sửa' : 'Lập') + ' hóa đơn ' + (loai === 'RA' ? 'đầu ra' : 'đầu vào'));
+                if (row) {
+                    $('#fId').val(row.Id || ''); $('#fMauSo').val(row.MauSo || '1'); $('#fKyHieu').val(row.KyHieu || ''); $('#fSo').val(row.SoHoaDon || '');
+                    $('#fNgay').val(row.NgayLap ? row.NgayLap.split('/').reverse().join('-') : ''); $('#fDoiTac').val(row.DoiTac || ''); $('#fMST').val(row.MST || '');
+                    $('#fDuAn').val(row.TenDuAn || ''); $('#fNoiDung').val(row.NoiDung || ''); $('#fTruoc').val(money(row.TienTruocThue)); $('#fTS').val(String(row.ThueSuat || 10)); $('#fTrangThai').val(row.TrangThai || 'Nháp');
+                } else {
+                    $('#fId,#fKyHieu,#fSo,#fDoiTac,#fMST,#fDuAn,#fNoiDung,#fTruoc').val(''); $('#fMauSo').val('1'); $('#fTS').val('10'); $('#fTrangThai').val('Nháp'); $('#fNgay').val(new Date().toISOString().slice(0, 10));
+                }
+                $('#fDinhKem').prop('hidden', !(row && row.Id));
+                $('#fMoTaLbl').html((loai === 'VAO' ? 'Mô tả khoản chi' : 'Mô tả chi tiết') + ' <small class="text-muted">(nếu có)</small>');
+                $('#fTkTTLbl').text(loai === 'VAO' ? 'Thanh toán từ TK' : 'TK nhận tiền');
+                $('#fMoTa').val((row && row.MoTaKhoanChi) || '');
+                napThem().then(function () { datDs('#fTkTT', row && row.TaiKhoanChuyenId, row && row.TenTaiKhoanChuyen); datDs('#fNguoiDuyet', row && row.NguoiDuyetId, row && row.TenNguoiDuyet); });
+                tinhThue(); $('#hdModal').modal('show');
+            }
+            $('[data-lap]').on('click', function () { openModal(this.getAttribute('data-lap'), null); });
+            function rowOf(el) {
+                var inVao = $(el).closest('#gridVao').length > 0;
+                var grid = $(inVao ? '#gridVao' : '#gridRa').data('kendoGrid');
+                return { loai: inVao ? 'VAO' : 'RA', row: grid.dataItem($(el).closest('tr')) };
+            }
+            $('#gridRa,#gridVao').on('click', '.hd-edit', function (e) {
+                e.preventDefault(); var x = rowOf(this); openModal(x.loai, x.row.toJSON());
+            });
+            // VietQR: mã chuyển khoản cho hóa đơn bán ra (tạo tại trình duyệt — sb-vietqr.js)
+            $('#gridRa').on('click', '.hd-qr', function (e) {
+                e.preventDefault(); var r = rowOf(this).row;
+                if (!window.SBVietQR) { alert('Chưa nạp sb-vietqr.js'); return; }
+                SBVietQR.open({
+                    tieuDe: 'VietQR — HĐ ' + (r.SoHoaDon || '(chưa số)') + (r.DoiTac ? ' · ' + r.DoiTac : ''),
+                    soTien: r.TongThanhToan, noiDung: 'TT HD ' + (r.SoHoaDon || r.KyHieu || '') + (r.MST ? ' MST ' + r.MST : ''),
+                    taiTaiKhoan: function () { return $.getJSON('@Url.Action("HdTaiKhoanNhan", "HoaDonDienTu")').then(function (x) { if (!x || x.IsSuccess === false) throw new Error((x && x.Message) || 'Lỗi'); return x.Data || []; }); }
+                });
+            });
+            $('#gridRa,#gridVao').on('click', '.hd-del', function (e) {
+                e.preventDefault(); if (!canXoa) return; var x = rowOf(this);
+                if (!confirm('Xóa hóa đơn ' + (x.row.SoHoaDon || '') + '?')) return;
+                $.post(api.del, { id: x.row.Id }).done(reloadAll);
+            });
+            window.HddtOpenModal = openModal;   // để bàn làm việc rà soát (sb-hddt-rasoat.js) mở HĐ cần sửa
+            $('#fLuu').on('click', function () {
+                var truoc = Number(($('#fTruoc').val() || '').replace(/[^\d]/g, '')) || 0;
+                if (!truoc) { $('#fMsg').prop('hidden', false).text('Nhập tiền trước thuế.'); return; }
+                var data = { Id: $('#fId').val(), Loai: $('#fLoai').val(), MauSo: $('#fMauSo').val(), KyHieu: $('#fKyHieu').val(), SoHoaDon: $('#fSo').val(), NgayLap: $('#fNgay').val(), DoiTac: $('#fDoiTac').val(), ChuDauTuId: $('#fLoai').val() === 'RA' ? $('#fCdtId').val() : '', MST: $('#fMST').val(), DuAn: $('#fDuAn').val(), NoiDung: $('#fNoiDung').val(), TienTruocThue: truoc, ThueSuat: Number($('#fTS').val()), TrangThai: $('#fTrangThai').val(), CheDo: 'TT200' , NhomDoanhThu: $('#fNhom').val(), TaiKhoanChiPhi: $('#fTkCP').val(), KhongChiuThue: $('#fKCT').prop('checked') ? 'true' : 'false' };
+                var tkTT = giaTriDs('#fTkTT'), ndDuyet = giaTriDs('#fNguoiDuyet');
+                data.MoTaKhoanChi = $('#fMoTa').val(); data.TaiKhoanChuyenId = tkTT.v; data.TenTaiKhoanChuyen = tkTT.t; data.NguoiDuyetId = ndDuyet.v; data.TenNguoiDuyet = ndDuyet.t;
+                $('#fLuu').prop('disabled', true);
+                $.ajax({ url: api.save, method: 'POST', data: { payload: JSON.stringify(data) }, dataType: 'json' })
+                    .done(function (res) { if (res && res.IsSuccess) { try { if (window.HddtOcr && window.HddtOcr.sauLuu) window.HddtOcr.sauLuu(res); } catch (e) { } $('#hdModal').modal('hide'); reloadAll(); if (res.Data && res.Data.CanhBao) { if (window.showErrorNotify) showErrorNotify(res.Data.CanhBao); else alert(res.Data.CanhBao); } } else $('#fMsg').prop('hidden', false).text('BE từ chối: ' + ((res && res.Message) || '')); })
+                    .fail(function () { $('#fMsg').prop('hidden', false).text('Chưa gọi được BE lưu hóa đơn.'); })
+                    .always(function () { $('#fLuu').prop('disabled', false); });
+            });
+        });
+    </script>
+}

@@ -1,0 +1,266 @@
+﻿@model MODELS.BASE.MODELPartialView
+
+<style>
+    .toolbar-button-add, .toolbar-button-remove {
+        background-color: var(--primary-color, #0067B8);
+        border-color: var(--primary-color, #0067B8);
+        font-weight: bold !important;
+        color: white !important;
+        font-size: 0.812rem !important;
+        border: none;
+        border-radius: 6px !important;
+        padding: 6px 19px !important;
+        text-align: center;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        font-size: 15.3px;
+        cursor: pointer;
+        border-radius: 13px;
+    }
+
+    .toolbar-button-add:hover {
+        background-color: var(--primary-color, #005ca5);
+        border-color: var(--primary-color, #005ca5);
+    }
+
+    /* Định dạng chung cho các nút */
+    .k-grid-add.btn-add, .k-grid-edit, .k-grid-update, .k-grid-cancel.btn {
+        color: #fff !important;
+        font-weight: bold;
+        border: none !important;
+        border-radius: 6px !important;
+        padding: 5px 10px;
+        font-size: 14px;
+    }
+
+    /* Định dạng cho nút thêm */
+    .k-grid-add.btn-add {
+        background-color: var(--primary-color, #0067b8) !important;
+    }
+
+    /* Định dạng cho nút sửa */
+    .k-grid .k-grid-cancel .k-grid-edit {
+        background-color: var(--primary-color, #3690d5) !important;
+    }
+
+    /* Định dạng cho nút lưu */
+    .k-grid .k-grid-cancel .k-grid-update {
+        background-color: var(--primary-color, #3690d5) !important;
+    }
+
+    .k-grid .k-grid-cancel .k-grid-update:hover {
+        color: #fff !important;
+    }
+
+    /* Định dạng cho nút hủy */
+    .k-grid .k-grid-cancel .k-grid-cancel.btn,
+    .toolbar-button-remove {
+        background-color: var(--danger-color, #f44336) !important;
+    }
+</style>
+
+<script>
+    var isEdit = false;
+    var isLastSaved = true;
+
+    function gridQuanLyThuFilter() {
+        filter = {
+            PhieuThuId: "@Model.ReferenceId",
+        };
+        return filter;
+    }
+
+    function refreshGrid_ChiTiet() {
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        grid.dataSource.read();
+        showLoading(false);
+    };
+
+    function onErrorGrid_ChiTiet(e) {
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        if (e.status == "customerror") {
+            var errors = e.errors;
+            if (errors) {
+                showErrorNotify(errors);
+            }
+        }
+    }
+
+    function OnEditGridParam_ChiTiet(e) {
+        isLastSaved = false;
+        var Id = e.model.Id;
+        if (Id !== '@Guid.Empty' && Id !== "") {
+            isEdit = true;
+        } else {
+            isEdit = false;
+        }
+        $('#ClientPhuongThucThanhToan').data('kendoDropDownList').bind("change", onChangeClientPhuongThucThanhToan);
+    }
+
+    async function luuThongTinChiTiet(e)
+    {
+        e.preventDefault();
+        var grid = $("#gridChiTiet").data("kendoGrid");
+        var editor = $(".k-grid-update");
+        var dataItem = grid.dataItem(editor.closest("tr"));
+
+        var param= {
+            IsEdit: isEdit,
+            Id: dataItem.Id,
+            PhieuThuId: '@Model.ReferenceId',
+            ClientPhuongThucThanhToan: $('#ClientPhuongThucThanhToan').data('kendoDropDownList').value(),
+            TaiKhoanNganHang: dataItem.TaiKhoanNganHang,
+            NganHangId: $('#NganHangId').data('kendoDropDownList').value(),
+            SoTien: dataItem.SoTien,
+            GhiChu: dataItem.GhiChu,
+        }
+
+        showLoading(true);
+
+        $.ajax({
+            type: 'POST',
+            url:  '@Url.Action("PostChiTiet", "QuanLyThu")',
+            data: param,
+            success: function (data, textstatus) {
+                if (data.IsSuccess)
+                {
+                    if (data.Data)
+                    {
+                    }
+                    else
+                    {
+                    }
+                    refreshGrid_ChiTiet();
+                }
+                else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+            }
+        });
+        isLastSaved = true;
+        showLoading(false);
+    }
+
+    function xoaThongTinChiTiet() {
+        var g = $("#gridChiTiet").getKendoGrid();
+        var itemSelectedIds = g.selectedKeyNames();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("DeleteChiTiet", "QuanLyThu")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid_ChiTiet();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    function updateTongThu() {
+        var dataGridChiTiet = $('#gridChiTiet').data().kendoGrid.dataSource.view();
+        var soTien = dataGridChiTiet.map(x => x.SoTien).reduce((prev, curr) => prev + curr, 0);
+        $('#TongThu').data('kendoNumericTextBox').value(soTien);
+        calculateTongThu()
+    }
+
+    function onChangeClientPhuongThucThanhToan() {
+        if ($('#ClientPhuongThucThanhToan').val() == '2') {
+            $('#TaiKhoanNganHang').data('kendoTextBox').enable(false);
+            $('#NganHangId').data('kendoDropDownList').enable(false);
+        } else {
+            $('#TaiKhoanNganHang').data('kendoTextBox').enable(true);
+            $('#NganHangId').data('kendoDropDownList').enable(true);
+        }
+    }
+</script>
+
+@(Html.Kendo().Grid<MODELS.TAICHINH.QUANLYTHU.Dtos.MODELQuanLyThuChiTiet>()
+    .Name("gridChiTiet")
+    .Columns(columns =>
+    {
+        if (Model.IsView == false)
+        {
+            columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(68);
+            columns.Command(command =>
+                {
+                    command.Edit().Text("Sửa").UpdateText("Lưu").CancelText("Hủy").HtmlAttributes(new { @class = "btn" });
+                })
+                .HtmlAttributes(new { @class = "k-grid-edit" })
+                .HtmlAttributes(new { @class = "k-grid-update" })
+                .HtmlAttributes(new { @class = "k-grid-cancel" })
+                .HtmlAttributes(new { @style = "text-align: center;" })
+                .Title("Hành động")
+                .Width(200);
+        }
+
+        columns.Bound(c => c.ClientPhuongThucThanhToan).Title("Phương thức thanh toán")
+            .Width(227)
+            .HeaderHtmlAttributes(new { @style = "text-wrap: pretty;" })
+            .ClientTemplate("#= ClientPhuongThucThanhToanAsText #");
+        columns.Bound(c => c.TaiKhoanNganHang).Title("Tài khoản ngân hàng")
+            .Width(153)
+            .HeaderHtmlAttributes(new { @style = "text-wrap: pretty;" });
+        columns.Bound(c => c.NganHangId).Title("Ngân hàng")
+            .Width(191)
+            .HtmlAttributes(new { @style = "text-wrap: pretty;" })
+            .ClientTemplate("#= NganHang #");
+        columns.Bound(c => c.SoTien).Title("Số tiền").Width(191).Format("{0:n0}").HtmlAttributes(new { @style = "text-align: right;" });
+        columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(258);
+    })
+    .Sortable()
+    .ToolBar(toolBar =>
+    {
+        if (Model.IsView == false)
+        {
+            toolBar.Create().Text("Thêm").HtmlAttributes(new { @class = "toolbar-button-add" });
+            toolBar.Custom().Text("<div onclick='xoaThongTinChiTiet()'><i class='fa fa-trash' aria-hidden='true'></i> Xoá</div>").HtmlAttributes(new { @class = "toolbar-button-remove" });
+        }
+    })
+    .Editable(editable => editable.Mode(GridEditMode.InLine))
+    .Resizable(x => x.Columns(true))
+    .Pageable()
+    .PersistSelection()
+    .Navigatable()
+    .Scrollable()
+    .AutoBind(true)
+    .DataSource(dataSource => dataSource
+        .Ajax()
+        .Model(model =>
+        {
+            model.Id(p => p.Id);
+        })
+        .Read(read => read.Action("GetListChiTiet", "QuanLyThu")
+        .Data("gridQuanLyThuFilter"))
+        .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+        .Events(e => e.Error("onErrorGrid_ChiTiet"))
+    )
+    .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").Edit("OnEditGridParam_ChiTiet").Save("luuThongTinChiTiet").DataBound("updateTongThu"); })
+    .Pageable(pager => pager
+    .Refresh(true).Input(true).Numeric(false)
+    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+    .NoRecords(n => n.Template("Không có dữ liệu"))
+)

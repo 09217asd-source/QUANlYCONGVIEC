@@ -1,0 +1,78 @@
+﻿@{
+    int year = DateTime.Now.Year;
+    int month = DateTime.Now.Month;
+    DateTime lastDayOfMonth = new DateTime(year, month, DateTime.DaysInMonth(year, month));
+}
+@* Thống kê công việc theo nhân sự: toolbar lọc + báo cáo nhúng. Giao diện .tk-rp trong theme.css, giữ nguyên widget Kendo và luồng xuất báo cáo. *@
+<script>
+    function PhongBanFilterData() { return { donViId: $("#DonViIdFilter").data("kendoDropDownList").value() }; }
+    function DonViIdFilter_onChange() { var p = $("#PhongBanIdFilter").data("kendoDropDownList"); p.value(""); p.dataSource.read(); }
+</script>
+
+<style>
+    /* Điện thoại: Từ ngày / Đến ngày cùng một hàng (chia đều), bỏ khoảng trống thừa */
+    @@media (max-width: 767.98px) {
+        .tk-rp .tk-rp-loc { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .tk-rp .tk-rp-loc > label { margin: 0 !important; min-width: 0; }
+        .tk-rp .tk-rp-loc > label:nth-child(-n+2), .tk-rp .tk-rp-loc > .tk-rp-xem { grid-column: 1 / -1; }
+        .tk-rp .tk-rp-loc > label .k-datepicker { width: 100% !important; min-width: 0 !important; }
+    }
+</style>
+<section class="content tk-rp">
+    <header class="tk-rp-dau">
+        <div class="tk-rp-ten">
+            <span data-card-icon aria-hidden="true"><i class="fas fa-user-chart"></i></span>
+            <div><h1>Thống kê công việc theo nhân sự</h1><small>Lọc theo đơn vị, phòng ban và khoảng thời gian</small></div>
+        </div>
+    </header>
+
+    <div class="tk-rp-loc">
+        <label><span>Đơn vị</span>
+            @(Html.Kendo().DropDownList().Name("DonViIdFilter").DataTextField("Text").DataValueField("Value").Height(314).OptionLabel("-- Tất cả đơn vị --").Filter(FilterType.Contains)
+                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetList_Combobox", "DonVi"); })))
+                .Events(e => e.Change("DonViIdFilter_onChange")).Value(ViewBag.DonViId?.ToString()).HtmlAttributes(new { @class = "form-control" }))
+        </label>
+        <label><span>Phòng ban</span>
+            @(Html.Kendo().DropDownList().Name("PhongBanIdFilter").DataTextField("Text").DataValueField("Value").OptionLabel("-- Tất cả phòng ban --").Filter(FilterType.Contains)
+                .DataSource(source => source.Custom().ServerFiltering(true).Transport(transport => transport.Read(read => { read.Action("GetList_ComboboxWithDonVi", "PhongBan").Data("PhongBanFilterData"); })))
+                .HtmlAttributes(new { @class = "form-control" }).Value(ViewBag.PhongBanId?.ToString()))
+        </label>
+        <label><span>Từ ngày</span>
+            @(Html.Kendo().DatePicker().Name("TuNgayFilter").Value(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).HtmlAttributes(new { @class = "form-control", placeholder = "Từ ngày" }))
+        </label>
+        <label><span>Đến ngày</span>
+            @(Html.Kendo().DatePicker().Name("DenNgayFilter").Value(lastDayOfMonth).HtmlAttributes(new { @class = "form-control", placeholder = "Đến ngày" }))
+        </label>
+        <button type="button" id="btnLuu" class="btn btn-primary tk-rp-xem" onclick="btnXem_Click()"><i class="fas fa-eye mr-2" aria-hidden="true"></i>Xem báo cáo</button>
+    </div>
+
+    <section class="ln-card tk-rp-bc">
+        <iframe id="iframeShowReport" title="Báo cáo công việc theo nhân sự"></iframe>
+        <div class="tk-rp-trong"><i class="fas fa-user-chart" aria-hidden="true"></i><p>Chọn bộ lọc rồi bấm <b>Xem báo cáo</b> để hiển thị kết quả.</p></div>
+    </section>
+</section>
+<script>
+    function setIframeHeight() {
+        var iframe = $("#iframeShowReport"); if (!iframe.length) return;
+        var rect = iframe[0].getBoundingClientRect(), footer = $(".main-footer").outerHeight(true) || 0;
+        var h = window.innerHeight - rect.top - footer - 10; if (h < 480) h = 480; iframe.height(h);
+    }
+    $(document).ready(function () { setIframeHeight(); $(window).on("resize", setIframeHeight); });
+    function btnXem_Click() {
+        showLoading(true);
+        var params = {
+            TuNgay: $("#TuNgayFilter").val(), DenNgay: $("#DenNgayFilter").val(),
+            DonViId: $("#DonViIdFilter").data("kendoDropDownList").value(), PhongBanId: $("#PhongBanIdFilter").data("kendoDropDownList").value()
+        };
+        $.ajax({
+            type: 'POST', url: '@Url.Action("ExportExcel", "BaoCaoNhanSuCongViec")', data: params,
+            success: function (data) {
+                if (data.Status) {
+                    var url = "@ViewBag.DocViewerUrl" + data.Data.DocumentUrl + "&host=" + data.Data.Host;
+                    $('#iframeShowReport').attr('src', url); $('.tk-rp-trong').addClass('d-none'); showLoading(false);
+                } else { showLoading(false); showErrorNotify(data.Message); }
+            },
+            error: function (x, t, e) { showErrorNotify(e); showLoading(false); }
+        });
+    }
+</script>

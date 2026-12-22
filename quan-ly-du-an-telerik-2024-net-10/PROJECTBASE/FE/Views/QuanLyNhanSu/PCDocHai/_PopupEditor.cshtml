@@ -1,0 +1,270 @@
+﻿@using MODELS.QUANLYNHANSU.THONGTINNHANSU.Requests
+@model PostPCDocHaiRequest
+
+<style>
+  
+</style>
+
+<div class="modal-content">
+    @Html.HiddenFor(x => x.Id, new { id = "PcdhId" })
+
+    <div class="modal-header">
+        <div>
+            <h5>
+                <i class="fa fa-shield-alt text-primary"></i>
+                @(Model.Id.HasValue && Model.Id.Value != Guid.Empty ? "Cập nhật mức PC chức vụ" : "Thêm mức PC chức vụ")
+            </h5>
+            <p>Thiết lập từng mức phụ cấp chức vụ, tên gọi và ngày áp dụng.</p>
+        </div>
+
+        <button type="button" class="close" onclick="hideModal();" aria-label="Close" data-bs-dismiss="modal">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+
+    <div class="modal-body shadow">
+        <div class="row">
+            <div class="col-md-6 form-group">
+                <label>Tên gọi mức <span class="text-danger">*</span></label>
+                @(Html.Kendo().TextBoxFor(x => x.TenGoi)
+                                .HtmlAttributes(new
+                                {
+                                    @class = "form-control",
+                                    style = "width:100%;max-width:none;",
+                                    placeholder = "VD: Mức PC chức vụ áp dụng năm 2026"
+                                }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label>Ngày áp dụng</label>
+                @(Html.Kendo().DatePickerFor(x => x.NgayApDung)
+                                .Format("dd/MM/yyyy")
+                                .HtmlAttributes(new
+                                {
+                                    @class = "form-control",
+                                    style = "width:100%;max-width:none;"
+                                }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label>Đơn vị tính</label>
+                @(Html.Kendo().DropDownListFor(x => x.DonViTinh)
+                                .DataTextField("Text")
+                                .DataValueField("Value")
+                                .BindTo(new List<SelectListItem>
+                                {
+                                new SelectListItem { Text = "Theo ngày công", Value = "1" },
+                                new SelectListItem { Text = "Theo tháng", Value = "2" },
+                                new SelectListItem { Text = "Theo tỷ lệ %", Value = "3" }
+                                })
+                                .HtmlAttributes(new { @class = "form-control", style = "width:100%;max-width:none;" }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label>Số tiền <span class="text-danger">*</span></label>
+                @(Html.Kendo().NumericTextBoxFor(x => x.SoTien)
+                                .Format("n0")
+                                .Decimals(0)
+                                .Min(0)
+                                .Spinners(false)
+                                .HtmlAttributes(new { @class = "form-control", style = "width:100%;max-width:none;" }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label>Tỷ lệ (%)</label>
+                @(Html.Kendo().NumericTextBoxFor(x => x.TyLe)
+                                .Format("n2")
+                                .Decimals(2)
+                                .Min(0)
+                                .Spinners(false)
+                                .HtmlAttributes(new { @class = "form-control", style = "width:100%;max-width:none;" }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label>Thứ tự</label>
+                @(Html.Kendo().NumericTextBoxFor(x => x.ThuTu)
+                                .Format("n0")
+                                .Decimals(0)
+                                .Spinners(false)
+                                .HtmlAttributes(new { @class = "form-control", style = "width:100%;max-width:none;" }))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label class="d-block">Tính theo ngày công</label>
+                @(Html.Kendo().SwitchFor(x => x.IsTinhTheoNgayCong)
+                                .Messages(m => m.Checked("Có").Unchecked("Không")))
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label class="d-block">Trạng thái</label>
+                @(Html.Kendo().SwitchFor(x => x.IsActived)
+                                .Messages(m => m.Checked("Dùng").Unchecked("Khóa")))
+            </div>
+
+            <div class="col-12 form-group">
+                <label>Ghi chú</label>
+                @Html.TextAreaFor(x => x.GhiChu, new
+                                {
+                    @class = "form-control",
+                                rows = "2",
+                                placeholder = "VD: Mức phụ cấp chức vụ áp dụng chung khi tính lương hàng tháng..."
+                                })
+            </div>
+        </div>
+
+        <div class="alert alert-info py-2 mb-0" id="pcdhPreview">
+            <i class="fa fa-info-circle mr-1"></i>
+            <span>Nhập tên gọi mức, số tiền và ngày áp dụng để xem mô tả.</span>
+        </div>
+    </div>
+
+    <div class="modal-footer">
+        <button type="button" class="btn btn-light mr-auto" onclick="hideModal()">
+            <i class="fa fa-times mr-1"></i>
+            Đóng
+        </button>
+
+        <button type="button" class="btn btn-primary" onclick="PCDocHaiEditor.save()">
+            <i class="fa fa-save mr-1"></i>
+            Lưu mức PC chức vụ
+        </button>
+    </div>
+</div>
+
+<script>
+    var PCDocHaiEditor = {
+        init: function () {
+            var donViTinh = $("#DonViTinh").data("kendoDropDownList");
+            var soTien = $("#SoTien").data("kendoNumericTextBox");
+            var tyLe = $("#TyLe").data("kendoNumericTextBox");
+            var ngayApDung = $("#NgayApDung").data("kendoDatePicker");
+
+            $("#TenGoi").off("input.pcdh").on("input.pcdh", PCDocHaiEditor.updatePreview);
+
+            if (donViTinh) {
+                donViTinh.bind("change", PCDocHaiEditor.updatePreview);
+            }
+
+            if (soTien) {
+                soTien.bind("change", PCDocHaiEditor.updatePreview);
+            }
+
+            if (tyLe) {
+                tyLe.bind("change", PCDocHaiEditor.updatePreview);
+            }
+
+            if (ngayApDung) {
+                ngayApDung.bind("change", PCDocHaiEditor.updatePreview);
+            }
+
+            PCDocHaiEditor.updatePreview();
+        },
+
+        getNumericValue: function (id) {
+            var nb = $("#" + id).data("kendoNumericTextBox");
+            return nb ? nb.value() : null;
+        },
+
+        getDropDownValue: function (id) {
+            var ddl = $("#" + id).data("kendoDropDownList");
+            return ddl ? ddl.value() : null;
+        },
+
+        getDropDownText: function (id) {
+            var ddl = $("#" + id).data("kendoDropDownList");
+            return ddl ? ddl.text() : "";
+        },
+
+        getSwitchValue: function (id) {
+            var sw = $("#" + id).data("kendoSwitch");
+            return sw ? sw.check() : false;
+        },
+
+        getDateValue: function (id) {
+            var dp = $("#" + id).data("kendoDatePicker");
+            return dp ? dp.value() : null;
+        },
+
+        updatePreview: function () {
+            var tenGoi = $.trim($("#TenGoi").val() || "");
+            var donViTinh = PCDocHaiEditor.getDropDownText("DonViTinh");
+            var soTien = PCDocHaiEditor.getNumericValue("SoTien") || 0;
+            var tyLe = PCDocHaiEditor.getNumericValue("TyLe");
+            var ngay = PCDocHaiEditor.getDateValue("NgayApDung");
+            var ngayText = ngay ? kendo.toString(ngay, "dd/MM/yyyy") : "";
+
+            var text = (tenGoi || "Mức PC chức vụ") + " — " + kendo.toString(soTien, "n0") + " đ";
+
+            if (donViTinh) {
+                text += " — " + donViTinh;
+            }
+
+            if (ngayText) {
+                text += " — áp dụng từ " + ngayText;
+            }
+
+            if (tyLe !== null && tyLe !== undefined) {
+                text += " — " + kendo.toString(tyLe, "n2") + "%";
+            }
+
+            $("#pcdhPreview span").text(text);
+        },
+
+        save: function () {
+            var model = {
+                Id: $("#PcdhId").val() || null,
+                TenGoi: $.trim($("#TenGoi").val() || ""),
+                NgayApDung: $("#NgayApDung").val(),
+                DonViTinh: PCDocHaiEditor.getDropDownValue("DonViTinh"),
+                SoTien: PCDocHaiEditor.getNumericValue("SoTien") || 0,
+                TyLe: PCDocHaiEditor.getNumericValue("TyLe"),
+                ThuTu: PCDocHaiEditor.getNumericValue("ThuTu"),
+                IsTinhTheoNgayCong: PCDocHaiEditor.getSwitchValue("IsTinhTheoNgayCong"),
+                IsActived: PCDocHaiEditor.getSwitchValue("IsActived"),
+                GhiChu: $("#GhiChu").val()
+            };
+
+            if (!model.TenGoi) {
+                alert("Vui lòng nhập tên gọi mức phụ cấp.");
+                return;
+            }
+
+            if (model.SoTien < 0) {
+                alert("Số tiền không hợp lệ.");
+                return;
+            }
+
+            $.ajax({
+                url: "/PCDocHai/Save",
+                type: "POST",
+                data: model,
+                dataType: "json",
+                success: function (res) {
+                    var ok = res && (res.success === true || res.Success === true);
+
+                    if (ok) {
+                        if (window.toastr) {
+                            toastr.success(res.message || res.Message || "Lưu mức PC chức vụ thành công.");
+                        }
+
+                        var grid = $("#gridData").data("kendoGrid");
+                        if (grid) {
+                            grid.dataSource.read();
+                        }
+
+                        hideModal();
+                    } else {
+                        alert((res && (res.message || res.Message)) || "Lưu mức PC chức vụ không thành công.");
+                    }
+                },
+                error: function () {
+                    alert("Có lỗi khi lưu mức PC chức vụ.");
+                }
+            });
+        }
+    };
+
+    $(document).ready(function () {
+        PCDocHaiEditor.init();
+    });
+</script>

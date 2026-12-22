@@ -1,0 +1,283 @@
+﻿@using System.Globalization
+@model List<MODELS.DUAN.QUANLYDUAN.Dtos.ProjectCardDto>
+
+@*
+    THẺ DỰ ÁN (partial của GetProjectCardDto – nạp vào #containerproject)
+    - Chỉ dùng lớp Bootstrap + kiểu dùng chung trong hn-shared.css:
+        • [data-avatar]       : ảnh / chữ cái đại diện tròn 32px
+        • .progress[data-size="sm"] : thanh tiến độ mảnh
+    - Màu theo trạng thái lấy từ lớp Bootstrap (success / warning / danger / secondary) → :root.
+    - Không còn <style> riêng.
+*@
+
+@{
+    ViewBag.FullWidth = true;
+
+    var vi = CultureInfo.GetCultureInfo("vi-VN");
+
+    string TitleCaseFirst(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return s ?? "";
+        s = s.Trim();
+        return char.ToUpper(s[0], vi) + (s.Length > 1 ? s.Substring(1) : "");
+    }
+
+    // "Thứ Hai, 21/02/2026"
+    string FDateVi(DateTime? d)
+    {
+        if (!d.HasValue) return "--";
+        var raw = d.Value.ToString("dddd, dd/MM/yyyy", vi);
+        return TitleCaseFirst(raw);
+    }
+
+    // Mã màu trạng thái (StatusCode) → biến thể Bootstrap
+    string Variant(string? code)
+    {
+        switch ((code ?? "").ToLowerInvariant())
+        {
+            case "orange": return "warning";
+            case "red": return "danger";
+            case "purple": return "secondary";
+            default: return "success";
+        }
+    }
+
+    var config = FE.Helpers.Common.CauHinhGoc;
+    var beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+    if (!beAddress.EndsWith("/")) beAddress += "/";
+    var noImgUrl = beAddress + "Files/no-image.png";
+    const int maxAvatars = 4;
+}
+
+@functions {
+    static string FirstLetter(string? name)
+    {
+        name = (name ?? "").Trim();
+        if (string.IsNullOrEmpty(name)) return "?";
+        return name.Substring(0, 1).ToUpperInvariant();
+    }
+}
+
+<div class="row">
+    @if (Model != null && Model.Count > 0)
+    {
+        foreach (var p in Model)
+        {
+            var variant = Variant(p.StatusCode);
+            var percent = Math.Max(0, Math.Min(100, p.ProgressPercent));
+            var members = p.Members;
+            var memberCount = members?.Count ?? 0;
+            var more = Math.Max(0, memberCount - maxAvatars);
+
+            <div class="col-12 col-md-6 col-xl-4 mb-3 d-flex">
+                <article class="card border shadow-sm w-100 mb-0" data-id="@p.Id">
+                    <div class="card-body d-flex flex-column p-3">
+
+                        <!-- Tên dự án + menu thao tác -->
+                        <div class="d-flex align-items-start mb-2">
+                            @* Phase 21b: logo / huy hiệu khách hàng của dự án (sb-khlogo.js — nạp sau khi thẻ hiện) *@
+                            <span class="mr-2 flex-shrink-0" data-da-kh="@p.Id" data-kh-co="30"></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h3 class="h6 font-weight-bold mb-0 overflow-hidden" title="@p.Name">
+                                    <a href="javascript:void(0)" class="text-body" onclick="ShowViewDuAn('@p.Id')">@p.Name</a>
+                                </h3>
+                                <div class="small text-muted text-truncate" data-da-kh-ten="@p.Id"></div>
+                            </div>
+                            <div class="dropdown ml-2 flex-shrink-0">
+                                <button type="button" class="btn btn-sm btn-light" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Thao tác" aria-label="Thao tác">
+                                    <i class="fas fa-ellipsis-v" aria-hidden="true"></i>
+                                </button>
+                                <div class="dropdown-menu dropdown-menu-right">
+                                    <a class="dropdown-item" href="javascript:void(0)" onclick="ShowViewDuAn('@p.Id')">
+                                        <i class="fas fa-eye fa-fw text-info mr-2" aria-hidden="true"></i>Xem dự án
+                                    </a>
+                                    <a class="dropdown-item" href="javascript:void(0)" onclick="suaThongTinNew('@p.Id')">
+                                        <i class="fas fa-pen fa-fw text-primary mr-2" aria-hidden="true"></i>Sửa thông tin
+                                    </a>
+                                    <a class="dropdown-item" href="javascript:void(0)" onclick="ShowViewCongViecDuAn('@p.Id')">
+                                        <i class="fas fa-list-ol fa-fw text-success mr-2" aria-hidden="true"></i>Danh sách công việc
+                                    </a>
+                                    <a class="dropdown-item" href="javascript:void(0)" onclick="GetTree('@p.Id')">
+                                        <i class="fad fa-folder-tree fa-fw text-warning mr-2" aria-hidden="true"></i>Cây dự án
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Trạng thái -->
+                        <span class="badge badge-pill badge-@variant align-self-start mb-3">
+                            <i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i>@p.StatusText
+                        </span>
+
+                        <!-- Thời gian -->
+                        <div class="row no-gutters small mb-3">
+                            <div class="col-6 pr-2">
+                                <div class="text-muted mb-1">Bắt đầu</div>
+                                <div class="font-weight-bold text-body">@FDateVi(p.StartDate)</div>
+                            </div>
+                            <div class="col-6 pl-2 border-left">
+                                <div class="text-muted mb-1">Kết thúc</div>
+                                <div class="font-weight-bold text-body">@FDateVi(p.EndDate)</div>
+                            </div>
+                        </div>
+
+                        <!-- Số công việc / nhân sự -->
+                        <div class="d-flex text-center border rounded bg-light mb-3">
+                            <div class="flex-fill py-2">
+                                <div class="h5 font-weight-bold text-@variant mb-0">@p.TaskCount</div>
+                                <div class="small text-muted">Công việc</div>
+                            </div>
+                            <div class="flex-fill py-2 border-left">
+                                <div class="h5 font-weight-bold text-@variant mb-0">@p.UserCount</div>
+                                <div class="small text-muted">Nhân sự</div>
+                            </div>
+                        </div>
+
+                        <!-- Thành viên -->
+                        <div class="small text-muted mb-1">Thành viên</div>
+                        <div class="d-flex align-items-center flex-wrap mb-3">
+                            @if (members != null)
+                            {
+                                foreach (var m in members.Take(maxAvatars))
+                                {
+                                    var name = (m?.Name ?? "").Trim();
+                                    var av = (m?.AvatarUrl ?? "").Trim();
+
+                                    if (!string.IsNullOrEmpty(av))
+                                    {
+                                        <img class="rounded-circle border border-white shadow-sm mr-1"
+                                             data-avatar
+                                             src="@av"
+                                             alt="@name"
+                                             title="@name"
+                                             onerror="this.onerror=null; this.src='@noImgUrl';" />
+                                    }
+                                    else
+                                    {
+                                        <span class="rounded-circle border border-white shadow-sm text-white font-weight-bold mr-1"
+                                              data-avatar
+                                              data-avatar-name="@name"
+                                              title="@name">@FirstLetter(name)</span>
+                                    }
+                                }
+                            }
+                            @if (more > 0)
+                            {
+                                <span class="rounded-circle border bg-light text-muted font-weight-bold mr-1" data-avatar
+                                      title="@string.Join(", ", members!.Skip(maxAvatars).Select(x => x?.Name))">+@more</span>
+                            }
+                            <button type="button" class="btn btn-outline-secondary rounded-circle p-0" data-avatar
+                                    title="Thêm thành viên" aria-label="Thêm thành viên" onclick="pc_addMember('@p.Id')">
+                                <i class="fas fa-plus" aria-hidden="true"></i>
+                            </button>
+                        </div>
+
+                        <!-- Tiến độ -->
+                        <div class="mt-auto">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">Tiến độ</span>
+                                <span class="font-weight-bold text-body">@p.ProgressDone/@p.ProgressTotal · @percent.ToString("0")%</span>
+                            </div>
+                            <div class="progress" data-size="sm" role="progressbar" aria-label="Tiến độ dự án"
+                                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent.ToString("0")">
+                                <div class="progress-bar bg-@variant" style="width:@percent.ToString("0.##", CultureInfo.InvariantCulture)%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="col-12">
+            <div class="card border shadow-sm">
+                <div class="card-body text-center text-muted py-5">
+                    <i class="fas fa-folder-open fa-2x mb-2 d-block" aria-hidden="true"></i>
+                    <div class="font-weight-bold text-body">Không có dự án nào</div>
+                    <div class="small">Thử chọn trạng thái khác hoặc đổi từ khóa tìm kiếm.</div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    /* =========================
+       Màu chữ cái đại diện (khi không có ảnh): chọn theo tên, lấy từ bảng màu :root
+       (không tự sinh màu HSL) → đổi theme là màu đổi theo.
+       ========================= */
+    var PC_AVATAR_COLORS = [
+        "var(--primary-color)",
+        "var(--color-success)",
+        "var(--color-info)",
+        "var(--color-warning-text)",
+        "var(--color-purple)",
+        "var(--bs-pink)",
+        "var(--color-info-text)",
+        "var(--primary-color-dark)"
+    ];
+
+    function pc_avatarColor(name) {
+        var str = (name || "").toString().trim();
+        var hash = 0;
+        for (var i = 0; i < str.length; i++) {
+            hash = str.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        return PC_AVATAR_COLORS[Math.abs(hash) % PC_AVATAR_COLORS.length];
+    }
+
+    function applyAvatarFallback(root) {
+        (root || document).querySelectorAll("[data-avatar-name]").forEach(function (el) {
+            el.style.background = pc_avatarColor(el.getAttribute("data-avatar-name"));
+        });
+    }
+
+    // Partial được nạp bằng AJAX → DOMContentLoaded không chạy lại; áp dụng ngay
+    applyAvatarFallback(document.getElementById("containerproject"));
+    // Phase 21b: logo / tên khách hàng trên thẻ dự án (nạp script dùng chung một lần rồi vẽ)
+    (function () {
+        var vung = document.getElementById("containerproject") || document;
+        if (window.SBKhLogo) { SBKhLogo.ganDuAn(vung); return; }
+        var sc = document.createElement("script"); sc.src = '@Url.Content("~/js/sb-khlogo.js")'; sc.onload = function () { if (window.SBKhLogo) SBKhLogo.ganDuAn(vung); }; document.head.appendChild(sc);
+    })();
+
+    function ShowViewDuAn(id) {
+        var url = '@Url.Action("ShowViewDuAn", "TheoDoiDuAn")' + "?id=" + id;
+        showModal(url, "lx");
+    }
+
+    function ShowViewCongViecDuAn(id) {
+        var url = '@Url.Action("ShowViewCongViecDuAn", "TheoDoiDuAn")' + "?id=" + id;
+        showModal(url, "lx");
+    }
+
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "QuanLyDuAn")';
+        showModal(url, "lg");
+    }
+
+    function xemThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowViewPopup", "QuanLyDuAn")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "QuanLyDuAn")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    function xoaThongTinNew(id) { sbXoaDuAn(id, { url: '@Url.Action("Delete", "QuanLyDuAn")', kiem: '@Url.Action("KiemTraXoa", "QuanLyDuAn")', xong: function () { pc_refreshBadges(); pc_load(); } }); }
+
+    function closePopUp() {
+        hideModal();
+    }
+
+    function refreshGrid() {}
+
+    function pc_addMember(id) {
+        console.log("Add member for project:", id);
+    }
+</script>

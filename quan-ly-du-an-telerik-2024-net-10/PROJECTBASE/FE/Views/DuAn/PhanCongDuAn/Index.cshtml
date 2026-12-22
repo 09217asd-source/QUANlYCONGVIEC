@@ -1,0 +1,317 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.FullWidth = true;
+    Guid giaiDoanId = Guid.Empty;
+    Guid.TryParse(Convert.ToString(ViewBag.GiaiDoanId), out giaiDoanId);
+}
+@* =====================================================================
+   QUẢN LÝ DỰ ÁN & HỢP ĐỒNG – khung trang (nội dung nạp từ partial)
+   - Chỉ dùng lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css: data-card-icon).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - Đầu trang cùng kiểu Quản lý công việc / tài chính: tiêu đề + nhóm nút gọn trên cùng một dòng.
+   - Giữ nguyên id và hàm: GetList, loadProjectTabStrip, reloadProjectContent, projectQuickAdd,
+     toggleProjectFocus, toggleProjectPanels, applyProjectTheme...
+   ===================================================================== *@
+   <section class="content">
+<section id="projectPage" aria-labelledby="projectPageTitle" data-appearance="light">
+    @* 06/12/2026 (thiết kế lại): đầu trang 1 hàng — bỏ dòng mô tả dưới tiêu đề và dòng phụ trong nút; nút cao 41px *@
+    <style>
+        #projectPage .pc-dau .btn-group .btn, #projectPage .pc-dau > div > .btn { min-height: 41px; }
+        #projectPage .pc-dau .btn-group .btn span { white-space: nowrap; }
+        @* 06/12/2026: khổ 768px (iPad dọc) — mobile.css (max-width:768px) cho .btn-group rộng 100% → 2 nút biểu tượng rơi xuống hàng riêng lệch trái; giữ cùng một hàng *@
+        @@media (min-width: 768px) and (max-width: 991.98px) {
+            #projectPage .pc-dau > .flex-grow-1 { flex-wrap: nowrap; }
+            #projectPage .pc-dau > .flex-grow-1 > .btn-group { width: auto; flex-grow: 1; }
+            #projectPage .pc-dau > .flex-grow-1 > .btn-group > .btn { flex: 1 1 0; justify-content: center; }
+        }
+    </style>
+    <div class="container-fluid pt-2 pb-2">
+
+        @* ===== Tiêu đề + kiểu xem + chuyển phân hệ (cùng dòng tiêu đề) + công cụ ===== *@
+        <div class="d-flex flex-wrap align-items-center justify-content-between mb-2 pc-dau">
+            <div class="d-flex align-items-center">
+                @* 06/12/2026: tiêu đề lên thanh đầu trang (.header-title, như các màn khác) — hàng này chỉ còn nút *@
+                <h1 id="projectPageTitle" class="header-title" title="Người lao động, đăng ký – duyệt, chấm công và mã QR theo từng dự án">Phân công dự án</h1>
+            </div>
+            <div class="d-flex flex-wrap align-items-center justify-content-start flex-grow-1">
+                @* 06/12/2026: bỏ nhóm «Danh sách | Cây dự án» (trùng tab Danh sách; cây WBS ở /CayDuAn, Quản lý dự án) — giữ nút ẩn cho JS cũ *@
+                <div class="d-none" aria-hidden="true">
+                <div class="btn-group btn-group-sm flex-shrink-0 my-1 mr-3" role="group" aria-label="Kiểu xem dự án">
+                    <button id="btnProjectShellList" type="button" class="btn btn-outline-primary d-flex align-items-center text-left px-3 active" onclick="GetList();" aria-pressed="true" aria-controls="maincontainer" title="Danh sách dự án – trạng thái các dự án">
+                        <i class="fas fa-list-ul fa-fw mr-2" aria-hidden="true"></i>
+                        <span class="font-weight-bold">Danh sách</span>
+                    </button>
+                    <button id="btnProjectShellTree" type="button" class="btn btn-outline-primary d-flex align-items-center text-left px-3" onclick="loadProjectTabStrip(selectedProject);" aria-pressed="false" aria-controls="maincontainer" title="Cây dự án – giai đoạn, hạng mục, công việc">
+                        <i class="fas fa-sitemap fa-fw mr-2" aria-hidden="true"></i>
+                        <span class="font-weight-bold">Cây dự án</span>
+                    </button>
+                </div>
+                </div>
+
+                @* 05/12/2026 (quy trình chi phí mục II): bỏ lối tắt không liên quan (Công việc / Chi phí dự án) — thay bằng lối vào đúng chức năng phân công:
+                   người lao động – đăng ký – ý kiến (sb-pcld.js) và theo dõi chấm công mọi dự án (sb-chamnhanh.js) *@
+                @* 07/12/2026 chủ dự án: «không có quyền thì ẩn luôn, đừng cho hiện tab hay menu» → chỉ hiện công cụ khi có quyền Xem màn *@
+                @* 09/12/2026 (gọn gàng): bỏ cụm nút tắt «Người lao động / Chấm công / Mã QR dự án» ở đầu trang —
+                   trùng lối vào trên từng thẻ dự án (ProjectPartialView) + thẻ số nhân lực + bento/trang chủ.
+                   Giữ nút ẩn cho JS cũ gọi (nếu có) không lỗi. *@
+                @if (Model.IsXem)
+                {
+                <div class="d-none" aria-hidden="true">
+                    <button type="button" onclick="SBPcld.mo();">Người lao động</button>
+                    <button type="button" onclick="if (window.SBChamNhanh) SBChamNhanh.mo({ tab: 'all' });">Chấm công</button>
+                    <button type="button" onclick="if (window.SBChamNhanh) SBChamNhanh.mo({ tab: 'ma' });">Mã QR dự án</button>
+                </div>
+
+                if (Model.IsThem)
+                {
+                    <button id="btnProjectShellQuickAdd" type="button" class="btn btn-sm btn-primary mr-2 my-1" onclick="projectQuickAdd();"><i class="fas fa-plus mr-2" aria-hidden="true"></i>Thêm dự án</button>
+                }
+                <button id="btnProjectShellReload" type="button" class="btn btn-sm btn-light border mr-2 my-1" onclick="reloadProjectContent();" title="Tải lại dữ liệu" aria-label="Tải lại dữ liệu"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                <button id="btnProjectShellFocus" type="button" class="btn btn-sm btn-light border my-1" onclick="toggleProjectFocus();" aria-pressed="false" title="Mở rộng vùng làm việc" aria-label="Mở rộng vùng làm việc"><i class="fas fa-expand-alt" aria-hidden="true"></i></button>
+                }
+            </div>
+        </div>
+
+        @* ===== Nội dung (partial) ===== *@
+        <main id="maincontainer" class="position-relative flex-grow-1 w-100" data-project-content aria-label="Nội dung dự án" aria-busy="true">
+            <div class="card mb-0">
+                <div class="card-body">
+                    <div class="row justify-content-center py-5" role="status" aria-live="polite">
+                        <div class="col-10 col-md-6 col-xl-4 text-center">
+                            <i class="fas fa-project-diagram fa-2x text-primary mb-3" aria-hidden="true"></i>
+                            <p class="font-weight-bold text-body mb-1">Đang tải dữ liệu dự án</p>
+                            <p class="small text-muted mb-3">Đang chuẩn bị dữ liệu…</p>
+                            <div class="progress progress-xs">
+                                <div class="progress-bar bg-primary progress-bar-striped progress-bar-animated w-100" aria-hidden="true"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</section>
+</section>
+<script src="~/js/sb-pcld.js" asp-append-version="true"></script>
+@* 10/12: các khu phân công mọi đối tượng dự án (QL chấm công · chấm công hộ · phối hợp · đối tác · người lao động) dùng chung *@
+<script src="~/js/sb-pc-khu.js" asp-append-version="true"></script>
+@* 07/12/2026: Đối tác tham gia dự án (góp vốn / liên quan bên ngoài) — ngăn «Đối tác» trên thẻ dự án + QR xem tổng hợp tài chính *@
+<script src="~/js/sb-duan-doitac.js" asp-append-version="true"></script>
+<script>
+    let selectedProject = "";
+    let selectedGroup = "";
+    let selectedCongViec = "";
+    let projectContentRequest = null;
+    let projectContentRequestId = 0;
+    let projectDraggedCard = null;
+    var PROJECT_BOTTOM_GAP = 31;   // cách đáy màn hình
+
+    function showModalResponsive(url) { showModal(url, "full"); }
+    function btnCloseDocumentReader() { hideModal(); }
+    function closePopUp() { hideModal(); }
+    function xemPopup(file) {
+        if (file && window.sbXemTepUrl) return window.sbXemTepUrl(file);   // 06/12/2026: trình xem tệp chung
+        if (file) showModalResponsive('@Url.Action("ViewDocument", "Home")' + "?file=" + encodeURIComponent(file));
+    }
+    function ProjectExtra(id) {
+        if (id) showModalResponsive('@Url.Action("ProjectExtra", "QuanLyDuAn")' + "?duAnId=" + encodeURIComponent(id));
+    }
+    function getListIdSelected() {
+        var grid = $("#gridData").data("kendoGrid");
+        return grid ? grid.selectedKeyNames() : [];
+    }
+    function onGridChange() {
+        var ids = getListIdSelected();
+        $("#btnXoaThongTin").toggle(!!(ids && ids.length));
+    }
+    function projectEncode(value) { return $('<div>').text(value == null ? '' : String(value)).html(); }
+
+    // Màn hình chờ: icon + thanh tiến trình màu primary (theo :root), cùng kiểu Quản lý công việc
+    function renderProjectLoading(message) {
+        return '<div class="card mb-0"><div class="card-body"><div class="row justify-content-center py-5" role="status" aria-live="polite">'
+            + '<div class="col-10 col-md-6 col-xl-4 text-center">'
+            + '<i class="fas fa-project-diagram fa-2x text-primary mb-3" aria-hidden="true"></i>'
+            + '<p class="font-weight-bold text-body mb-1">Đang tải dữ liệu dự án</p>'
+            + '<p class="small text-muted mb-3">' + projectEncode(message || 'Hệ thống đang tổng hợp dữ liệu…') + '</p>'
+            + '<div class="progress progress-xs"><div class="progress-bar bg-primary progress-bar-striped progress-bar-animated w-100" aria-hidden="true"></div></div>'
+            + '</div></div></div></div>';
+    }
+    function renderProjectError(message) {
+        return '<div class="alert alert-danger d-flex align-items-start mb-0" role="alert"><i class="fas fa-exclamation-circle mr-2 mt-1" aria-hidden="true"></i>'
+            + '<div class="flex-grow-1"><p class="font-weight-bold mb-1">Không tải được dữ liệu</p><p class="small mb-2">'
+            + projectEncode(message || 'Vui lòng thử lại sau.')
+            + '</p><button type="button" class="btn btn-sm btn-outline-danger" onclick="reloadProjectContent();"><i class="fas fa-redo mr-1" aria-hidden="true"></i>Thử lại</button></div></div>';
+    }
+    function destroyMainProjectContainer() {
+        var container = $("#maincontainer");
+        if (!container.length) return;
+        if (window.kendo) kendo.destroy(container);
+        container.empty();
+    }
+    function resizeProjectShell() {
+        var page = document.getElementById('projectPage');
+        if (!page) return;
+        var top = Math.max(0, page.getBoundingClientRect().top);
+        // Khung có thể lớn hơn màn hình theo nội dung partial; không cắt grid hoặc thanh cuộn.
+        page.style.minHeight = Math.max(480, window.innerHeight - top - PROJECT_BOTTOM_GAP) + 'px';
+        if (typeof window.resizeProjectWorkspace === 'function') window.resizeProjectWorkspace();
+        if (typeof window.resizeProjectGrid === 'function') window.resizeProjectGrid();
+        $('#maincontainer .k-grid:visible').each(function () {
+            var grid = $(this).data('kendoGrid');
+            if (grid) grid.resize(true);
+        });
+    }
+    function loadProjectContent(url, data, loadingMessage) {
+        var container = $("#maincontainer");
+        if (!container.length) return null;
+        var requestId = ++projectContentRequestId;
+        if (projectContentRequest && projectContentRequest.readyState !== 4) projectContentRequest.abort();
+        destroyMainProjectContainer();
+        container.attr('aria-busy', 'true').html(renderProjectLoading(loadingMessage));
+        $('#btnProjectShellReload i').addClass('fa-spin');
+        projectContentRequest = $.ajax({
+            url: url, type: "GET", data: data || null,
+            success: function (html) {
+                if (requestId !== projectContentRequestId || !container[0] || !document.documentElement.contains(container[0])) return;
+                destroyMainProjectContainer();
+                container.html(html);
+                initProjectDragDrop(container);
+                window.setTimeout(function () {
+                    if (requestId !== projectContentRequestId) return;
+                    syncLoadedProjectTheme();
+                    if (typeof window.syncProjectIndexSectionButtons === 'function') window.syncProjectIndexSectionButtons();
+                    resizeProjectShell();
+                }, 80);
+            },
+            error: function (xhr, status) {
+                if (status === 'abort' || requestId !== projectContentRequestId) return;
+                container.html(renderProjectError('Không thể tải dự án. Vui lòng kiểm tra kết nối và thử lại.'));
+            },
+            complete: function () {
+                if (requestId !== projectContentRequestId) return;
+                container.attr('aria-busy', 'false');
+                $('#btnProjectShellReload i').removeClass('fa-spin');
+            }
+        });
+        return projectContentRequest;
+    }
+    function setProjectViewMode(mode) {
+        var isTree = mode === 'tree';
+        $('#btnProjectShellList, #btnProjectList').toggleClass('active', !isTree).attr('aria-pressed', String(!isTree));
+        $('#btnProjectShellTree, #btnProjectTree').toggleClass('active', isTree).attr('aria-pressed', String(isTree));
+    }
+    function syncLoadedProjectTheme() {
+        var page = document.getElementById('projectPage');
+        if (typeof window.toggleProjectDarkMode === 'function') window.toggleProjectDarkMode(page && page.dataset.appearance === 'dark');
+    }
+    function GetList() {
+        selectedProject = '';
+        setProjectViewMode('list');
+        return loadProjectContent('@Url.Action("ProjectPartialView", "PhanCongDuAn")', null, 'Đang tải danh sách và trạng thái các dự án…');
+    }
+    function loadProjectTabStrip(id) {
+        selectedProject = id || '';
+        setProjectViewMode('tree');
+        return loadProjectContent('@Url.Action("IndexPartialView", "CayDuAn")', { DuAnId: selectedProject }, 'Đang tải cây dự án…');
+    }
+    function reloadProjectContent() {
+        return $('#btnProjectShellTree').hasClass('active') ? loadProjectTabStrip(selectedProject) : GetList();
+    }
+    // Giữ tương thích với partial cũ qua selector; không gán lớp tự tạo cho phần tử.
+    function initProjectDragDrop(root) {
+        var scope = $(root || document);
+        scope.find('[data-kanban-item],.kanban-card,.project-kanban-card').attr('draggable', 'true')
+            .off('.projectDrag').on('dragstart.projectDrag', function (e) {
+                projectDraggedCard = this;
+                e.originalEvent.dataTransfer.setData('text/plain', this.id || this.dataset.id || '');
+                this.setAttribute('data-dragging', 'true');
+            }).on('dragend.projectDrag', function () {
+                this.removeAttribute('data-dragging');
+                scope.find('[data-drop-target]').removeClass('border-primary').removeAttr('data-drop-target');
+                projectDraggedCard = null;
+            });
+        scope.find('[data-kanban-status],.kanban-column,.project-kanban-column').off('.projectDrag')
+            .on('dragover.projectDrag', function (e) { e.preventDefault(); $(this).addClass('border-primary').attr('data-drop-target', 'true'); })
+            .on('dragleave.projectDrag', function (e) {
+                if (e.relatedTarget && this.contains(e.relatedTarget)) return;
+                $(this).removeClass('border-primary').removeAttr('data-drop-target');
+            }).on('drop.projectDrag', function (e) {
+                e.preventDefault();
+                $(this).removeClass('border-primary').removeAttr('data-drop-target');
+                var id = e.originalEvent.dataTransfer.getData('text/plain');
+                var card = projectDraggedCard || (id && document.getElementById(id));
+                if (!card || !scope[0].contains(card)) return;
+                var list = this.querySelector('[data-kanban-list],.kanban-cards,.project-kanban-cards') || this;
+                list.appendChild(card);
+            });
+    }
+    window.initProjectDragDrop = initProjectDragDrop;
+    window.applyProjectTheme = function (theme) {
+        var page = document.getElementById('projectPage');
+        if (!page) return;
+        page.dataset.appearance = theme === 'dark' ? 'dark' : 'light';
+        syncLoadedProjectTheme();
+        $(document).trigger('projectThemeChanged', [page.dataset.appearance]);
+    };
+    window.toggleProjectTheme = function () {
+        var page = document.getElementById('projectPage');
+        if (page) window.applyProjectTheme(page.dataset.appearance === 'dark' ? 'light' : 'dark');
+    };
+    // Mở rộng vùng làm việc: phủ toàn màn hình (nền light để không lộ nội dung phía sau), Esc để thu gọn
+    var projectFocusOverflow = false;
+    window.toggleProjectFocus = function () {
+        var page = $('#projectPage');
+        var active = !page.hasClass('position-fixed');
+        if (active) projectFocusOverflow = $('body').hasClass('overflow-hidden');
+        page.toggleClass('position-fixed fixed-top vh-100 overflow-auto bg-light', active);
+        if (active || !projectFocusOverflow) $('body').toggleClass('overflow-hidden', active);
+        $('#btnProjectShellFocus').attr('aria-pressed', String(active))
+            .attr('title', active ? 'Thu gọn vùng làm việc (Esc)' : 'Mở rộng vùng làm việc')
+            .attr('aria-label', active ? 'Thu gọn vùng làm việc' : 'Mở rộng vùng làm việc')
+            .toggleClass('btn-light', !active).toggleClass('btn-primary', active)
+            .html('<i class="fas ' + (active ? 'fa-compress-alt' : 'fa-expand-alt') + '" aria-hidden="true"></i>');
+        try { localStorage.setItem('smartbee.project.focus', active ? '1' : '0'); } catch (_) {}
+        resizeProjectShell();
+    };
+    // Tương thích API điều khiển panel; partial có thể đánh dấu data-project-panel.
+    window.toggleProjectPanels = function () {
+        var workspace = $('#maincontainer').find('[data-project-workspace], .pj-workspace').first();
+        if (!workspace.length) return;
+        var panels = workspace.find('[data-project-panel]');
+        if (!panels.length) panels = workspace.children('aside');
+        if (!panels.length) return;
+        var collapsed = workspace.attr('data-panels-collapsed') !== 'true';
+        if (collapsed) {
+            panels.filter(':visible').attr('data-shell-panel-hidden', 'true').addClass('d-none');
+        } else {
+            panels.filter('[data-shell-panel-hidden]').removeClass('d-none').removeAttr('data-shell-panel-hidden');
+        }
+        workspace.attr('data-panels-collapsed', String(collapsed));
+        window.syncProjectIndexSectionButtons();
+        resizeProjectShell();
+    };
+    window.syncProjectIndexSectionButtons = function () {
+        var workspace = $('#maincontainer').find('[data-project-workspace], .pj-workspace').first();
+        $('#btnProjectPanelToggle').attr('aria-pressed', String(workspace.attr('data-panels-collapsed') === 'true'));
+    };
+    window.projectQuickAdd = function () {
+        if (typeof themThongTin === 'function') { themThongTin(); return; }
+        var request = GetList();
+        var requestId = projectContentRequestId;
+        if (request) request.done(function () { if (requestId === projectContentRequestId && typeof themThongTin === 'function') themThongTin(); });
+    };
+    $(function () {
+        var focus = false;
+        try { focus = localStorage.getItem('smartbee.project.focus') === '1'; } catch (_) {}
+        if (focus) window.toggleProjectFocus();
+        $(window).off('resize.projectShell').on('resize.projectShell', function () {
+            clearTimeout(window.projectShellResizeTimer);
+            window.projectShellResizeTimer = setTimeout(resizeProjectShell, 120);
+        });
+        $(document).off('keydown.projectShell').on('keydown.projectShell', function (e) {
+            if (e.key === 'Escape' && $('#projectPage').hasClass('position-fixed') && !$('.modal.show,.k-window:visible').length) window.toggleProjectFocus();
+        });
+        resizeProjectShell();
+        GetList();
+    });
+</script>

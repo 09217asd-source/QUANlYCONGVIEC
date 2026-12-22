@@ -1,0 +1,299 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Requests.PostTaiKhoanRequest
+@{
+    string beAddress = FE.Helpers.Common.TepTrinhDuyet(Context.Request);   // 12/12/2026: tệp «Files/…» qua FE (sau đăng nhập)
+}
+<style>
+    /* Ẩn toàn bộ khung upload của Kendo */
+    .k-upload {
+        display: none !important;
+    }
+
+    .upload-wrapper {
+        display: flex;
+        justify-content: center;
+        gap: 40px;
+        flex-wrap: wrap;
+    }
+
+    .upload-block {
+        text-align: center;
+    }
+
+    .img-avatar {
+        width: 160px;
+        height: 160px;
+        object-fit: cover;
+        border-radius: 50%;
+        border: 2px solid var(--border-color-second, #ddd);
+        margin-top: 10px;
+    }
+
+    /* Label */
+    .upload-block .-label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+        cursor: pointer;
+    }
+
+    .img-avatar:hover {
+        box-shadow: 0 0 8px rgba(0,0,0,0.2);
+    }
+
+    .profile-pic span {
+        display: inline-flex;
+        padding: 0.2em;
+        height: 2em;
+    }
+
+    .profile-pic .k-dropzone, .profile-pic .k-upload-files {
+        display: none;
+    }
+</style>
+<script>
+
+     $(document).ready(function () {
+       
+        var validator = $("#frmTaiKhoan").kendoValidator().data("kendoValidator");
+     
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+            if (validator.validate()) { 
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                      url: '/TaiKhoan/PostUyQuyenQuanLy',
+                    type: "POST",
+                    data: $("#frmDonVi").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "DonVi")';
+                            reloadModal(url);
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    }
+                });
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+
+        //Lưu
+        $("#frmTaiKhoan").submit(function (event) {
+            event.preventDefault();
+            if (validator.validate()) { //Nhập hợp lệ
+                showLoadingElement(true, 'modalLoading');
+                $.ajax({
+                     url: '/TaiKhoan/PostUyQuyenQuanLy',
+                    type: "POST",
+                    data: $("#frmTaiKhoan").serialize(),
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data)
+                                showSuccessNotify(updateSuccess);
+                            else
+                                showSuccessNotify(addSuccess);
+                          
+                            closePopUp();
+                        }
+                        else {
+                            showErrorNotify(data.Message);
+                        }
+                    }
+                });
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+
+    });
+
+      function refreshGridUQ() {
+        var grid = $("#gridDataUQ").data("kendoGrid");
+        if (!grid) return;
+
+        grid.clearSelection();
+        grid.dataSource.page(1);
+       
+    }
+
+    function closePopUp() {
+       refreshGridUQ();
+        hideModal();
+    }
+    function moveProjectTitleToKendoWindow() {
+        const $modalHeader = $(".modal-header").last();
+        if (!$modalHeader.length) {
+
+            return;
+        }
+
+        function getProjectTitleElement() {
+            return $modalHeader.find(".modal-title").first();
+        }
+
+        function getModalHeaderElement() {
+            return $modalHeader;
+        }
+
+        function getKendoTitlebarInfo() {
+            let $content = $modalHeader.closest(".k-window-content");
+            if ($content.length) {
+                const $window = $content.closest(".k-window");
+                if ($window.length) {
+                    return {
+                        type: "window",
+                        $container: $window,
+                        $titlebar: $window.find(".k-window-titlebar").first(),
+                        titleSelector: ".k-window-title"
+                    };
+                }
+            }
+
+            $content = $modalHeader.closest(".k-dialog-content");
+            if ($content.length) {
+                const $dialog = $content.closest(".k-dialog");
+                if ($dialog.length) {
+                    return {
+                        type: "dialog",
+                        $container: $dialog,
+                        $titlebar: $dialog.find(".k-dialog-titlebar").first(),
+                        titleSelector: ".k-dialog-title"
+                    };
+                }
+            }
+
+            return null;
+        }
+
+        function ensureCustomTitleNode($titlebar, titleSelector) {
+            let $customTitle = $titlebar.find(".js-project-window-title");
+
+            if (!$customTitle.length) {
+                const $defaultTitle = $titlebar.find(titleSelector).first();
+                $customTitle = $("<span class='js-project-window-title'></span>");
+
+                if ($defaultTitle.length) {
+                    $customTitle
+                        .addClass($defaultTitle.attr("class") || "")
+                        .addClass("js-project-window-title");
+
+                    $defaultTitle.replaceWith($customTitle);
+                } else {
+                    $customTitle.addClass("k-window-title");
+                    $titlebar.prepend($customTitle);
+                }
+            }
+
+            return $customTitle;
+        }
+
+        function hideModalHeader() {
+            const $header = getModalHeaderElement();
+            if ($header.length) {
+                $header.hide();
+            }
+        }
+
+        function syncTitle() {
+            const $sourceTitle = getProjectTitleElement();
+            if (!$sourceTitle.length) {
+                console.warn("Không tìm thấy .modal-title");
+                return;
+            }
+
+            const info = getKendoTitlebarInfo();
+            if (!info || !info.$titlebar.length) {
+                console.warn("Không tìm thấy titlebar của Kendo Window/Dialog");
+                return;
+            }
+
+            const titleText = $.trim($sourceTitle.text()) || "Chi tiết công việc";
+            const $customTitle = ensureCustomTitleNode(info.$titlebar, info.titleSelector);
+
+            $customTitle.text(titleText);
+            $sourceTitle.addClass("is-window-title-moved");
+
+            hideModalHeader();
+        }
+
+        syncTitle();
+
+        const titleEl = getProjectTitleElement().get(0);
+        if (!titleEl) return;
+
+        const oldObserver = $modalHeader.data("projectTitleObserver");
+        if (oldObserver) {
+            oldObserver.disconnect();
+        }
+
+        const observer = new MutationObserver(function () {
+            syncTitle();
+        });
+
+        observer.observe(titleEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        $modalHeader.data("projectTitleObserver", observer);
+    }
+    $(document).ready(function () {
+                      moveProjectTitleToKendoWindow();
+
+               });
+</script>
+<div class="modal-content modalLoading-div" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmTaiKhoan" }))
+    {
+        @Html.AntiForgeryToken()
+        
+            
+            <div class="modal-header">
+            <h5 class="modal-title">Thêm quản lý cho  @Model.HoLot @Model.Ten </h5>
+                <button type="button" class="close" onclick="closePopUp();">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body shadow">
+                @Html.HiddenFor(model => model.Id)
+            
+                <div class="row">
+                    <div class="col-sm-12">
+                        <div class=" form-group">
+                            <label>
+                           Chọn người quản lý <span class="text-danger"></span>
+                        </label>
+                        @(Html.Kendo().DropDownListFor(m => m.NguoiQuanLyId)
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .Filter(FilterType.Contains)
+
+                                            .OptionLabel("-- Chọn người quản lý --")
+                                    .Height(413)
+                                            
+                                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => { read.Action("GetListComboboxInsertUQ", "TaiKhoan", new { id = Model.Id }); })))
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" })
+                                )
+                        </div>
+                        
+                    </div>
+                    
+                  
+                </div>
+          
+
+                   
+                </div>
+            <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+                   
+                        <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                      
+                    
+                </div>
+            
+    }
+</div>
+

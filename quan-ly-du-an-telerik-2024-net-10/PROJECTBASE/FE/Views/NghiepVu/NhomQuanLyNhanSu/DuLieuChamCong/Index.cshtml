@@ -1,0 +1,162 @@
+@* @model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen *@
+<!-- Content Header (Page header) -->
+<script>
+        function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+      function gridDataFilterCa() {
+          filter = {
+              TextSearch: $("#TextSearch").val(),
+              TuNgay: $("#fromDate").data("kendoDatePicker").value(),
+              DenNgay: $("#toDate").data("kendoDatePicker").value(),
+              CaLamViecId: $("#ddlCaLamViecFilter").data("kendoDropDownList").value()
+          }
+          return filter;
+      }
+      function textSearch_onKeyPress(e) {
+          if (e.keyCode === 13) {
+              e.preventDefault(); // Ensure it is only this code that runs
+              refreshGridData();
+          }
+      }
+      function refreshGridData() {
+        var grid = $("#gridData").data("kendoGrid");
+        //grid.clearSelection();
+        grid.dataSource.read();
+        showLoading(false);
+    }
+    function closePopUp() {
+        refreshGridData();
+        hideModal();
+    }
+</script>
+<section class="content">
+    <div class="container-fluid">
+        @* Lọc chấm công: thẻ lọc .tk-rp-loc + lưới Kendo trong .ln-card. Giữ nguyên widget Kendo và logic. sbTabThem cấp tiêu đề tab + tab bản đồ. *@
+        @* 12/12/2026 Thống nhất thiết kế Đợt 2: thẻ tóm tắt «Công của tôi» tháng này (SBTomTat.congToi — site.js), bấm mở Công của tôi đúng ngày *@
+        <div id="sbTtCongToi"></div>
+        <div class="tk-rp-loc">
+            <label><span>Ca làm việc</span>
+                @(Html.Kendo().DropDownList().Name("ddlCaLamViecFilter").DataTextField("Text").DataValueField("Value")
+                    .HtmlAttributes(new { @class = "form-control" }).OptionLabel("-- Ca làm việc (tất cả) --").Filter(FilterType.Contains)
+                    .Events(e => e.Change("refreshGridData"))
+                    .DataSource(source => { source.Read(read => { read.Action("GetList_Combobox", "CaLamViec"); }).ServerFiltering(false); }))
+            </label>
+            <label><span>Từ ngày</span>
+                @(Html.Kendo().DatePicker().Name("fromDate").Value(new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1)).Format("dd/MM/yyyy")
+                    .HtmlAttributes(new { placeholder = "Từ ngày", @class = "form-control" }).Events(e => e.Change("refreshGridData")))
+            </label>
+            <label><span>Đến ngày</span>
+                @(Html.Kendo().DatePicker().Name("toDate").Value(DateTime.Now.Date).Format("dd/MM/yyyy")
+                    .HtmlAttributes(new { placeholder = "Đến ngày", @class = "form-control" }).Events(e => e.Change("refreshGridData")))
+            </label>
+            <label><span>Tìm kiếm</span>
+                <input id="TextSearch" type="text" class="form-control" placeholder="Mã, tên nhân viên..." onkeypress="textSearch_onKeyPress(event)">
+            </label>
+            <button type="button" class="btn btn-primary tk-rp-xem" onclick="refreshGridData()" title="Nạp lại theo bộ lọc — tìm từ khoá dùng thanh Tìm đầu trang"><i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>Làm mới</button>@* 04/12/2026: ô tìm đã chuyển lên thanh Tìm đầu trang → nút không còn là «Tìm» *@
+        </div>
+
+        <section class="ln-card ln-card--grid tko-luoi">
+            @(Html.Kendo().Grid<MODELS.NGHIEPVU.NHOMQUANLYNHANSU.CHAMCONG.Dtos.MODELChamCong>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Columns(columns =>
+                {
+                    columns.Bound(c => c.Id)
+                    .Title("Chức năng").Filterable(false).Sortable(false)
+                    .ClientTemplateId("GridData_ButtonTemplate")
+                    .HtmlAttributes(new { style = "text-align:center" })
+                    .Width(Model.IsCapNhat ? 210 : 90).Lockable(true).Locked();
+                    columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(68).Lockable(true).Locked();
+                    columns.Bound(c => c.MaNV).Title("Mã nhân viên").Width(120).Lockable(true).Locked();
+                    columns.Bound(c => c.HoTen).Title("Tên nhân viên").Width(150).Lockable(true).Locked();
+                    columns.Bound(c => c.CaLamViec).Title("Tên ca làm việc").Width(150);
+                    columns.Bound(c => c.NgayThang)
+                    .Title("Ngày tháng")
+                    .ClientTemplate("#= NgayThang ? kendo.toString(kendo.parseDate(NgayThang), 'dd/MM/yyyy') : '' #")
+                    .HtmlAttributes(new { @class = "text-center" })
+                    .Width(200);
+
+                    columns.Bound(c => c.GioVao)
+                    .Title("Giờ vào")
+                    .ClientTemplate("#= GioVao ? kendo.toString(kendo.parseDate(GioVao), 'HH:mm') : '' #")
+                    .HtmlAttributes(new { @class = "text-center" })
+                    .Width(150);
+
+                    columns.Bound(c => c.GioRa)
+                    .Title("Giờ ra")
+                    .ClientTemplate("#= GioRa ? kendo.toString(kendo.parseDate(GioRa), 'HH:mm') : '' #")
+                    .HtmlAttributes(new { @class = "text-center" })
+                    .Width(150);
+                })
+                .Sortable()
+                .ToolBar(toolbar =>
+                {
+                    toolbar.ClientTemplateId("GridToolbarTemplate");
+                })
+                .Resizable(x => x.Columns(true))
+                                                    //.Filterable(TelerikGridHelper.CustomStringFilterOperator())
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                .Ajax()
+                .Model(model => model.Id(p => p.Id))
+                .Read(read => read.Action("GetList", "DuLieuChamCong").Data("gridDataFilterCa"))
+                .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                .Events(e => e.Error("xoFunc.onErrorGrid"))
+                )
+                .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").DataBound("function() {  }"); })
+                .Pageable(pager => pager
+                .Refresh(true).Input(true).Numeric(false)
+                .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu"))
+                )
+        </section>
+        <!-- /.container-fluid -->
+        <div class="modal-footer justify-content-between" style="float:right">
+            @*  <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-times-square"></i> Hủy</button> *@
+        </div>
+    </div>
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+</script>
+<script id="GridData_ButtonTemplate" type="text/x-kendo-template">
+@if (Model.IsCapNhat)
+{
+    @* 11/12: hai nút một hàng, không cắt chữ «Cập nhật» (cột cũ 200px bị co) *@
+    <div class="col-sm-auto" style="display:flex;gap:8px;flex-wrap:nowrap;align-items:center">
+        <a class="btn btn-success" style="white-space:nowrap;min-width:max-content" onclick="suaThongTin('#=Id#')"><i class="fas fa-wrench"></i> Cập nhật </a>
+        <button type="button" class="btn btn-light border" data-sb-vitri="CHAMCONG" data-id="#=Id#" title="Vị trí" aria-label="Vị trí"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
+    </div>
+}
+else
+{
+        <button type="button" class="btn btn-light border" data-sb-vitri="CHAMCONG" data-id="#=Id#" title="Vị trí" aria-label="Vị trí"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
+}
+</script>
+<script>
+    //Sửa thông tin.
+    function suaThongTin(id) {
+        var url = '@Url.Action("ShowUpdatePopup", "DuLieuChamCong")' + "?id=" + id;
+        showModal(url, "lg");
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        grid.clearSelection();
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+</script>
+<script>$(function () { if (window.SBTomTat) SBTomTat.congToi("#sbTtCongToi", { homNay: true }); });</script>
+@if (Model.IsXem)
+{
+    <script>
+        $(function () { sbTabThem($("section.content > .container-fluid").first(), ["Dữ liệu chấm công", "table"], [["ban-do", "Bản đồ chấm công", "map-marked-alt", function ($o) { sbBanDo($o, { loai: "CHAMCONG" }); }]]); });
+    </script>
+}

@@ -1,0 +1,2 @@
+-- «Có gì mới» — DEV ✓ 16/12 · PROD CHƯA (chạy khi đã cài bản có chức năng)
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b26', @Muc=N'Quản lý dự án', @NoiDung=N'**Thời gian thực hiện & Trạng thái dự án**: một nhóm theo dõi từ thực hiện, nghiệm thu, bảo hành đến duy trì; trạng thái tự chuyển theo ngày, thêm Tạm dừng và Đã huỷ kèm lý do, có lịch sử chuyển trạng thái và chi phí theo giai đoạn — [/QuanLyDuAn](/QuanLyDuAn)', @Nguoi='claude:capnhat-duan';

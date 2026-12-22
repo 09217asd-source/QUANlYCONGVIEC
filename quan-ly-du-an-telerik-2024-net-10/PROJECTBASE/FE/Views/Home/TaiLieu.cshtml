@@ -1,0 +1,128 @@
+@{
+    ViewBag.Title = "Kho tài liệu";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Kho tài liệu chung (Odoo Documents, 1Office, Base Drive). HT_TAILIEU_THUMUC + HT_TAILIEU (phase29).
+    // Phạm vi: Toàn công ty · Phòng ban (người cùng phòng ban) · Riêng tôi. Tải đè cùng tên → phiên bản mới, bản cũ vẫn tải lại được.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Kho tài liệu<span class="kt-sub">Quy trình, biểu mẫu, hồ sơ dùng chung theo công ty, phòng ban hoặc riêng tôi — có phiên bản · <a href="/HoSoDuAn/HoSoChung?tab=tep">Tệp đính kèm của mọi chức năng › Hồ sơ chung</a></span></h1></div></div>
+    @* 07/12/2026: link liên kết trong dòng phụ tiêu đề bị ẩn cùng hàng tiêu đề (script.js) → chép ra hàng nút riêng *@
+    <div class="d-flex flex-wrap justify-content-end mb-2" style="gap:8px"><a class="btn btn-light border" href="/HoSoDuAn/HoSoChung?tab=tep" style="min-height:41px;min-width:max-content"><i class="fas fa-folder-open mr-1" aria-hidden="true"></i>Tệp của mọi chức năng (Hồ sơ chung)</a></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar">
+                <input type="text" id="tlTim" class="kt-input" style="min-width:260px" placeholder="🔍 Tìm tên tệp, mô tả trong mọi thư mục…" />
+                <div class="kt-spacer"></div>
+                <button type="button" class="kt-btn kt-btn-ghost" id="tlThuMuc"><i class="fas fa-folder-plus"></i> Thư mục mới</button>
+                <button type="button" class="kt-btn kt-btn-primary" id="tlTaiLen" disabled><i class="fas fa-upload"></i> Tải tệp lên</button>
+                <input type="file" id="tlTep" multiple hidden />
+            </div>
+            <div class="tl-khung">
+                <div class="tl-cay" id="tlCay"></div>
+                <div class="tl-ds"><div class="tl-duong" id="tlDuong">Chọn một thư mục bên trái</div><div id="tlDs" class="tl-keo"></div></div>
+            </div>
+        </div>
+    </div>
+</section>
+<style>
+    .tl-khung { display: grid; grid-template-columns: 280px 1fr; gap: 13px; min-height: 480px; }
+    @@media (max-width: 767.98px) { .tl-khung { grid-template-columns: 1fr; } }
+    .tl-cay { border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; padding: 8px; overflow: auto; max-height: 70vh; }
+    .tl-cay .tl-nhom { font-size: .72rem; font-weight: 700; color: var(--text-muted, #6b778c); text-transform: uppercase; margin: 10px 6px 4px; }
+    .tl-cay ul { list-style: none; margin: 0; padding-left: 14px; } .tl-cay > ul { padding-left: 0; }
+    .tl-cay li > a { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--primary-on-light, #24426e); text-decoration: none; }
+    .tl-cay li > a:hover { background: var(--bg-body, #f1f5fb); } .tl-cay li > a.on { background: var(--primary-color, #3166B3); color: #fff; }
+    .tl-cay li > a small { margin-left: auto; opacity: .7; }
+    .tl-ds { border: 1px solid var(--border-color, #e5e9ef); border-radius: 10px; padding: 10px 13px; min-width: 0; }
+    .tl-duong { font-weight: 600; margin-bottom: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .tl-keo.dang-keo { outline: 2px dashed var(--primary-color, #3166B3); outline-offset: 4px; border-radius: 8px; }
+    .tl-ds table td { vertical-align: middle; } .tl-ds .btn-sm { min-height: 0 !important; height: 30px; width: 32px; padding: 0; }
+</style>
+<script>
+    $(function () {
+        var TM = [], CHON = null, QT = false, PV = { CONGTY: '🏢 Toàn công ty', PHONGBAN: '👥 Phòng ban', RIENG: '🔒 Riêng tôi' };
+        function api(id, o) {
+            return fetch('/Home/TlApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+        }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function kb(n) { n = +n || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+        function d(v) { return v ? kendo.toString(new Date(v), 'dd/MM/yyyy HH:mm') : ''; }
+        function tim(id) { return TM.filter(function (x) { return String(x.Id) === String(id); })[0]; }
+        function nhanh(cha) {
+            var con = TM.filter(function (x) { return String(x.ChaId || '') === String(cha || ''); });
+            return con.length ? '<ul>' + con.map(function (t) { return '<li><a href="javascript:void(0)" data-id="' + t.Id + '" class="' + (String(CHON) === String(t.Id) ? 'on' : '') + '"><i class="fas fa-folder"></i> ' + esc(t.Ten) + '<small>' + (t.SoTep || '') + '</small></a>' + nhanh(t.Id) + '</li>'; }).join('') + '</ul>' : '';
+        }
+        function veCay() {
+            var goc = ['CONGTY', 'PHONGBAN', 'RIENG'].map(function (pv) {
+                var ds = TM.filter(function (x) { return !x.ChaId && x.PhamVi === pv; });
+                return '<div class="tl-nhom">' + PV[pv] + '</div>' + (ds.length ? '<ul>' + ds.map(function (t) { return '<li><a href="javascript:void(0)" data-id="' + t.Id + '" class="' + (String(CHON) === String(t.Id) ? 'on' : '') + '"><i class="fas fa-folder"></i> ' + esc(t.Ten) + (pv === 'PHONGBAN' && t.TenPhongBan ? ' <small>' + esc(t.TenPhongBan) + '</small>' : '<small>' + (t.SoTep || '') + '</small>') + '</a>' + nhanh(t.Id) + '</li>'; }).join('') + '</ul>' : '<div class="text-muted small px-2">Chưa có thư mục</div>');
+            }).join('');
+            $('#tlCay').html(goc);
+        }
+        function napCay() { return api('cay', {}).then(function (k) { TM = k.ThuMuc || []; QT = !!k.QuanTri; veCay(); }); }
+        function duong(id) { var p = [], t = tim(id); while (t) { p.unshift(t.Ten); t = t.ChaId ? tim(t.ChaId) : null; } return p.join(' › '); }
+        function veTep(rows, laTim) {
+            $('#tlDs').html(rows.length ? '<table class="table"><thead><tr><th>Tệp</th>' + (laTim ? '<th>Thư mục</th>' : '') + '<th style="width:90px">Dung lượng</th><th style="width:70px">Bản</th><th style="width:170px">Người / ngày</th><th style="width:120px"></th></tr></thead><tbody>' +
+                rows.map(function (f) {
+                    return '<tr data-id="' + f.Id + '"><td><i class="far fa-file"></i> ' + esc(f.TenFile) + (f.MoTa ? '<br><small class="text-muted">' + esc(f.MoTa) + '</small>' : '') + '</td>' + (laTim ? '<td><small>' + esc(f.TenThuMuc) + '</small></td>' : '') +
+                        '<td>' + kb(f.KichThuoc) + '</td><td>' + (f.PhienBan > 1 ? '<a href="javascript:void(0)" class="tl-pb">v' + f.PhienBan + '</a>' : 'v1') + '</td><td><small>' + esc(f.NguoiTao || '') + '<br>' + d(f.NgayTao) + '</small></td>' +
+                        '<td class="text-right">' + (window.sbXemTepDs ? '<button class="btn btn-sm btn-light tl-xem" title="Xem"><i class="fas fa-eye"></i></button> ' : '') + '<button class="btn btn-sm btn-light tl-tai" title="Tải về"><i class="fas fa-download"></i></button> ' + (f.DuocXoa ? '<button class="btn btn-sm btn-light text-danger tl-xoa" title="Xoá"><i class="fas fa-trash"></i></button>' : '') + '</td></tr>';
+                }).join('') + '</tbody></table>' : '<div class="text-muted p-3">' + (laTim ? 'Không tìm thấy tệp.' : 'Thư mục trống. Kéo thả tệp vào đây hoặc bấm «Tải tệp lên».') + '</div>');
+        }
+        function napTep() {
+            var k = $('#tlTim').val().trim();
+            if (k) { $('#tlDuong').text('Kết quả tìm «' + k + '»'); return api('tep', { TuKhoa: k }).then(function (r) { veTep(r || [], true); }); }
+            if (!CHON) { $('#tlDs').empty(); return Promise.resolve(); }
+            var t = tim(CHON);
+            $('#tlDuong').html(esc(duong(CHON)) + ' <small class="text-muted">(' + PV[t.PhamVi] + ')</small> <button class="kt-btn kt-btn-ghost tl-con" style="margin-left:auto"><i class="fas fa-folder-plus"></i> Thư mục con</button>' +
+                (t.NguoiTao === undefined ? '' : '<button class="kt-btn kt-btn-ghost tl-doiten"><i class="fas fa-pen"></i></button><button class="kt-btn kt-btn-ghost tl-xoatm" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i></button>'));
+            return api('tep', { ThuMucId: CHON }).then(function (r) { veTep(r || [], false); });
+        }
+        function taiLen(files) {
+            files = Array.prototype.slice.call(files || []); if (!CHON || !files.length) return;
+            var i = 0;
+            (function tiep() {
+                if (i >= files.length) { napCay().then(napTep); return; }
+                var f = files[i++]; if (f.size > 30 * 1048576) { alert(f.name + ': vượt quá 30MB'); tiep(); return; }
+                $('#tlDuong').append(' <small class="tl-dang">Đang tải ' + i + '/' + files.length + '…</small>');
+                var fr = new FileReader(); fr.onload = function () { var b = String(fr.result); api('tai-len', { ThuMucId: CHON, TenFile: f.name, LoaiFile: f.type, NoiDungBase64: b.substring(b.indexOf(',') + 1) }).catch(function (e) { alert(f.name + ': ' + e.message); }).then(tiep); }; fr.readAsDataURL(f);
+            })();
+        }
+        function taiVe(id, xem) {
+            api('tai-ve', { Id: id }).then(function (f) {
+                var bin = atob(f.NoiDungBase64 || ''), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+                if (xem && window.sbXemTepDs) { var ux = URL.createObjectURL(new Blob([u], { type: f.LoaiFile || '' })); return window.sbXemTepDs([{ Url: ux, Ten: f.TenFile, DoLon: u.length }], 0, { dong: function () { URL.revokeObjectURL(ux); }, tai: function () { var a2 = document.createElement('a'); a2.href = ux; a2.download = f.TenFile; document.body.appendChild(a2); a2.click(); a2.remove(); } }); }   // 06/12/2026: xem trong trình xem chung
+                var url = URL.createObjectURL(new Blob([u], { type: f.LoaiFile })), a = document.createElement('a'); a.href = url; a.download = f.TenFile; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+            }).catch(function (e) { alert(e.message); });
+        }
+        function taoThuMuc(cha) {
+            var ten = prompt(cha ? 'Tên thư mục con:' : 'Tên thư mục mới:'); if (!ten) return;
+            var pv = null;
+            if (!cha) { pv = prompt('Phạm vi: gõ 1 = Toàn công ty' + (QT ? '' : ' (chỉ quản trị)') + ', 2 = Phòng ban của tôi, 3 = Riêng tôi', '3'); if (!pv) return; pv = { '1': 'CONGTY', '2': 'PHONGBAN', '3': 'RIENG' }[pv.trim()] || 'RIENG'; }
+            api('thu-muc-luu', { Ten: ten, ChaId: cha || null, PhamVi: pv }).then(function (k) { CHON = k.Id; return napCay(); }).then(function () { $('#tlTaiLen').prop('disabled', false); napTep(); }).catch(function (e) { alert(e.message); });
+        }
+        $('#tlCay').on('click', 'a[data-id]', function () { CHON = this.dataset.id; $('#tlTim').val(''); $('#tlTaiLen').prop('disabled', false); veCay(); napTep(); });
+        $('#tlThuMuc').on('click', function () { taoThuMuc(null); });
+        $('#tlTaiLen').on('click', function () { $('#tlTep').trigger('click'); });
+        $('#tlTep').on('change', function () { taiLen(this.files); this.value = ''; });
+        $('#tlDs').on('dragover dragenter', function (e) { if (!CHON) return; e.preventDefault(); $(this).addClass('dang-keo'); })
+            .on('dragleave drop', function (e) { e.preventDefault(); $(this).removeClass('dang-keo'); if (e.type === 'drop') taiLen(e.originalEvent.dataTransfer.files); })
+            .on('click', '.tl-tai', function () { taiVe($(this).closest('tr').data('id')); })
+            .on('click', '.tl-xem', function () { taiVe($(this).closest('tr').data('id'), true); })
+            .on('click', '.tl-xoa', function () { if (!confirm('Xoá tệp này (gồm mọi phiên bản)?')) return; api('tep-xoa', { Id: $(this).closest('tr').data('id') }).then(function () { return napCay(); }).then(napTep).catch(function (e) { alert(e.message); }); })
+            .on('click', '.tl-pb', function () {
+                api('phien-ban', { Id: $(this).closest('tr').data('id') }).then(function (ds) {
+                    var $w = $('<div></div>').html('<table class="table"><thead><tr><th>Bản</th><th>Dung lượng</th><th>Người / ngày</th><th></th></tr></thead><tbody>' + (ds || []).map(function (v) { return '<tr><td>v' + v.PhienBan + (v.LaBanMoi ? ' (mới nhất)' : '') + '</td><td>' + kb(v.KichThuoc) + '</td><td><small>' + esc(v.NguoiTao) + ' · ' + d(v.NgayTao) + '</small></td><td><button class="btn btn-sm btn-light tl-tai-pb" data-id="' + v.Id + '"><i class="fas fa-download"></i></button></td></tr>'; }).join('') + '</tbody></table>').appendTo('body');
+                    var w = $w.kendoWindow({ title: 'Các phiên bản', modal: true, width: 560, actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow'); w.center().open();
+                    $w.on('click', '.tl-tai-pb', function () { taiVe(this.dataset.id); });
+                }).catch(function (e) { alert(e.message); });
+            });
+        $('#tlDuong').on('click', '.tl-con', function () { taoThuMuc(CHON); })
+            .on('click', '.tl-doiten', function () { var t = tim(CHON), ten = prompt('Tên mới:', t.Ten); if (!ten) return; api('thu-muc-luu', { Id: CHON, Ten: ten }).then(napCay).then(napTep).catch(function (e) { alert(e.message); }); })
+            .on('click', '.tl-xoatm', function () { if (!confirm('Xoá thư mục (phải trống)?')) return; api('thu-muc-xoa', { Id: CHON }).then(function () { CHON = null; $('#tlTaiLen').prop('disabled', true); return napCay(); }).then(napTep).catch(function (e) { alert(e.message); }); });
+        var t; $('#tlTim').on('input', function () { clearTimeout(t); t = setTimeout(napTep, 300); });
+        napCay().catch(function (e) { alert(e.message); });
+    });
+</script>

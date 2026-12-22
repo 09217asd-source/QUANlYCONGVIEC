@@ -1,0 +1,646 @@
+@using MODELS.COMMON
+@model MODELS.DUAN.KeHoachChiPhi.Requests.PostKeHoachChiPhiRequest
+@{
+    bool CanDuyet = ViewBag.CanDuyet ?? false;
+}
+
+<script>
+    function filterTongHopTable() {
+        var grid = $("#gridTongHopChiTiet").data("kendoGrid");
+        if (!grid || !grid.dataSource) return;
+
+        var ddl = $("#tongHopFilterNhomViec").data("kendoDropDownList");
+        var selectedNhomId = ddl ? (ddl.value() || "") : ($("#tongHopFilterNhomViec").val() || "");
+        var searchKw = ($("#tongHopSearchInput").val() || "").trim();
+
+        var mainFilters = [];
+        if (selectedNhomId) {
+            mainFilters.push({
+                field: "NhomViecId",
+                operator: "eq",
+                value: selectedNhomId,
+                ignoreCase: true
+            });
+        }
+
+        if (searchKw) {
+            mainFilters.push({
+                logic: "or",
+                filters: [
+                    { field: "NoiDungChi", operator: "contains", value: searchKw },
+                    { field: "TenNhomViec", operator: "contains", value: searchKw },
+                    { field: "MaNhomViec", operator: "contains", value: searchKw }
+                ]
+            });
+        }
+
+        if (mainFilters.length > 0) {
+            grid.dataSource.filter({
+                logic: "and",
+                filters: mainFilters
+            });
+        } else {
+            grid.dataSource.filter([]);
+        }
+    }
+
+    function onTongHopDataBound(e) {
+        var grid = e.sender;
+        var data = grid.dataSource.view();
+        var total = 0;
+        for (var i = 0; i < data.length; i++) {
+            total += (data[i].ThanhTien || 0);
+        }
+        $("#lblTongHopFooterTotal").text(kendo.toString(total, "n0") + " đ");
+    }
+
+    function deNghiDieuChinhFromTongHop(id) {
+        if (!id) return;
+
+        var $old = $("#PopupWindowModal");
+        if ($old.length) {
+            var oldWin = $old.data("kendoWindow");
+            if (oldWin) oldWin.destroy();
+            $old.closest(".k-window").remove();
+            $old.remove();
+        }
+
+        var $modalEl = $('<div id="PopupWindowModal" class="p-0"></div>').appendTo("body");
+        var url = '@Url.Action("ShowPopupDieuChinh", "KeHoachChiPhi")' + "?id=" + id;
+
+        var dialog = $modalEl.kendoWindow({
+            visible: false,
+            modal: true,
+            width: '38%',
+            draggable: false,
+            resizable: false,
+            actions: ["close"],
+            open: function () {
+                var $wrapper = this.wrapper;
+                var zIndex = 10050;
+                $wrapper.css("z-index", zIndex);
+
+                setTimeout(function () {
+                    var $overlay = $wrapper.prev(".k-overlay");
+                    if (!$overlay.length) {
+                        $overlay = $(".k-overlay").last();
+                    }
+                    if ($overlay.length) {
+                        $overlay.css({
+                            "z-index": zIndex - 1,
+                            "display": "block",
+                            "opacity": "0.45",
+                            "background-color": "#000"
+                        });
+                    }
+                }, 10);
+            },
+            close: function () {
+                var self = this;
+                setTimeout(function () {
+                    self.destroy();
+                    $modalEl.remove();
+                }, 100);
+            },
+            refresh: function () {
+                this.center();
+            }
+        }).data("kendoWindow");
+
+        dialog.refresh({
+            url: url
+        });
+
+        dialog.center().open();
+    }
+
+    function showHistoryFromTongHop(duAnId) {
+        if (!duAnId) return;
+
+        var $old = $("#PopupWindowModal");
+        if ($old.length) {
+            var oldWin = $old.data("kendoWindow");
+            if (oldWin) oldWin.destroy();
+            $old.closest(".k-window").remove();
+            $old.remove();
+        }
+
+        var $modalEl = $('<div id="PopupWindowModal" class="p-0"></div>').appendTo("body");
+        var url = '@Url.Action("ShowHistoryPopup", "KeHoachChiPhi")' + "?duAnId=" + duAnId + "&currentId=@Model.Id";
+
+        var dialog = $modalEl.kendoWindow({
+            visible: false,
+            modal: true,
+            width: '76%',
+            draggable: false,
+            resizable: false,
+            actions: ["close"],
+            open: function () {
+                var $wrapper = this.wrapper;
+                var zIndex = 10050;
+                $wrapper.css("z-index", zIndex);
+
+                setTimeout(function () {
+                    var $overlay = $wrapper.prev(".k-overlay");
+                    if (!$overlay.length) {
+                        $overlay = $(".k-overlay").last();
+                    }
+                    if ($overlay.length) {
+                        $overlay.css({
+                            "z-index": zIndex - 1,
+                            "display": "block",
+                            "opacity": "0.45",
+                            "background-color": "#000"
+                        });
+                    }
+                }, 10);
+            },
+            close: function () {
+                var self = this;
+                setTimeout(function () {
+                    self.destroy();
+                    $modalEl.remove();
+                }, 100);
+            },
+            refresh: function () {
+                this.center();
+            }
+        }).data("kendoWindow");
+
+        dialog.refresh({
+            url: url
+        });
+
+        dialog.center().open();
+    }
+
+    function exportTongHopToExcel() {
+        var planId = '@Model.Id';
+        if (!planId) return;
+        showLoading(true);
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("ExportExcel", "KeHoachChiPhi")',
+            data: { Id: planId },
+            success: function (res) {
+                showLoading(false);
+                if (res.Status && res.Data && res.Data.DocumentUrl) {
+                    var downloadUrl = res.Data.Host + res.Data.DocumentUrl;
+                    window.location.href = downloadUrl;
+                    showSuccessNotify("Xuất kế hoạch chi phí thành công");
+                } else {
+                    showErrorNotify(res.Message || "Xuất file thất bại");
+                }
+            },
+            error: function (xhr, status, error) {
+                showLoading(false);
+                showErrorNotify("Lỗi khi xuất file: " + error);
+            }
+        });
+    }
+</script>
+
+<style>
+    .th-summary-card {
+        background-color: var(--bg-card, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 0.85rem;
+        padding: 0.85rem 1.25rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+
+    .th-metric-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--color-label, #475569);
+        margin-bottom: 0.35rem;
+        display: block;
+    }
+
+    .th-metric-box {
+        background-color: var(--bg-body, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 0.5rem;
+        min-height: 44px;
+        padding: 0.4rem 0.85rem;
+        display: flex;
+        align-items: center;
+    }
+
+    .th-metric-box-val {
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: var(--text-main, #0f172a);
+        line-height: 1.2;
+    }
+
+    .th-summary-divider {
+        width: 1px;
+        background-color: #cbd5e1;
+        height: 80px;
+        align-self: flex-end;
+        margin-bottom: 2px;
+        margin-left: 15px;
+        margin-right: 15px;
+        padding: 1px;
+    }
+
+    .th-badge-approved {
+        display: inline-flex;
+        align-items: center;
+        background-color: var(--success-bg, #d1fae5);
+        color: var(--color-success-text, #065f46);
+        font-weight: 700;
+        font-size: 0.85rem;
+        padding: 0.35rem 0.85rem;
+        border-radius: 9999px;
+    }
+
+    .th-badge-approved-icon {
+        width: 1rem;
+        height: 1rem;
+        background-color: var(--success-color, #10b981);
+        color: #ffffff;
+        border-radius: 9999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-right: 0.4rem;
+        font-size: 0.78rem;
+    }
+
+    /* Filter Card */
+    .th-filter-card {
+        background-color: var(--bg-card, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 0.85rem;
+        padding: 0.85rem 1.25rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+
+    .th-filter-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--color-label, #475569);
+        margin-bottom: 0.35rem;
+        display: block;
+    }
+
+    .th-filter-card .k-dropdown {
+        width: 100% !important;
+    }
+
+        .th-filter-card .k-dropdown .k-dropdown-wrap {
+            height: 38px !important;
+            display: flex !important;
+            align-items: center !important;
+            border-radius: 0.375rem !important;
+            border: 1px solid var(--border-color-second, #ced4da) !important;
+            background-color: var(--bg-card, #ffffff) !important;
+        }
+
+    .th-search-wrapper {
+        position: relative;
+        width: 100%;
+    }
+
+    .th-search-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #94a3b8;
+        pointer-events: none;
+        z-index: 5;
+        font-size: 0.85rem;
+    }
+
+    .th-search-input {
+        padding-left: 36px !important;
+        height: 38px !important;
+        border-radius: 0.375rem !important;
+        border: 1px solid var(--border-color-second, #ced4da) !important;
+        background-color: var(--bg-card, #ffffff) !important;
+        width: 100% !important;
+    }
+
+    /* Table Container */
+    .th-detail-card {
+        background-color: var(--bg-card, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 0.85rem;
+        padding: 1.25rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+
+    .th-table-container {
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 0.5rem;
+        overflow: hidden;
+        background: var(--bg-card, #ffffff);
+    }
+
+        .th-table-container .k-grid {
+            border: none !important;
+        }
+
+        .th-table-container .k-grid-header th.k-header,
+        .th-table-container table thead th {
+            background-color: var(--bg-body, #f1f5f9) !important;
+            color: var(--text-main, #334155) !important;
+            font-weight: 700 !important;
+            font-size: 0.825rem !important;
+            text-transform: none !important;
+            border-bottom: 1px solid var(--border-color, #e2e8f0) !important;
+            border-right: 1px solid var(--border-color, #e2e8f0) !important;
+            padding: 0.75rem 1rem !important;
+            vertical-align: middle !important;
+        }
+
+            .th-table-container .k-grid-header th.k-header:last-child,
+            .th-table-container table thead th:last-child {
+                border-right: none !important;
+            }
+
+        .th-table-container .k-grid-content td,
+        .th-table-container tbody td {
+            vertical-align: middle !important;
+            border-top: 1px solid #f1f5f9 !important;
+            border-right: 1px solid #f1f5f9 !important;
+            font-size: 0.875rem !important;
+            padding: 0.75rem 1rem !important;
+            color: var(--text-main, #334155) !important;
+        }
+
+            .th-table-container .k-grid-content td:last-child,
+            .th-table-container tbody td:last-child {
+                border-right: none !important;
+            }
+
+    .th-footer-total {
+        padding: 1.15rem 0 0.25rem 0;
+        background-color: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 1.5rem;
+    }
+
+    #modalLoading .modal-body {
+        background-color: var(--bg-body, #f8fafc);
+    }
+
+    #modalLoading > .modal-header {
+        display: none !important;
+    }
+
+  
+</style>
+
+<div class="modal-content" id="modalLoading">
+    <!-- Header để Kendo Window tự động lấy title lên thanh bar trên cùng -->
+    <div class="modal-header">
+        <h4 class="modal-title font-weight-bold">Tổng hợp chi phí kế hoạch dự án</h4>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close" onclick="hideModal()">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+
+    <!-- Body -->
+    <div class="modal-body p-4">
+        <!-- Top Row Meta -->
+        <div class="row align-items-center mb-3">
+            <!-- Dự án -->
+            <div class="col-md-6 mb-2">
+                <label class="small font-weight-bold text-muted mb-1 d-block">Dự án</label>
+                <div class="input-group">
+                    <input type="text" class="form-control bg-light font-weight-bold text-dark" style="height: 38px;" value="@(!string.IsNullOrEmpty(Model.MaDuAn) ? $"{Model.MaDuAn} – {Model.TenDuAn}" : Model.TenDuAn)" readonly />
+                </div>
+            </div>
+
+            <!-- Ngày kế hoạch -->
+            <div class="col-md-3 mb-2">
+                <label class="small font-weight-bold text-muted mb-1 d-block">Ngày kế hoạch</label>
+                @(Html.Kendo().DatePickerFor(m => m.NgayKeHoach).Format("dd/MM/yyyy")
+                .HtmlAttributes(new { @class = "form-control", @style = "width:100%;", placeholder = "-" }))
+            </div>
+
+            <!-- Trạng thái Tag -->
+            <div class="col-md-3 mb-2">
+                <label class="small font-weight-bold text-muted mb-1 d-block">Trạng thái</label>
+                <div class="d-flex align-items-center" style="height: 38px;">
+                    <span class="th-badge-approved">
+                        <span class="th-badge-approved-icon"><i class="fas fa-check"></i></span>
+                        Đã duyệt
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card chung cho 5 trường thông tin có Divider ở giữa theo Image #8 -->
+        <div class="th-summary-card mb-4">
+            <div class="row align-items-center no-gutters">
+                <!-- Nhóm bên trái: Tổng chi phí & Số nhóm việc -->
+                <div class="col-md-5">
+                    <div class="row">
+                        <!-- 1. Tổng chi phí kế hoạch -->
+                        <div class="col-7">
+                            <span class="th-metric-label">Tổng chi phí kế hoạch</span>
+                            <div class="th-metric-box">
+                                <span class="th-metric-box-val">
+                                    @Model.TongChiPhiKeHoach.ToString("n0") đ
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 2. Số nhóm việc -->
+                        <div class="col-5">
+                            <span class="th-metric-label">Số nhóm việc</span>
+                            <div class="th-metric-box justify-content-center">
+                                <span class="th-metric-box-val">
+                                    @Model.SoNhomViec
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Divider ở giữa phân cách 2 nhóm -->
+                <div class="d-none d-md-block th-summary-divider"></div>
+
+                <!-- Nhóm bên phải: Người duyệt, Ngày duyệt, Phiên bản -->
+                <div class="col-md">
+                    <div class="row">
+                        <!-- 3. Người duyệt -->
+                        <div class="col-5">
+                            <span class="th-metric-label">Người duyệt</span>
+                            <div class="th-metric-box">
+                                <span class="text-sm font-weight-medium text-dark text-truncate" title="@(!string.IsNullOrEmpty(Model.HoTenNguoiDuyet) ? Model.HoTenNguoiDuyet : Model.NguoiDuyet)">
+                                    @(!string.IsNullOrEmpty(Model.HoTenNguoiDuyet) ? Model.HoTenNguoiDuyet : (string.IsNullOrEmpty(Model.NguoiDuyet) ? "—" : Model.NguoiDuyet))
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 4. Ngày duyệt -->
+                        <div class="col-4">
+                            <span class="th-metric-label">Ngày duyệt</span>
+                            <div class="th-metric-box">
+                                <i class="far fa-calendar-alt text-muted" style="margin-right: 8px;"></i>
+                                <span class="text-sm font-weight-medium text-dark">
+                                    @(Model.NgayDuyet.HasValue ? Model.NgayDuyet.Value.ToString("dd/MM/yyyy") : "—")
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 5. Phiên bản -->
+                        <div class="col-3">
+                            <span class="th-metric-label">Phiên bản</span>
+                            <div class="th-metric-box justify-content-center">
+                                <span class="text-sm font-weight-bold text-dark">
+                                    v@(Model.PhienBan)
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card Bộ lọc Nhóm việc & Tìm kiếm theo đúng mẫu Image #7 -->
+        <div class="th-filter-card mb-4">
+            <div class="row">
+                <div class="col-md-4 mb-2 mb-md-0">
+                    <label class="th-filter-label">Nhóm việc</label>
+                    @(Html.Kendo().DropDownList()
+                        .Name("tongHopFilterNhomViec")
+                        .DataTextField("Text")
+                        .DataValueField("Value")
+                        .OptionLabel("-- Chọn nhóm việc --")
+                        .Filter(FilterType.Contains)
+                        .Events(e => e.Change("filterTongHopTable"))
+                        .DataSource(source => source
+                            .Custom()
+                            .Transport(transport => transport
+                                .Read(read =>
+                                {
+                                    read.Action("GetCongViecGiaiDoan", "CongViecTrongGiaiDoan");
+                                })))
+                        .HtmlAttributes(new { @class = "form-control", @style = "width:100%;" }))
+                </div>
+                <div class="col-md-8">
+                    <label class="th-filter-label">Tìm kiếm</label>
+                    <div class="th-search-wrapper">
+                        <i class="fas fa-search th-search-icon"></i>
+                        <input type="text" id="tongHopSearchInput" class="form-control th-search-input" placeholder="Nhập từ khóa tìm kiếm..." oninput="filterTongHopTable()" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card Chi tiết chi phí đã duyệt -->
+        <div class="th-detail-card mb-4">
+            <h5 class="font-weight-bold mb-3" style="color: var(--text-main, #0f172a); font-size: 1.15rem;">
+                Chi tiết chi phí kế hoạch đã duyệt
+            </h5>
+            <div class="th-table-container">
+                @(Html.Kendo().Grid<MODELS.DUAN.KeHoachChiPhi.Requests.PostKeHoachChiPhi_ChiTietRequest>()
+                    .Name("gridTongHopChiTiet")
+                    .HtmlAttributes(new { @class = "table table-hover border-0", @style = "width:100%; box-shadow: unset !important;" })
+                    .Columns(columns =>
+                    {
+                        columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #")
+                            .Title("STT")
+                            .Width(60)
+                            .HtmlAttributes(new { @class = "text-center font-weight-medium text-muted" });
+
+                        columns.Bound(c => c.TenNhomViec)
+                            .Title("Nhóm việc")
+                            .Width(160)
+                            .ClientTemplate("<span class='font-weight-medium text-dark'>#= (TenNhomViec || '') #</span>");
+
+                        columns.Bound(c => c.NoiDungChi)
+                            .Title("Nội dung chi")
+                            .HtmlAttributes(new { @class = "font-weight-medium text-dark" });
+
+                        columns.Bound(c => c.SoNhanSu)
+                            .Title("Nhân sự")
+                            .Width(100)
+                            .HtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate("#= (SoNhanSu != null && SoNhanSu > 0) ? SoNhanSu : '—' #");
+
+                        columns.Bound(c => c.KhoiLuong)
+                            .Title("Khối lượng")
+                            .Width(130)
+                            .HtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate("#= (KhoiLuong != null && KhoiLuong > 0) ? (KhoiLuong % 1 === 0 ? kendo.toString(KhoiLuong, 'n0') : kendo.toString(KhoiLuong, 'n2')) : '—' #");
+
+                        columns.Bound(c => c.DonGia)
+                            .Title("Đơn giá")
+                            .Width(130)
+                            .HtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate("#= (DonGia != null && DonGia > 0) ? kendo.toString(DonGia, 'n0') : '—' #");
+
+                        columns.Bound(c => c.ThanhTien)
+                            .Title("Thành tiền")
+                            .Width(170)
+                            .HtmlAttributes(new { @class = "text-right font-weight-bold text-dark" })
+                            .ClientTemplate("#= (ThanhTien != null ? kendo.toString(ThanhTien, 'n0') : '0') # đ");
+                    })
+                    .BindTo(Model.ChiTiet)
+                    .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .ServerOperation(false)
+                        .Model(m =>
+                        {
+                            m.Id(p => p.Id);
+                            m.Field(p => p.NhomViecId);
+                            m.Field(p => p.TenNhomViec);
+                            m.Field(p => p.MaNhomViec);
+                            m.Field(p => p.NoiDungChi);
+                            m.Field(p => p.SoNhanSu);
+                            m.Field(p => p.KhoiLuong);
+                            m.Field(p => p.DonGia);
+                            m.Field(p => p.ThanhTien);
+                        })
+                    )
+                    .Events(e => e.DataBinding("xoFunc.resetRowNumberGrid").DataBound("onTongHopDataBound"))
+                    .NoRecords(n => n.Template("<div class='text-center text-muted py-3'>Không có dòng chi phí nào</div>"))
+                    .Excel(excel => excel
+                        .FileName($"KeHoachChiPhi_{(string.IsNullOrEmpty(Model.MaDuAn) ? "DuAn" : Model.MaDuAn)}_PB{Model.PhienBan}.xlsx")
+                        .AllPages(true)
+                    )
+                )
+            </div>
+            <div class="th-footer-total">
+                <span class="font-weight-bold text-muted" style="font-size: 0.95rem;">Tổng kế hoạch:</span>
+                <span class="font-weight-bold text-dark" style="font-size: 1.15rem;" id="lblTongHopFooterTotal">
+                    @Model.TongChiPhiKeHoach.ToString("n0") đ
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer Actions -->
+    <div class="modal-footer d-flex justify-content-between align-items-center bg-white px-4 py-3" style="border-top: 1px solid var(--border-color, #e2e8f0);">
+        <!-- Nút Đóng bên trái -->
+        <button type="button" class="btn btn-light" data-dismiss="modal" onclick="hideModal()" style="border-radius: 0.5rem; padding: 0.5rem 1.5rem; font-weight: 500; background-color: var(--bg-body, #f1f5f9); border: 1px solid var(--border-color, #e2e8f0); color: var(--color-label, #475569);">
+            Đóng
+        </button>
+
+        <!-- Nhóm nút bên phải -->
+        <div class="d-flex align-items-center">
+            <button type="button" class="btn btn-outline-primary mr-2" onclick="exportTongHopToExcel()" style="border-radius: 0.5rem; padding: 0.5rem 1.25rem; font-weight: 600; border-color: #c7d2fe; color: var(--primary-color, #4338ca); background-color: var(--bg-card, #fff);">
+                <i class="fas fa-file-excel text-success mr-1"></i> Xuất Excel
+            </button>
+            <button type="button" class="btn btn-outline-primary mr-2" onclick="showHistoryFromTongHop('@Model.DuAnId')" style="border-radius: 0.5rem; padding: 0.5rem 1.25rem; font-weight: 600; border-color: #c7d2fe; color: var(--primary-color, #4338ca); background-color: var(--bg-card, #fff);">
+                <i class="fas fa-history text-primary mr-1"></i> Xem lịch sử
+            </button>
+            @if (CanDuyet)
+            {
+                <button type="button" class="btn btn-primary" onclick="deNghiDieuChinhFromTongHop('@Model.Id')" style="border-radius: 0.5rem; padding: 0.5rem 1.25rem; font-weight: 600; background-color: var(--primary-color, #4338ca); border-color: var(--primary-color, #4338ca);">
+                    <i class="fas fa-edit mr-1"></i> Đề nghị điều chỉnh
+                </button>
+            }
+        </div>
+    </div>
+</div>

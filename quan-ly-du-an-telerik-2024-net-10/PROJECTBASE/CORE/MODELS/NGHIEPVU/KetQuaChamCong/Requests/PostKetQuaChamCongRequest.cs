@@ -1,0 +1,78 @@
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace MODELS.NGHIEPVU.KetQuaChamCong.Requests
+{
+    public class PostKetQuaChamCongRequest : BaseRequest
+    {
+        public Guid Id { get; set; }
+
+        [Required(AllowEmptyStrings = false, ErrorMessage = "Nhân sự không được để trống")]
+        public Guid? NhanVienId { get; set; }
+
+        public string? HoTen { get; set; }
+
+        public string? SoThe { get; set; }
+
+        public string? NGAY_01 { get; set; }
+
+        public string? NGAY_02 { get; set; }
+
+        public string? NGAY_03 { get; set; }
+
+        public string? NGAY_04 { get; set; }
+
+        public string? NGAY_05 { get; set; }
+
+        public string? NGAY_06 { get; set; }
+
+        public string? NGAY_07 { get; set; }
+
+        public string? NGAY_08 { get; set; }
+
+        public string? NGAY_09 { get; set; }
+
+        public string? NGAY_10 { get; set; }
+
+        public string? NGAY_11 { get; set; }
+
+        public string? NGAY_12 { get; set; }
+
+        public string? NGAY_13 { get; set; }
+
+        public string? NGAY_14 { get; set; }
+
+        public string? NGAY_15 { get; set; }
+
+        public string? NGAY_16 { get; set; }
+
+        public string? NGAY_17 { get; set; }
+
+        public string? NGAY_18 { get; set; }
+
+        public string? NGAY_19 { get; set; }
+
+        public string? NGAY_20 { get; set; }
+
+        public string? NGAY_21 { get; set; }
+
+        public string? NGAY_22 { get; set; }
+
+        public string? NGAY_23 { get; set; }
+
+        public string? NGAY_24 { get; set; }
+
+        public string? NGAY_25 { get; set; }
+
+        public string? NGAY_26 { get; set; }
+
+        public string? NGAY_27 { get; set; }
+
+        public string? NGAY_28 { get; set; }
+
+        public string? NGAY_29 { get; set; }
+
+        public string? NGAY_30 { get; set; }
+
+        public string? NGAY_31 { get; set; }
+    }
+}

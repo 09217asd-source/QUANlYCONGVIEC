@@ -1,0 +1,747 @@
+﻿@{
+	Layout = ViewBag.KtGoc != null ? null : "~/Views/Shared/_Layout.cshtml"; // 05/12: nhúng trong khung phân hệ (_Khung) thì KHÔNG vẽ thêm bộ khung thứ hai
+}
+<div id="dbCongViec" class="mx-2 mt-2">
+	@* 12/12/2026 khuya — chủ dự án «bỏ tiêu đề việc cá nhân luôn»: thanh tab ẩn sẵn, chỉ hiện khi có thêm tab theo vai (cần để chuyển tab) *@
+	<div class="lc-bar"><div class="lc-switch" role="tablist" aria-label="Dashboard công việc">
+		<button type="button" role="tab" data-the="cua-toi" aria-selected="true">Việc cá nhân</button>
+		@* «Mô tả smartbee» 1.1 (chủ dự án 11/12 khuya «được nhìn thấy theo mô tả»): mỗi đối tượng một tab cạnh «Việc cá nhân», chỉ hiện khi có vai đó —
+		   leader «Việc DA được phân công» (1.1.2) · QLDA «Việc QLDA» (1.1.3, toàn quyền dự án) · trưởng phòng / phụ trách phòng «Việc phòng» (1.1.4) · BGĐ «Ban Giám đốc» (1.1.5).
+		   Phạm vi do sp_QCV_TongQuan_DonVi + /Home/LaBanGiamDocApi trả (BE / SP kiểm lại). #don-vi cũ tự mở tab vai đầu tiên. *@
+		<button type="button" role="tab" data-the="dv-DUAN" aria-selected="false" hidden>Việc DA được phân công</button>
+		<button type="button" role="tab" data-the="dv-QLDA" aria-selected="false" hidden>Việc QLDA</button>
+		<button type="button" role="tab" data-the="dv-PHONG" aria-selected="false" hidden>Việc phòng</button>
+		<button type="button" role="tab" data-the="dv-BGD" aria-selected="false" hidden>Ban Giám đốc</button>
+		@* 16/12/2026 chủ dự án «Làm tab này»: mỗi người tuần này đã làm gì, ai chưa khai; chỉ hiện với người có cấp dưới hoặc quyền «xem mọi phòng» (sb-tuan-lamgi.js) *@
+		<button type="button" role="tab" data-the="tuan" aria-selected="false" hidden>Tuần này ai làm gì</button>
+		@* 15/12/2026 chủ dự án «dashboardcongviec: gắn tab vinh danh»: mọi người đều thấy (bảng vinh danh công khai) → thanh tab luôn hiện *@
+		<button type="button" role="tab" data-the="vinh-danh" aria-selected="false"><i class="fas fa-award" aria-hidden="true"></i> Vinh danh</button>
+		@* 11/12/2026 khuya — chủ dự án: «Phần tổng quan đúng các màn hình theo mô tả, các tab khác nếu có chức năng gắn theo menu thì bỏ»:
+		   bỏ tab «Cảnh báo & Nhắc việc» (menu → /ThongBao) và tab «Chốt định kỳ» (menu «Chốt công việc» → #chot-ky vẫn mở phần chốt, không nút tab).
+		   Chủ dự án «Đồng ý, gộp và chuyển như đề xuất»: «Tổng kết công việc» gộp vào màn «Chốt công việc» (#chot-ky, nút gạt Tổng kết theo kỳ | Chốt định kỳ dự án);
+		   «Thống kê công việc» (/QuanLyCongViec/KetQuaTichLuy) thành tab nhóm thống kê giờ công (SB_NHOM_TK.giocong — Nhân sự › Báo cáo – Thống kê). *@
+	</div></div>
+	@* 11/12/2026 «Mô tả smartbee» 1.1: tổng quan cá nhân theo tháng (sp_QCV_TongQuan_CaNhan) — mở mặc định; các tab cũ giữ nguyên *@
+	<section data-nd="cua-toi" class="tqct" aria-label="Công việc của tôi"></section>
+	<section data-nd="dv-DUAN" class="tqct" aria-label="Việc dự án được phân công" hidden></section>
+	<section data-nd="dv-QLDA" class="tqct" aria-label="Việc quản lý dự án" hidden></section>
+	<section data-nd="dv-PHONG" class="tqct" aria-label="Việc phòng" hidden></section>
+	<section data-nd="dv-BGD" class="tqct" aria-label="Ban Giám đốc" hidden></section>
+	<section data-nd="tuan" class="tqct" aria-label="Tuần này ai làm gì" hidden></section>
+	<section data-nd="vinh-danh" class="tqct" aria-label="Vinh danh" hidden></section>
+	<section data-nd="canh-bao" class="ln-card" aria-label="Cảnh báo & Nhắc việc" hidden></section>
+	@* 11/12/2026 «Mô tả smartbee» 1.5 Chốt việc định kỳ: chỉ tiêu kỳ theo hạng mục kế hoạch ↔ thực hiện ↔ luỹ kế, Đạt / Chưa đạt (sp_QCV_CHOTKY); tab chỉ hiện khi có dự án được xem *@
+	<section data-nd="chot-ky" class="tqct" aria-label="Chốt định kỳ" hidden></section>
+</div>
+<style>
+	/* 03/12/2026: tiêu đề thẻ gọn + đậm như Dashboard nhân sự / tài chính / dự án (15px đậm, màu tiêu đề theo theme, icon không nền) */
+	html body #dbCongViec .card > .card-header { padding: 12px 16px !important; border-bottom: 1px solid color-mix(in srgb, var(--border-color, #e5e7eb) 70%, transparent) !important; }
+	html body #dbCongViec .card > .card-header::before, html body #dbCongViec .card-title::before { content: none !important; display: none !important; }
+	html body #dbCongViec :is(.card-header .card-title, .tk h3, .tk-ut h3, .tk-cot h3, .tk-nguoi h3, .tk-vang h3, .tk-nhom h3, .dh-tom h2, .dh-h2) { float: none; margin-top: 0; font-size: 15px !important; font-weight: 700 !important; line-height: 1.3 !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--text-title-color, #1f2937) !important; }
+	html body #dbCongViec .card-header .card-title > i { font-size: 14px !important; color: var(--primary-color) !important; background: none !important; margin-right: 8px; }
+	html body #dbCongViec .card-header .card-title + p { font-size: 13px; color: var(--text-color-1, #8a94a6) !important; margin-top: 2px; }
+</style>
+<script>window.SB_BE_FILE = window.SB_BE_FILE || @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(FE.Helpers.Common.TepTrinhDuyet(Context.Request)));</script>
+<script>
+	$(function () {
+		var $g = $("#dbCongViec"), da = { "cua-toi": 1 };
+		// Mở thẻ nào mới đọc dữ liệu thẻ đó
+		function mo(t) {
+			if (t === "don-vi") t = ($g.find("[data-the^='dv-']").filter(function () { return !this.hidden; })[0] || {}).getAttribute ? $g.find("[data-the^='dv-']").filter(function () { return !this.hidden; }).attr("data-the") : "cua-toi";   // liên kết cũ #don-vi
+			if (t === "canh-bao") { location.replace("/ThongBao"); return; }
+			if (t === "nhac") { location.replace("/ThongKeSoGioCong/Index#xep-hang"); return; }   // tab cũ «Thống kê công việc» → nhóm thống kê giờ công
+			var con = t === "tong-ket" ? "tong-ket" : null; if (con) t = "chot-ky";                 // tab cũ «Tổng kết» → màn Chốt công việc
+			$g.children(".lc-bar").prop("hidden", t === "chot-ky");                                  // màn Chốt công việc (menu) không có thanh tab Tổng quan   // liên kết cũ → màn gốc của menu «Cảnh báo & Nhắc việc»
+			if (t !== "chot-ky" && (!$g.find("[data-the='" + t + "']").length || $g.find("[data-the='" + t + "']").prop("hidden"))) t = "cua-toi";
+			$g.find("[data-the]").each(function () { this.setAttribute("aria-selected", this.getAttribute("data-the") === t); });
+			var nb = $g.find("[data-the='" + t + "']")[0], tb = nb && nb.parentElement; if (tb && tb.scrollWidth > tb.clientWidth) { var rb = nb.getBoundingClientRect(), rt = tb.getBoundingClientRect(); tb.scrollLeft += rb.left - rt.left - (rt.width - rb.width) / 2; }   // thanh tab cuộn ngang: đưa tab đang mở vào giữa (thấy cả số cảnh báo)
+			$g.find("[data-nd]").each(function () { this.hidden = this.getAttribute("data-nd") !== t; });
+			var $nd = $g.find("[data-nd='" + t + "']");
+			if (t === "vinh-danh") { vdMo($nd); return; }
+			if (t === "tuan") { SBTuanLamGi.mo($nd[0]); return; }
+			if (!da[t]) { da[t] = 1; if (t === "chot-ky") ckMo($nd); else if (t.indexOf("dv-") === 0) tqDonVi($nd, t.slice(3)); else sbNhac.khoi($nd); }
+		}
+		// màn «Tổng kết theo kỳ» (#chot-ky / #tong-ket). 11/12/2026 khuya chủ dự án: «Chốt việc định kỳ» tách thành màn riêng
+		// (/DashBoardCongViec/MenuChotKy, menu nhóm Công việc) — ở đây chỉ còn Tổng kết theo kỳ, không nút gạt sang phần chốt.
+		function ckMo($nd) { if ($nd.data("ck")) return; $nd.data("ck", 1).html("<section data-ckn='tong-ket' aria-label='Tổng kết công việc'></section>"); sbTongKet($nd.find("[data-ckn='tong-ket']")); }
+		// 15/12/2026: tab «Vinh danh» — 3 bài theo thứ tự ưu tiên (Xuất sắc tháng → về bạn → nổi bật tuần) + toàn bộ bảng vinh danh (sb-vinhdanh.js, tải khi mở tab;
+		// mở lại tab = số liệu mới). Màn gốc: Điểm đánh giá & KPI › Vinh danh; cùng cách tab «Vinh danh» ở Quản lý công việc.
+		function vdMo($nd) {
+			function ve() { if (!$nd.children().length) $nd.html("<section class='sbvd-tab-ut' data-vd-ut aria-label='Vinh danh ưu tiên'></section><section data-vd-bang aria-label='Bảng vinh danh'></section>"); SBVinhDanh.khoi($nd.find("[data-vd-ut]")[0], { tieuDe: "Ưu tiên", anXemTatCa: true }); SBVinhDanh.mo($nd.find("[data-vd-bang]")[0]); }
+			if (!$("link[href*='sb-vinhdanh.css']").length) $("<link rel='stylesheet' href='/css/sb-vinhdanh.css?v=1515khen'>").appendTo("head");
+			if (window.SBVinhDanh) ve(); else $.ajax({ url: "/js/sb-vinhdanh.js?v=1515khen", dataType: "script", cache: true }).done(ve);
+		}
+		// tab «Tuần này ai làm gì»: hỏi phạm vi lúc máy rảnh, có quyền mới hiện nút; liên kết #tuan thì hỏi ngay rồi mở
+		function tlgNap() { $.ajax({ url: "/js/sb-tuan-lamgi.js?v=1616b", dataType: "script", cache: true, global: false }).done(function () { SBTuanLamGi.quyen().then(function (q) { if (!q || !q.Xem) return; $g.find("[data-the='tuan']").prop("hidden", false); if (location.hash === "#tuan") mo("tuan"); }); }); }
+		if (location.hash === "#tuan") tlgNap(); else (window.requestIdleCallback || function (f) { setTimeout(f, 1200); })(tlgNap);
+		$g.on("click", "[data-the]", function () { var t = this.getAttribute("data-the"); history.replaceState(null, "", t === "cua-toi" ? location.pathname + location.search : "#" + t); mo(t); });
+		// tab «Việc đơn vị»: hỏi phạm vi một lần (kết quả dùng luôn khi mở tab); không có phạm vi → giữ ẩn
+		// các tab theo vai: hỏi phạm vi một lần; vai nào có mới hiện tab đó (không có → chỉ «Việc cá nhân»)
+		$.when(tqDonVi.nap(null, null, null).then(null, function () { return $.Deferred().resolve(null); }),
+			$.ajax({ url: "/Home/LaBanGiamDocApi", dataType: "json", cache: false, global: false }).then(null, function () { return $.Deferred().resolve(null); })).done(function (r, b) {
+			if ($.isArray(r) && !$.isArray(r[0])) r = r[0];   // $.when + $.ajax trả [dữ liệu, trạng thái, xhr]
+			if ($.isArray(b)) b = b[0];
+			var pv = (r && r.IsSuccess && r.Data && r.Data[0]) || [], co = function (f) { return pv.some(f); };
+			tqDonVi.pv = pv;
+			var vai = { DUAN: co(function (x) { return x.PhamVi === "DUAN" && x.Ma; }), QLDA: co(function (x) { return x.PhamVi === "CONGTY"; }), PHONG: co(function (x) { return x.PhamVi === "PHONG"; }), BGD: !!(b && b.Data) && co(function (x) { return x.PhamVi === "CONGTY"; }) };
+			Object.keys(vai).forEach(function (k) { $g.find("[data-the='dv-" + k + "']").prop("hidden", !vai[k]); });
+			// 15/12/2026: thanh tab luôn hiện (có tab «Vinh danh» cho mọi người)
+			var h0 = location.hash.slice(1); if (h0 === "don-vi" || h0.indexOf("dv-") === 0) mo(h0);
+		});
+		var h = location.hash.slice(1); if (h && h !== "cua-toi") mo(h);
+		$(window).on("hashchange", function () { mo(location.hash.slice(1) || "cua-toi"); });
+		tqCuaToi($g.find("[data-nd='cua-toi']"));
+		// tab «Chốt định kỳ» chỉ hiện khi người này có dự án (ceo · chủ trì · được phân công) có hạng mục kế hoạch
+		// 11/12 khuya (chủ dự án «nếu có lời nhắc thì cảnh báo ngay label tab»): số mục cần xem (làm ngay + trong hôm nay) trên nhãn tab, đỏ khi có mục làm ngay.
+		// Cùng nguồn + cùng cách tính với «Cần xem» (/ThongBao/CanXem + chờ duyệt dùng chung bộ nhớ «duyet» của header); đọc lúc máy rảnh, mở tab thì số tự khớp danh sách (sự kiện sb:canXemDem).
+		function cbSo(ngay, homNay) { var n = (ngay || 0) + (homNay || 0), $s = $g.find('[data-cb-so]'); $s.prop('hidden', !n).toggleClass('is-gap', !!ngay).text(n > 99 ? '99+' : n).attr('title', ngay ? ngay + ' mục cần làm ngay, ' + (homNay || 0) + ' mục trong hôm nay' : n + ' mục cần xem trong hôm nay'); }
+		$(document).on('sb:canXemDem', function (e, ngay, homNay) { cbSo(ngay, homNay); });
+		(window.requestIdleCallback || function (f) { setTimeout(f, 1200); })(function () {
+			if (da['canh-bao'] || !$g.find('[data-cb-so]').length) return;   // tab đã bỏ → không đọc số
+			var goiDuyet = function () { return $.ajax({ url: '/ThongKeSoGioCong/GetCanhBaoDuyet', type: 'GET', dataType: 'json', global: false, cache: false }); };
+			var mot = function (p) { return p.then(function (r) { return r && r.IsSuccess ? r.Data : null; }, function () { return $.Deferred().resolve(null); }); };   // lỗi một nguồn không chặn nguồn kia (như «Cần xem»)
+			$.when(mot($.ajax({ url: '/ThongBao/CanXem', dataType: 'json', global: false, cache: false })), mot(window.sbNhoDoc ? sbNhoDoc('duyet', 60, goiDuyet) : goiDuyet())).done(function (a, b) {
+				if (da['canh-bao'] || (!a && !b)) return;
+				var l = a || [], ngay = l.filter(function (x) { return x.Nhom === 'NGAY'; }).length, homNay = l.filter(function (x) { return x.Nhom === 'HOMNAY'; }).length, hn = kendo.date.today();
+				((b && b.Nhom) || []).forEach(function (g) { (g.ChiTiet || []).forEach(function (x) { var d = x.Ngay && kendo.parseDate(x.Ngay); if (d && Math.floor((hn - d) / 864e5) >= 3) ngay++; else homNay++; }); if (g.SoLuong > (g.ChiTiet || []).length) homNay++; });
+				cbSo(ngay, homNay);
+			});
+		});
+	});
+</script>
+<script>
+	// 11/12/2026 tab «Của tôi» — bản 2 theo đúng hình mẫu 1.1.1 «Tổng quan – Cá nhân» (Mô tả smartbee): đầu trang (ảnh, chức vụ, phòng, kỳ, Mục tiêu kỳ) ·
+	// 6 thẻ số · Cơ cấu giờ công trong kỳ · Tiến độ giờ công · So sánh với bình quân phòng · Công việc của tôi (tab) · Giờ công theo ngày · Ước tính tiền OT · Ghi chú
+	function tqCuaToi($o) {
+		var E = function (t) { return $("<i>").text(t == null ? "" : String(t)).html(); }, so = function (n, k) { return Number(n || 0).toLocaleString("vi-VN", { minimumFractionDigits: k || 0, maximumFractionDigits: k == null ? 1 : k }); };
+		var ng = function (d) { if (!d) return ""; var x = new Date(d); return isNaN(x) ? "" : String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); };
+		var d0 = new Date(), thang = d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0"), tab = "all", viec = [];
+		// 12/12/2026 khuya — chủ dự án «trong tab này sẽ lọc được từng cá nhân nhân viên có lương của toàn công ty và có tài khoản đăng nhập»:
+		// ô «Nhân viên» (CEO / toàn quyền Quản lý dự án — BE trả rỗng cho người khác thì ô không hiện). nguoi = "" → của tôi.
+		// Danh sách: sp_QCV_TongQuan_CaNhan_DsNguoi (tài khoản hoạt động gắn hồ sơ + có lương 3 kỳ gần nhất + còn làm). Xem người khác: chỉ đọc, KPI tháng xem ở «Điểm đánh giá & KPI».
+		var nguoi = "", dsNguoi = null;
+		function chonNguoi() {
+			if (!dsNguoi || !dsNguoi.length) return "";
+			var nhom = {}, thu = [];
+			dsNguoi.forEach(function (x) { var k = x.PhongBan || "Khác"; if (!nhom[k]) { nhom[k] = []; thu.push(k); } nhom[k].push(x); });
+			return "<div class='tqc-chonnguoi'><label><span><i class='fas fa-user' aria-hidden='true'></i>Nhân viên</span><select class='form-control' data-tq-nguoi aria-label='Chọn nhân viên'>" +
+				"<option value=''>Của tôi</option>" + thu.map(function (k) {
+					return "<optgroup label='" + E(k) + "'>" + nhom[k].map(function (x) { return "<option value='" + E(x.UserName) + "'" + (x.UserName === nguoi ? " selected" : "") + ">" + E(x.HoTen) + (x.MaNhanSu ? " · " + E(x.MaNhanSu) : "") + "</option>"; }).join("") + "</optgroup>";
+				}).join("") + "</select></label><small>" + dsNguoi.length + " nhân viên có lương và có tài khoản đăng nhập</small></div>";
+		}
+		$o.html("<div data-tq-nd><div class='sb-hu-khung' style='padding:12px' aria-busy='true' aria-label='Đang tải'><i></i><i></i><i></i><i></i></div></div>");
+		function svgCot(nhom, ds, o) {   // biểu đồ cột nhóm (SVG thuần): nhom = nhãn trục x, ds = [{ten, mau, gt[]}], o.dv đơn vị nhãn
+			var W = o.w || 520, H = o.h || 200, l = 30, b = 26, t = 18, max = Math.max.apply(null, [1].concat(ds.reduce(function (a, s) { return a.concat(s.gt); }, []))) * 1.15;
+			var bw = (W - l - 8) / nhom.length, cw = Math.min(26, (bw - 16) / ds.length), h = "<svg viewBox='0 0 " + W + " " + H + "' class='tqc-svg' role='img' aria-label='" + E(o.ten || "") + "'>";
+			for (var k = 0; k <= 4; k++) { var y = t + (H - t - b) * k / 4; h += "<line x1='" + l + "' x2='" + W + "' y1='" + y + "' y2='" + y + "' class='tqc-luoi'/><text x='" + (l - 4) + "' y='" + (y + 3) + "' class='tqc-truc' text-anchor='end'>" + so(max * (4 - k) / 4, 0) + "</text>"; }
+			nhom.forEach(function (n, i) {
+				var x0 = l + i * bw + (bw - cw * ds.length - 6 * (ds.length - 1)) / 2;
+				ds.forEach(function (s, j) {
+					var v = Number(s.gt[i]) || 0, hh = (H - t - b) * v / max, x = x0 + j * (cw + 6), y = H - b - hh;
+					h += "<rect x='" + x + "' y='" + y + "' width='" + cw + "' height='" + Math.max(hh, 0) + "' rx='3' style='fill:" + s.mau + "'><title>" + E(n + " · " + s.ten + ": " + so(v) + (o.dv ? o.dv(i) : "")) + "</title></rect>";
+					if (o.nhan && (o.nhan === true || o.nhan === j) && v) h += "<text x='" + (x + cw / 2) + "' y='" + (y - 4) + "' class='tqc-nhan' text-anchor='middle'>" + so(v) + (o.dv ? o.dv(i) : "") + "</text>";
+				});
+				h += "<text x='" + (l + i * bw + bw / 2) + "' y='" + (H - 8) + "' class='tqc-truc' text-anchor='middle'>" + E(n) + "</text>";
+			});
+			return h + "</svg><div class='tqc-chuthich'>" + ds.map(function (s) { return "<span><i style='background:" + s.mau + "'></i>" + E(s.ten) + "</span>"; }).join("") + "</div>";
+		}
+		function veViec() {
+			var dem = { all: viec.length, DL: 0, HT: 0, QH: 0 }; viec.forEach(function (v) { if (v.Nhom === "CHO") dem.DL++; else dem[v.Nhom]++; });
+			var loc = viec.filter(function (v) { return tab === "all" || v.Nhom === tab || (tab === "DL" && v.Nhom === "CHO"); });
+			var TT = { HT: ["Hoàn thành", "is-ht"], QH: ["Quá hạn", "is-qh"], CHO: ["Chờ xác nhận", "is-cho"], DL: ["Đang làm", "is-dl"] };
+			$o.find("[data-tq-tab]").each(function () { var k = this.getAttribute("data-tq-tab"); this.setAttribute("aria-selected", k === tab); $(this).find("b").text(dem[k]); });
+			$o.find("[data-tq-viec]").html(loc.length ? "<table class='tqc-bang'><thead><tr><th>#</th><th>Công việc</th><th>Dự án / Nhóm</th><th>Hạn hoàn thành</th><th>Tiến độ</th><th>Trạng thái</th></tr></thead><tbody>" +
+				loc.slice(0, 8).map(function (v, i) {
+					var p = Math.max(0, Math.min(100, Math.round(Number(v.TienDo) || 0))), t = TT[v.Nhom] || TT.DL;
+					return "<tr><td>" + (i + 1) + "</td><td class='tqc-ten' title='" + E(v.TenCongViec) + "'>" + E(v.TenCongViec) + "</td><td class='tqc-da' title='" + E(v.TenDuAn) + "'>" + E(v.MaDuAn || v.TenDuAn || "—") + "</td>" +
+						"<td class='" + (v.Nhom === "QH" ? "is-thap" : "") + "'>" + ng(v.HanHoanThanh) + "</td><td><div class='tqc-td'><div class='tqct-thanh is-nho'><s style='width:" + p + "%'></s></div><span>" + p + "%</span></div></td>" +
+						"<td><span class='tqc-chip " + t[1] + "'>" + t[0] + "</span></td></tr>";
+				}).join("") + "</tbody></table>" : "<p class='tqct-trong'>Không có dữ liệu</p>");
+			$o.find("[data-tq-xemtat]").text("Xem tất cả công việc (" + loc.length + ")");
+		}
+		function tai() {
+			var t = $o.find("[data-tq-thang]").val() || thang, $n = $o.find("[data-tq-nd]");
+			$.ajax({ url: "/QuanLyCongViec/TongQuanCaNhan", data: { thang: t + "-01", nguoi: nguoi || null }, dataType: "json", cache: false, global: false }).done(function (r) {
+				if (!r || !r.IsSuccess) return $n.html(chonNguoi() + "<p class='tqct-trong text-danger'>" + E((r && r.Message) || "Không tải được.") + "</p>");
+				var D = r.Data || [], a = (D[0] && D[0][0]) || {}, ngay = D[3] || []; viec = D[2] || [];
+				var tong = Number(a.Tong) || 0, ht = Number(a.HoanThanh) || 0, chuan = Number(a.GioChuanKy != null ? a.GioChuanKy : a.GioChuan) || 0;
+				var thuong = Number(a.GioThuong != null ? a.GioThuong : (a.GioDaGhi - a.GioTangThem)) || 0, ot = Number(a.GioTangThem) || 0, tg = thuong + ot;
+				var pCh = chuan ? thuong * 100 / chuan : 0, hs = chuan ? tg * 100 / chuan : 0, dg = Number(a.DonGiaOTUocTinh) || 0;
+				var bqTh = a.BqGioThuong != null ? Number(a.BqGioThuong) : null, bqOT = a.BqGioTangThem != null ? Number(a.BqGioTangThem) : null, bqTg = a.BqGioTong != null ? Number(a.BqGioTong) : null;
+				var mau1 = "var(--primary-color)", mau2 = "color-mix(in srgb, var(--primary-color) 35%, #fff)", mauOT = "#22a06b";
+				var ava = a.AnhDaiDien ? (window.SB_BE_FILE || "/") + a.AnhDaiDien : "";
+				var mt = function (ok, t) { return "<li class='" + (ok ? "is-dat" : "is-chua") + "'><i class='fas fa-" + (ok ? "check-circle" : "times-circle") + "' aria-hidden='true'></i>" + t + "<span class='sr-only'>" + (ok ? " — đạt" : " — chưa đạt") + "</span></li>"; };
+				var h = chonNguoi() + "<div class='tqc-dau'><div class='tqc-nguoi'><img class='tqc-ava' alt='" + E(a.Ten) + "' data-ten='" + E(a.Ten) + "' src='" + E(ava || (window.sbAnhDaiDien ? window.sbAnhDaiDien(a.Ten) : "")) + "' onerror=\"this.onerror=null;if(window.sbAnhDaiDien)this.src=window.sbAnhDaiDien(this.alt)\"/>" +
+					"<div><h2>" + E(a.Ten) + "</h2><p><i class='far fa-id-badge' aria-hidden='true'></i>" + E(a.ChucVu || "—") + "<span class='tqc-gach'>|</span>" + E(a.PhongBan || "—") + "</p>" +
+					"<p><i class='far fa-calendar-alt' aria-hidden='true'></i>Kỳ: " + ng(a.TuNgay).slice(0, 5) + " – " + ng(a.DenNgay) + "</p></div></div>" +
+					"<div class='tqc-muctieu'><h3><i class='fas fa-bullseye' aria-hidden='true'></i>Mục tiêu kỳ</h3><ul>" + mt(pCh >= 100, "Hoàn thành ≥ 100% công chuẩn") + mt(!a.QuaHan, "Không có việc quá hạn") + mt(hs >= 100, "Hiệu suất ≥ 100%") + "</ul></div>" +
+					"<label class='tqct-thang'><span>Tháng</span><input type='month' class='form-control' value='" + t + "' max='" + thang + "' data-tq-thang/></label></div>";
+				var the = function (k, ic, tt, v, g, loc) { return "<a class='tqc-the " + k + "' href='/XuLyCongViec" + (loc ? "#" + loc : "") + "'><i class='fas fa-" + ic + "' aria-hidden='true'></i><div><small>" + tt + "</small><b>" + v + "</b>" + (g ? "<span>" + g + "</span>" : "") + "</div></a>"; };
+				h += "<div class='tqc-the-ds'>" + the("", "clipboard-list", "Tổng công việc", tong) + the("is-xong", "check", "Hoàn thành", ht, tong ? "(" + so(ht * 100 / tong, 1) + "%)" : "") +
+					the("is-lam", "sync-alt", "Đang thực hiện", a.DangLam || 0) + the("is-cho", "hourglass-half", "Chờ xác nhận", a.ChoXacNhan || 0) +
+					the("is-qua", "exclamation-triangle", "Quá hạn", a.QuaHan || 0) + the("is-hs", "tachometer-alt", "Hiệu suất", so(hs, 1) + "%") + "</div>" +
+					"<div data-tq-kpi hidden></div>";   // 11/12/2026: KPI tháng theo quy chế — số lấy từ bộ tính KPI (DtApi cua-toi), cùng số «KPI của tôi»
+				// hàng 2: cơ cấu giờ công · tiến độ giờ công · so sánh bình quân phòng
+				var C = 2 * Math.PI * 52, l1 = tg ? C * thuong / tg : 0;
+				h += "<div class='tqc-ba'><section class='tqct-khoi'><h3><i class='fas fa-chart-pie' aria-hidden='true'></i>Cơ cấu giờ công trong kỳ</h3><div class='tqc-vong'>" +
+					"<svg viewBox='0 0 140 140' role='img' aria-label='Cơ cấu giờ công'><circle cx='70' cy='70' r='52' class='tqc-vong-nen'/>" +
+					(tg ? "<circle cx='70' cy='70' r='52' style='stroke:" + mau1 + "' stroke-dasharray='" + l1 + " " + C + "' transform='rotate(-90 70 70)'><title>Công chuẩn đạt " + so(thuong) + "h</title></circle>" +
+						"<circle cx='70' cy='70' r='52' style='stroke:" + mauOT + "' stroke-dasharray='" + (C - l1) + " " + C + "' stroke-dashoffset='" + (-l1) + "' transform='rotate(-90 70 70)'><title>Công tăng thêm " + so(ot) + "h</title></circle>" : "") +
+					"<text x='70' y='68' text-anchor='middle' class='tqc-vong-so'>" + so(tg) + "h</text><text x='70' y='86' text-anchor='middle' class='tqc-vong-nhan'>Tổng giờ công</text></svg>" +
+					"<ul><li><i style='background:" + mau1 + "'></i>Công chuẩn đạt<b>" + so(thuong) + "h</b><small>(" + so(tg ? thuong * 100 / tg : 0, 1) + "%)</small></li>" +
+					"<li><i style='background:" + mauOT + "'></i>Công tăng thêm<b>" + so(ot) + "h</b><small>(" + so(tg ? ot * 100 / tg : 0, 1) + "%)</small></li></ul></div></section>";
+				var thanh = function (tt, v, w, cls) { return "<div class='tqc-tdg'><div><span>" + tt + "</span><b>" + v + "</b></div><div class='tqct-thanh " + (cls || "") + "'><s style='width:" + Math.min(100, Math.max(0, w)) + "%'></s></div></div>"; };
+				h += "<section class='tqct-khoi'><h3><i class='far fa-clock' aria-hidden='true'></i>Tiến độ giờ công</h3>" +
+					thanh("Công chuẩn", so(thuong) + " / " + so(chuan) + "h (" + so(pCh, 2) + "%)", pCh) + thanh("Công tăng thêm", so(ot) + "h", chuan ? ot * 100 / chuan : 0, "is-ot") +
+					thanh("<b>Tổng giờ công</b>", so(tg) + "h", hs, "is-tong") +
+					// 11/12/2026 tối — đặc tả giờ công mục 4: giờ công = giờ tự làm + phần giờ duyệt chia đều (cùng số bộ tính KPI)
+					(a.GioDuyetChia > 0 ? "<p class='tqc-tach'><i class='fas fa-user-check' aria-hidden='true'></i>Công chuẩn đạt gồm <b>" + so(a.GioTuLam) + "h</b> tự làm + <b>" + so(a.GioDuyetChia) + "h</b> duyệt việc (chia đều cho người duyệt)</p>" : "") + "</section>";
+				h += "<section class='tqct-khoi'><h3><i class='fas fa-chart-bar' aria-hidden='true'></i>So sánh với bình quân phòng</h3>" + (bqTg != null ?
+					svgCot(["Công chuẩn đạt", "Công tăng thêm", "Hiệu suất"], [{ ten: nguoi ? (a.Ten || "Nhân viên") : "Tôi", mau: mau1, gt: [pCh, ot, hs] }, { ten: "Bình quân phòng", mau: mau2, gt: [chuan ? bqTh * 100 / chuan : 0, bqOT, chuan ? bqTg * 100 / chuan : 0] }],
+						{ w: 400, h: 190, nhan: true, ten: "So sánh với bình quân phòng", dv: function (i) { return i === 1 ? "h" : "%"; } }) : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section></div>";
+				// hàng 3: công việc của tôi · giờ công theo ngày · ước tính tiền OT
+				h += "<div class='tqc-ba is-duoi'><section class='tqct-khoi'><div class='tqc-dauviec'><h3><i class='fas fa-tasks' aria-hidden='true'></i>Công việc của tôi</h3><div class='tqc-tab' role='tablist'>" +
+					[["all", "Tất cả"], ["DL", "Đang làm"], ["HT", "Hoàn thành"], ["QH", "Quá hạn"]].map(function (x) { return "<button type='button' role='tab' data-tq-tab='" + x[0] + "' aria-selected='false'>" + x[1] + " (<b>0</b>)</button>"; }).join("") +
+					"</div></div><div data-tq-viec class='tqc-viec'></div><a href='/XuLyCongViec' class='tqc-xemtat'><span data-tq-xemtat></span> <i class='fas fa-arrow-right' aria-hidden='true'></i></a></section>";
+				h += "<section class='tqct-khoi'><h3><i class='far fa-calendar-check' aria-hidden='true'></i>Giờ công theo ngày</h3>" + (ngay.length ? svgCot(ngay.map(function (x) { return ng(x.Ngay).slice(0, 5); }),
+					[{ ten: "Công chuẩn (8h)", mau: mau2, gt: ngay.map(function (x) { return x.GioChuan; }) }, { ten: "Thực hiện (gồm giờ duyệt chia)", mau: mau1, gt: ngay.map(function (x) { return x.GioThucHien; }) }],
+					{ w: Math.max(360, ngay.length * 34), h: 200, nhan: 1, ten: "Giờ công theo ngày", dv: function () { return "h"; } }) : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section>";
+				h += "<section class='tqct-khoi tqc-thuong'><h3><i class='fas fa-wallet' aria-hidden='true'></i>Ước tính tiền OT</h3><dl><dt>Công tăng thêm</dt><dd>" + so(ot) + "h</dd><dt>Đơn giá</dt><dd>" + so(dg, 0) + " đ/giờ</dd></dl>" +
+					"<div class='tqc-thuong-so'><small>Ước tính</small><b>" + so(ot * dg, 0) + " đ</b>" + (a.GioTangThemDaDuyet ? "<span>đã duyệt " + so(a.GioTangThemDaDuyet) + "h = " + so(a.GioTangThemDaDuyet * dg, 0) + " đ</span>" : "") + "</div></section></div>";
+				h += "<aside class='tqc-ghichu'><i class='fas fa-info-circle' aria-hidden='true'></i><b>Ghi chú:</b><ul><li><b>Công chuẩn</b> (theo giờ hành chính): số giờ làm việc theo lịch hành chính trong kỳ (ngày làm việc theo lịch công ty — bỏ Thứ 7, Chủ nhật, ngày lễ — × 8, kỳ này " + so(chuan) + " giờ). Giờ công chỉ tính việc cấp lá (việc chính đã chia việc con không tính giờ), cùng quy tắc KPI.</li>" +
+					"<li><b>Công tăng thêm</b>: giờ OT đã khai trong công việc (vượt công chuẩn, đủ điều kiện tính thêm).</li><li><b>Ước tính tiền OT</b> = Công tăng thêm × Đơn giá (hiện tại " + so(dg, 0) + " đ/giờ) — số chính thức ở Sổ lương.</li>" +
+					"<li><b>Giờ công</b> (theo quy chế KPI) = giờ tự làm trên việc cấp lá + giờ việc bạn duyệt (trừ phần bạn tự làm) ÷ số người duyệt; tự duyệt việc của mình không cộng; giờ duyệt tối đa 8h/ngày.</li>" +
+					"<li><b>Hiệu suất</b> = Tổng giờ công thực hiện / Công chuẩn trong kỳ × 100%.</li></ul></aside>";
+				$n.html(h); veViec();
+				if (!nguoi) tqKpi($n.find("[data-tq-kpi]"), t);
+				else {   // người khác: thẻ / liên kết «Việc của tôi» không áp dụng → bỏ liên kết; KPI tháng theo người đăng nhập → không hiện
+					$n.find("a.tqc-the, a.tqc-xemtat").removeAttr("href").attr("aria-disabled", "true");
+					$n.find(".tqc-dauviec h3").contents().filter(function () { return this.nodeType === 3; }).last().replaceWith("Công việc của " + (a.Ten || "nhân viên"));
+				}
+			}).fail(function () { $n.html("<p class='tqct-trong text-danger'>Mất kết nối, hãy thử lại.</p>"); });
+		}
+		$o.on("change", "[data-tq-nguoi]", function () { nguoi = this.value || ""; tai(); })
+			.on("change", "[data-tq-thang]", function () { thang = this.value || thang; tai(); }).on("click", "[data-tq-tab]", function () { tab = this.getAttribute("data-tq-tab"); veViec(); });
+		var t0 = thang;
+		$.ajax({ url: "/QuanLyCongViec/TongQuanCaNhanDs", data: { thang: t0 + "-01" }, dataType: "json", cache: false, global: false })
+			.done(function (r) { var d = r && r.IsSuccess && r.Data; dsNguoi = $.isArray(d) ? ($.isArray(d[0]) ? d[0] : d) : []; })
+			.always(function () { tai(); });
+		thang = t0;
+	}
+</script>
+<script>
+	// 11/12/2026 (khuya): khối «KPI tháng» trong «Của tôi» — giờ công tính KPI theo file mô tả giờ công (giờ tự làm + giờ duyệt ÷ số người duyệt, chỉ việc cấp lá),
+	// điểm tháng / xếp loại / tích luỹ — gọi chính bộ tính KPI (/ThongTinNhanSu/DtApi/cua-toi, tự tính lại tháng hiện tại) để Dashboard = KPI của tôi = Sổ lương.
+	function tqKpi($k, thang) {
+		if (!$k.length) return;
+		var so = function (n, d) { return Number(n || 0).toLocaleString("vi-VN", { maximumFractionDigits: d == null ? 1 : d }); }, E = function (t) { return $("<i>").text(t == null ? "" : String(t)).html(); };
+		var p = String(thang || "").split("-"), nam = +p[0], th = +p[1];
+		$.ajax({ url: "/ThongTinNhanSu/DtApi/cua-toi", type: "POST", contentType: "application/json", data: JSON.stringify({ Nam: nam, Thang: th }), dataType: "json", global: false }).done(function (r) {
+			if (!r || r.IsSuccess === false || !r.Data) return;
+			var d = r.Data, c = d.ChiTietThang || {}, ct = c.ChiTietJson || {}, tk = d.ThongKe || {};
+			if (!c.Id && c.Diem == null) { $k.attr("hidden", false).html("<p class='tqct-trong is-gon'>Tháng này chưa có điểm KPI (ngoài diện tính điểm hoặc chưa có dữ liệu).</p>"); return; }
+			var gioTu = Number(c.GioCong) || 0, gioDuyet = Number(ct.GioDuyetTichLuy != null ? ct.GioDuyetTichLuy : (ct.TruongPhong && ct.TruongPhong.GioQuanLy) || 0);
+			var gioKpi = ct.GioQD != null ? Number(ct.GioQD) : gioTu + gioDuyet;
+			var o = function (k, ic, tt, v, g) { return "<a class='tqc-the " + k + "' href='/ThongTinNhanSu/DiemDanhGia?tab=toi'><i class='fas fa-" + ic + "' aria-hidden='true'></i><div><small>" + tt + "</small><b>" + v + "</b>" + (g ? "<span>" + g + "</span>" : "") + "</div></a>"; };
+			$k.attr("hidden", false).html("<section class='tqct-khoi tqc-kpi'><h3><i class='fas fa-medal' aria-hidden='true'></i>KPI tháng " + th + "/" + nam + " <small>" + (c.TrangThai === 1 ? "đã chốt" : "tạm tính") + "</small>" +
+				"<a href='/ThongTinNhanSu/DiemDanhGia?tab=toi' class='tqc-kpi-lk'>Chi tiết điểm &amp; lý do trừ <i class='fas fa-arrow-right' aria-hidden='true'></i></a></h3><div class='tqc-the-ds'>" +
+				o("is-hs", "star", "Điểm tháng", so(c.Diem, 2), E(c.XepLoai || "")) +
+				o("", "user-clock", "Giờ công tính KPI", so(gioKpi) + " h", "") +
+				o("", "hand-paper", "Giờ tự làm", so(gioTu) + " h", "") +
+				o("", "user-check", "Giờ duyệt việc", so(gioDuyet) + " h", gioDuyet ? "÷ số người duyệt" : "") +
+				o("is-xong", "coins", "Tích luỹ tháng", so(c.DiemTichLuy), "") +
+				o("is-xong", "trophy", "Tích luỹ năm", so(tk.TichLuyNam), tk.XepHangTichLuy ? "hạng " + tk.XepHangTichLuy + "/" + (tk.SoNguoi || "?") : "") + "</div>" +
+				"<p class='tqc-kpi-gc'>Giờ công tính KPI = giờ tự làm + Σ (giờ việc được duyệt − giờ người duyệt tự làm) ÷ số người duyệt; chỉ việc cấp lá, tự duyệt không cộng, giờ duyệt tối đa 8 h/ngày. Tích luỹ = giờ công tính KPI × điểm tháng ÷ 100.</p></section>");
+		});
+	}
+	// 11/12/2026 tab «Việc đơn vị» theo vai: phạm vi Toàn công ty (CEO / toàn quyền QLDA) · Nhân viên tôi quản lý (NguoiQuanLyId) · Dự án tôi chủ trì / quản lý chấm công
+	// cùng quy ước số với «Của tôi» (giờ chuẩn T2–T6 × 8 / người, tăng thêm = giờ OT đã khai); bấm dự án mở Xem dự án
+	// kieu: DUAN (leader — dự án được phân công) · QLDA (toàn quyền dự án — mọi dự án) · PHONG (trưởng phòng) · BGD (Ban Giám đốc, hình 1.1.5)
+	function tqDonVi($o, kieu) {
+		var E = function (t) { return $("<i>").text(t == null ? "" : String(t)).html(); }, so = function (n) { return Number(n || 0).toLocaleString("vi-VN", { maximumFractionDigits: 1 }); };
+		var d0 = new Date(), thang = d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0");
+		var pvAll = tqDonVi.pv || [], pvL = pvAll.filter(function (x) { return kieu === "DUAN" ? x.PhamVi === "DUAN" : kieu === "PHONG" ? x.PhamVi === "PHONG" : x.PhamVi === "CONGTY"; });
+		var TEN = { DUAN: "Việc dự án được phân công", QLDA: "Việc quản lý dự án — tiến độ mọi dự án", PHONG: "Việc phòng", BGD: "Tổng quan Ban Giám đốc" };
+		// leader: nhiều dự án → mặc định dự án đầu (màn 1.1.2), «Tất cả dự án của tôi» vẫn chọn được
+		var chon0 = kieu === "DUAN" ? (pvL.filter(function (x) { return x.Ma; })[0] || pvL[0]) : pvL[0];
+		$o.html("<div class='tqct-dau'><h2>" + TEN[kieu] + "</h2><label class='tqct-pv'" + (pvL.length > 1 ? "" : " hidden") + "><span>" + (kieu === "DUAN" ? "Dự án" : "Phạm vi") + "</span><select class='form-control' data-dv-pv aria-label='Phạm vi'>" +
+			pvL.map(function (x) { var k = x.PhamVi + "|" + (x.Ma || ""); return "<option value='" + E(k) + "'" + (x === chon0 ? " selected" : "") + ">" + E((x.Ma ? "" : "") + x.Ten + (x.SoLuong != null ? " (" + x.SoLuong + ")" : "")) + "</option>"; }).join("") + "</select></label>" +
+			"<label class='tqct-thang'><span>Tháng</span><input type='month' class='form-control' value='" + thang + "' max='" + thang + "' data-dv-thang/></label></div><div data-dv-nd></div>");
+		function ve(r) {
+			var $n = $o.find("[data-dv-nd]");
+			if (!r || !r.IsSuccess) return $n.html("<p class='tqct-trong text-danger'>" + E((r && r.Message) || "Không tải được.") + "</p>");
+			var D = r.Data || [], pv = D[0] || [], a = (D[1] && D[1][0]) || {}, ng = D[2] || [], da = D[3] || [];
+			var tt = $o.find("[data-dv-thang]").val() || thang;
+			if (kieu === "BGD") return tqQLDA($n, tt, { bgd: true });                     // hình 1.1.5 Ban Giám đốc
+			if (kieu === "QLDA") return tqQLDA($n, tt, null);                             // hình 1.1.3 QLDA — tiến độ mọi dự án
+			if (kieu === "PHONG") return tqDuAn($n, null, tt, true);                     // hình 1.1.4 Trưởng phòng / phụ trách phòng
+			if (a.Ma) return tqDuAn($n, a.Ma, tt);                                        // hình 1.1.2 Leader — một dự án
+			if (kieu === "DUAN") return tqQLDA($n, tt, null);                             // leader nhiều dự án: gộp các dự án của tôi
+			var tong = Number(a.Tong) || 0, ht = Number(a.HoanThanh) || 0, hs = tong ? Math.round(ht * 100 / tong) : 0, dh = ht ? Math.round((Number(a.DungHan) || 0) * 100 / ht) : null;
+			var the = function (k, t, v, g) { return "<div class='tqct-the " + k + "'><small>" + t + "</small><b>" + v + "</b>" + (g ? "<span>" + g + "</span>" : "") + "</div>"; };
+			var chuan = (Number(a.GioChuanNguoi) || 0) * (Number(a.SoNguoi) || 0), ghi = Number(a.GioDaGhi) || 0;
+			var h = "<div class='tqct-the-ds'>" + the("", "Người", a.SoNguoi || 0, "có việc / giờ trong tháng") + the("", "Tổng việc", tong, "trong tháng") + the("is-xong", "Hoàn thành", ht, dh != null ? "đúng hạn " + dh + "%" : "") +
+				the("is-cho", "Chờ xác nhận", a.ChoXacNhan || 0, "chờ người duyệt") + the("is-qua", "Quá hạn", a.QuaHan || 0, a.QuaHan ? "cần xử lý" : "") + the("is-hs", "Hiệu suất", hs + "%", "hoàn thành / tổng việc") + "</div>";
+			h += "<div class='tqct-hai'><div class='tqct-khoi'><h3><i class='fas fa-users' aria-hidden='true'></i>Theo người <small>giờ đã ghi " + so(ghi) + "h / chuẩn " + so(chuan) + "h · tăng thêm (OT) " + so(a.GioTangThem) + "h</small></h3>" +
+				(ng.length ? "<div class='tqdv-cuon'><table class='tqdv-bang'><thead><tr><th>Người</th><th class='so'>Việc</th><th class='so'>Xong</th><th class='so'>Quá hạn</th><th>Giờ ghi / chuẩn</th><th class='so'>OT</th></tr></thead><tbody>" + ng.map(function (x) {
+					var p = x.GioChuan ? Math.min(100, Math.round(x.GioDaGhi * 100 / x.GioChuan)) : 0;
+					return "<tr><td><b>" + E(x.Ten) + "</b><small>" + E(x.PhongBan || x.UserName) + "</small></td><td class='so'>" + x.SoViec + "</td><td class='so'>" + x.HoanThanh + "</td><td class='so" + (x.QuaHan ? " is-thap" : "") + "'>" + x.QuaHan + "</td>" +
+						"<td><div class='tqdv-gio'><div class='tqct-thanh is-nho'><s style='width:" + p + "%'></s></div><span>" + so(x.GioDaGhi) + "/" + so(x.GioChuan) + "h</span></div></td><td class='so" + (x.GioTangThem > 0 ? " is-tang" : "") + "'>" + so(x.GioTangThem) + "</td></tr>";
+				}).join("") + "</tbody></table></div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</div>";
+			h += "<div class='tqct-khoi'><h3><i class='fas fa-folder' aria-hidden='true'></i>Theo dự án</h3>" + (da.length ? "<div class='tqct-da'>" + da.map(function (d) {
+				var p = d.SoViec ? Math.round(d.HoanThanh * 100 / d.SoViec) : 0, td = d.TienDo != null ? Math.round(Number(d.TienDo)) : null;
+				return "<div class='tqct-da__dong'><div class='tqct-da__ten'>" + (d.DuAnId ? "<a href='/QuanLyDuAn/Index#sbxem=" + E(d.DuAnId) + "' title='Mở dự án'><b>" + E((d.MaDuAn ? d.MaDuAn + " — " : "") + d.TenDuAn) + "</b></a>" : "<b>" + E(d.TenDuAn) + "</b>") +
+					"<small>" + d.HoanThanh + "/" + d.SoViec + " việc" + (d.QuaHan ? " · <span class='is-thap'>" + d.QuaHan + " quá hạn</span>" : "") + " · công KH " + so(d.GioKH) + "h · đã ghi " + so(d.GioDaGhi) + "h" + (td != null ? " · tiến độ dự án " + td + "%" : "") + "</small></div>" +
+					"<div class='tqct-thanh is-nho' title='Việc hoàn thành trong tháng'><s style='width:" + p + "%'></s></div><span class='tqct-da__pt'>" + p + "%</span></div>";
+			}).join("") + "</div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</div></div>";
+			$n.html(h);
+		}
+		function tai() {
+			var k = String($o.find("[data-dv-pv]").val() || "").split("|"), t = $o.find("[data-dv-thang]").val() || thang;
+			$o.find("[data-dv-nd]").html("<div class='sb-hu-khung' style='padding:12px' aria-busy='true' aria-label='Đang tải'><i></i><i></i><i></i><i></i></div>");
+			tqDonVi.nap(t + "-01", k[0] || null, k[1] || null).done(ve).fail(function () { $o.find("[data-dv-nd]").html("<p class='tqct-trong text-danger'>Mất kết nối, hãy thử lại.</p>"); });
+		}
+		$o.on("change", "[data-dv-pv], [data-dv-thang]", tai);
+		if (pvL.length) tai(); else $o.find("[data-dv-nd]").html("<p class='tqct-trong'>Không có dữ liệu</p>");
+	}
+	tqDonVi.TEN = { CONGTY: "Việc công ty", PHONG: "Việc phòng", DUAN: "Việc dự án" };
+	tqDonVi.nap = function (thang, phamVi, ma) {
+		var d = {}; if (thang) d.thang = thang; if (phamVi) d.phamVi = phamVi; if (ma) d.ma = ma;
+		return $.ajax({ url: "/QuanLyCongViec/TongQuanDonVi", data: d, dataType: "json", cache: false, global: false });
+	};
+</script>
+<script>
+	// 11/12/2026 hình mẫu 1.1.2 «Tổng quan – Leader dự án» (Mô tả smartbee) — tab «Việc đơn vị» khi chọn MỘT dự án (sp_QCV_TongQuan_DuAn)
+	// Đầu trang (người · dự án · Tiến độ / Chất lượng / Rủi ro) · 7 thẻ · Tiến độ theo hạng mục · Tình trạng công việc · Giờ công luỹ kế · Hiệu suất nhân sự ·
+	// Khối lượng theo giai đoạn · Thưởng dự án (dự kiến) · Cảnh báo & vấn đề cần xử lý · Dự báo các mốc thực hiện · Chốt việc định kỳ
+	// 11/12/2026 hình 1.1.4: phong = true → «Tổng quan – Trưởng phòng» (sp_QCV_TongQuan_Phong, cùng cấu trúc + Cơ cấu giờ công, Quỹ thưởng phòng, lọc dự án)
+	function tqDuAn($n, duAnId, thang, phong) {
+		var E = function (t) { return $("<i>").text(t == null ? "" : String(t)).html(); }, so = function (n, k) { return Number(n || 0).toLocaleString("vi-VN", { minimumFractionDigits: k || 0, maximumFractionDigits: k == null ? 1 : k }); };
+		var ng = function (d) { if (!d) return "—"; var x = new Date(d); return isNaN(x) ? "—" : String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); };
+		var nay = new Date(), y = +thang.slice(0, 4), m = +thang.slice(5, 7), cuoi = new Date(y, m, 0), tu = thang + "-01";
+		var den = (nay.getFullYear() === y && nay.getMonth() + 1 === m) ? nay : cuoi, denS = den.getFullYear() + "-" + String(den.getMonth() + 1).padStart(2, "0") + "-" + String(den.getDate()).padStart(2, "0");
+		var mau1 = "var(--primary-color)", mau2 = "color-mix(in srgb, var(--primary-color) 30%, #fff)", xanh = "#16a34a", cam = "#d97706", do_ = "#dc2626";
+		$n.html("<div class='sb-hu-khung' style='padding:12px' aria-busy='true' aria-label='Đang tải'><i></i><i></i><i></i><i></i></div>");
+		$.ajax({ url: phong ? "/QuanLyCongViec/TongQuanPhong" : "/QuanLyCongViec/TongQuanDuAn", data: { duAnId: duAnId || null, tuNgay: tu, denNgay: denS }, dataType: "json", cache: false, global: false }).done(function (r) {
+			if (!r || !r.IsSuccess) return $n.html("<p class='tqct-trong text-danger'>" + E((r && r.Message) || "Không tải được.") + "</p>");
+			var D = r.Data || [], a = (D[0] && D[0][0]) || {}, hm = D[1] || [], tt = D[2] || [], lk = D[3] || [], hs = D[4] || [], moc = D[5] || [], th = (D[6] && D[6][0]) || {}, ck = D[7] || [];
+			var P = a.Loai === "PHONG", oDa = D[8] || [];
+			var tong = Number(a.TongViec) || 0, ht = Number(a.HoanThanh) || 0;
+			var td = a.TienDo != null ? Number(a.TienDo) : (a.TienDoNhap ? Number(a.TienDoNhap) : (tong ? ht * 100 / tong : 0)), tdKH = a.TienDoKH != null ? Number(a.TienDoKH) : null;
+			var gDat = Number(a.GioDat) || 0, gKH = Number(a.GioChuanKH) || 0, gTang = Number(a.GioTang) || 0, hsChung = gKH ? (gDat + gTang) * 100 / gKH : 0;
+			var ttTD = tdKH == null ? (a.QuaHan ? ["Có việc quá hạn", 0] : ["Đúng kế hoạch", 1]) : td >= tdKH ? ["Đúng kế hoạch", 1] : td >= tdKH - 10 ? ["Sắp trễ (" + so(td - tdKH) + "% so với KH)", 2] : ["Trễ hạn (" + so(td - tdKH) + "% so với KH)", 0];
+			var ttCL = a.Loi ? [a.Loi + " việc lỗi cần sửa", 2] : ["Đạt yêu cầu", 1], ruiRo = (Number(a.QuaHan) || 0) + (Number(a.VuongMac) || 0);
+			var ttRR = ruiRo ? [ruiRo + " vấn đề cần xử lý", ruiRo > 5 ? 0 : 2] : ["Trong tầm kiểm soát", 1];
+			var ic = function (k) { return k === 1 ? "<i class='fas fa-check-circle' style='color:" + xanh + "'></i>" : k === 2 ? "<i class='fas fa-exclamation-circle' style='color:" + cam + "'></i>" : "<i class='fas fa-times-circle' style='color:" + do_ + "'></i>"; };
+			var ava = a.AnhDaiDien ? (window.SB_BE_FILE || "/") + a.AnhDaiDien : (window.sbAnhDaiDien ? window.sbAnhDaiDien(a.Ten) : "");
+			var h = "<div class='tqd-dau'><div class='tqc-nguoi'><img class='tqc-ava' alt='" + E(a.Ten) + "' data-ten='" + E(a.Ten) + "' src='" + E(ava) + "' onerror=\"this.onerror=null;if(window.sbAnhDaiDien)this.src=window.sbAnhDaiDien(this.alt)\"/>" +
+				"<div><h2>" + E(a.Ten) + "</h2><p><i class='far fa-user' aria-hidden='true'></i>" + E(a.VaiTro) + (a.PhongBan ? "<span class='tqc-gach'>|</span>" + E(a.PhongBan) : "") + "</p>" +
+				(P ? "<p><i class='fas fa-users' aria-hidden='true'></i>" + so(a.NhanSuKeHoach) + " nhân sự (gồm bạn)<span class='tqc-gach'>|</span><i class='far fa-folder' aria-hidden='true'></i>" + so(a.SoDuAn) + " dự án" + (a.MaDuAn ? "<span class='tqc-gach'>|</span>" + E(a.MaDuAn) : "") + "</p></div></div>" : "<p><i class='far fa-folder-open' aria-hidden='true'></i>Dự án phụ trách: <b>" + E(a.TenDuAn) + "</b></p></div></div>") +
+				(P && !a.MaDuAn ? "" : "<dl class='tqd-da'><dt><i class='far fa-folder' aria-hidden='true'></i>Mã dự án:</dt><dd>" + E(a.MaDuAn || "—") + "</dd><dt><i class='far fa-calendar-alt' aria-hidden='true'></i>Thời gian:</dt><dd>" + ng(a.BatDau) + " – " + ng(a.KetThuc) + "</dd>" +
+				"<dt><i class='fas fa-bullseye' aria-hidden='true'></i>Loại:</dt><dd>" + E(a.LoaiDuAn || "—") + "</dd></dl>") +
+				(P ? "<div class='tqc-muctieu'><i class='fas fa-bullseye' aria-hidden='true'></i><b>Mục tiêu phòng (tháng " + m + "/" + y + ")</b><ul>" + [[tong && ht * 100 / tong >= 95, "Hoàn thành ≥ 95% công việc"], [hsChung >= 105, "Đạt hiệu suất ≥ 105%"], [!a.Loi, "Chất lượng hồ sơ đạt yêu cầu"]].map(function (x) { return "<li class='" + (x[0] ? "is-dat" : "is-chua") + "'><i class='fas fa-" + (x[0] ? "check" : "times") + "-circle' aria-hidden='true'></i>" + x[1] + "</li>"; }).join("") + "</ul></div>" : "") + "<ul class='tqd-tt" + (P ? " d-none" : "") + "'><li>" + ic(ttTD[1]) + "Tiến độ: <b>" + ttTD[0] + "</b></li><li>" + ic(ttCL[1]) + "Chất lượng: <b>" + ttCL[0] + "</b></li><li>" + ic(ttRR[1]) + "Rủi ro: <b>" + ttRR[0] + "</b></li></ul>" +
+				"<div class='tqd-ky'>" + (P ? "<select class='form-control' data-tqd-da aria-label='Dự án'><option value=''>Tất cả dự án</option>" + oDa.map(function (o) { return "<option value='" + E(o.Id) + "'" + (String(o.Id).toLowerCase() === String(duAnId || "").toLowerCase() ? " selected" : "") + ">" + E(o.Ten) + "</option>"; }).join("") + "</select>" : "") + "<span><i class='far fa-calendar' aria-hidden='true'></i>" + ng(a.TuNgay).slice(0, 5) + " – " + ng(a.DenNgay) + "</span><button type='button' class='btn btn-light' data-tqd-tai title='Tải lại' aria-label='Tải lại'><i class='fas fa-sync-alt'></i></button></div></div>";
+			var the = function (k, i, t, v, g, href) { return "<a class='tqc-the " + k + "' href='" + (href || "#") + "'><i class='fas fa-" + i + "' aria-hidden='true'></i><div><small>" + t + "</small><b>" + v + "</b>" + (g ? "<span class='tqd-g'>" + g + "</span>" : "") + "</div></a>"; };
+			var urlCv = "/QuanLyCongViec/Index?duAnId=" + encodeURIComponent(duAnId), dDa = Number(a.NhanSuHoatDong) || 0, dKH = Number(a.NhanSuKeHoach) || 0;
+			h += "<div class='tqc-the-ds tqd-7'>" + the("", "users", P ? "Nhân sự" : "Nhân sự dự án", dDa + " / " + dKH, dKH && dDa >= dKH ? "<span style='color:" + xanh + "'>Đạt kế hoạch</span>" : "đang hoạt động / kế hoạch", "/QuanLyDuAn/Index#sbxem=" + duAnId) +
+				the("", "clipboard-list", "Tổng công việc", tong, "HT: " + ht + " (" + so(tong ? ht * 100 / tong : 0, 1) + "%)", urlCv) +
+				the("is-xong", "check-circle", P ? "Tiến độ tổng thể" : "Tiến độ dự án", so(td, 0) + "%", tdKH != null ? "<span style='color:" + (td >= tdKH ? xanh : do_) + "'>" + (td >= tdKH ? "▲ +" : "▼ ") + so(td - tdKH, 0) + "% so với KH (" + so(tdKH, 0) + "%)</span>" : "") +
+				the("", "clock", "Công chuẩn đạt", so(gDat) + " h", "KH: " + so(gKH) + " h (" + so(gKH ? gDat * 100 / gKH : 0, 1) + "%)") +
+				the("", "layer-group", "Công tăng thêm", so(gTang) + " h", a.GioTangDaDuyet ? "đã duyệt " + so(a.GioTangDaDuyet) + " h" : "") +
+				the("is-qua", "exclamation-triangle", "Việc quá hạn", String(a.QuaHan || 0).padStart(2, "0"), "", urlCv) + the("is-hs", "chart-bar", "Hiệu suất chung", so(hsChung, 0) + "%") + "</div>";
+			// hàng 1
+			var hmTop = hm.filter(function (x) { return Number(x.KhoiLuongKH) > 0; });
+			var pct = function (x) { var k = Number(x.KhoiLuongKH) || 0; return k ? Math.min(100, Number(x.LuyKe || 0) * 100 / k) : 0; };
+			var Cc = 2 * Math.PI * 52, tg = gDat + gTang, c1 = tg ? Cc * gDat / tg : 0;
+			var coCau = "<section class='tqct-khoi'><h3><i class='fas fa-bullseye' aria-hidden='true'></i>Cơ cấu giờ công của phòng</h3><div class='tqc-vong'><svg viewBox='0 0 140 140' role='img' aria-label='Cơ cấu giờ công'><circle cx='70' cy='70' r='52' class='tqc-vong-nen'/>" +
+				"<circle cx='70' cy='70' r='52' style='stroke:var(--primary-color)' stroke-dasharray='" + c1 + " " + Cc + "' transform='rotate(-90 70 70)'/><circle cx='70' cy='70' r='52' style='stroke:" + xanh + "' stroke-dasharray='" + (tg ? Cc - c1 : 0) + " " + Cc + "' stroke-dashoffset='" + (-c1) + "' transform='rotate(-90 70 70)'/>" +
+				"<text x='70' y='68' text-anchor='middle' class='tqc-vong-so'>" + so(tg, 0) + "h</text><text x='70' y='86' text-anchor='middle' class='tqc-vong-nhan'>Tổng công</text></svg><ul>" +
+				"<li><i style='background:var(--primary-color)'></i>Công chuẩn đạt<b>" + so(gDat) + "h</b><small>(" + so(tg ? gDat * 100 / tg : 0, 1) + "%)</small></li><li><i style='background:" + xanh + "'></i>Công tăng thêm<b>" + so(gTang) + "h</b><small>(" + so(tg ? gTang * 100 / tg : 0, 1) + "%)</small></li>" +
+				"<li><i style='background:" + do_ + "'></i>Công chuẩn còn thiếu<b class='is-thap'>" + so(a.GioThieu) + "h</b></li></ul></div></section>";
+			h += "<div class='tqc-ba'>" + (P ? coCau : "") + "<section class='tqct-khoi" + (P ? " d-none" : "") + "'><h3><i class='fas fa-bullseye' aria-hidden='true'></i>Tiến độ theo hạng mục</h3>" + (hmTop.length ? "<div class='tqd-hm'>" + hmTop.map(function (x) {
+				var p = pct(x), ct = Number(x.KhoiLuongKH) ? Number(x.ChiTieuLuyKe || 0) * 100 / Number(x.KhoiLuongKH) : 0;
+				return "<div class='tqd-hm__dong'><i class='fas fa-file-alt' aria-hidden='true'></i><div class='tqd-hm__ten'><b>" + E(x.TenGoi) + "</b><small>" + so(x.LuyKe) + " / " + so(x.KhoiLuongKH) + " " + E(x.DonVi || "") + "</small></div>" +
+					"<div class='tqct-thanh' title='Chỉ tiêu tới hôm nay " + so(ct, 0) + "%'><s style='width:" + p + "%;" + (p + 0.05 < ct ? "background:" + cam : "") + "'></s></div><span class='tqd-hm__pt'>" + so(p, 0) + "%</span></div>";
+			}).join("") + "</div>" : "<p class='tqct-trong'>Dự án chưa có hạng mục kế hoạch — <a href='/ChiPhiDuAn/IndexNew?duAnId=" + E(duAnId) + "'>lập kế hoạch</a></p>") + "</section>";
+			var NH = [["HT", "Hoàn thành", xanh], ["DL", "Đang làm", "var(--primary-color)"], ["CHO", "Chờ xác nhận / test", cam], ["LOI", "Lỗi", "#7c3aed"], ["QH", "Quá hạn", do_], ["GIAO", "Đã giao", "#94a3b8"]];
+			var dem = {}; tt.forEach(function (x) { dem[x.Nhom] = Number(x.SoViec) || 0; }); var C = 2 * Math.PI * 52, off = 0;
+			h += "<section class='tqct-khoi'><h3><i class='fas fa-chart-pie' aria-hidden='true'></i>Tình trạng công việc (" + tong + ")</h3><div class='tqc-vong'><svg viewBox='0 0 140 140' role='img' aria-label='Tình trạng công việc'><circle cx='70' cy='70' r='52' class='tqc-vong-nen'/>" +
+				NH.map(function (k) { var v = dem[k[0]] || 0, l = tong ? C * v / tong : 0, s = l ? "<circle cx='70' cy='70' r='52' style='stroke:" + k[2] + "' stroke-dasharray='" + l + " " + C + "' stroke-dashoffset='" + (-off) + "' transform='rotate(-90 70 70)'><title>" + k[1] + ": " + v + "</title></circle>" : ""; off += l; return s; }).join("") +
+				"<text x='70' y='68' text-anchor='middle' class='tqc-vong-so'>" + tong + "</text><text x='70' y='86' text-anchor='middle' class='tqc-vong-nhan'>Công việc</text></svg><ul>" +
+				NH.map(function (k) { var v = dem[k[0]] || 0; return "<li><i style='background:" + k[2] + "'></i>" + k[1] + "<b>" + String(v).padStart(2, "0") + "</b><small>(" + so(tong ? v * 100 / tong : 0, 1) + "%)</small></li>"; }).join("") + "</ul></div></section>";
+			// giờ công luỹ kế: cột kế hoạch / thực hiện + đường tỷ lệ (chọn tối đa 8 mốc ngày)
+			var buoc = Math.max(1, Math.ceil(lk.length / 8)), lkM = lk.filter(function (x, i) { return i % buoc === 0 || i === lk.length - 1; });
+			var W = 420, H = 190, L = 40, B = 26, T = 22, mx = Math.max.apply(null, [1].concat(lkM.map(function (x) { return Math.max(x.KeHoachLuyKe, x.ThucHienLuyKe); }))) * 1.15, bw = (W - L - 8) / Math.max(1, lkM.length);
+			var g = "<svg viewBox='0 0 " + W + " " + H + "' class='tqc-svg' role='img' aria-label='Giờ công luỹ kế dự án'>", pts = [];
+			for (var k2 = 0; k2 <= 4; k2++) { var yy = T + (H - T - B) * k2 / 4; g += "<line x1='" + L + "' x2='" + W + "' y1='" + yy + "' y2='" + yy + "' class='tqc-luoi'/><text x='" + (L - 4) + "' y='" + (yy + 3) + "' class='tqc-truc' text-anchor='end'>" + so(mx * (4 - k2) / 4, 0) + "</text>"; }
+			lkM.forEach(function (x, i) {
+				var cx = L + i * bw + bw / 2, cw = Math.min(18, bw / 3), h1 = (H - T - B) * x.KeHoachLuyKe / mx, h2 = (H - T - B) * x.ThucHienLuyKe / mx, tl = x.KeHoachLuyKe ? x.ThucHienLuyKe * 100 / x.KeHoachLuyKe : 0;
+				g += "<rect x='" + (cx - cw - 1) + "' y='" + (H - B - h1) + "' width='" + cw + "' height='" + h1 + "' rx='3' style='fill:" + mau2 + "'><title>" + ng(x.Ngay).slice(0, 5) + " · Kế hoạch " + so(x.KeHoachLuyKe) + "h</title></rect>" +
+					"<rect x='" + (cx + 1) + "' y='" + (H - B - h2) + "' width='" + cw + "' height='" + h2 + "' rx='3' style='fill:" + mau1 + "'><title>" + ng(x.Ngay).slice(0, 5) + " · Thực hiện " + so(x.ThucHienLuyKe) + "h</title></rect>" +
+					"<text x='" + cx + "' y='" + (H - 8) + "' class='tqc-truc' text-anchor='middle'>" + ng(x.Ngay).slice(0, 5) + "</text>";
+				pts.push([cx, T + 2 + (1 - Math.min(tl, 150) / 150) * 30, tl]);
+			});
+			g += "<polyline fill='none' stroke='" + xanh + "' stroke-width='2' points='" + pts.map(function (p) { return p[0] + "," + p[1]; }).join(" ") + "'/>" +
+				pts.map(function (p) { return "<circle cx='" + p[0] + "' cy='" + p[1] + "' r='3.5' style='fill:" + xanh + "'/><text x='" + p[0] + "' y='" + (p[1] - 6) + "' class='tqc-nhan' text-anchor='middle'>" + so(p[2], 0) + "%</text>"; }).join("") + "</svg>" +
+				"<div class='tqc-chuthich'><span><i style='background:" + mau2 + "'></i>Kế hoạch</span><span><i style='background:" + mau1 + "'></i>Thực hiện</span><span><i style='background:" + xanh + ";border-radius:50%'></i>Tỷ lệ</span></div>";
+			h += "<section class='tqct-khoi'><h3><i class='fas fa-chart-line' aria-hidden='true'></i>Giờ công luỹ kế dự án</h3>" + (lk.length ? g : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section></div>";
+			// hàng 2: hiệu suất nhân sự · khối lượng theo giai đoạn · thưởng dự án
+			var hsKH = hs.filter(function (x) { return x.KeHoach; }), tc = { c: 0, d: 0, t: 0, g: 0 };
+			hs.forEach(function (x) { if (x.KeHoach) { tc.c += +x.GioChuan || 0; tc.t += +x.GioThieu || 0; } tc.d += +x.GioDat || 0; tc.g += +x.GioTang || 0; });
+			var dongHs = function (x, i) { var hsx = x.GioChuan ? (x.GioTong) * 100 / x.GioChuan : 0; return "<tr" + (i >= 5 ? " class='tqd-an' hidden" : "") + "><td>" + (i + 1) + "</td><td class='tqc-ten'>" + E(x.Ten) + "</td><td class='tqc-da'>" + E(x.ChucDanh || "—") + "</td><td class='so'>" + so(x.GioChuan) + "</td><td class='so'>" + so(x.GioDat) + "</td><td class='so" + (x.GioThieu > 0 ? " is-thap" : "") + "'>" + so(x.GioThieu) + "</td><td class='so'>" + so(x.GioTang) + "</td><td class='so'>" + so(x.GioTong) + "</td><td class='so'><span class='tqd-hs " + (hsx >= 100 ? "is-dat" : hsx >= 90 ? "is-gan" : "is-chua") + "'>" + so(hsx, 0) + "%</span></td></tr>"; };
+			h += "<div class='tqc-ba is-duoi tqd-h2'><section class='tqct-khoi'><div class='tqc-dauviec'><h3><i class='fas fa-user-friends' aria-hidden='true'></i>" + (P ? "Chi tiết công và hiệu suất nhân sự" : "Hiệu suất nhân sự dự án") + " (" + hs.length + ")</h3>" + (hs.length > 5 ? "<button type='button' class='tqd-link' data-tqd-hsall>Xem chi tiết toàn bộ <i class='fas fa-arrow-right'></i></button>" : "") + "</div>" +
+				(hs.length ? "<div class='tqc-viec'><table class='tqc-bang tqd-bang'><thead><tr><th>#</th><th>Nhân sự</th><th>Chức danh</th><th class='so'>Công chuẩn (h)</th><th class='so'>Công đạt (h)</th><th class='so'>Thiếu (h)</th><th class='so'>Tăng thêm (h)</th><th class='so'>Tổng (h)</th><th class='so'>Hiệu suất</th></tr></thead><tbody>" + hs.map(dongHs).join("") +
+					"</tbody><tfoot><tr><td></td><td colspan='2'><b>Tổng (" + hs.length + " nhân sự)</b></td><td class='so'>" + so(tc.c) + "</td><td class='so'>" + so(tc.d) + "</td><td class='so is-thap'>" + so(tc.t) + "</td><td class='so'>" + so(tc.g) + "</td><td class='so'>" + so(tc.d + tc.g) + "</td><td class='so'><b>" + so(tc.c ? (tc.d + tc.g) * 100 / tc.c : 0, 0) + "%</b></td></tr></tfoot></table></div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section>";
+			var tkh = 0; hmTop.forEach(function (x) { tkh += pct(x); });
+			h += "<section class='tqct-khoi'><h3><i class='fas fa-list-ol' aria-hidden='true'></i>Khối lượng theo giai đoạn</h3>" + (hmTop.length ? "<div class='tqc-viec'><table class='tqc-bang tqd-gd'><thead><tr><th>Giai đoạn</th><th>Nội dung</th><th class='so'>KH</th><th class='so'>Thực hiện</th><th class='so'>Tỷ lệ</th></tr></thead><tbody>" +
+				hmTop.map(function (x, i) { var p = pct(x); return "<tr><td><span class='tqd-so'>" + (i + 1) + "</span></td><td class='tqc-ten'>" + E(x.TenGoi) + "</td><td class='so'>" + so(x.KhoiLuongKH) + " " + E(x.DonVi || "") + "</td><td class='so'>" + so(x.LuyKe) + " " + E(x.DonVi || "") + "</td><td class='so'><span class='tqd-hs " + (p >= 100 ? "is-dat" : "is-gan") + "'>" + so(p, 0) + "%</span></td></tr>"; }).join("") +
+				"</tbody><tfoot><tr><td colspan='2'><b>Tổng dự án</b></td><td class='so'>—</td><td class='so'>—</td><td class='so'><b>" + so(hmTop.length ? tkh / hmTop.length : 0, 0) + "%</b></td></tr></tfoot></table></div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section>";
+			var qd = Number(th.CongQuyDoiDuAn) || 0, qdT = Number(th.CongQuyDoiToi) || 0, tl = qd ? qdT * 100 / qd : 0;
+			h += P ? "<section class='tqct-khoi tqc-thuong'><h3><i class='fas fa-wallet' aria-hidden='true'></i>Quỹ thưởng phòng</h3><dl><dt>Quỹ được phân bổ</dt><dd>" + (a.QuyPhong != null ? so(a.QuyPhong, 0) + " đ" : "Chưa lập") + "</dd>" +
+				"<dt>Đã dự kiến chia</dt><dd>" + so(a.QuyDaChia, 0) + " đ</dd><dt>Chưa phân bổ</dt><dd>" + so(Math.max(0, (+a.QuyPhong || 0) - (+a.QuyDaChia || 0)), 0) + " đ</dd></dl>" +
+				"<div class='tqc-thuong-so'><small>Thưởng ước tính của tôi</small><b>" + (a.ThuongToi != null ? so(a.ThuongToi, 0) + " đ" : "—") + "</b></div>" +
+				"<a class='tqd-link tqd-pb' href='/DashBoardTaiChinh#tai-chinh-du-an'>Bảng phân bổ thưởng <i class='fas fa-arrow-right'></i></a></section></div>" : "<section class='tqct-khoi tqc-thuong'><h3><i class='fas fa-wallet' aria-hidden='true'></i>Thưởng dự án (dự kiến)</h3><dl><dt>Quỹ thưởng dự án</dt><dd>" + (th.DaLapQuy && th.QuyThuong != null ? so(th.QuyThuong, 0) + " đ" : "Chưa lập") + "</dd>" +
+				"<dt>Công quy đổi của dự án</dt><dd>" + so(qd, 2) + " h</dd><dt>Công quy đổi của tôi</dt><dd>" + so(qdT, 2) + " h</dd><dt>Tỷ lệ đóng góp của tôi</dt><dd>" + so(tl, 1) + "%</dd></dl>" +
+				"<div class='tqc-thuong-so'><small>Thưởng ước tính của tôi</small><b>" + (th.DaLapQuy && th.QuyThuong != null ? so(th.QuyThuong * tl / 100, 0) + " đ" : "—") + "</b></div>" +
+				"<p class='tqd-note'><i class='fas fa-info-circle' aria-hidden='true'></i>" + (th.DaLapQuy ? "Theo phương án phân bổ chi thưởng dự án" + (th.TrangThaiQuy ? "" : " (chưa phê duyệt)") : "Dự án chưa lập phương án chi thưởng — <a href='/DashBoardTaiChinh#tai-chinh-du-an'>Tài chính dự án</a>") + "</p></section></div>";
+			// hàng 3: cảnh báo · mốc · chốt định kỳ
+			var cb = function (i, mau, t, v, dv, href) { return "<a class='tqd-cb' href='" + href + "'><i class='fas fa-" + i + "' style='color:" + mau + "' aria-hidden='true'></i><span>" + t + "</span><b" + (v ? " class='is-thap'" : "") + ">" + so(v) + " " + dv + "</b><i class='fas fa-chevron-right' aria-hidden='true'></i></a>"; };
+			h += "<div class='tqc-ba tqd-h3'><section class='tqct-khoi'><h3><i class='fas fa-bell' aria-hidden='true' style='color:" + do_ + "'></i>Cảnh báo &amp; vấn đề cần xử lý</h3>" +
+				cb("exclamation-triangle", do_, "Công việc quá hạn", a.QuaHan || 0, "việc", urlCv) + cb("exclamation-triangle", cam, "Công việc chờ kiểm tra, xác nhận", a.ChoXacNhan || 0, "việc", urlCv) +
+				(P ? cb("user-clock", cam, "Nhân sự chưa đạt công chuẩn", a.NsChuaDat || 0, "NS", "#tqd-hs") + cb("tachometer-alt", cam, "Hiệu suất dưới định mức", a.HsDuoi || 0, "NS", "#tqd-hs") : cb("exclamation-circle", cam, "Công chuẩn còn thiếu", a.GioThieu || 0, "giờ", "#tqd-hs")) + cb("info-circle", "var(--primary-color)", "Vướng mắc / Kiến nghị", a.VuongMac || 0, "nội dung", "/XuLyCongViec") + "</section>";
+			var mocDs = moc.map(function (x) { var xong = x.DaThanhToan || x.NgayThucTe; return { t: x.TenDot, p: x.TyLePhanTram != null ? so(x.TyLePhanTram, 0) + "%" : "", g: xong ? "Đã đạt" + (x.NgayThucTe ? " " + ng(x.NgayThucTe) : "") : "Dự kiến: " + ng(x.NgayDuKien), k: xong ? 2 : 0 }; });
+			var iDang = mocDs.findIndex(function (x) { return x.k === 0; }); if (iDang >= 0) mocDs[iDang].k = 1;
+			mocDs.push({ t: "Bàn giao & nghiệm thu", p: "", g: "Dự kiến: " + ng(a.KetThuc), k: iDang < 0 && mocDs.length ? 1 : 0 });
+			h += "<section class='tqct-khoi'><h3><i class='fas fa-flag' aria-hidden='true'></i>Dự báo các mốc thực hiện</h3><ol class='tqd-moc'>" + mocDs.map(function (x) {
+				return "<li class='" + (x.k === 2 ? "is-xong" : x.k === 1 ? "is-dang" : "") + "'><i aria-hidden='true'>" + (x.k === 2 ? "<span class='fas fa-check'></span>" : "") + "</i><b>" + E(x.t) + "</b>" + (x.p ? "<small>(" + x.p + ")</small>" : "") + "<span>" + E(x.g) + "</span></li>";
+			}).join("") + "</ol><div class='tqd-conlai'><i class='far fa-calendar-alt' aria-hidden='true'></i>Thời gian thực hiện còn lại: <b>" + so(a.NgayLamConLai || 0, 0) + " ngày làm việc</b></div></section>";
+			var CK = { DA_CHOT: ["check-circle", "Đã chốt", "is-dat"], CHUA_DEN: ["clock", "Chưa đến kỳ", ""], TRE: ["exclamation-circle", "Chưa chốt kỳ trước", "is-tre"], KHONG: ["minus-circle", "Chưa có chỉ tiêu", ""] };
+			h += "<section class='tqct-khoi'><h3><i class='far fa-calendar-check' aria-hidden='true'></i>Chốt việc định kỳ</h3><div class='tqd-ck'>" + ck.map(function (x) {
+				var c = CK[x.TrangThai] || CK.KHONG; return "<a class='tqd-ck__o " + c[2] + "' href='/DashBoardCongViec/MenuChotKy?loai=" + encodeURIComponent(x.LoaiKy || "") + "&ngay=" + encodeURIComponent(String(x.KyTu || "").slice(0, 10)) + (duAnId ? "&duAnId=" + encodeURIComponent(duAnId) : "") + "' title='" + E(x.Ten + ": " + ng(x.KyTu) + (x.KyDen ? " – " + ng(x.KyDen) : "") + " — mở màn Chốt việc định kỳ") + "'><i class='fas fa-" + c[0] + "' aria-hidden='true'></i><b>" + E(x.Ten) + "</b><span>" + c[1] + (x.TongDuAn ? " (" + x.DaChot + "/" + x.TongDuAn + ")" : "") + "</span></a>";
+			}).join("") + "</div></section></div>";
+			h += "<aside class='tqc-ghichu'><i class='fas fa-info-circle' aria-hidden='true'></i><b>Ghi chú:</b><ul><li><b>Giờ công</b> = giờ ghi trong công việc của dự án + giờ chấm công dự án của người lao động; <b>tăng thêm</b> = giờ OT.</li>" +
+				"<li><b>Công chuẩn</b> = ngày T2–T6 trong kỳ × 8 giờ × nhân sự kế hoạch (phân công + nhân sự dự án).</li><li><b>Tiến độ dự án</b> = bình quân % khối lượng luỹ kế / kế hoạch các hạng mục; <b>so với KH</b> = chỉ tiêu tới hôm nay.</li>" +
+				"<li><b>Công quy đổi</b> = giờ công × mức phức tạp; thưởng ước tính = quỹ × tỷ lệ đóng góp.</li></ul></aside>";
+			$n.html(h);
+		}).fail(function () { $n.html("<p class='tqct-trong text-danger'>Mất kết nối, hãy thử lại.</p>"); });
+		$n.off(".tqd").on("click.tqd", "[data-tqd-tai]", function () { tqDuAn($n, duAnId, thang, phong); }).on("change.tqd", "[data-tqd-da]", function () { tqDuAn($n, $(this).val() || null, thang, phong); })
+			.on("click.tqd", "[data-tqd-hsall]", function () { var $r = $n.find(".tqd-an"), an = $r.first().prop("hidden"); $r.prop("hidden", !an); $(this).html(an ? "Thu gọn <i class='fas fa-arrow-up'></i>" : "Xem chi tiết toàn bộ <i class='fas fa-arrow-right'></i>"); })
+			.on("click.tqd", "a[href='#tqd-hs']", function (e) { e.preventDefault(); var t = $n.find(".tqd-bang")[0]; if (t) t.scrollIntoView({ behavior: "smooth", block: "center" }); });
+		// 12/12 bản 10: ô kỳ chốt mở màn riêng «Chốt việc định kỳ» (/DashBoardCongViec/MenuChotKy) đúng dự án + loại kỳ + kỳ — #chot-ky nay chỉ còn Tổng kết theo kỳ
+	}
+</script>
+<style>
+	/* 11/12/2026 hình 1.1.2 «Tổng quan – Leader dự án» (dùng lại lớp tqc-* / tqct-* của tab Của tôi) */
+	#dbCongViec .tqd-dau { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 18px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--bg-color-white, #fff); }
+	#dbCongViec .tqd-da { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 0; padding-left: 16px; border-left: 1px solid var(--border-color, #e5e7eb); font-size: 13px; }
+	#dbCongViec .tqd-da dt { font-weight: 500; color: var(--text-color-1, #64748b); } #dbCongViec .tqd-da dt i { width: 18px; color: var(--primary-color); } #dbCongViec .tqd-da dd { margin: 0; font-weight: 600; }
+	#dbCongViec .tqd-tt { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px solid var(--border-color, #e5e7eb); display: grid; gap: 4px; font-size: 13px; } #dbCongViec .tqd-tt i { margin-right: 8px; }
+	#dbCongViec .tqd-ky { display: flex; align-items: center; gap: 8px; align-self: start; } #dbCongViec .tqd-ky span { padding: 8px 12px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; } #dbCongViec .tqd-ky span i { margin-right: 8px; color: var(--primary-color); }
+	#dbCongViec .tqd-ky .btn { min-width: 41px; min-height: 41px; } #dbCongViec .tqd-ky select { min-height: 41px; width: auto; max-width: 240px; } #dbCongViec .tqd-pb { display: block; margin: 10px auto 0; text-align: center; }
+	#dbCongViec .tqd-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); } #dbCongViec .tqd-g { display: block; margin: 2px 0 0 !important; font-size: 11.5px !important; }
+	#dbCongViec .tqd-hm { display: grid; gap: 12px; } #dbCongViec .tqd-hm__dong { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(80px, 1fr) 44px; gap: 10px; align-items: center; }
+	#dbCongViec .tqd-hm__dong > i { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+	#dbCongViec .tqd-hm__ten { display: grid; min-width: 0; } #dbCongViec .tqd-hm__ten b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #dbCongViec .tqd-hm__ten small { font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tqd-hm__pt { font-weight: 700; text-align: right; }
+	#dbCongViec .tqd-hm { max-height: 230px; overflow: auto; }
+	#dbCongViec .tqd-h2 { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, .8fr); } #dbCongViec .tqd-h3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); }
+	#dbCongViec .tqd-bang .so, #dbCongViec .tqd-gd .so { text-align: right; } #dbCongViec .tqd-bang tfoot td, #dbCongViec .tqd-gd tfoot td { background: color-mix(in srgb, var(--primary-color) 6%, var(--bg-card,#fff)); font-weight: 600; }
+	/* bảng trong hàng 2 vừa khung như hình: tiêu đề xuống dòng, đệm gọn; hẹp quá mới cuộn ngang */
+	#dbCongViec .tqd-bang, #dbCongViec .tqd-gd { min-width: 0; } #dbCongViec .tqd-bang th, #dbCongViec .tqd-gd th { white-space: normal; line-height: 1.25; vertical-align: bottom; padding: 6px 5px; } #dbCongViec .tqd-bang td, #dbCongViec .tqd-gd td { padding: 6px 5px; }
+	#dbCongViec .tqd-bang .tqc-ten { max-width: 160px; overflow: hidden; text-overflow: ellipsis; } #dbCongViec .tqd-bang .tqc-da { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+	#dbCongViec .tqd-hs { display: inline-block; min-width: 48px; padding: 1px 6px; border-radius: 6px; font-weight: 700; text-align: center; } #dbCongViec .tqd-hs.is-dat { background: var(--color-success-bg,#dcfce7); color: var(--color-success-text,#15803d); } #dbCongViec .tqd-hs.is-gan { background: var(--color-warning-bg,#fef3c7); color: var(--color-warning-text,#b45309); } #dbCongViec .tqd-hs.is-chua { background: var(--color-danger-bg,#fee2e2); color: var(--color-danger-text,#b91c1c); }
+	#dbCongViec .tqd-so { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--primary-color); color: #fff; font-size: 11px; font-weight: 700; }
+	#dbCongViec .tqd-link { border: 0; background: none; color: var(--primary-color); font-size: 13px; font-weight: 600; min-height: 32px; margin-left: auto; }
+	#dbCongViec .tqd-note { margin: 10px 0 0; font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tqd-note i { margin-right: 6px; }
+	#dbCongViec .tqd-cb { display: grid; grid-template-columns: 22px 1fr auto 14px; gap: 10px; align-items: center; min-height: 41px; padding: 6px 4px; border-bottom: 1px solid var(--border-color, #eef1f6); color: inherit; text-decoration: none; font-size: 13px; }
+	#dbCongViec .tqd-cb:hover { background: color-mix(in srgb, var(--primary-color) 5%, transparent); } #dbCongViec .tqd-cb > i:last-child { color: var(--text-color-1, #94a3b8); font-size: 11px; }
+	#dbCongViec .tqd-moc { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; } #dbCongViec .tqd-moc li { flex: 1 1 0; position: relative; display: grid; justify-items: center; text-align: center; gap: 2px; font-size: 12px; padding-top: 30px; }
+	#dbCongViec .tqd-moc li::before { content: ""; position: absolute; top: 11px; left: 0; right: 0; height: 3px; background: var(--border-color, #e5e7eb); } #dbCongViec .tqd-moc li:first-child::before { left: 50%; } #dbCongViec .tqd-moc li:last-child::before { right: 50%; }
+	#dbCongViec .tqd-moc li.is-xong::before { background: var(--color-success,#16a34a); }
+	#dbCongViec .tqd-moc li > i { position: absolute; top: 0; width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--border-color, #cbd5e1); background: var(--bg-card,#fff); display: grid; place-items: center; font-size: 11px; color: #fff; }
+	#dbCongViec .tqd-moc li.is-xong > i { background: var(--color-success,#16a34a); border-color: var(--color-success,#16a34a); } #dbCongViec .tqd-moc li.is-dang > i { border-color: var(--primary-color); box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 12px var(--primary-color); }
+	#dbCongViec .tqd-moc small, #dbCongViec .tqd-moc span { color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqd-conlai { padding: 10px 12px; border-radius: 8px; background: var(--color-warning-bg,#fef9c3); font-size: 13px; } #dbCongViec .tqd-conlai i { margin-right: 8px; color: var(--primary-color); } #dbCongViec .tqd-conlai b { color: var(--primary-color); font-size: 15px; }
+	#dbCongViec .tqd-ck { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } #dbCongViec .tqd-ck__o { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; border-radius: 10px; background: var(--bg-color, #f1f5f9); color: var(--text-color-1, #64748b); text-decoration: none; text-align: center; }
+	#dbCongViec .tqd-ck__o i { font-size: 22px; } #dbCongViec .tqd-ck__o b { font-size: 13px; color: var(--text-title-color, #1f2937); } #dbCongViec .tqd-ck__o span { font-size: 12px; }
+	#dbCongViec .tqd-ck__o.is-dat { background: var(--color-success-bg,#dcfce7); } #dbCongViec .tqd-ck__o.is-dat i, #dbCongViec .tqd-ck__o.is-dat span { color: var(--color-success-text,#15803d); } #dbCongViec .tqd-ck__o.is-tre { background: var(--color-danger-bg,#fee2e2); } #dbCongViec .tqd-ck__o.is-tre i, #dbCongViec .tqd-ck__o.is-tre span { color: var(--color-danger-text,#b91c1c); }
+	@@media (max-width: 1399.98px) { #dbCongViec .tqd-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } #dbCongViec .tqd-dau { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } #dbCongViec .tqd-tt { grid-column: 1 / -1; border-left: 0; padding-left: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; } }
+	@@media (max-width: 1099.98px) { #dbCongViec .tqd-h2, #dbCongViec .tqd-h3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #dbCongViec .tqd-h2 > :first-child { grid-column: 1 / -1; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqd-ky { flex-wrap: wrap; min-width: 0; } #dbCongViec .tqd-ky select { flex: 1 1 100%; max-width: none; } #dbCongViec .tqd-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tqd-dau { grid-template-columns: 1fr; } #dbCongViec .tqd-da { border-left: 0; padding-left: 0; } #dbCongViec .tqd-h2, #dbCongViec .tqd-h3 { grid-template-columns: 1fr; } #dbCongViec .tqd-ck { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+<script>
+	// 11/12/2026 hình mẫu 1.1.3 «Tổng quan – Quản lý dự án (QLDA)» — tab «Việc đơn vị» phạm vi Toàn công ty / Dự án (nhiều dự án) (sp_QCV_TongQuan_QLDA)
+	// Đầu trang + Mục tiêu tháng · bộ lọc (khoảng ngày, loại dự án, dự án, Leader) · 8 thẻ · Danh sách dự án – Tiến độ & tình hình thực hiện · Điều hành nhanh ·
+	// Vấn đề cần chỉ đạo · Tổng hợp giờ công các dự án · Tình hình gửi báo cáo của Leader · Dự kiến nghiệm thu các dự án
+	// 11/12/2026 hình 1.1.5: loc.bgd → «Tổng quan – Toàn công ty (Ban Giám đốc)» = phần dự án của màn QLDA + sp_QCV_TongQuan_CongTy (phòng ban, giờ công toàn công ty, lợi nhuận & quỹ thưởng)
+	function tqQLDA($n, thang, loc) {
+		loc = loc || {}; var B = !!loc.bgd;
+		var E = function (t) { return $("<i>").text(t == null ? "" : String(t)).html(); }, so = function (n, k) { return Number(n || 0).toLocaleString("vi-VN", { minimumFractionDigits: k || 0, maximumFractionDigits: k == null ? 1 : k }); };
+		var ng = function (d) { if (!d) return "—"; var x = new Date(d); return isNaN(x) ? "—" : String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); };
+		var iso = function (x) { return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+		var nay = new Date(), y = +thang.slice(0, 4), m = +thang.slice(5, 7);
+		var tu = loc.tu || thang + "-01", den = loc.den || iso((nay.getFullYear() === y && nay.getMonth() + 1 === m) ? nay : new Date(y, m, 0));
+		var xanh = "#16a34a", cam = "#d97706", do_ = "#dc2626";
+		$n.html("<div class='sb-hu-khung' style='padding:12px' aria-busy='true' aria-label='Đang tải'><i></i><i></i><i></i><i></i></div>");
+		$.when($.ajax({ url: "/QuanLyCongViec/TongQuanQLDA", data: { tuNgay: tu, denNgay: den, loaiDuAnId: loc.loai || null, duAnId: loc.da || null, leaderId: loc.ld || null }, dataType: "json", cache: false, global: false }),
+			B ? $.ajax({ url: "/QuanLyCongViec/TongQuanCongTy", data: { tuNgay: tu, denNgay: den }, dataType: "json", cache: false, global: false }) : null).done(function (x1, x2) {
+			var r = x1[0], rc = x2 && x2[0];
+			if (!r || !r.IsSuccess) return $n.html("<p class='tqct-trong text-danger'>" + E((r && r.Message) || "Không tải được.") + "</p>");
+			var D = r.Data || [], a = (D[0] && D[0][0]) || {}, ds = D[1] || [], vd = D[2] || [], oLoai = D[3] || [], oLd = D[4] || [], chuaGui = D[5] || [];
+			var C0 = B && rc && rc.IsSuccess ? rc.Data || [] : null, ct = C0 ? (C0[0] && C0[0][0]) || {} : null, pbs = C0 ? C0[1] || [] : [], ln = C0 ? (C0[2] && C0[2][0]) || {} : {}, pbq = C0 ? C0[3] || [] : [];
+			// trạng thái từng dự án: tiến độ (Leader báo cáo, chưa có thì theo hạng mục) so với kế hoạch tới hôm nay
+			var TT = { VUOT: ["Vượt tiến độ", "is-dat"], DUNG: ["Đúng tiến độ", "is-dat"], THEO: ["Cần theo dõi", "is-gan"], CHAM: ["Chậm tiến độ", "is-chua"], KHONG: ["Chưa có KH", ""] };
+			ds.forEach(function (x) {
+				x.Td = x.TdLeader != null ? +x.TdLeader : x.TdThuc != null ? +x.TdThuc : null; x.Ch = x.Td != null && x.TdKH != null ? x.Td - x.TdKH : null;
+				x.TT = x.Ch == null ? "KHONG" : x.Ch >= 5 ? "VUOT" : x.Ch >= 0 ? "DUNG" : x.Ch >= -5 ? "THEO" : "CHAM";
+			});
+			var dem = { VUOT: 0, DUNG: 0, THEO: 0, CHAM: 0, KHONG: 0 }; ds.forEach(function (x) { dem[x.TT]++; });
+			var coKH = ds.length - dem.KHONG, dv = dem.VUOT + dem.DUNG, tong = +a.TongViec || 0, ht = +a.HoanThanh || 0;
+			var gKH = +a.GioChuanKH || 0, gDat = +a.GioDat || 0, gTang = +a.GioTang || 0, gThieu = Math.max(0, gKH - gDat), hs = gKH ? (gDat + gTang) * 100 / gKH : 0;
+			var nLd = +a.SoLeader || 0, nGui = +a.LeaderDaGui || 0, pc = function (v, t) { return t ? so(v * 100 / t, 1) + "%" : "—"; };
+			var mt = [[coKH ? dv * 100 / coKH >= 95 : false, "≥ 95% dự án đúng / vượt tiến độ"], [hs >= 105, "Hiệu suất chung ≥ 105%"], [nLd > 0 && nGui >= nLd, "Báo cáo dự án đầy đủ, đúng hạn"]];
+			var ava = function (p, t) { return p ? (window.SB_BE_FILE || "/") + p : (window.sbAnhDaiDien ? window.sbAnhDaiDien(t) : ""); };
+			var img = function (p, t, k) { return "<img class='" + k + "' alt='" + E(t) + "' src='" + E(ava(p, t)) + "' onerror=\"this.onerror=null;if(window.sbAnhDaiDien)this.src=window.sbAnhDaiDien(this.alt)\"/>"; };
+			var h = "<div class='tqc-dau tql-dau'><div class='tqc-nguoi'>" + img(a.AnhDaiDien, a.Ten, "tqc-ava") + "<div><h2>" + E(a.Ten) + " <span class='tql-vai'>" + (a.ToanCongTy ? "QLDA" : "Chủ trì") + "</span></h2>" +
+				"<p><i class='far fa-building' aria-hidden='true'></i>" + E(a.PhamVi) + "<span class='tqc-gach'>|</span><i class='far fa-folder' aria-hidden='true'></i>" + so(a.SoDuAn) + " dự án<span class='tqc-gach'>|</span><i class='far fa-user' aria-hidden='true'></i>" + so(nLd) + " Leader<span class='tqc-gach'>|</span><i class='fas fa-users' aria-hidden='true'></i>" + so(a.SoNhanSu) + " nhân sự</p></div></div>" +
+				"<div class='tqc-muctieu'><i class='fas fa-bullseye' aria-hidden='true'></i><b>Mục tiêu tháng " + m + "/" + y + "</b><ul>" + mt.map(function (x) { return "<li class='" + (x[0] ? "is-dat" : "is-chua") + "'><i class='fas fa-" + (x[0] ? "check" : "times") + "-circle' aria-hidden='true'></i>" + x[1] + "</li>"; }).join("") + "</ul></div></div>";
+			if (ct) h = "<div class='tqc-dau tql-dau'><div class='tqc-nguoi'><i class='fas fa-city tqb-icon' aria-hidden='true'></i><div><h2>Tổng quan Quản lý Việc Toàn công ty</h2><p>Theo dõi tiến độ công việc, dự án, nguồn lực và hiệu quả thực hiện</p></div></div></div>";
+			var sel = function (k, nhan, ds2, v) { return "<select class='form-control' data-tql='" + k + "' aria-label='" + nhan + "'><option value=''>" + nhan + "</option>" + ds2.map(function (o) { return "<option value='" + E(o.Id) + "'" + (String(o.Id).toLowerCase() === String(v || "").toLowerCase() ? " selected" : "") + ">" + E(o.Ten) + "</option>"; }).join("") + "</select>"; };
+			h += "<div class='tql-loc'><label><span>Từ</span><input type='date' class='form-control' data-tql='tu' value='" + tu + "'/></label><label><span>Đến</span><input type='date' class='form-control' data-tql='den' value='" + den + "'/></label>" +
+				sel("loai", "Tất cả loại dự án", oLoai, loc.loai) + sel("da", "Tất cả dự án", ds.map(function (x) { return { Id: x.Id, Ten: x.MaDuAn + " · " + x.TenDuAn }; }).concat(loc.da && !ds.some(function (x) { return x.Id.toLowerCase() === String(loc.da).toLowerCase(); }) ? [] : []), loc.da) + sel("ld", "Tất cả Leader", oLd, loc.ld) +
+				"<button type='button' class='btn btn-light' data-tql-tai title='Tải lại' aria-label='Tải lại'><i class='fas fa-sync-alt'></i></button></div>";
+			var the = function (k, i, t, v, g) { return "<div class='tqc-the " + k + "'><i class='fas fa-" + i + "' aria-hidden='true'></i><div><small>" + t + "</small><b>" + v + "</b>" + (g ? "<span class='tqd-g'>" + g + "</span>" : "") + "</div></div>"; };
+			h += "<div class='tqc-the-ds tql-8'>" + the("", "folder", "Dự án triển khai", so(a.SoDuAn), coKH + " có kế hoạch hạng mục") + the("is-xong", "check-circle", "Đúng / Vượt kế hoạch", so(dv), pc(dv, coKH)) +
+				the("is-qua", "exclamation-triangle", "Chậm tiến độ", so(dem.CHAM), pc(dem.CHAM, coKH)) + the("", "clipboard-list", "Tổng công việc", so(tong), "Hoàn thành: " + so(ht) + " (" + pc(ht, tong) + ")") +
+				the("is-qua", "clock", "Việc quá hạn", so(a.QuaHan), "cần xử lý") + the("", "users", "Nhân sự tham gia", so(a.SoNhanSu), "(không trùng lặp)") + the("is-hs", "layer-group", "Tổng giờ công", so(gDat + gTang) + "h", "hiệu suất " + so(hs, 0) + "%") + "</div>";
+			if (ct) {   // hình 1.1.5: 6 thẻ toàn công ty + hiệu quả theo phòng ban
+				var cKH = +ct.GioKH || 0, cHs = cKH ? ((+ct.GioDat || 0) + (+ct.GioTang || 0)) * 100 / cKH : 0, khan = vd.filter(function (x) { return x.SoNgay >= 3; }).length;
+				h = h.slice(0, h.lastIndexOf("<div class='tqc-the-ds tql-8'>")) + "<div class='tqc-the-ds tqb-6'>" + the("", "users", "Tổng nhân sự", so(ct.SoNhanSu), so(ct.SoPhongBan) + " phòng ban") +
+					the("", "folder", "Dự án đang triển khai", so(a.SoDuAn), so(dem.CHAM) + " dự án chậm tiến độ") + the("is-xong", "check-circle", "Công việc hoàn thành", so(ct.HoanThanh) + " / " + so(ct.TongViec), "Đạt " + pc(+ct.HoanThanh || 0, +ct.TongViec || 0)) +
+					the("is-qua", "clock", "Công việc quá hạn", so(ct.QuaHan), pc(+ct.QuaHan || 0, +ct.TongViec || 0) + " tổng việc") + the("is-hs", "chart-bar", "Hiệu suất toàn công ty", so(cHs, 1) + "%", "So với định mức") +
+					the("is-qua", "flag", "Vấn đề cần chỉ đạo", String(vd.length).padStart(2, "0"), String(khan).padStart(2, "0") + " khẩn cấp") + "</div>";
+				var hsPb = function (x) { return +x.GioKH ? ((+x.GioDat || 0) + (+x.GioTang || 0)) * 100 / +x.GioKH : 0; }, tPb = { NS: 0, GioKH: 0, GioDat: 0, GioThieu: 0, GioTang: 0 };
+				pbs.forEach(function (x) { for (var k in tPb) tPb[k] += +x[k] || 0; });
+				var cPb = function (v) { var k = v >= 100 ? "is-dat" : v >= 90 ? "is-gan" : "is-chua"; return "<span class='tqd-hs " + k + "'>" + so(v, 1) + "%</span>"; };
+				h += "<section class='tqct-khoi'><h3><i class='fas fa-sitemap' aria-hidden='true'></i>Hiệu quả thực hiện theo phòng ban</h3>" + (pbs.length ? "<div class='tqc-viec'><table class='tqc-bang tqb-pb'><thead><tr><th>#</th><th>Phòng ban</th><th class='so'>NS</th><th class='so'>Công KH (h)</th><th class='so'>Công đạt (h)</th><th class='so'>Công thiếu (h)</th><th class='so'>Tăng thêm (h)</th><th class='so'>Hiệu suất</th><th>Xu hướng</th></tr></thead><tbody>" +
+					pbs.map(function (x, i) { var v = hsPb(x); return "<tr><td>" + (i + 1) + "</td><td class='tqc-ten' title='" + E(x.PhongBan) + "'>" + E(x.PhongBan) + "</td><td class='so'>" + so(x.NS) + "</td><td class='so'>" + so(x.GioKH) + "</td><td class='so'>" + so(x.GioDat) + "</td><td class='so" + (+x.GioThieu ? " is-thap" : "") + "'>" + so(x.GioThieu) + "</td><td class='so'>" + so(x.GioTang) + "</td><td class='so'>" + cPb(v) + "</td><td class='tqb-xh'><div class='tqct-thanh'><s style='width:" + Math.min(100, v / 1.3) + "%'></s></div></td></tr>"; }).join("") +
+					"</tbody><tfoot><tr><td></td><td><b>Tổng cộng</b></td><td class='so'><b>" + so(tPb.NS) + "</b></td><td class='so'><b>" + so(tPb.GioKH) + "</b></td><td class='so'><b>" + so(tPb.GioDat) + "</b></td><td class='so is-thap'><b>" + so(tPb.GioThieu) + "</b></td><td class='so'><b>" + so(tPb.GioTang) + "</b></td><td class='so'>" + cPb(cHs) + "</td><td></td></tr></tfoot></table></div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section>";
+			}
+			// danh sách dự án + điều hành nhanh + vấn đề
+			var chip = function (v, ch) { if (v == null) return "<span class='tql-pt'>—</span>"; var k = ch == null ? "" : ch >= 0 ? "is-dat" : ch >= -5 ? "is-gan" : "is-chua"; return "<span class='tqd-hs " + k + "'>" + so(v, 0) + "%</span>"; };
+			var dong = function (x, i) {
+				var t = TT[x.TT], ch = x.Ch == null ? "—" : "<span style='color:" + (x.Ch >= 0 ? xanh : do_) + "'>" + (x.Ch >= 0 ? "▲ +" : "▼ ") + so(x.Ch, 0) + "%</span>";
+				return "<tr" + (i >= 10 ? " class='tqd-an' hidden" : "") + "><td>" + (i + 1) + "</td><td><a href='/QuanLyDuAn/Index#sbxem=" + E(x.Id) + "'>" + E(x.MaDuAn) + "</a></td><td class='tqc-ten' title='" + E(x.TenDuAn) + "'>" + E(x.TenDuAn) + "</td>" +
+					"<td class='tql-ld'>" + (x.Leader ? img(x.LeaderAnh, x.Leader, "tql-ava") + E(x.Leader) : "—") + "</td><td>" + ng(x.KetThuc) + "</td><td class='so'>" + (x.TdKH != null ? so(x.TdKH, 0) + "%" : "—") + "</td>" +
+					"<td class='so'>" + chip(x.TdLeader != null ? x.TdLeader : x.TdThuc, x.Ch) + "</td><td class='so'>" + chip(x.TdXacNhan, x.TdXacNhan != null && x.TdKH != null ? x.TdXacNhan - x.TdKH : null) + "</td><td class='so'>" + ch + "</td>" +
+					"<td class='so'>" + so(x.HoanThanh) + "/" + so(x.TongViec) + "</td><td class='so" + (x.QuaHan ? " is-thap" : "") + "'>" + so(x.QuaHan) + "</td><td><span class='tql-tt " + t[1] + "'>" + t[0] + "</span></td>" +
+					"<td class='tql-cn'>" + (x.CapNhat ? ng(x.CapNhat).slice(0, 5) + " " + new Date(x.CapNhat).toTimeString().slice(0, 5) : "Chưa cập nhật") + "</td>" +
+					"<td class='tql-tac'><a href='/QuanLyCongViec/Index?duAnId=" + E(x.Id) + "' title='Công việc dự án' aria-label='Công việc dự án'><i class='far fa-edit'></i></a><a href='/QuanLyDuAn/Index#sbxem=" + E(x.Id) + "' title='Xem dự án' aria-label='Xem dự án'><i class='fas fa-ellipsis-h'></i></a></td></tr>";
+			};
+			var tvH = 0, tvT = 0, tQh = 0, tTd = 0, nTd = 0; ds.forEach(function (x) { tvH += +x.HoanThanh || 0; tvT += +x.TongViec || 0; tQh += +x.QuaHan || 0; if (x.Td != null) { tTd += x.Td; nTd++; } });
+			h += "<div class='tqc-ba tql-h1'><section class='tqct-khoi'><div class='tqc-dauviec'><h3><i class='fas fa-layer-group' aria-hidden='true'></i>Danh sách dự án – Tiến độ &amp; tình hình thực hiện (" + ds.length + ")</h3>" +
+				"<span class='tql-chu'><i class='fas fa-check-circle' style='color:" + xanh + "'></i>Đúng/Vượt KH (" + dv + ")<i class='fas fa-exclamation-circle' style='color:" + cam + "'></i>Cần theo dõi (" + dem.THEO + ")<i class='fas fa-exclamation-triangle' style='color:" + do_ + "'></i>Chậm tiến độ (" + dem.CHAM + ")</span></div>" +
+				(ds.length ? "<div class='tqc-viec tql-bangkhung'><table class='tqc-bang tql-bang'><thead><tr><th>#</th><th>Mã dự án</th><th>Tên dự án</th><th>Leader</th><th>Thời hạn</th><th class='so'>KH (%)</th><th class='so'>Leader báo cáo (%)</th><th class='so'>QLDA xác nhận (%)</th><th class='so'>Chênh lệch</th><th class='so'>Việc HT/Tổng</th><th class='so'>Quá hạn</th><th>Trạng thái</th><th>Cập nhật gần nhất</th><th>Thao tác</th></tr></thead><tbody>" +
+					ds.map(dong).join("") + "</tbody><tfoot><tr><td></td><td colspan='4'><b>Tổng cộng</b></td><td class='so'>—</td><td class='so'><b>" + (nTd ? so(tTd / nTd, 1) + "%" : "—") + "</b></td><td class='so'>—</td><td class='so'>—</td><td class='so'>" + so(tvH) + "/" + so(tvT) + "</td><td class='so is-thap'>" + so(tQh) + "</td><td colspan='3'></td></tr></tfoot></table></div>" +
+					(ds.length > 10 ? "<button type='button' class='tqd-link' data-tqd-hsall>Xem tất cả dự án (" + ds.length + ") <i class='fas fa-arrow-right'></i></button>" : "") : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section>";
+			var NUT = [["clipboard-check", "Kiểm tra thực tế", "/ChamCongNhanSuDuAn"], ["sync-alt", "Cập nhật tiến độ", "/QuanLyDuAn/Index"], ["file-alt", "Báo cáo nhanh", "/DashBoardDuAn"],
+				["user-friends", "Điều phối nhân sự", "/NhanSuDuAn/Index"], ["bullseye", "Chỉ đạo xử lý", "/XuLyCongViec"], ["paper-plane", "Báo cáo BGĐ", "/DashBoardTaiChinh"]];
+			if (ct) NUT = [["user-friends", "Điều phối nhân sự", "/NhanSuDuAn/Index"], ["sync-alt", "Cập nhật tiến độ", "/QuanLyDuAn/Index"], ["file-alt", "Yêu cầu báo cáo", "/DashBoardDuAn"], ["gift", "Duyệt phương án thưởng", "/DashBoardTaiChinh#tai-chinh-du-an"]];
+			h += "<div class='tql-phai'><section class='tqct-khoi'><h3><i class='fas fa-bolt' aria-hidden='true'></i>" + (ct ? "Điều hành &amp; Phê duyệt" : "Điều hành nhanh") + "</h3><div class='tql-nut'>" + NUT.map(function (x, i) { return "<a class='" + (i ? "" : "is-chinh") + "' href='" + x[2] + "'><i class='fas fa-" + x[0] + "' aria-hidden='true'></i>" + x[1] + "</a>"; }).join("") + "</div></section>" +
+				"<section class='tqct-khoi'><div class='tqc-dauviec'><h3><i class='fas fa-flag' aria-hidden='true' style='color:" + do_ + "'></i>Vấn đề cần chỉ đạo (" + String(vd.length).padStart(2, "0") + ")</h3>" + (vd.length > 5 ? "<a class='tqd-link' href='/XuLyCongViec'>Xem tất cả <i class='fas fa-arrow-right'></i></a>" : "") + "</div>" +
+				(vd.length ? "<ul class='tql-vd'>" + vd.slice(0, 5).map(function (x) { var k = x.SoNgay >= 3; return "<li><i class='fas fa-exclamation-circle' style='color:" + (k ? do_ : cam) + "' aria-hidden='true'></i><span><b>" + E(x.MaDuAn) + ":</b> " + E(x.NoiDung) + "</span><em class='" + (k ? "is-khan" : "is-uu") + "'>" + (k ? "Khẩn cấp" : "Ưu tiên") + "</em></li>"; }).join("") + "</ul>" : "<p class='tqct-trong'>Không có vấn đề cần chỉ đạo</p>") + "</section></div></div>";
+			if (ct) { gKH = +ct.GioKH || 0; gDat = +ct.GioDat || 0; gTang = +ct.GioTang || 0; gThieu = +ct.GioThieu || 0; }
+			// hàng dưới
+			var C = 2 * Math.PI * 52, l1 = gKH ? C * Math.min(gDat, gKH) / Math.max(gKH, gDat + gTang) : 0, l2 = gKH ? C * gTang / Math.max(gKH, gDat + gTang) : 0;
+			h += "<div class='tqc-ba'><section class='tqct-khoi'><h3><i class='far fa-clock' aria-hidden='true'></i>Tổng hợp giờ công " + (ct ? "toàn công ty" : "các dự án") + "</h3><div class='tqc-vong'><svg viewBox='0 0 140 140' role='img' aria-label='Tổng giờ công'><circle cx='70' cy='70' r='52' class='tqc-vong-nen'/>" +
+				"<circle cx='70' cy='70' r='52' style='stroke:var(--primary-color)' stroke-dasharray='" + l1 + " " + C + "' transform='rotate(-90 70 70)'/><circle cx='70' cy='70' r='52' style='stroke:color-mix(in srgb, var(--primary-color) 40%, #fff)' stroke-dasharray='" + l2 + " " + C + "' stroke-dashoffset='" + (-l1) + "' transform='rotate(-90 70 70)'/>" +
+				"<text x='70' y='68' text-anchor='middle' class='tqc-vong-so'>" + so(gDat + gTang, 0) + "h</text><text x='70' y='86' text-anchor='middle' class='tqc-vong-nhan'>Tổng giờ công</text></svg><ul>" +
+				"<li><i style='background:#94a3b8'></i>Công chuẩn kế hoạch<b>" + so(gKH) + "h</b></li><li><i style='background:var(--primary-color)'></i>Công chuẩn đạt<b>" + so(gDat) + "h</b><small>(" + pc(gDat, gKH) + ")</small></li>" +
+				"<li><i style='background:color-mix(in srgb, var(--primary-color) 40%, var(--bg-card,#fff))'></i>Công tăng thêm<b>" + so(gTang) + "h</b><small>(" + pc(gTang, gKH) + ")</small></li><li><i style='background:" + do_ + "'></i>Công chuẩn còn thiếu<b class='is-thap'>" + so(gThieu) + "h</b></li></ul></div></section>";
+			h += "<section class='tqct-khoi'><h3><i class='fas fa-clipboard-list' aria-hidden='true'></i>Tình hình gửi báo cáo của Leader</h3><div class='tql-bc'><div><b class='tql-bc__so'>" + nGui + " / " + nLd + "</b><small>Đã gửi báo cáo hôm nay</small>" +
+				"<div class='tqct-thanh'><s style='width:" + (nLd ? nGui * 100 / nLd : 0) + "%'></s></div><small class='tql-bc__pt'>" + (nLd ? so(nGui * 100 / nLd, 0) : 0) + "%</small></div>" +
+				"<ul><li><i class='far fa-check-circle' style='color:" + xanh + "'></i>Đã gửi: <b>" + nGui + " Leader</b></li><li title='" + E(chuaGui.map(function (x) { return x.Ten; }).join(", ")) + "'><i class='far fa-times-circle' style='color:" + do_ + "'></i>Chưa gửi: <b>" + (nLd - nGui) + " Leader</b></li></ul></div>" +
+				(chuaGui.length ? "<p class='tqd-note'>Chưa gửi: " + E(chuaGui.slice(0, 6).map(function (x) { return x.Ten; }).join(", ")) + (chuaGui.length > 6 ? "…" : "") + "</p>" : "") + "</section>";
+			var nt = ds.filter(function (x) { return x.KetThuc && new Date(x.KetThuc) >= new Date(iso(nay)); }).sort(function (p, q) { return new Date(p.KetThuc) - new Date(q.KetThuc); }).slice(0, 6);
+			var NT = { CHAM: ["Nguy cơ trễ hạn", "is-chua"], THEO: ["Cần theo dõi", "is-gan"], VUOT: ["Đúng hạn", "is-dat"], DUNG: ["Đúng hạn", "is-dat"], KHONG: ["Chưa có KH", ""] };
+			h += "<section class='tqct-khoi'><h3><i class='far fa-calendar-check' aria-hidden='true'></i>Dự kiến nghiệm thu các dự án</h3>" + (nt.length ? "<div class='tqc-viec'><table class='tqc-bang tqd-gd'><thead><tr><th>Dự án</th><th>Dự kiến hoàn thành</th><th>Trạng thái</th></tr></thead><tbody>" +
+				nt.map(function (x) { var t = x.QuaHan > 0 && x.TT === "KHONG" ? ["Có việc quá hạn", "is-gan"] : NT[x.TT]; return "<tr><td class='tqc-ten' title='" + E(x.TenDuAn) + "'>" + E(x.MaDuAn) + "</td><td>" + ng(x.KetThuc) + "</td><td><span class='tql-tt " + t[1] + "'>" + t[0] + "</span></td></tr>"; }).join("") + "</tbody></table></div>" : "<p class='tqct-trong'>Không có dữ liệu</p>") + "</section></div>";
+			if (ct) {   // hình 1.1.5: lợi nhuận & quỹ thưởng
+				var qt = ln.QuyThuong != null ? +ln.QuyThuong : null, lnv = +ln.LoiNhuan || 0, chung = qt != null ? Math.max(0, qt - (+ln.DaChia || 0)) : 0, ds2 = pbq.slice(); if (chung > 0) ds2.push({ PhongBan: "Quỹ chung", SoTien: chung });
+				h += "<section class='tqct-khoi tqb-ln'><h3><i class='fas fa-coins' aria-hidden='true'></i>Lợi nhuận &amp; Quỹ thưởng</h3><div class='tqb-ln__so'><div><small>Lợi nhuận luỹ kế đủ điều kiện phân chia</small><b>" + so(lnv, 0) + " đ</b><span class='tqd-g'>Thực thu " + so(ln.ThucThu, 0) + " − chi phí " + so(ln.ChiPhi, 0) + "</span></div>" +
+					"<div><small>Quỹ thưởng dự kiến" + (qt != null && lnv > 0 ? " (" + so(qt * 100 / lnv, 0) + "%)" : "") + "</small><b class='tqb-ln__quy'>" + (qt != null ? so(qt, 0) + " đ" : "Chưa lập") + "</b></div></div>" +
+					"<h4>Phân bổ quỹ thưởng theo phòng ban (dự kiến)</h4>" + (ds2.length && qt ? "<ul class='tqb-pbq'>" + ds2.map(function (x) { var p = +x.SoTien * 100 / qt; return "<li><span title='" + E(x.PhongBan) + "'>" + E(x.PhongBan) + "</span><div class='tqct-thanh'><s style='width:" + Math.min(100, p) + "%'></s></div><small>" + so(p, 0) + "%</small><b>" + so(x.SoTien, 0) + " đ</b></li>"; }).join("") + "</ul>" : "<p class='tqct-trong'>Chưa có phương án chi thưởng</p>") +
+					"<a class='tqd-link tqd-pb' href='/DashBoardTaiChinh#tai-chinh-du-an'>Bảng phân bổ thưởng <i class='fas fa-arrow-right'></i></a></section>";
+			}
+			h += "<aside class='tqc-ghichu'><i class='fas fa-info-circle' aria-hidden='true'></i><b>Ghi chú:</b><ul><li><b>KH (%)</b> = chỉ tiêu luỹ kế tới hôm nay theo hạng mục kế hoạch; <b>Leader báo cáo</b> = báo cáo tiến độ đã gửi mới nhất (chưa có thì theo khối lượng hạng mục); <b>QLDA xác nhận</b> = báo cáo đã xem.</li>" +
+				"<li><b>Trạng thái</b>: chênh lệch ≥ +5% vượt · ≥ 0 đúng · ≥ −5% cần theo dõi · còn lại chậm.</li><li><b>Nhân sự</b> không trùng lặp giữa các dự án; <b>công chuẩn</b> = nhân sự × ngày T2–T6 trong kỳ × 8 giờ.</li></ul></aside>";
+			$n.html(h);
+		}).fail(function () { $n.html("<p class='tqct-trong text-danger'>Mất kết nối, hãy thử lại.</p>"); });
+		var lay = function () { var v = function (k) { return $n.find("[data-tql='" + k + "']").val() || null; }; return { tu: v("tu"), den: v("den"), loai: v("loai"), da: v("da"), ld: v("ld"), bgd: loc.bgd }; };
+		$n.off(".tql").on("change.tql", "[data-tql]", function () { tqQLDA($n, thang, lay()); }).on("click.tql", "[data-tql-tai]", function () { tqQLDA($n, thang, lay()); })
+			.on("click.tql", "[data-tqd-hsall]", function () { var $r = $n.find(".tql-bang .tqd-an"), an = $r.first().prop("hidden"); $r.prop("hidden", !an); $(this).html(an ? "Thu gọn <i class='fas fa-arrow-up'></i>" : "Xem tất cả dự án (" + $n.find(".tql-bang tbody tr").length + ") <i class='fas fa-arrow-right'></i>"); });
+	}
+</script>
+<style>
+	/* 11/12/2026 hình 1.1.3 «Tổng quan – Quản lý dự án» (dùng lại tqc-* / tqd-*) */
+	#dbCongViec .tql-vai { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 6px; background: var(--primary-color); color: #fff; font-size: 12px; vertical-align: middle; }
+	#dbCongViec .tql-loc { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; } #dbCongViec .tql-loc label { display: grid; gap: 2px; margin: 0; font-size: 12px; } #dbCongViec .tql-loc .form-control { min-height: 41px; min-width: 150px; width: auto; max-width: 260px; } #dbCongViec .tql-loc { justify-content: flex-end; }
+	#dbCongViec .tql-loc .btn { min-width: 41px; min-height: 41px; }
+	/* 11/12/2026 hình 1.1.5 Ban Giám đốc */
+	#dbCongViec .tqb-icon { font-size: 34px; color: var(--primary-color); width: 56px; text-align: center; }
+	#dbCongViec .tqb-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+	#dbCongViec .tqb-pb .tqb-xh { min-width: 110px; } #dbCongViec .tqb-pb .tqct-thanh { margin: 0; }
+	#dbCongViec .tqb-ln__so { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } #dbCongViec .tqb-ln__so > div { border: 1px solid var(--sb-vien, #e2e8f0); border-radius: 8px; padding: 10px; display: grid; gap: 2px; }
+	#dbCongViec .tqb-ln__so b { font-size: 22px; } #dbCongViec .tqb-ln__quy { color: var(--primary-color); } #dbCongViec .tqb-ln h4 { font-size: 13px; margin: 12px 0 6px; }
+	#dbCongViec .tqb-pbq { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } #dbCongViec .tqb-pbq li { display: grid; grid-template-columns: minmax(0, 140px) 1fr 40px minmax(0, 120px); gap: 8px; align-items: center; font-size: 13px; }
+	#dbCongViec .tqb-pbq li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #dbCongViec .tqb-pbq li b { text-align: right; } #dbCongViec .tqb-pbq .tqct-thanh { margin: 0; }
+	@@media (max-width: 1199.98px) { #dbCongViec .tqb-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqb-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tqb-ln__so { grid-template-columns: 1fr; } #dbCongViec .tqb-pbq li { grid-template-columns: minmax(0, 1fr) 40px auto; } #dbCongViec .tqb-pbq .tqct-thanh { grid-column: 1 / -1; grid-row: 2; } }
+	#dbCongViec .tql-8 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+	#dbCongViec .tql-h1 { grid-template-columns: minmax(0, 3fr) minmax(260px, 1fr); }
+	#dbCongViec .tql-phai { display: grid; gap: 12px; align-content: start; }
+	#dbCongViec .tql-chu { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; margin-left: auto; } #dbCongViec .tql-chu i { margin: 0 4px 0 8px; }
+	#dbCongViec .tql-bangkhung { max-height: 460px; overflow: auto; } #dbCongViec .tql-bang { min-width: 1000px; } #dbCongViec .tql-bang thead th { position: sticky; top: 0; background: var(--bg-color-white, #fff); z-index: 1; white-space: normal; line-height: 1.25; vertical-align: bottom; }
+	#dbCongViec .tql-bang .tqc-ten { max-width: 190px; overflow: hidden; text-overflow: ellipsis; } #dbCongViec .tql-bang .so { text-align: right; }
+	#dbCongViec .tql-ld { white-space: nowrap; } #dbCongViec .tql-ava { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; }
+	#dbCongViec .tql-tt { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--bg-color, #f1f5f9); color: var(--text-color-1, #64748b); white-space: nowrap; }
+	#dbCongViec .tql-tt.is-dat { background: var(--color-success-bg,#dcfce7); color: var(--color-success-text,#15803d); } #dbCongViec .tql-tt.is-gan { background: var(--color-warning-bg,#fef3c7); color: var(--color-warning-text,#b45309); } #dbCongViec .tql-tt.is-chua { background: var(--color-danger-bg,#fee2e2); color: var(--color-danger-text,#b91c1c); }
+	#dbCongViec .tql-cn { font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tql-tac a { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--primary-color); }
+	#dbCongViec .tql-nut { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+	#dbCongViec .tql-nut a { display: grid; justify-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; color: var(--primary-color); font-size: 12.5px; font-weight: 600; text-align: center; text-decoration: none; min-height: 72px; }
+	#dbCongViec .tql-nut a i { font-size: 20px; } #dbCongViec .tql-nut a:hover, #dbCongViec .tql-nut a.is-chinh { background: color-mix(in srgb, var(--primary-color) 8%, var(--bg-card,#fff)); }
+	#dbCongViec .tql-vd { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } #dbCongViec .tql-vd li { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; font-size: 12.5px; }
+	#dbCongViec .tql-vd span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } #dbCongViec .tql-vd em { font-style: normal; font-size: 11.5px; font-weight: 600; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+	#dbCongViec .tql-vd .is-khan { background: var(--color-danger-bg,#fee2e2); color: var(--color-danger-text,#b91c1c); } #dbCongViec .tql-vd .is-uu { background: var(--color-warning-bg,#fef3c7); color: var(--color-warning-text,#b45309); }
+	#dbCongViec .tql-bc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; } #dbCongViec .tql-bc__so { display: block; font-size: 30px; color: var(--primary-color); line-height: 1.1; }
+	#dbCongViec .tql-bc small { display: block; font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tql-bc .tqct-thanh { margin-top: 10px; } #dbCongViec .tql-bc__pt { text-align: right; font-weight: 700; }
+	#dbCongViec .tql-bc ul { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 1px solid var(--border-color, #e5e7eb); display: grid; gap: 10px; font-size: 13px; } #dbCongViec .tql-bc ul i { margin-right: 6px; }
+	@@media (max-width: 1399.98px) { #dbCongViec .tql-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+	@@media (max-width: 1099.98px) { #dbCongViec .tql-h1 { grid-template-columns: 1fr; } #dbCongViec .tql-phai { grid-template-columns: 1fr 1fr; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tql-8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tql-phai { grid-template-columns: 1fr; } #dbCongViec .tql-loc label, #dbCongViec .tql-loc select { flex: 1 1 140px; } #dbCongViec .tql-bc { grid-template-columns: 1fr; } #dbCongViec .tql-bc ul { border-left: 0; padding-left: 0; } }
+</style>
+<style>
+	/* 11/12/2026 tab «Việc đơn vị» (dùng chung lớp tqct-* của «Của tôi») */
+	#dbCongViec .tqct-pv { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; } #dbCongViec .tqct-pv span { font-size: 13px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqct-pv select { min-width: 240px; max-width: 420px; min-height: 41px; } #dbCongViec .tqct-pv + .tqct-thang { margin-left: 0; }
+	#dbCongViec .tqct-khoi h3 small { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqdv-cuon { max-height: 520px; overflow: auto; }
+	#dbCongViec .tqdv-bang { width: 100%; border-collapse: collapse; font-size: 13px; }
+	#dbCongViec .tqdv-bang th { position: sticky; top: 0; background: var(--bg-color-white, #fff); padding: 6px 8px; font-weight: 600; color: var(--text-color-1, #64748b); border-bottom: 1px solid var(--border-color, #e5e7eb); white-space: nowrap; }
+	#dbCongViec .tqdv-bang td { padding: 7px 8px; border-bottom: 1px solid var(--border-color, #eef1f6); vertical-align: middle; }
+	#dbCongViec .tqdv-bang td b { display: block; font-weight: 600; } #dbCongViec .tqdv-bang td small { font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqdv-bang .so { text-align: right; white-space: nowrap; }
+	#dbCongViec .tqdv-gio { display: flex; align-items: center; gap: 8px; white-space: nowrap; } #dbCongViec .tqdv-gio .tqct-thanh.is-nho { flex: 0 0 80px; }
+	#dbCongViec .tqct-da__ten a { display: block; min-width: 0; color: inherit; text-decoration: none; } #dbCongViec .tqct-da__ten a b { display: block; } #dbCongViec .tqct-da__ten a:hover b { color: var(--primary-color); }
+	#dbCongViec .tqdv-bang { min-width: 560px; } #dbCongViec .tqdv-bang td:first-child { min-width: 170px; } #dbCongViec .tqct-pv span, #dbCongViec .tqct-thang span { white-space: nowrap; }
+	@@media (max-width: 767.98px) { #dbCongViec .tqct-pv { margin-left: 0; width: 100%; } #dbCongViec .tqct-pv select { min-width: 0; flex: 1 1 auto; } }
+</style>
+<style>
+	/* 11/12/2026 tab «Của tôi» */
+	/* 11/12/2026 tab «Của tôi» bản 2 — theo hình mẫu 1.1.1 */
+	#dbCongViec .tqc-dau { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 18px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--bg-color-white, #fff); }
+	#dbCongViec .tqc-nguoi { display: flex; gap: 14px; align-items: center; min-width: 0; } #dbCongViec .tqc-ava { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: 0 0 64px; border: 2px solid color-mix(in srgb, var(--primary-color) 30%, #fff); }
+	#dbCongViec .tqc-nguoi h2 { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: var(--text-title-color, #1f2937); } #dbCongViec .tqc-nguoi p { margin: 2px 0; font-size: 13px; color: var(--text-color-1, #64748b); } #dbCongViec .tqc-nguoi p i { width: 18px; color: var(--primary-color); }
+	#dbCongViec .tqc-gach { margin: 0 8px; opacity: .5; }
+	#dbCongViec .tqc-muctieu { border-left: 1px solid var(--border-color, #e5e7eb); padding-left: 18px; } #dbCongViec .tqc-muctieu h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; } #dbCongViec .tqc-muctieu h3 i { margin-right: 8px; color: var(--primary-color); }
+	#dbCongViec .tqc-muctieu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; } #dbCongViec .tqc-muctieu li i { margin-right: 8px; } #dbCongViec .tqc-muctieu .is-dat i { color: var(--color-success-text,#16a34a); } #dbCongViec .tqc-muctieu .is-chua i { color: var(--color-danger-text,#dc2626); } #dbCongViec .tqc-muctieu .is-chua { color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-dau .tqct-thang { align-self: start; }
+	#dbCongViec > .lc-bar[hidden] { display: none !important; }   /* 12/12 khuya: bỏ tiêu đề «Việc cá nhân» khi là tab duy nhất */
+	/* 12/12/2026 khuya: chọn nhân viên (CEO / toàn quyền QLDA) — một hàng đầu khối, ô 41px */
+	#dbCongViec .tqc-chonnguoi { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
+	#dbCongViec .tqc-chonnguoi label { display: flex; align-items: center; gap: 8px; margin: 0; flex: 0 1 420px; min-width: 0; }
+	#dbCongViec .tqc-chonnguoi label span { font-size: 13px; color: var(--text-color-1, #64748b); white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+	#dbCongViec .tqc-chonnguoi select { min-height: 41px; flex: 1 1 auto; min-width: 0; }
+	#dbCongViec .tqc-chonnguoi small { font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec a.tqc-the[aria-disabled], #dbCongViec a.tqc-xemtat[aria-disabled] { cursor: default; }
+	@@media (max-width: 767.98px) { #dbCongViec .tqc-chonnguoi label { flex: 1 1 100%; } }
+	#dbCongViec .tqc-the-ds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+	#dbCongViec .tqc-kpi { margin-top: 12px; } #dbCongViec .tqc-kpi h3 small { font-weight: 500; font-size: 12px; color: var(--text-color-1, #64748b); margin-left: 6px; } #dbCongViec .tqc-kpi-lk { margin-left: auto; font-size: 13px; font-weight: 500; white-space: nowrap; } #dbCongViec .tqc-kpi h3 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } #dbCongViec .tqc-kpi-gc { margin: 8px 0 0; font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-the { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--bg-color-white, #fff); color: inherit; text-decoration: none; }
+	#dbCongViec .tqc-the:hover { box-shadow: 0 2px 8px rgba(15, 23, 42, .08); } #dbCongViec .tqc-the > i { flex: 0 0 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; font-size: 18px; color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+	#dbCongViec .tqc-the small { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-color-1, #64748b); } #dbCongViec .tqc-the b { font-size: 22px; line-height: 1.2; color: var(--text-title-color, #1f2937); } #dbCongViec .tqc-the span { margin-left: 6px; font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-the.is-xong > i { color: var(--color-success-text,#16a34a); background: var(--color-success-bg,#dcfce7); } #dbCongViec .tqc-the.is-cho > i { color: var(--color-warning-text,#d97706); background: var(--color-warning-bg,#fef3c7); } #dbCongViec .tqc-the.is-qua > i { color: var(--color-danger-text,#dc2626); background: var(--color-danger-bg,#fee2e2); } #dbCongViec .tqc-the.is-qua b { color: var(--color-danger-text,#dc2626); } #dbCongViec .tqc-the.is-hs > i { color: var(--primary-color,#0891b2); background: #cffafe; }
+	#dbCongViec .tqc-ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; } #dbCongViec .tqc-ba.is-duoi { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.1fr) minmax(0, .75fr); }
+	#dbCongViec .tqc-vong { display: flex; align-items: center; gap: 16px; } #dbCongViec .tqc-vong svg { width: 140px; flex: 0 0 140px; } #dbCongViec .tqc-vong circle { fill: none; stroke-width: 16; } #dbCongViec .tqc-vong-nen { stroke: var(--bg-color, #eef1f6); }
+	#dbCongViec .tqc-vong-so { font-size: 20px; font-weight: 700; fill: var(--text-title-color, #1f2937); } #dbCongViec .tqc-vong-nhan { font-size: 10px; fill: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-vong ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 13px; } #dbCongViec .tqc-vong li i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; } #dbCongViec .tqc-vong li b { margin-left: 8px; } #dbCongViec .tqc-vong li small { margin-left: 4px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-tach { margin: 4px 0 0; font-size: 13px; color: var(--text-muted, #64748b); line-height: 1.5; } #dbCongViec .tqc-tach i { color: var(--primary-color); margin-right: 6px; } #dbCongViec .tqc-tach b { color: var(--text-color, #0f172a); }
+	#dbCongViec .tqc-tdg { margin-bottom: 14px; font-size: 13px; } #dbCongViec .tqc-tdg > div:first-child { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; } #dbCongViec .tqc-tdg span { color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqct-thanh.is-ot s { background: var(--color-success,#22a06b); } #dbCongViec .tqct-thanh.is-tong { height: 12px; }
+	#dbCongViec .tqc-svg { width: 100%; height: 190px; display: block; } #dbCongViec .tqc-luoi { stroke: var(--border-color, #eef1f6); stroke-width: 1; } #dbCongViec .tqc-truc { font-size: 10px; fill: var(--text-color-1, #64748b); } #dbCongViec .tqc-nhan { font-size: 10px; font-weight: 700; fill: var(--text-title-color, #1f2937); }
+	#dbCongViec .tqc-chuthich { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tqc-chuthich i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+	#dbCongViec .tqc-dauviec { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; } #dbCongViec .tqc-dauviec h3 { margin: 0; }
+	#dbCongViec .tqc-tab { display: flex; gap: 4px; flex-wrap: wrap; } #dbCongViec .tqc-tab button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 8px; background: var(--bg-color-white, #fff); font-size: 12.5px; color: var(--text-color-1, #64748b); min-width: max-content; }
+	#dbCongViec .tqc-tab button[aria-selected='true'] { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
+	#dbCongViec .tqc-viec { overflow-x: auto; } #dbCongViec .tqc-bang { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 12.5px; }
+	#dbCongViec .tqc-bang th { padding: 6px 8px; font-weight: 600; color: var(--text-color-1, #64748b); border-bottom: 1px solid var(--border-color, #e5e7eb); white-space: nowrap; } #dbCongViec .tqc-bang td { padding: 6px 8px; border-bottom: 1px solid var(--border-color, #eef1f6); white-space: nowrap; }
+	#dbCongViec .tqc-ten { max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } #dbCongViec .tqc-da { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+	#dbCongViec .tqc-td { display: flex; align-items: center; gap: 6px; } #dbCongViec .tqc-td .tqct-thanh.is-nho { flex: 0 0 60px; }
+	#dbCongViec .tqc-chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; } #dbCongViec .tqc-chip.is-ht { background: var(--color-success-bg,#dcfce7); color: var(--color-success-text,#15803d); } #dbCongViec .tqc-chip.is-qh { background: var(--color-danger-bg,#fee2e2); color: var(--color-danger-text,#b91c1c); } #dbCongViec .tqc-chip.is-cho { background: var(--color-warning-bg,#fef3c7); color: var(--color-warning-text,#b45309); } #dbCongViec .tqc-chip.is-dl { background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-card,#fff)); color: var(--primary-color); }
+	#dbCongViec .tqc-xemtat { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--primary-color); }
+	#dbCongViec .tqc-thuong dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 0 0 12px; font-size: 13px; } #dbCongViec .tqc-thuong dt { font-weight: 500; color: var(--text-color-1, #64748b); } #dbCongViec .tqc-thuong dd { margin: 0; font-weight: 700; text-align: right; }
+	#dbCongViec .tqc-thuong-so { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--primary-color) 10%, var(--bg-card,#fff)); } #dbCongViec .tqc-thuong-so small { font-size: 12.5px; font-weight: 600; color: var(--text-color-1, #64748b); } #dbCongViec .tqc-thuong-so b { font-size: 22px; color: var(--primary-color); } #dbCongViec .tqc-thuong-so span { font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqc-ghichu { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: color-mix(in srgb, var(--primary-color) 5%, var(--bg-card,#fff)); font-size: 12.5px; }
+	#dbCongViec .tqc-ghichu > i { color: var(--primary-color); font-size: 18px; margin-top: 1px; } #dbCongViec .tqc-ghichu ul { margin: 0; padding-left: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; }
+	@@media (max-width: 1099.98px) { #dbCongViec .tqc-ba, #dbCongViec .tqc-ba.is-duoi { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #dbCongViec .tqc-ba.is-duoi > :first-child { grid-column: 1 / -1; } }
+	@@media (max-width: 1099.98px) { #dbCongViec .tqc-the-ds { grid-template-columns: repeat(3, minmax(0, 1fr)); } #dbCongViec .tqc-dau { grid-template-columns: 1fr auto; } #dbCongViec .tqc-muctieu { grid-column: 1 / -1; grid-row: 2; border-left: 0; padding-left: 0; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqc-the-ds { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tqc-ba, #dbCongViec .tqc-ba.is-duoi { grid-template-columns: 1fr; } #dbCongViec .tqc-dau { grid-template-columns: 1fr; } #dbCongViec .tqc-dau .tqct-thang { margin-left: 0; } #dbCongViec .tqc-vong { flex-wrap: wrap; justify-content: center; } #dbCongViec .tqc-ghichu ul { grid-template-columns: 1fr; } }
+	#dbCongViec .tqct { display: grid; gap: 12px; padding-top: 10px; }
+	/* 12/12/2026 khuya — chủ dự án «lấp đầy» các tab Trang chủ › Tổng quan: nhúng (?sbembed=1) → bỏ lề 8 / 25px quanh khung, các hàng cách đều 12px */
+	html.sb-embed #dbCongViec.mx-2 { margin: 0 !important; padding: 2px 0 4px !important; }
+	html.sb-embed #dbCongViec .tqct { margin-bottom: 0 !important; padding-top: 6px; }
+	html.sb-embed #dbCongViec .tqct > div { display: flex; flex-direction: column; gap: 12px; }
+	#dbCongViec .tqct-dau { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } #dbCongViec .tqct-dau h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--text-title-color, #1f2937); }
+	#dbCongViec .tqct-thang { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; } #dbCongViec .tqct-thang span { font-size: 13px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqct-the-ds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+	#dbCongViec .tqct-the { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border-color, #e5e7eb); border-left: 3px solid var(--primary-color); border-radius: 10px; background: var(--bg-color-white, #fff); color: inherit; text-decoration: none; }
+	#dbCongViec .tqct-the:hover { box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
+	#dbCongViec .tqct-the small, #dbCongViec .tqct-the span { font-size: 12px; color: var(--text-color-1, #64748b); } #dbCongViec .tqct-the b { font-size: 22px; line-height: 1.2; color: var(--text-title-color, #1f2937); }
+	#dbCongViec .tqct-the.is-xong { border-left-color: var(--color-success,#16a34a); } #dbCongViec .tqct-the.is-cho { border-left-color: var(--color-warning,#d97706); } #dbCongViec .tqct-the.is-qua { border-left-color: var(--color-danger,#dc2626); } #dbCongViec .tqct-the.is-qua b { color: var(--color-danger-text,#dc2626); } #dbCongViec .tqct-the.is-hs { border-left-color: var(--primary-color,#0891b2); }
+	#dbCongViec .tqct-hai { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; min-height: 413px; }
+	#dbCongViec .tqct-khoi { padding: 14px 16px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 10px; background: var(--bg-color-white, #fff); min-width: 0; }
+	#dbCongViec .tqct-khoi h3 { margin: 0 0 12px; font-size: 15px; font-weight: 700; color: var(--text-title-color, #1f2937); } #dbCongViec .tqct-khoi h3 i { margin-right: 8px; color: var(--primary-color); }
+	#dbCongViec .tqct-thanh { height: 10px; border-radius: 5px; background: var(--bg-color, #eef1f6); overflow: hidden; } #dbCongViec .tqct-thanh s { display: block; height: 100%; border-radius: 5px; background: var(--primary-color); }
+	#dbCongViec .tqct-thanh.is-nho { height: 8px; flex: 0 0 120px; }
+	#dbCongViec .tqct-khoi dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 14px 0 0; font-size: 13px; } #dbCongViec .tqct-khoi dt { font-weight: 500; color: var(--text-color-1, #64748b); } #dbCongViec .tqct-khoi dd { margin: 0; font-weight: 600; }
+	#dbCongViec .is-tang { color: var(--color-success-text,#15803d); } #dbCongViec .is-thap { color: var(--color-danger-text,#dc2626); } #dbCongViec dd small { font-weight: 400; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqct-da { display: grid; gap: 8px; } #dbCongViec .tqct-da__dong { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color, #eef1f6); }
+	#dbCongViec .tqct-da__ten { flex: 1 1 auto; min-width: 0; display: grid; } #dbCongViec .tqct-da__ten b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #dbCongViec .tqct-da__ten small { font-size: 12px; color: var(--text-color-1, #64748b); }
+	#dbCongViec .tqct-da__pt { width: 40px; text-align: right; font-weight: 700; font-size: 13px; }
+	#dbCongViec .tqct-trong { display: flex; align-items: center; justify-content: center; min-height: 200px; margin: 0; color: var(--text-color-1, #64748b); }
+	@@media (max-width: 1199.98px) { #dbCongViec .tqct-the-ds { grid-template-columns: repeat(3, minmax(0, 1fr)); } #dbCongViec .tqct-hai { grid-template-columns: 1fr; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqct-the-ds { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tqct-thanh.is-nho { flex-basis: 64px; } #dbCongViec .tqct-thang { margin-left: 0; } }
+	/* 11/12 khuya (chủ dự án «chưa cân đối», «còn nhiều khoảng trống») — Tổng quan Trưởng phòng / dự án: 7 thẻ số không để thẻ lẻ một mình,
+	   đầu thẻ không tràn phải, Phạm vi + Tháng cùng hàng chia đều. Lớp ghép .tqc-the-ds.tqd-7 thắng quy tắc 6 / 3 cột chung ở trên. */
+	#dbCongViec .tqc-the-ds.tqd-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+	@@media (max-width: 1699.98px) { #dbCongViec .tqc-the-ds.tqd-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } #dbCongViec .tqc-the-ds.tqd-7 > :nth-child(7):last-child { grid-column: span 2; } }
+	@@media (max-width: 1699.98px) { #dbCongViec .tqd-dau { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #dbCongViec .tqd-dau .tqd-ky { grid-column: 1 / -1; min-width: 0; } #dbCongViec .tqd-dau .tqd-ky select { flex: 1 1 auto; max-width: none; min-width: 0; } #dbCongViec .tqd-dau > .tqc-muctieu { grid-column: auto; grid-row: auto; } }
+	@@media (max-width: 1099.98px) {
+	    #dbCongViec .tqct > .tqct-dau { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #dbCongViec .tqct-dau > h2 { grid-column: 1 / -1; } #dbCongViec .tqct-dau .tqct-pv, #dbCongViec .tqct-dau .tqct-thang { margin: 0; width: auto; min-width: 0; }
+	    #dbCongViec .tqct-dau .tqct-pv select, #dbCongViec .tqct-dau .tqct-thang input, #dbCongViec .tqct-dau .tqct-thang .k-widget { flex: 1 1 auto; min-width: 0; max-width: none; width: 100% !important; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqc-the-ds.tqd-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } #dbCongViec .tqc-the-ds.tqd-7 > :nth-child(7):last-child { grid-column: 1 / -1; } #dbCongViec .tqd-dau { grid-template-columns: 1fr; } }
+	@@media (max-width: 575.98px) { #dbCongViec .tqct > .tqct-dau { grid-template-columns: 1fr; } }
+	/* khối trong lưới .tqc-ba: khoảng cách do gap của lưới — bỏ margin-bottom 26px của quy tắc chung (khối không phải cuối bị đẩy, tạo khoảng trống) */
+	html body #dbCongViec .tqc-ba > .tqct-khoi { margin-bottom: 0 !important; }
+	#dbCongViec .tqd-dau ~ * { margin-top: 12px; } /* thẻ số / lưới khối không dính sát đầu thẻ */
+	/* «Khối lượng theo giai đoạn» dài: giới hạn 443px cuộn trong khối, tiêu đề cột dính — không kéo cả hàng cao, để trống cột bên */
+	#dbCongViec .tqc-ba.tqd-h2 .tqc-viec { max-height: 443px; } #dbCongViec .tqc-ba.tqd-h2 .tqc-viec thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-color-white, #fff); }
+	@@media (min-width: 768px) and (max-width: 1099.98px) { #dbCongViec .tqc-ba.tqd-h2 > .tqct-khoi { grid-column: 1 / -1; } }
+	/* Quỹ thưởng: ô «Thưởng ước tính» cách dòng trên; khi trải hết hàng thì 2 cột (số liệu trái · ô ước tính phải) không để trống bên phải */
+	#dbCongViec .tqc-thuong .tqc-thuong-so { margin-top: 12px; }
+	@@media (min-width: 768px) and (max-width: 1099.98px) { #dbCongViec .tqc-ba.tqd-h2 > .tqc-thuong { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: center; }
+	    #dbCongViec .tqc-ba.tqd-h2 > .tqc-thuong > h3, #dbCongViec .tqc-ba.tqd-h2 > .tqc-thuong > .tqd-pb { grid-column: 1 / -1; } #dbCongViec .tqc-ba.tqd-h2 > .tqc-thuong > dl { margin: 0; }
+	    #dbCongViec .tqc-ba.tqd-h2 > .tqc-thuong > .tqc-thuong-so { margin: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; } }
+	/* lưới 2 cột (768–1099px): khối lẻ cuối hàng (bỏ qua khối ẩn) trải hết hàng, không để nửa hàng trống */
+	@@media (min-width: 768px) and (max-width: 1099.98px) { #dbCongViec .tqc-ba > .tqct-khoi:nth-last-child(1 of :not(.d-none)):nth-child(odd of :not(.d-none)) { grid-column: 1 / -1; } }
+	/* hàng «Dự án · kỳ · làm mới» trong đầu thẻ: lưới thay flex để các ô thẳng mép, không lệch trái — 768–1699px một hàng (dự án co giãn),
+	   điện thoại: dự án trọn hàng, dưới là kỳ (giãn hết) + nút làm mới */
+	@@media (max-width: 1699.98px) { html body #dbCongViec .tqd-dau .tqd-ky { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: stretch; gap: 8px; }
+	    #dbCongViec .tqd-dau .tqd-ky > select { width: 100%; } #dbCongViec .tqd-dau .tqd-ky > span { display: flex; align-items: center; justify-content: center; } }
+	@@media (max-width: 767.98px) { html body #dbCongViec .tqd-dau .tqd-ky { grid-template-columns: minmax(0, 1fr) auto; } #dbCongViec .tqd-dau .tqd-ky > select { grid-column: 1 / -1; } }
+	/* dòng báo trống một câu (vd «chưa có điểm KPI») không chiếm khối 200px */
+	#dbCongViec .tqct-trong.is-gon { min-height: 0; padding: 12px 16px; border: 1px dashed var(--border-color, #e5e7eb); border-radius: 10px; font-size: 13px; }
+	/* tab «Của tôi» ≤1099px: mục tiêu xuống hàng 2 thì 3 tiêu chí xếp NGANG (lấp chiều ngang, không để trống phải), viền trên thay viền trái */
+	@@media (max-width: 1099.98px) { #dbCongViec .tqc-dau > .tqc-muctieu { border-top: 1px solid var(--border-color, #e5e7eb); padding-top: 10px; }
+	    #dbCongViec .tqc-dau > .tqc-muctieu ul { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); column-gap: 16px; } }
+	@@media (max-width: 767.98px) { #dbCongViec .tqc-dau > .tqct-thang { width: 100%; } #dbCongViec .tqc-dau > .tqct-thang input, #dbCongViec .tqc-dau > .tqct-thang .k-widget { flex: 1 1 auto; width: 100% !important; min-width: 0; } }
+</style>

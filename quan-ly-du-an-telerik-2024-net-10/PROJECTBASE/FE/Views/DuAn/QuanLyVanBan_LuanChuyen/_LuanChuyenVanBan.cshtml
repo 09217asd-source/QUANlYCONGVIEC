@@ -1,0 +1,117 @@
+﻿@model MODELS.DUAN.QUANLYVANBAN.Requests.PostQuanLyVanBanRequests
+@{ var vbArea = (ViewData["VbArea"] as string) ?? "QuanLyVanBanDi"; }
+
+@* ============================================================
+   Luân chuyển / xử lý văn bản: chuyển đến người nhận + theo dõi tiến trình.
+   Dùng chung cho Văn bản Đi/Đến (area truyền qua ViewData["VbArea"]).
+   ============================================================ *@
+<section class="card mt-3" id="vbLuanChuyenBox" data-vbid="@Model.Id" data-area="@vbArea">
+    <div class="card-header bg-transparent d-flex align-items-center py-2">
+        <span class="mr-2 text-primary" aria-hidden="true"><i class="fas fa-route"></i></span>
+        <h6 class="mb-0 font-weight-bold text-primary">Luân chuyển / Xử lý văn bản</h6>
+    </div>
+    <div class="card-body">
+        <div class="form-row align-items-end mb-3">
+            <div class="col-md-5 form-group mb-2">
+                <label class="small mb-1">Chuyển đến</label>
+                <select id="vbNguoiNhan" class="form-control"></select>
+            </div>
+            <div class="col-md-5 form-group mb-2">
+                <label class="small mb-1">Nội dung / Ý kiến chỉ đạo</label>
+                <input id="vbNoiDungChuyen" class="form-control" maxlength="1900" placeholder="VD: Chuyển phòng Kỹ thuật xử lý trước 30/11" />
+            </div>
+            <div class="col-md-2 form-group mb-2">
+                <button type="button" class="btn btn-primary btn-block" id="vbBtnChuyen"><i class="fas fa-paper-plane mr-1" aria-hidden="true"></i>Chuyển</button>
+            </div>
+        </div>
+        <div id="vbTimeline" class="vb-timeline"><div class="text-muted small">Đang tải tiến trình...</div></div>
+    </div>
+</section>
+
+<style>
+    .vb-timeline { position: relative; padding-left: 20px; }
+    .vb-timeline:before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 2px; background: var(--border-color, #e3e6ee); }
+    .vb-tl-item { position: relative; padding: 0 0 14px 4px; }
+    .vb-tl-item:before { content: ""; position: absolute; left: -15px; top: 4px; width: 11px; height: 11px; border-radius: 50%; background: var(--primary-color, #c15f3c); box-shadow: 0 0 0 3px var(--color-white, #fff); }
+    .vb-tl-item.is-done:before { background: var(--color-success, #1F8A5F); }
+    .vb-tl-head { font-size: 13px; }
+    .vb-tl-head b { color: var(--text-title-color, #26241f); }
+    .vb-tl-meta { font-size: 11.5px; color: var(--font-color-secondary, #6b7280); }
+    .vb-tl-note { font-size: 13px; margin-top: 2px; }
+    .vb-badge { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+    .vb-badge.s0 { background: var(--color-warning-bg, #FEF5E1); color: var(--color-warning-text, #8F5F0C); }
+    .vb-badge.s1 { background: var(--color-info-bg, #E9F3FC); color: var(--color-info-text, #22669F); }
+    .vb-badge.s2 { background: var(--color-success-bg, #E8F7F0); color: var(--color-success-text, #187350); }
+    .vb-tl-act .btn { padding: 1px 10px; font-size: 11.5px; }
+</style>
+
+<script>
+    (function () {
+        var $box = $("#vbLuanChuyenBox");
+        if (!$box.length) return;
+        var vbid = $box.data("vbid"), area = $box.data("area") || "QuanLyVanBanDi";
+        function esc(s) { return $("<div/>").text(s == null ? "" : s).html(); }
+        function dt(s) { if (!s) return ""; var d = kendo.parseDate(s); return d ? kendo.toString(d, "HH:mm dd/MM/yyyy") : ""; }
+
+        // Nạp danh sách người nhận (tài khoản)
+        $.ajax({ url: "/TaiKhoan/GetList_Combobox", type: "GET", dataType: "json" }).done(function (r) {
+            var list = Array.isArray(r) ? r : (r && r.Data ? r.Data : []);
+            var html = '<option value="">-- Chọn người nhận --</option>';
+            list.forEach(function (x) { html += '<option value="' + (x.Value || x.value || x.Id) + '">' + esc(x.Text || x.text || x.HoTen) + '</option>'; });
+            $("#vbNguoiNhan").html(html);
+        });
+
+        function veTimeline(ds) {
+            if (!ds || !ds.length) { $("#vbTimeline").html('<div class="text-muted small">Chưa có luân chuyển. Dùng ô trên để chuyển văn bản cho người xử lý.</div>'); return; }
+            var h = ds.map(function (x) {
+                var tt = x.TrangThai || 0, done = tt === 2;
+                var badge = '<span class="vb-badge s' + tt + '">' + esc(x.TenTrangThai) + '</span>';
+                var act = "";
+                if (tt < 2) {
+                    act = '<div class="vb-tl-act mt-1">' +
+                        (tt === 0 ? '<button type="button" class="btn btn-sm btn-light border mr-1" data-vbnhan="' + x.Id + '"><i class="fas fa-inbox mr-1"></i>Đã nhận</button>' : '') +
+                        '<button type="button" class="btn btn-sm btn-success" data-vbxuly="' + x.Id + '"><i class="fas fa-check mr-1"></i>Đã xử lý</button></div>';
+                }
+                return '<div class="vb-tl-item' + (done ? ' is-done' : '') + '">' +
+                    '<div class="vb-tl-head"><b>' + esc(x.TenNguoiGui || "—") + '</b> <i class="fas fa-arrow-right mx-1 text-muted"></i> <b>' + esc(x.TenNguoiNhan || "—") + '</b> ' + badge + '</div>' +
+                    '<div class="vb-tl-meta">Chuyển: ' + dt(x.NgayChuyen) + (x.NgayNhan ? " · Nhận: " + dt(x.NgayNhan) : "") + (x.NgayXuLy ? " · Xử lý: " + dt(x.NgayXuLy) : "") + '</div>' +
+                    (x.NoiDungChuyen ? '<div class="vb-tl-note"><i class="fas fa-quote-left text-muted mr-1"></i>' + esc(x.NoiDungChuyen) + '</div>' : '') +
+                    (x.YKienXuLy ? '<div class="vb-tl-note text-success"><i class="fas fa-reply text-muted mr-1"></i>' + esc(x.YKienXuLy) + '</div>' : '') +
+                    act + '</div>';
+            }).join("");
+            $("#vbTimeline").html(h);
+        }
+
+        function taiTimeline() {
+            $.ajax({ url: "/" + area + "/LuanChuyen", type: "POST", data: { id: vbid }, dataType: "json" })
+                .done(function (r) { veTimeline(r && r.Data ? r.Data : []); })
+                .fail(function () { $("#vbTimeline").html('<div class="text-danger small">Không tải được tiến trình.</div>'); });
+        }
+
+        $("#vbBtnChuyen").on("click", function () {
+            var nguoiNhan = $("#vbNguoiNhan").val(), nd = $("#vbNoiDungChuyen").val();
+            if (!nguoiNhan) { if (window.showErrorNotify) showErrorNotify("Hãy chọn người nhận."); return; }
+            var $b = $(this).prop("disabled", true);
+            $.ajax({
+                url: "/" + area + "/Chuyen", type: "POST", dataType: "json",
+                data: { VanBanId: vbid, NguoiNhanId: nguoiNhan, NoiDungChuyen: nd }
+            }).done(function (r) {
+                if (r && (r.Status || r.IsSuccess)) { if (window.showSuccessNotify) showSuccessNotify("Đã chuyển văn bản."); $("#vbNoiDungChuyen").val(""); taiTimeline(); }
+                else if (window.showErrorNotify) showErrorNotify((r && r.Message) || "Không chuyển được.");
+            }).fail(function () { if (window.showErrorNotify) showErrorNotify("Không chuyển được, hãy thử lại."); })
+                .always(function () { $b.prop("disabled", false); });
+        });
+
+        function capNhat(id, tt) {
+            var y = null;
+            if (tt === 2) { y = window.prompt("Ý kiến xử lý (có thể bỏ trống):", "") || ""; }
+            $.ajax({ url: "/" + area + "/CapNhatLuanChuyen", type: "POST", dataType: "json", data: { Id: id, TrangThai: tt, YKienXuLy: y } })
+                .done(function (r) { if (r && (r.Status || r.IsSuccess)) { if (window.showSuccessNotify) showSuccessNotify("Đã cập nhật."); taiTimeline(); } else if (window.showErrorNotify) showErrorNotify((r && r.Message) || "Không cập nhật được."); })
+                .fail(function () { if (window.showErrorNotify) showErrorNotify("Không cập nhật được."); });
+        }
+        $("#vbTimeline").on("click", "[data-vbnhan]", function () { capNhat($(this).data("vbnhan"), 1); });
+        $("#vbTimeline").on("click", "[data-vbxuly]", function () { capNhat($(this).data("vbxuly"), 2); });
+
+        taiTimeline();
+    })();
+</script>

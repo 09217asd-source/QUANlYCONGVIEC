@@ -1,0 +1,855 @@
+﻿@using MODELS.COMMON
+@model MODELS.DUAN.KeHoachChiPhi.Dtos.MODELKeHoachChiPhi
+@{
+    bool CanDuyet = ViewBag.CanDuyet ?? false;
+    bool CanSua = ViewBag.CanSua ?? false;
+    bool isHistory = ViewBag.IsHistoryMode == true;
+
+    // 07/12: số giống danh sách + popup Sửa — triển khai = tổng dòng kế hoạch (không dòng → số lưu); thưởng = số lưu (danh sách cũng dùng số lưu),
+    // lệch «triển khai × %» thì cảnh báo (mở Sửa + Lưu sẽ tính lại theo %); tổng = triển khai + thưởng.
+    decimal tongDong = Model.ChiTiet != null && Model.ChiTiet.Any() ? Model.ChiTiet.Sum(x => Convert.ToDecimal(x.ThanhTien)) : -1;
+    decimal trienKhai = tongDong >= 0 ? tongDong : Convert.ToDecimal(Model.ChiPhiTrienKhai ?? Model.TongChiPhiKeHoach);
+    decimal thuong = Convert.ToDecimal(Model.ChiPhiThuong ?? 0);
+    decimal phanTram = Convert.ToDecimal(Model.PhanTramThuong ?? 0);
+    decimal thuongTheoPct = Math.Round(trienKhai * phanTram / 100, 0);
+    bool thuongLech = Math.Abs(thuong - thuongTheoPct) > 1;
+    decimal tongKH = trienKhai + thuong;
+    decimal pctTrienKhai = tongKH > 0 ? Math.Round(trienKhai / tongKH * 100, 1) : 0;
+    decimal pctThuong = tongKH > 0 ? Math.Round(100 - pctTrienKhai, 1) : 0;
+    int soDong = Model.ChiTiet?.Count() ?? 0;
+    int soDauRa = Model.ChiTiet?.Count(x => x.IsDauRa == true) ?? 0;
+    decimal tongTrang = Convert.ToDecimal(Model.TongTrangQuyDoi ?? 0);
+    string binhQuanTrang = tongTrang > 0 && tongKH > 0 ? Math.Round(tongKH / tongTrang).ToString("n0") + " đ" : "—";
+    string pctCss(decimal v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Trạng thái: 2 Đã duyệt · 1 Chờ duyệt · 3 Từ chối · khác Chưa gửi
+    string ttTone = Model.TrangThai == 2 ? "success" : Model.TrangThai == 1 ? "warning" : Model.TrangThai == 3 ? "danger" : "secondary";
+    string ttIcon = Model.TrangThai == 2 ? "fas fa-check-circle" : Model.TrangThai == 1 ? "far fa-clock" : Model.TrangThai == 3 ? "fas fa-times-circle" : "far fa-circle";
+    string ttText = Model.TrangThai == 2 ? "Đã duyệt" : Model.TrangThai == 1 ? "Chờ duyệt" : Model.TrangThai == 3 ? "Từ chối" : "Chưa gửi";
+    string nguoiDuyet = !string.IsNullOrEmpty(Model.HoTenNguoiDuyet) ? Model.HoTenNguoiDuyet : (string.IsNullOrEmpty(Model.NguoiDuyet) ? "—" : Model.NguoiDuyet);
+    string tenDuAn = !string.IsNullOrEmpty(Model.MaDuAn) ? $"{Model.MaDuAn} – {Model.TenDuAn}" : Model.TenDuAn;
+    if (Model.ChiTiet != null)
+    {
+        foreach (var item in Model.ChiTiet)
+        {
+            if (string.IsNullOrEmpty(item.NhomViecGroupKey))
+            {
+                var sort = item.NhomViecSort ?? 999;
+                item.NhomViecGroupKey = $"{sort:D3}_{item.TenNhomViec ?? "Chưa phân nhóm"}";
+            }
+        }
+    }
+}
+
+<script>
+    function renderGroupTitle(value) {
+        if (!value) return "Chưa phân nhóm";
+        return String(value).replace(/^\d{3}_/, "");
+    }
+
+    var isInitialViewCollapsed = false;
+    var groupRowNumberMap = {};
+    var currentGroupKeyForSTT = null;
+    var groupRowNumber = 0;
+
+    function onDataBindingView(e) {
+        currentGroupKeyForSTT = null;
+        groupRowNumber = 0;
+        groupRowNumberMap = {};
+
+        if (e && e.sender && e.sender.dataSource) {
+            var view = e.sender.dataSource.view();
+            if (view && view.length > 0) {
+                for (var g = 0; g < view.length; g++) {
+                    var grp = view[g];
+                    if (grp && grp.items && grp.items.length > 0) {
+                        for (var i = 0; i < grp.items.length; i++) {
+                            var item = grp.items[i];
+                            var key = item.uid || item.Id;
+                            if (key) {
+                                groupRowNumberMap[key] = i + 1;
+                            }
+                        }
+                    } else if (grp) {
+                        var flatKey = grp.uid || grp.Id;
+                        if (flatKey) {
+                            groupRowNumberMap[flatKey] = g + 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (typeof xoFunc !== "undefined" && xoFunc.resetRowNumberGrid) {
+            xoFunc.resetRowNumberGrid(e);
+        }
+    }
+
+    function renderGroupRowNumberView(data) {
+        if (data) {
+            var key = data.uid || data.Id;
+            if (key && groupRowNumberMap[key] != null) {
+                return groupRowNumberMap[key];
+            }
+            var groupKey = (data.NhomViecGroupKey != null) ? String(data.NhomViecGroupKey) : ((data.TenNhomViec != null) ? String(data.TenNhomViec) : "__empty__");
+            if (groupKey !== currentGroupKeyForSTT) {
+                currentGroupKeyForSTT = groupKey;
+                groupRowNumber = 0;
+            }
+            return ++groupRowNumber;
+        }
+        return ++groupRowNumber;
+    }
+
+    function renderDauRaBadgeView(data) {
+        if (!data || !data.IsDauRa) return '';
+        var hs = (data.HeSoQuyDoi != null && data.HeSoQuyDoi > 0) ? data.HeSoQuyDoi : 1;
+        var dvt = data.DVT || 'đơn vị';
+        return '<span class="badge badge-success px-2 py-1" title="Sản phẩm đầu ra quy đổi: ' + hs + ' trang/' + dvt + '"><i class="fas fa-flag-checkered mr-1"></i>Đầu ra (x' + hs + ')</span>';
+    }
+
+    function collapseAllViewGroups() {
+        var grid = $("#gridViewChiTiet").data("kendoGrid");
+        if (!grid) return;
+        grid.element.find("tr.k-grouping-row").each(function () {
+            grid.collapseGroup(this);
+        });
+    }
+
+    // Cho phép click vào toàn bộ thanh group để đóng/mở
+    $(document).off("click.kendoViewGroupToggle", "#gridViewChiTiet tr.k-grouping-row").on("click.kendoViewGroupToggle", "#gridViewChiTiet tr.k-grouping-row", function (e) {
+        if ($(e.target).closest(".k-icon, a.k-i-expand, a.k-i-collapse").length) {
+            return;
+        }
+        var grid = $("#gridViewChiTiet").data("kendoGrid");
+        if (!grid) return;
+        var $tr = $(this).closest("tr.k-grouping-row");
+        var icon = $tr.find(".k-icon");
+        if (icon.hasClass("k-i-collapse") || $tr.find(".k-i-collapse").length > 0) {
+            grid.collapseGroup($tr);
+        } else {
+            grid.expandGroup($tr);
+        }
+        $tr.removeClass("k-state-selected k-selected");
+    });
+
+    function filterViewTable() {
+        var grid = $("#gridViewChiTiet").data("kendoGrid");
+        if (!grid || !grid.dataSource) return;
+
+        var ddl = $("#viewFilterNhomViec").data("kendoDropDownList");
+        var selectedNhomId = ddl ? (ddl.value() || "") : ($("#viewFilterNhomViec").val() || "");
+        var searchKw = ($("#viewSearchInput").val() || "").trim();
+
+        var mainFilters = [];
+        if (selectedNhomId) {
+            mainFilters.push({
+                field: "NhomViecId",
+                operator: "eq",
+                value: selectedNhomId,
+                ignoreCase: true
+            });
+        }
+
+        if (searchKw) {
+            mainFilters.push({
+                logic: "or",
+                filters: [
+                    { field: "NoiDungChi", operator: "contains", value: searchKw },
+                    { field: "TenNhomViec", operator: "contains", value: searchKw },
+                    { field: "MaNhomViec", operator: "contains", value: searchKw }
+                ]
+            });
+        }
+
+        if (mainFilters.length > 0) {
+            grid.dataSource.filter({
+                logic: "and",
+                filters: mainFilters
+            });
+        } else {
+            grid.dataSource.filter([]);
+        }
+    }
+
+    function viewFilterNhomViec_Data() {
+        return {
+            IsSoHoaChinhLy: true
+        };
+    }
+
+    function onViewDataBound(e) {
+        var grid = e.sender;
+        var view = grid.dataSource.view();
+        var total = 0;
+        if (view && view.length > 0) {
+            for (var i = 0; i < view.length; i++) {
+                var grp = view[i];
+                if (grp.items) {
+                    for (var j = 0; j < grp.items.length; j++) {
+                        total += (grp.items[j].ThanhTien || 0);
+                    }
+                } else {
+                    total += (grp.ThanhTien || 0);
+                }
+            }
+        }
+
+        // 07/12: chưa lọc → đúng số đầu popup / danh sách (thưởng = số lưu); đang lọc → thưởng chia theo tỷ lệ triển khai của các dòng đang hiện
+        var tkGoc = @trienKhai.ToString(System.Globalization.CultureInfo.InvariantCulture), thGoc = @thuong.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var dangLocTong = !!(grid.dataSource.filter() && grid.dataSource.filter().filters && grid.dataSource.filter().filters.length);
+        var chiPhiThuong = !dangLocTong ? thGoc : (tkGoc > 0 ? Math.round(thGoc * total / tkGoc) : 0);
+        if (!dangLocTong) total = tkGoc;
+        var tongKeHoach = total + chiPhiThuong;
+
+        $("#lblViewChiPhiTrienKhai").text(kendo.toString(total, "n0") + " đ");
+        $("#lblViewChiPhiThuong").text(kendo.toString(chiPhiThuong, "n0") + " đ");
+        $("#lblViewFooterTotal").text(kendo.toString(tongKeHoach, "n0") + " đ");
+
+        // Số dòng đang hiển thị theo bộ lọc
+        var soDong = 0;
+        for (var k = 0; k < view.length; k++) {
+            soDong += view[k].items ? view[k].items.length : 1;
+        }
+        $("#viewSoDong").text(kendo.toString(soDong, "n0"));
+        var dangLoc = !!(grid.dataSource.filter() && grid.dataSource.filter().filters && grid.dataSource.filter().filters.length);
+        $("#viewFilterNote").toggleClass("d-none", !dangLoc);
+    }
+
+    function renderGhiChuView(value) {
+        var text = (value || "").toString();
+        if (!text) return "—";
+        var encoded = kendo.htmlEncode(text).replace(/'/g, "&#39;");
+        return '<div data-clamp="2" title="' + encoded + '">' + encoded + '</div>';
+    }
+
+    function clearViewFilter() {
+        var ddl = $("#viewFilterNhomViec").data("kendoDropDownList");
+        if (ddl) ddl.value("");
+        $("#viewSearchInput").val("");
+        filterViewTable();
+    }
+
+    function exportViewToExcel() {
+        var planId = '@Model.Id';
+        if (!planId) return;
+        showLoading(true);
+        $.ajax({
+            type: 'POST',
+            url: '@Url.Action("ExportExcel", "KeHoachChiPhi")',
+            data: { Id: planId },
+            success: function (res) {
+                showLoading(false);
+                if (res.Status && res.Data && res.Data.DocumentUrl) {
+                    var downloadUrl = res.Data.Host + res.Data.DocumentUrl;
+                    window.location.href = downloadUrl;
+                    showSuccessNotify("Xuất kế hoạch chi phí thành công");
+                } else {
+                    showErrorNotify(res.Message || "Xuất file thất bại");
+                }
+            },
+            error: function (xhr, status, error) {
+                showLoading(false);
+                showErrorNotify("Lỗi khi xuất file: " + error);
+            }
+        });
+    }
+
+    // Đặt độ rộng thanh cơ cấu từ data-bar-width (không dùng style inline trong markup)
+    $(function () {
+        $("#modalLoading [data-bar-width]").each(function () {
+            var w = parseFloat(this.getAttribute("data-bar-width")) || 0;
+            this.style.width = Math.max(0, Math.min(100, w)) + "%";
+        });
+    });
+
+    function closePopupView() {
+        hideModal();
+    }
+    // 07/12: thẻ «Dòng kế hoạch chi phí» thu gọn như popup Sửa — bấm để mở (lưới khởi tạo sẵn, mở thì tính lại kích thước)
+    function khxMoDong() {
+        var $t = $("#khxDongThan"), mo = $t.hasClass("d-none");
+        $t.toggleClass("d-none", !mo);
+        $("#khxDongNut").attr("aria-expanded", mo).find("i").toggleClass("fa-chevron-down", !mo).toggleClass("fa-chevron-up", mo).end().find("span").text(mo ? "Ẩn dòng" : "Xem dòng");
+        if (mo) { var g = $("#gridViewChiTiet").data("kendoGrid"); if (g) g.resize(); }
+    }
+    function khxSua(id) {
+        if (!id || typeof suaThongTinNew !== "function") return;
+        hideModal();
+        setTimeout(function () { suaThongTinNew(id); }, 150);
+    }
+
+    function quayVeBanHienTai(latestId) {
+        if (!latestId) return;
+        var $old = $("#PopupWindowModal");
+        if ($old.length) {
+            var oldWin = $old.data("kendoWindow");
+            if (oldWin) oldWin.destroy();
+            $old.closest(".k-window").remove();
+            $old.remove();
+        }
+        var url = '@Url.Action("ShowViewPopup", "KeHoachChiPhi")' + "?id=" + latestId;
+        showModal(url, "ls");
+    }
+
+    function showHistoryFromView(duAnId) {
+        if (!duAnId) return;
+
+        var $old = $("#PopupWindowModal");
+        if ($old.length) {
+            var oldWin = $old.data("kendoWindow");
+            if (oldWin) oldWin.destroy();
+            $old.closest(".k-window").remove();
+            $old.remove();
+        }
+
+        var $modalEl = $('<div id="PopupWindowModal" class="p-0"></div>').appendTo("body");
+        var url = '@Url.Action("ShowHistoryPopup", "KeHoachChiPhi")' + "?duAnId=" + duAnId + "&currentId=@Model.Id";
+
+        var dialog = $modalEl.kendoWindow({
+            visible: false,
+            modal: true,
+            width: '76%',
+            draggable: false,
+            resizable: false,
+            actions: ["close"],
+            open: function () {
+                var $wrapper = this.wrapper;
+                var zIndex = 10050;
+                $wrapper.css("z-index", zIndex);
+
+                setTimeout(function () {
+                    var $overlay = $wrapper.prev(".k-overlay");
+                    if (!$overlay.length) {
+                        $overlay = $(".k-overlay").last();
+                    }
+                    if ($overlay.length) {
+                        $overlay.css({
+                            "z-index": zIndex - 1,
+                            "display": "block",
+                            "opacity": "0.45",
+                            "background-color": "#000"
+                        });
+                    }
+                }, 10);
+            },
+            close: function () {
+                var self = this;
+                setTimeout(function () {
+                    self.destroy();
+                    $modalEl.remove();
+                }, 100);
+            },
+            refresh: function () {
+                this.center();
+            }
+        }).data("kendoWindow");
+
+        dialog.refresh({
+            url: url
+        });
+
+        dialog.center().open();
+    }
+
+    function deNghiDieuChinhFromView(id) {
+        if (!id) return;
+
+        var $old = $("#PopupWindowModal");
+        if ($old.length) {
+            var oldWin = $old.data("kendoWindow");
+            if (oldWin) oldWin.destroy();
+            $old.closest(".k-window").remove();
+            $old.remove();
+        }
+
+        var $modalEl = $('<div id="PopupWindowModal" class="p-0"></div>').appendTo("body");
+        var url = '@Url.Action("ShowPopupDieuChinh", "KeHoachChiPhi")' + "?id=" + id;
+
+        var dialog = $modalEl.kendoWindow({
+            visible: false,
+            modal: true,
+            width: '38%',
+            draggable: false,
+            resizable: false,
+            actions: ["close"],
+            open: function () {
+                var $wrapper = this.wrapper;
+                var zIndex = 10050;
+                $wrapper.css("z-index", zIndex);
+
+                setTimeout(function () {
+                    var $overlay = $wrapper.prev(".k-overlay");
+                    if (!$overlay.length) {
+                        $overlay = $(".k-overlay").last();
+                    }
+                    if ($overlay.length) {
+                        $overlay.css({
+                            "z-index": zIndex - 1,
+                            "display": "block",
+                            "opacity": "0.45",
+                            "background-color": "#000"
+                        });
+                    }
+                }, 10);
+            },
+            close: function () {
+                var self = this;
+                setTimeout(function () {
+                    self.destroy();
+                    $modalEl.remove();
+                }, 100);
+            },
+            refresh: function () {
+                this.center();
+            }
+        }).data("kendoWindow");
+
+        dialog.refresh({
+            url: url
+        });
+
+        dialog.center().open();
+    }
+</script>
+
+@* =====================================================================
+   POPUP XEM (CHỈ ĐỌC) KẾ HOẠCH CHI PHÍ DỰ ÁN
+   - Chỉ lớp Bootstrap 4 / AdminLTE 3 / FontAwesome + CSS dùng chung (hn-shared.css:
+     data-popup="tall", data-popup-header, data-kpi, data-panel, data-card-icon, data-text, data-clamp).
+     Không <style>, không lớp tự định nghĩa; màu và font theo :root.
+   - Giữ nguyên id, tên hàm: gridViewChiTiet, viewFilterNhomViec, viewSearchInput,
+     lblViewChiPhiTrienKhai, lblViewChiPhiThuong, lblViewFooterTotal, exportViewToExcel, quayVeBanHienTai…
+   ===================================================================== *@
+<div class="modal-content d-flex flex-column border-0 rounded-0 overflow-hidden cpx-pop" id="modalLoading" data-popup="tall">
+
+    @* ===================== THANH TIÊU ĐỀ ===================== *@
+    <div class="modal-header kh-dau-cs d-flex align-items-center justify-content-between rounded-0 flex-shrink-0 px-4 py-2" data-popup-header>
+        <div class="d-flex align-items-center overflow-hidden">
+            <span class="flex-shrink-0 mr-3" data-card-icon aria-hidden="true"><i class="fas fa-file-invoice-dollar"></i></span>
+            <div class="overflow-hidden">
+                <h5 class="h5 font-weight-bold text-primary text-truncate mb-0">
+                    Kế hoạch chi phí dự án
+                    <span class="badge badge-pill badge-@ttTone align-middle ml-2"><i class="@ttIcon mr-1" aria-hidden="true"></i>@ttText</span>
+                    <span class="badge badge-pill badge-light border align-middle ml-1">v@(Model.PhienBan)</span>
+                </h5>
+                <small class="d-block text-muted text-truncate" title="@tenDuAn">@tenDuAn</small>
+            </div>
+        </div>
+        <button type="button" class="btn btn-light border rounded-circle flex-shrink-0 ml-3" onclick="closePopupView()" title="Đóng" aria-label="Đóng">
+            <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    @* ===================== NỘI DUNG (cuộn) ===================== *@
+    <div class="modal-body flex-grow-1 overflow-auto bg-light px-4 py-3" data-popup-scroll>
+
+        @if (isHistory)
+        {
+            <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between py-2 mb-3" role="status">
+                <span class="my-1 mr-3">
+                    <i class="fas fa-history mr-2" aria-hidden="true"></i>Đang xem <strong>lịch sử</strong> – phiên bản
+                    <strong>v@(Model.PhienBan)</strong> (@(Model.TrangThaiText ?? ttText) · @(Model.NgayDuyet.HasValue? Model.NgayDuyet.Value.ToString("dd/MM/yyyy") : Model.NgayKeHoach.ToString("dd/MM/yyyy"))), chỉ đọc.
+                </span>
+                <button type="button" class="btn btn-sm btn-light border my-1" onclick="quayVeBanHienTai('@ViewBag.LatestId')">
+                    <i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>Quay về bản hiện tại (v@(ViewBag.LatestPhienBan))
+                </button>
+            </div>
+        }
+
+        @* ===== 07/12/2026 — chủ dự án: «sửa lại Popupview giống mô tả của PopupDetail» → cùng bố cục & nguồn số với popup Lập / Sửa (chỉ đọc):
+             thống kê đầu popup · thông tin chung + hợp đồng (% giá trị HĐ) · dự trù công việc & nhân công · tiến độ & đánh giá (chấm công) ·
+             chi phí thực tế một nguồn (cùng số «Đã chi thực tế» danh sách) · dòng kế hoạch (thu gọn). Nội dung động: sb-kh-dutru.js SBKhDuTru.xem(). *@
+        <input type="hidden" id="DuAnId" value="@Model.DuAnId" />
+
+        @* ----- THỐNG KÊ TỔNG QUAN (giống popup Lập / Sửa) ----- *@
+        <section class="mb-3 kh-tk-gon" aria-label="Thống kê kế hoạch chi phí">@* 12/12: gọn — sb-chuan-giao-dien.css *@
+            <div class="row align-items-stretch mx-n1">
+                <div class="col-6 col-md-3 px-1 mb-2">
+                    <div class="alert alert-info h-100 mb-0" data-kpi="sm">
+                        <span class="d-flex align-items-start justify-content-between w-100">
+                            <span class="h6 d-block font-weight-bold text-info text-truncate mb-1">Chi phí triển khai</span>
+                            <span class="bg-info text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-tools fa-fw" aria-hidden="true"></i></span>
+                        </span>
+                        <strong class="h3 d-block font-weight-bold text-info text-truncate mb-0">@trienKhai.ToString("n0") đ</strong>
+                        <small class="d-block text-muted text-truncate mt-auto">@soDong.ToString("n0") dòng · <span id="khxSoCv">…</span> công việc dự trù</small>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3 px-1 mb-2">
+                    <div class="alert alert-warning h-100 mb-0" data-kpi="sm">
+                        <span class="d-flex align-items-start justify-content-between w-100">
+                            <span class="h6 d-block font-weight-bold text-warning text-truncate mb-1">Tỷ lệ thưởng</span>
+                            <span class="bg-warning text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-percent fa-fw" aria-hidden="true"></i></span>
+                        </span>
+                        <strong class="h3 d-block font-weight-bold text-warning text-truncate mb-0">@phanTram.ToString("0.##") %</strong>
+                        <small class="d-block text-muted text-truncate mt-auto">Áp trên chi phí triển khai</small>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3 px-1 mb-2">
+                    <div class="alert alert-primary h-100 mb-0" data-kpi="sm">
+                        <span class="d-flex align-items-start justify-content-between w-100">
+                            <span class="h6 d-block font-weight-bold text-primary text-truncate mb-1">Chi phí thưởng</span>
+                            <span class="bg-primary text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-gift fa-fw" aria-hidden="true"></i></span>
+                        </span>
+                        <strong class="h3 d-block font-weight-bold text-primary text-truncate mb-0">@thuong.ToString("n0") đ</strong>
+                        @if (thuongLech)
+                        {
+                            <small class="d-block text-danger font-weight-bold text-truncate mt-auto" title="Số thưởng đang lưu khác «triển khai × % thưởng» (= @thuongTheoPct.ToString("n0") đ). Mở Sửa + Lưu sẽ tính lại theo %."><i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>Khác triển khai × % (@thuongTheoPct.ToString("n0") đ)</small>
+                        }
+                        else
+                        {
+                            <small class="d-block text-muted text-truncate mt-auto">Triển khai × % thưởng</small>
+                        }
+                    </div>
+                </div>
+                <div class="col-6 col-md-3 px-1 mb-2">
+                    <div class="alert alert-danger h-100 mb-0" data-kpi="sm">
+                        <span class="d-flex align-items-start justify-content-between w-100">
+                            <span class="h6 d-block font-weight-bold text-danger text-truncate mb-1">Tổng kế hoạch</span>
+                            <span class="bg-danger text-white rounded-lg shadow-sm p-2 ml-2 flex-shrink-0"><i class="fas fa-coins fa-fw" aria-hidden="true"></i></span>
+                        </span>
+                        <strong class="h3 d-block font-weight-bold text-danger text-truncate mb-0" id="lblTongKeHoach">@tongKH.ToString("n0") đ</strong>
+                        <small class="d-block text-muted text-truncate mt-auto" id="khTongPhu">Triển khai + thưởng</small>
+                    </div>
+                </div>
+            </div>
+
+            @* Cơ cấu + 4 ô chung (nhân công dự trù · đã thực hiện · đã chi thực tế · thời gian) — cùng id popup Lập / Sửa (sb-kh-dutru.js kpi) *@
+            <div class="bg-white border rounded-lg">
+                <div class="px-3 pt-2 pb-2 border-bottom">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between small mb-1">
+                        <span class="text-muted font-weight-bold"><i class="fas fa-chart-bar text-primary mr-2" aria-hidden="true"></i>Cơ cấu tổng kế hoạch</span>
+                        <span class="text-muted">
+                            <i class="fas fa-square text-info mr-1" aria-hidden="true"></i>Triển khai <strong class="text-body">@pctTrienKhai.ToString("n1")%</strong>
+                            <i class="fas fa-square text-primary ml-3 mr-1" aria-hidden="true"></i>Thưởng <strong class="text-body">@pctThuong.ToString("n1")%</strong>
+                        </span>
+                    </div>
+                    <div class="progress progress-xs d-flex">
+                        <div class="progress-bar bg-info" role="progressbar" aria-label="Chi phí triển khai" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@pctCss(pctTrienKhai)" data-bar-width="@pctCss(pctTrienKhai)"></div>
+                        <div class="progress-bar bg-primary" role="progressbar" aria-label="Chi phí thưởng" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@pctCss(pctThuong)" data-bar-width="@pctCss(pctThuong)"></div>
+                    </div>
+                </div>
+                <div class="row no-gutters">
+                    <div class="col-6 col-md-3 d-flex align-items-center px-3 py-2">
+                        <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-users fa-fw fa-lg"></i></span>
+                        <div class="overflow-hidden">
+                            <small class="d-block text-muted text-truncate">Nhân công dự trù</small>
+                            <strong class="d-block text-body text-truncate" id="khKpiNc">—</strong>
+                            <small class="d-block text-muted text-truncate" id="khKpiNcPhu">người · công</small>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3 d-flex align-items-center px-3 py-2">
+                        <span class="text-info mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-tasks fa-fw fa-lg"></i></span>
+                        <div class="overflow-hidden">
+                            <small class="d-block text-muted text-truncate">Đã thực hiện (chấm công)</small>
+                            <strong class="d-block text-body text-truncate" id="khKpiTh">—</strong>
+                            <small class="d-block text-muted text-truncate" id="khKpiThPhu">so với dự trù</small>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3 d-flex align-items-center px-3 py-2">
+                        <span class="text-success mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-hand-holding-usd fa-fw fa-lg"></i></span>
+                        <div class="overflow-hidden">
+                            <small class="d-block text-muted text-truncate">Đã chi thực tế</small>
+                            <strong class="d-block text-body text-truncate" id="khKpiChi">—</strong>
+                            <small class="d-block text-muted text-truncate" id="khKpiChiPhu">mọi khoản chi của dự án</small>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3 d-flex align-items-center px-3 py-2">
+                        <span class="text-warning mr-2 flex-shrink-0" aria-hidden="true"><i class="far fa-calendar-check fa-fw fa-lg"></i></span>
+                        <div class="overflow-hidden">
+                            <small class="d-block text-muted text-truncate">Thời gian triển khai</small>
+                            <strong class="d-block text-body text-truncate" id="khKpiNgay">—</strong>
+                            <small class="d-block text-muted text-truncate" id="khKpiNgayPhu">theo ngày chấm công</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        @* ----- 1. Thông tin chung + hợp đồng ----- *@
+        <div class="card border mb-3" data-panel>
+            <div class="card-header bg-transparent d-flex align-items-center py-2">
+                <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-info-circle"></i></span>
+                <h6 class="h6 font-weight-bold text-primary mb-0">Thông tin chung</h6>
+            </div>
+            <div class="row no-gutters">
+                <div class="col-12 col-md-8 col-xl-4 d-flex align-items-center px-3 py-2">
+                    <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-project-diagram fa-fw fa-lg"></i></span>
+                    <div class="overflow-hidden">
+                        <small class="d-block text-muted text-truncate">Dự án</small>
+                        <strong class="d-block text-body text-truncate" title="@tenDuAn">@tenDuAn</strong>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center px-3 py-2">
+                    <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="far fa-calendar-alt fa-fw fa-lg"></i></span>
+                    <div class="overflow-hidden">
+                        <small class="d-block text-muted text-truncate">Ngày kế hoạch</small>
+                        <strong class="d-block text-body">@Model.NgayKeHoach.ToString("dd/MM/yyyy")</strong>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center px-3 py-2">
+                    <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-user-check fa-fw fa-lg"></i></span>
+                    <div class="overflow-hidden">
+                        <small class="d-block text-muted text-truncate">Người duyệt</small>
+                        <strong class="d-block text-body text-truncate" title="@nguoiDuyet">@nguoiDuyet</strong>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center px-3 py-2">
+                    <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="far fa-calendar-check fa-fw fa-lg"></i></span>
+                    <div class="overflow-hidden">
+                        <small class="d-block text-muted text-truncate">Ngày duyệt</small>
+                        <strong class="d-block text-body">@(Model.NgayDuyet.HasValue? Model.NgayDuyet.Value.ToString("dd/MM/yyyy") : "—")</strong>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center px-3 py-2">
+                    <span class="text-primary mr-2 flex-shrink-0" aria-hidden="true"><i class="fas fa-code-branch fa-fw fa-lg"></i></span>
+                    <div class="overflow-hidden">
+                        <small class="d-block text-muted text-truncate">Phiên bản · trạng thái</small>
+                        <strong class="d-block text-body text-truncate">v@(Model.PhienBan) · @ttText</strong>
+                    </div>
+                </div>
+                @if ((Model.TrangThai == 3 || Model.TrangThai == 4) && !string.IsNullOrEmpty(Model.LyDoKhongDuyet))
+                {
+                    <div class="col-12 px-3 pb-2"><div class="alert alert-danger py-2 mb-0"><i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i><strong>Lý do không duyệt:</strong> @Model.LyDoKhongDuyet</div></div>
+                }
+                <div class="col-12 px-3 pb-2" id="khHopDong" aria-live="polite"></div>
+            </div>
+        </div>
+
+        @* ----- 2. Dự trù công việc & nhân công (chỉ đọc) ----- *@
+        <div class="card border mb-3" data-panel>
+            <div class="card-header bg-transparent d-flex flex-wrap align-items-center py-2">
+                <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-th"></i></span>
+                <div class="mr-auto">
+                    <h6 class="h6 font-weight-bold text-primary mb-0">Dự trù công việc &amp; nhân công</h6>
+                    <small class="text-muted">Mỗi dòng một công việc: khối lượng, số người dự kiến, đơn giá — kinh phí và số ngày theo định mức / mức công của công việc</small>
+                </div>
+            </div>
+            <div class="card-body px-3 pt-2 pb-3" id="khxDuTru"></div>
+        </div>
+
+        @* ----- 3. Tiến độ & đánh giá kế hoạch (sản lượng chấm công cả dự án — sb-kh-dutru.js tienDo) ----- *@
+        <div class="card border mb-3" data-panel id="boxBangTinhTienDo">
+            <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between py-2">
+                <div class="d-flex align-items-center my-1">
+                    <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-line"></i></span>
+                    <div>
+                        <h6 class="h6 font-weight-bold text-primary mb-0">Tiến độ &amp; đánh giá kế hoạch</h6>
+                        <small class="text-muted">Tự tổng hợp từ chấm công của cả dự án</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* ----- 4. Chi phí thực tế theo nguồn — một nguồn fn_DUAN_ChiPhiThucTe (cùng số «Đã chi thực tế» danh sách) ----- *@
+        <div class="card border mb-3" data-panel>
+            <div class="card-header bg-transparent d-flex flex-wrap align-items-center py-2">
+                <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-receipt"></i></span>
+                <div class="mr-auto">
+                    <h6 class="h6 font-weight-bold text-primary mb-0">Chi phí thực tế <strong class="kh-mau-chi ml-1" id="khxDaChi"></strong></h6>
+                    <small class="text-muted" id="khxConLai">Mọi khoản chi của dự án từ 01/01/2025 — cùng số «Đã chi thực tế» ở danh sách</small>
+                    <small class="d-block text-muted">Tách theo nguồn: chi từ sản lượng chấm công · nội suy từ lương · chi phí khác bổ sung</small>
+                </div>
+                <span class="d-none" id="khxTongKH" data-so="@trienKhai.ToString(System.Globalization.CultureInfo.InvariantCulture)"></span>
+            </div>
+            <div class="card-body px-3 pt-2 pb-3" id="khxThucTe"><div class="khdt-rong"><i class="fas fa-spinner fa-spin fa-2x d-block mb-2" aria-hidden="true"></i>Đang tải…</div></div>
+        </div>
+
+        @* ----- CHI TIẾT CHI PHÍ (lọc ngay trên đầu card) ----- *@
+        @* 07/12: dòng kế hoạch sinh từ dự trù (1 dòng / công việc) — như popup Sửa: thu gọn, bấm để mở *@
+        <div class="card border mb-0" data-panel data-text="sm" id="khxDong">
+            <div class="card-header bg-transparent py-2">
+                <div class="d-flex flex-wrap align-items-center justify-content-between">
+                    <div class="d-flex align-items-center my-1 mr-3">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-list-alt"></i></span>
+                        <div>
+                            <h6 class="h6 font-weight-bold text-primary mb-0">Dòng kế hoạch chi phí <span class="badge badge-pill badge-light border text-primary ml-1" id="viewSoDong">@soDong</span></h6>
+                            <small class="text-muted">Sinh từ dự trù công việc (một dòng / công việc) + dòng chi phí ngoài dự trù</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-light border my-1" id="khxDongNut" onclick="khxMoDong()" aria-expanded="false" aria-controls="khxDongThan">
+                        <i class="fas fa-chevron-down mr-2" aria-hidden="true"></i><span>Xem dòng</span>
+                    </button>
+                </div>
+            </div>
+            <div class="d-none" id="khxDongThan">
+            <div class="px-3 pt-2">
+                <div class="form-row mb-2">
+                    <div class="col-md-5 col-xl-4 mb-2 mb-md-0">
+                        <label class="sr-only" for="viewFilterNhomViec">Nhóm việc</label>
+                        @(Html.Kendo().DropDownList()
+                                                .Name("viewFilterNhomViec")
+                                                .DataTextField("Text").DataValueField("Value")
+                                                .OptionLabel("Tất cả nhóm việc").Filter(FilterType.Contains)
+                                                .Events(e => e.Change("filterViewTable"))
+                                                .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetCongViecGiaiDoan", "CongViecTrongGiaiDoan").Data("viewFilterNhomViec_Data"))))
+                                                .HtmlAttributes(new { @class = "form-control w-100" }))
+                    </div>
+                    <div class="col-md">
+                        <div class="input-group">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="viewSearchInput" class="form-control" placeholder="Tìm nội dung chi, nhóm việc, mã nhóm…" aria-label="Tìm kiếm" oninput="filterViewTable()" />
+                            <div class="input-group-append">
+                                <button type="button" class="btn btn-light border" onclick="clearViewFilter()" title="Xóa bộ lọc"><i class="fas fa-eraser" aria-hidden="true"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @(Html.Kendo().Grid<MODELS.DUAN.KeHoachChiPhi.Dtos.MODELKeHoachChiPhi_ChiTiet>()
+                        .Name("gridViewChiTiet")
+                        .HtmlAttributes(new { @class = "border-0 w-100" })
+                        .Columns(columns =>
+                        {
+                            columns.Bound("").ClientTemplate("#= renderGroupRowNumberView(data) #")
+                            .Title("STT").Width(55)
+                            .HtmlAttributes(new { @class = "text-center text-muted" }).HeaderHtmlAttributes(new { @class = "text-center" });
+                            columns.Bound(c => c.NhomViecGroupKey).Title("Nhóm việc").Width(130)
+                            .ClientGroupHeaderTemplate("<span class='font-weight-bold text-primary'><i class='fas fa-folder-open text-warning mr-2'></i>#= renderGroupTitle(value) #</span>#= (aggregates && aggregates.ThanhTien) ? '<span class=\"badge badge-pill badge-light border text-success font-weight-bold ml-2\">' + kendo.toString(aggregates.ThanhTien.sum, 'n0') + ' đ</span>' : '' #")
+                            .Hidden(true);
+                            columns.Bound(c => c.NoiDungChi).Title("Nội dung chi").Width(220)
+                            .ClientTemplate("<span class='d-block font-weight-bold text-body text-break'>#: NoiDungChi || '' #</span>");
+                            columns.Bound(c => c.IsDauRa).Title("Đầu ra").Width(120)
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate("#= renderDauRaBadgeView(data) #");
+                            columns.Bound(c => c.DVT).Title("ĐVT").Width(70)
+                            .HtmlAttributes(new { @class = "text-center" }).HeaderHtmlAttributes(new { @class = "text-center" })
+                            .ClientTemplate("#: DVT || '—' #");
+                            columns.Bound(c => c.SoLuong).Title("Số lượng").Width(85)
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" })
+                            .ClientTemplate("#= (SoLuong != null && SoLuong > 0) ? (SoLuong % 1 === 0 ? kendo.toString(SoLuong, 'n0') : kendo.toString(SoLuong, 'n2')) : '—' #");
+                            columns.Bound(c => c.DonGia).Title("Đơn giá").Width(105)
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" })
+                            .ClientTemplate("#= (DonGia != null && DonGia > 0) ? kendo.toString(DonGia, 'n0') : '—' #");
+                            columns.Bound(c => c.ThoiGian).Title("Thời gian").Width(85)
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" })
+                            .ClientTemplate("#= (ThoiGian != null && ThoiGian > 0) ? (ThoiGian % 1 === 0 ? kendo.toString(ThoiGian, 'n0') : kendo.toString(ThoiGian, 'n2')) : '—' #");
+                            columns.Bound(c => c.ThanhTien).Title("Thành tiền").Width(130)
+                            .HtmlAttributes(new { @class = "text-right" }).HeaderHtmlAttributes(new { @class = "text-right" })
+                            .ClientTemplate("<span class='font-weight-bold text-success text-nowrap'>#= kendo.toString(ThanhTien || 0, 'n0') # <small class='text-muted'>đ</small></span>");
+                            columns.Bound(c => c.GhiChu).Title("Ghi chú").Width(140)
+                            .ClientTemplate("#= renderGhiChuView(GhiChu) #");
+                        })
+                        .BindTo(Model.ChiTiet)
+                        .DataSource(dataSource => dataSource
+                        .Ajax()
+                        .ServerOperation(false)
+                        .Group(groups => groups.Add(p => p.NhomViecGroupKey))
+                        .Aggregates(aggregates => aggregates.Add(p => p.ThanhTien).Sum())
+                        .Model(m => m.Id(p => p.Id)))
+                        .Resizable(x => x.Columns(true))
+                        .Events(e => e.DataBinding("onDataBindingView").DataBound("onViewDataBound"))
+                        .NoRecords(n => n.Template("<div class='text-center text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có dòng chi phí nào</div>"))
+                        .Excel(excel => excel
+                        .FileName($"KeHoachChiPhi_{(string.IsNullOrEmpty(Model.MaDuAn) ? "DuAn" : Model.MaDuAn)}_PB{Model.PhienBan}.xlsx")
+                        .AllPages(true)))
+
+            @* Tổng theo các dòng đang hiển thị (cập nhật khi lọc – onViewDataBound) *@
+            <div class="card-footer bg-transparent d-flex flex-wrap align-items-center justify-content-end py-2">
+                <small class="text-warning font-weight-bold mr-auto my-1 d-none" id="viewFilterNote"><i class="fas fa-filter mr-1" aria-hidden="true"></i>Tổng theo bộ lọc đang áp dụng</small>
+                <span class="text-muted my-1 mr-2">Triển khai</span>
+                <strong class="text-body text-nowrap my-1 mr-4" id="lblViewChiPhiTrienKhai">@trienKhai.ToString("n0") đ</strong>
+                <span class="text-muted my-1 mr-2">Thưởng (@phanTram%)</span>
+                <strong class="text-primary text-nowrap my-1 mr-4" id="lblViewChiPhiThuong">@thuong.ToString("n0") đ</strong>
+                <span class="text-muted font-weight-bold my-1 mr-2">Tổng</span>
+                <strong class="h5 font-weight-bold text-danger text-nowrap my-1" id="lblViewFooterTotal">@tongKH.ToString("n0") đ</strong>
+            </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===================== CHÂN POPUP ===================== *@
+    <div class="modal-footer d-flex align-items-center justify-content-between flex-wrap bg-white border-top flex-shrink-0 px-4 py-2">
+        <button type="button" class="btn btn-light border my-1" onclick="closePopupView()">
+            <i class="fas fa-arrow-left mr-2" aria-hidden="true"></i>Đóng
+        </button>
+        <div class="d-flex flex-wrap align-items-center my-1">
+            <button type="button" class="btn btn-outline-success" onclick="exportViewToExcel()">
+                <i class="fas fa-file-excel mr-2" aria-hidden="true"></i>Xuất Excel
+            </button>
+            @* 12/12: người duyệt (quyền Duyệt do admin cấp, mặc định Tài chính – Kế toán) duyệt / trả lại ngay tại popup xem — mở từ chuông «chờ bạn duyệt» *@
+            @if (!isHistory && Model.TrangThai == 1 && CanDuyet)
+            {
+                <button type="button" class="btn btn-light border text-danger ml-2" onclick="khxTraLai('@Model.Id')">
+                    <i class="fas fa-undo mr-2" aria-hidden="true"></i>Trả lại
+                </button>
+                <button type="button" class="btn btn-success ml-2" onclick="khxDuyet('@Model.Id')">
+                    <i class="fas fa-check mr-2" aria-hidden="true"></i>Duyệt
+                </button>
+            }
+            @* 12/12/2026: bật lại «Lịch sử phiên bản» — mỗi lần sửa kế hoạch đã duyệt, bản cũ vào lịch sử (BE ChuanBiLuu → DeNghiDieuChinh); xem lại từng bản qua PopupHistory *@
+            @if (!isHistory && Model.PhienBan > 1)
+            {
+                <button type="button" class="btn btn-outline-primary ml-2" onclick="showHistoryFromView('@Model.DuAnId')" title="Xem các phiên bản trước của kế hoạch (bản đã duyệt trước khi sửa)">
+                    <i class="fas fa-history mr-2" aria-hidden="true"></i>Lịch sử phiên bản
+                </button>
+            }
+            @if (!isHistory && CanSua)
+            {
+                <button type="button" class="btn btn-primary ml-2" onclick="khxSua('@Model.Id')">
+                    <i class="fas fa-edit mr-2" aria-hidden="true"></i>Sửa kế hoạch
+                </button>
+            }
+            @* Code cũ: Xem lịch sử / Đề nghị điều chỉnh (đang tắt) – khi bật lại dùng:
+                <button type="button" class="btn btn-outline-primary ml-2" onclick="showHistoryFromView('@Model.DuAnId')"><i class="fas fa-history mr-2"></i>Xem lịch sử</button>
+                @if (!isHistory && Model.TrangThai == 2 && CanDuyet)
+                {
+                    <button type="button" class="btn btn-primary ml-2" onclick="deNghiDieuChinhFromView('@Model.Id')"><i class="fas fa-edit mr-2"></i>Đề nghị điều chỉnh</button>
+                }
+            *@
+        </div>
+    </div>
+</div>
+
+<script>
+    // 12/12: duyệt / trả lại kế hoạch tại popup xem (BE api duyet sẵn có; người lập nhận chuông kết quả)
+    function khxGuiDuyet(id, tt, lyDo) {
+        showLoading(true);
+        $.ajax({
+            url: '@Url.Action("Duyet", "KeHoachChiPhi")', type: 'POST', contentType: 'application/json; charset=utf-8', dataType: 'json',
+            data: JSON.stringify({ Id: id, TrangThai: tt, LyDoKhongDuyet: lyDo || "" }),
+            success: function (res) {
+                if (!res.IsSuccess) return showErrorNotify(res.Message);
+                showSuccessNotify(tt === 2 ? "Đã duyệt — người lập nhận thông báo" : "Đã trả lại — người lập nhận thông báo kèm lý do");
+                $("#khxTraLaiHop").remove();
+                try { closePopupView(); } catch (e) { hideModal(); }
+                if (typeof refreshGrid === "function") refreshGrid();
+            },
+            error: function () { showErrorNotify("Không gửi được, thử lại."); },
+            complete: function () { showLoading(false); }
+        });
+    }
+    function khxDuyet(id) { xoFunc.confirmDialogYesNo("Duyệt kế hoạch chi phí này?", "Duyệt kế hoạch", function () { khxGuiDuyet(id, 2); }); }
+    function khxTraLai(id) {
+        $("#khxTraLaiHop").remove();
+        var $h = $('<div id="khxTraLaiHop" class="khx-tl-nen"><div class="khx-tl-hop" role="dialog" aria-label="Trả lại kế hoạch">' +
+            '<div class="khx-tl-dau"><strong>Trả lại kế hoạch</strong><button type="button" class="btn btn-light border khx-tl-dong" aria-label="Đóng">&times;</button></div>' +
+            '<textarea class="form-control" rows="4" placeholder="Lý do trả lại (người lập sẽ nhận kèm thông báo)"></textarea>' +
+            '<div class="khx-tl-nut"><button type="button" class="btn btn-light border khx-tl-dong">Huỷ</button><button type="button" class="btn btn-danger khx-tl-gui">Trả lại</button></div>' +
+            '</div></div>').appendTo("body");
+        var dong = function () { $h.remove(); $(document).off("keydown.khxtl"); };
+        $h.on("click", ".khx-tl-dong", dong).on("click", function (e) { if (e.target === this) dong(); });
+        $(document).on("keydown.khxtl", function (e) { if (e.key === "Escape") dong(); });
+        $h.on("click", ".khx-tl-gui", function () {
+            var ly = $.trim($h.find("textarea").val());
+            if (!ly) return showErrorNotify("Vui lòng nhập lý do trả lại");
+            dong(); khxGuiDuyet(id, 3, ly);
+        });
+        setTimeout(function () { $h.find("textarea").trigger("focus"); }, 50);
+    }
+</script>
+<style>
+    .khx-tl-nen { position: fixed; inset: 0; z-index: 10060; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; padding: 10px; }
+    .khx-tl-hop { background: var(--card-bg, #fff); color: var(--text-color, inherit); border-radius: var(--sb-bo-khung, 10px); width: min(460px, 100%); padding: 0 16px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+    .khx-tl-dau { display: flex; align-items: center; justify-content: space-between; min-height: var(--sb-cao-thanh, 62px); }
+    .khx-tl-dau .khx-tl-dong { width: var(--sb-nut, 41px); height: var(--sb-nut, 41px); padding: 0; }
+    .khx-tl-nut { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .khx-tl-nut .btn { min-height: var(--sb-nut, 41px); min-width: max-content; }
+</style>
+@* 07/12: nội dung dự trù / tiến độ / hợp đồng / chi phí thực tế — cùng mô-đun popup Lập / Sửa (chỉ đọc) *@
+<script src="~/js/sb-nhomchi.js" asp-append-version="true"></script>
+<script src="~/js/sb-kh-dutru.js" asp-append-version="true"></script>
+<script>
+    $(function () { if (window.SBKhDuTru && SBKhDuTru.xem) SBKhDuTru.xem(); });
+</script>

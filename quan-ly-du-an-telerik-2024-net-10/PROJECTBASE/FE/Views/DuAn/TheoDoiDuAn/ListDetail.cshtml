@@ -1,0 +1,306 @@
+﻿@model MODELS.DUAN.QUANLYDUAN.Dtos.MODELQuanLyDuAn
+
+<style>
+    /* ===== Layout modal ===== */
+    .modal-grid {
+        position: relative;
+    }
+
+    /* (tuỳ chọn) grid full chiều rộng/đẹp hơn */
+    #gridData {
+        width: 100%;
+    }
+</style>
+
+<script>
+
+      function onDataBindingGridDetail() {
+
+    }
+    function adjustGridHeightBase(gridId) {
+    setTimeout(() => {
+        const $grid = $("#" + gridId).data("kendoGrid");
+        if (!$grid) return;
+
+        var gridElement = $("#" + gridId),
+            dataArea = gridElement.find(".k-grid-content"),
+            otherElementsHeight = 0;
+        var padding = 13;
+
+        gridElement.children().not(".k-grid-content").each(function() {
+            otherElementsHeight += $(this).outerHeight(true);
+        });
+ 
+        var windowHeight = $(window).height(); 
+        var mainHeight = $(".main-header").outerHeight(true) || 0;
+        var footerHeight = $(".main-footer").outerHeight() || 0;
+        var ktabstrip = $("ul.k-tabstrip-items").outerHeight()|| 0;
+     
+        const gridHeaderHeight = gridElement.find(".k-grid-header").outerHeight() || 0;
+        var gridFooter = $(".k-grid-footer").outerHeight(true) || 0; 
+        const pagerHeight = gridElement.find(".k-pager-wrap").outerHeight() || 0;
+        const toolbarHeight =
+        gridElement.find(".k-toolbar.k-grid-toolbar").outerHeight() || 0; 
+        var fiterDataHeight = $(".filter-data").outerHeight() == null ? 0 : $(".filter-data").outerHeight() ;
+        
+        
+        const accordionHeight = getAccordionHeightIfExists(); 
+        if (fiterDataHeight < accordionHeight && fiterDataHeight>=0) {
+            fiterDataHeight = accordionHeight;
+        }
+        
+        // Special DOM 
+        const collapseHeader = $(".collapse-header").outerHeight() || 0; 
+        const DuAnAccordion = $(".content-header:has(#DuAnAccordion)").outerHeight() || 0; 
+
+ 
+        var availableHeight = windowHeight - mainHeight - footerHeight - fiterDataHeight - padding - gridHeaderHeight - pagerHeight - gridFooter - toolbarHeight - ktabstrip
+        - (collapseHeader + DuAnAccordion);
+     
+        if (availableHeight < 113 || fiterDataHeight > 113) { 
+            availableHeight = 459;
+        } 
+        if ($grid) { 
+            var gridnorecords = gridElement.find(".k-grid-norecords"); 
+            gridElement.find(".k-grid-content-locked").height(availableHeight); 
+            dataArea.height(availableHeight);
+            // gridnorecords.height(availableHeight); 
+        } 
+    }, 500);
+
+} 
+function onGridDataBound(e) { 
+    adjustGridHeightBase("gridData");
+}
+    // ===== Filter gửi lên action Read =====
+    function gridFilterListDetail() {
+        return {
+            DuAnId: '@Model.Id'
+        };
+    }
+
+    // ===== Chỉ tính chiều cao 1 lần khi document ready (nhẹ, tránh load nhiều) =====
+    (function () {
+        function calcGridHeightOnce() {
+            var tries = 0;
+            var maxTries = 6;   // thử tối đa 6 lần
+            var delay = 80;     // mỗi lần cách 80ms
+
+            function run() {
+                tries++;
+
+                var $gridEl = $("#gridData");
+                var grid = $gridEl.data("kendoGrid");
+                var $wrap = $(".modal-grid:visible").first();
+
+                // đủ điều kiện: grid init + modal-grid đo được
+                if ($gridEl.length && grid && $wrap.length && $wrap[0].offsetParent !== null) {
+                    var h = Math.max(200, $wrap.innerHeight() - 13);
+
+                    // set height 1 lần
+                    grid.setOptions({ scrollable: { height: h } });
+                    grid.resize();
+
+                    return; // ✅ dừng luôn
+                }
+
+                // chưa đủ điều kiện -> thử lại vài lần rồi thôi
+                if (tries < maxTries) {
+                    setTimeout(run, delay);
+                }
+            }
+
+            run();
+        }
+
+        $(document).ready(function () {
+            calcGridHeightOnce();
+        });
+    })();
+
+
+</script>
+<script>
+  // ctx = object row data của master grid
+  function buildTimelineDetailParams(ctx){
+    // ctx.NgayHoanThanh có thể là Date object -> convert sang yyyy-MM-dd
+    var tuNgay = ctx.NgayHoanThanh ? kendo.toString(ctx.NgayHoanThanh, "yyyy-MM-dd") : null;
+
+    return {
+      CongViecId: ctx.CongViecId,
+      DuAnId: '@Model.Id',
+      TuNgay: tuNgay
+    };
+  }
+</script>
+
+<div class="modal-content h-100" id="modalLoading">
+    <form>
+        <div class="modal-header">
+            <h5 class="modal-title" id="headertitle">Chi tiết dự án @Model.TenDuAn</h5>
+            <button type="button" class="close" onclick="closePopUp();">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="modal-body h-100 modal-grid">
+
+            @(
+                Html.Kendo().Grid<MODELS.DUAN.QUANLYDUAN.Dtos.MODELTimelineGroupNgayDto>()
+                                .Name("gridData")
+                                .HtmlAttributes(new { @class = "table table-hover" })
+
+                                // Đừng để "auto" vì JS sẽ set height 1 lần theo modal-grid - 13px
+                                .Scrollable(scroll => scroll.Height("auto"))
+
+                                .Columns(columns =>
+                                {
+                                    columns.Select()
+                                    .HtmlAttributes(new { @style = "text-align:center;" })
+                                    .Width(54);
+
+                                    columns.Bound(c => c.NgayHoanThanh)
+                                    .Title("Ngày tháng")
+                                    .Format("{0: dd/MM/yyyy}")
+                                    .Width(154)
+                                    .HtmlAttributes(new { @class = "text-center", @style = "text-align:center;white-space: normal;" });
+
+                                    columns.Bound(c => c.TenCongViec)
+                                    .Title("Nhóm việc")
+                                    .Width(286)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:left" })
+                                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" });
+
+                                    columns.Bound(c => c.TenKeHoachMau)
+                                    .Title("Kế hoạch công việc")
+                                    .Width(191)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:left" })
+                                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" });
+
+                                    columns.Bound(c => c.NguoiThucHien)
+                                    .Title("Người chủ trì")
+                                    .Width(153)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:left" })
+                                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" });
+
+                                    columns.Bound(c => c.HoSoDinhKem)
+                                    .Title("<i class='fas fa-paperclip'></i>")
+                                    .Encoded(false)
+                                    .Width(68)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:center" })
+                                    .HtmlAttributes(new { @style = "text-align:center", @class = "text-center" })
+                                    .ClientTemplate(
+                                    "# if (HoSoDinhKem && HoSoDinhKem > 0) { #" +
+                                    "<i onclick='xemThongTinChiTiet(\"#=kendo.toString(NgayHoanThanh,\"yyyy-MM-dd\")#\",\"#=CongViecId#\")' class=\"fas fa-paperclip\"></i>" +
+                                    "# } #"
+                                    );
+
+                                    columns.Bound("")
+                                    .Title("Thao tác")
+                                    .Width(153)
+                                    .HtmlAttributes(new { @class = "text-center" })
+                                    .ClientTemplate(
+                                    "<a class='btn btn-sua' onclick='xemThongTinChiTiet(\"#=kendo.toString(NgayHoanThanh,\"yyyy-MM-dd\")#\",\"#=CongViecId#\")'><i class=\"fas fa-pen-alt\"></i></a>" +
+                                    "<a class='btn btn-xoa' onclick='suaThongTinChiTiet(\"#=kendo.toString(NgayHoanThanh,\"yyyy-MM-dd\")#\",\"#=CongViecId#\")'><i class=\"fas fa-trash\"></i></a>" +
+                                    "<a class='btn btn-new' onclick='ThemThongTinChiTiet(\"#=kendo.toString(NgayHoanThanh,\"yyyy-MM-dd\")#\",\"#=CongViecId#\")'><i class=\"far fa-plus-circle\"></i></a>"
+                                    );
+                                })
+
+                                .Resizable(x => x.Columns(true))
+                                .Pageable()
+                                .EnableCustomBinding(true)
+                                
+                                .PersistSelection()
+                                .ClientDetailTemplateId("templatecv")
+                                .DataSource(dataSource => dataSource
+                                .Ajax()
+                                
+                                .Model(model => model.Id(p => p.Id))
+                                .Read(read => read.Action("GetTimelineGroupNgay", "QuanLyDuAn").Data("gridFilterListDetail"))
+                                .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                                .Events(e => e.Error("xoFunc.onErrorGrid"))
+                                )
+
+                                .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").DataBound("onGridDataBound");
+                                    
+                                })
+
+                        .Pageable(pager => pager.Refresh(true).Input(true).Numeric(false).PageSizes(SYS_CONFIG.PAGE_SIZES))
+                        .NoRecords(n => n.Template("Không có dữ liệu"))
+                        .Excel(excel => excel.FileName("DanhSachCongViec.xlsx").Filterable(true).AllPages(true))
+                        )
+
+            @* Nếu anh chưa dùng detail template thì giữ nguyên (đang comment ClientDetailTemplateId) *@
+            <script id="templatecv" type="text/x-kendo-template">
+                @(Html.Kendo().Grid<MODELS.DUAN.QUANLYDUAN.Dtos.MODELTimelineGroupNgayDto>()
+        .Name("gridMainDetail_#=Id#")
+                                        .Columns(columns =>
+                                        {
+                                                columns.Select()
+                                    .HtmlAttributes(new { @style = "text-align:center;" })
+                                    .Width(54);
+
+                                   
+                                    columns.Bound(c => c.TenCongViec)
+                                    .Title("Tên công việc")
+                                    .Width(286)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:left" })
+                                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" });
+
+                                    columns.Bound(c => c.SoGioCong)
+                                    .Title("Số Giờ công")
+                                    .Width(191)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:center" })
+                                    .HtmlAttributes(new { @style = "text-align:right;white-space:normal" });
+
+                                    columns.Bound(c => c.NguoiThucHien)
+                                    .Title("Người chủ trì")
+                                    .Width(153)
+                                    .HeaderHtmlAttributes(new { @style = "text-align:left" })
+                                    .HtmlAttributes(new { @style = "text-align:left;white-space:normal" });
+
+                                     columns.Bound(c => c.BtnEdit)
+                                    .Title("  ")
+                                    .Width(68).Encoded(false)
+                                   .HeaderHtmlAttributes(new { @class = "text-center", @style = "padding:0;border-left:0;border-right:0;" })
+    .HtmlAttributes(new { @class = "text-center", @style = "padding:0;" });
+                                      columns.Bound(c => c.BtnDelete)
+                                    .Title("  ")
+                                    .Width(68).Encoded(false)
+                                    .HeaderHtmlAttributes(new { @class = "text-center", @style = "padding:0;border-left:0;border-right:0;" })
+    .HtmlAttributes(new { @class = "text-center", @style = "padding:0;" });
+                                      columns.Bound(c => c.BtnAdd)
+                                    .Title("  ")
+                                   .Encoded(false)
+                                    .HeaderHtmlAttributes(new {  @style = "padding:0;border-left:0;border-right:0;text-align:left" })
+    .HtmlAttributes(new {  @style = "padding:0;text-align:left" });
+
+                                        })
+                                        .Sortable(sort => sort.Enabled(false))
+                                      .DataSource(ds => ds.Ajax()
+        .Read(r => r.Action("GetTimelineGroupNgayDetail", "QuanLyDuAn")
+            .Data("function(){ return buildTimelineDetailParams(#= kendo.stringify(data) #); }")
+        )
+    )
+                                        .Events(events => events.DataBinding("onDataBindingGridDetail"))
+                                        .Sortable()
+                                        .ToClientTemplate()
+                                )
+            </script>
+
+            <script id="ClientTinhTrangCVTemplate" type="text/x-kendo-template">
+                # if (IsXacNhan) { #
+                    #= TinhTrangCV #
+                    # if (TrangThaiId == 6) { #
+                        <i class='fas fa-check ml-1 text-success'></i>
+                    # } else { #
+                        <i class='fas fa-check ml-1'></i>
+                    # } #
+                # } else { #
+                    Chưa xác nhận
+                # } #
+            </script>
+
+        </div>
+    </form>
+</div>

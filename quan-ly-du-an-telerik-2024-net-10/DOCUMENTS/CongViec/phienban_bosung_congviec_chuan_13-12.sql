@@ -1,0 +1,4 @@
+/* 13/12/2026 — «Có gì mới»: bổ sung 11 công việc chuẩn (chủ dự án «Ghi «Có gì mới»»). Đã chạy: DEV ✓ 13/12 · PROD ✓ 13/12 */
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay = 'v2026.12.06-b26', @Muc = N'Công việc',
+    @NoiDung = N'**Thư viện công việc chuẩn**: thêm 11 đầu việc chuẩn rút từ công việc thật của công ty — công văn đi, kế toán tổng hợp, báo cáo thống kê theo mẫu, danh mục chức năng, mockup / đồ hoạ, hạ tầng máy chủ, kế hoạch thuê CNTT / bố trí vốn, hồ sơ ISO, họp nội bộ, website / cổng thông tin, chuyển đổi dữ liệu; từ khoá gán mã chính xác hơn, việc cũ đã được gán lại (ít việc phải tự chọn mã hơn). Chỉ là nhãn thống kê, không đổi giờ công hay điểm KPI — [/ThongTinNhanSu/QuyCheKPI?tab=thuvien](/ThongTinNhanSu/QuyCheKPI?tab=thuvien)',
+    @Nguoi = 'claude:congviec-chuan-bosung';

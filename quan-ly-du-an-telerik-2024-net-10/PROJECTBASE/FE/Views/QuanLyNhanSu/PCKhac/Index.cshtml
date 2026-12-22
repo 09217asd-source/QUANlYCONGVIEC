@@ -1,0 +1,323 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Phụ cấp khác";
+    var SoLuongNut = 0;
+    SoLuongNut += Model.IsCapNhat ? 1 : 0;
+    SoLuongNut += Model.IsXoa ? 1 : 0;
+}
+
+<script>
+    function getListIdSelected() {
+        var g = $("#gridData").getKendoGrid();
+        return g.selectedKeyNames();
+    }
+
+    function gridDataFilter() {
+        var ddlStatus = $("#FilterIsActived").data("kendoDropDownList");
+        var isActivedVal = ddlStatus ? ddlStatus.value() : "";
+        var ddlLoai = $("#FilterLoaiPhuCapId").data("kendoDropDownList");
+        var loaiVal = ddlLoai ? ddlLoai.value() : "";
+        var ddlDinhKy = $("#FilterIsDinhKy").data("kendoDropDownList");
+        var dinhKyVal = ddlDinhKy ? ddlDinhKy.value() : "";
+        var dpTuNgay = $("#FilterTuNgay").data("kendoDatePicker");
+        var dpDenNgay = $("#FilterDenNgay").data("kendoDatePicker");
+
+        return {
+            TextSearch: $("#TextSearch").val(),
+            LoaiPhuCapId: loaiVal ? loaiVal : null,
+            IsDinhKy: dinhKyVal !== "" ? parseInt(dinhKyVal) : null,
+            IsActived: isActivedVal !== "" ? (isActivedVal === "true") : null,
+            TuNgay: dpTuNgay && dpTuNgay.value() ? kendo.toString(dpTuNgay.value(), "yyyy-MM-dd") : null,
+            DenNgay: dpDenNgay && dpDenNgay.value() ? kendo.toString(dpDenNgay.value(), "yyyy-MM-dd") : null
+        };
+    }
+
+    function onGridChange() {
+        var itemSelected = getListIdSelected();
+        if (itemSelected.length > 0) {
+            $("#btnXoaThongTin").css("display", "inline-flex");
+        } else {
+            $("#btnXoaThongTin").css("display", "none");
+        }
+    }
+
+    function renderHinhThuc(data) {
+        if (!data) return "";
+        if (data.IsDinhKy == 1) {
+            return '<span class="badge badge-primary py-1 px-2"><i class="fas fa-sync-alt mr-1"></i>Định kỳ</span>';
+        }
+        return '<span class="badge badge-secondary py-1 px-2"><i class="fas fa-calendar-check mr-1"></i>1 lần</span>';
+    }
+
+    function renderThoiGianApDung(data) {
+        if (!data) return "-";
+        if (data.IsDinhKy == 1) {
+            var tuNgay = data.TuNgay ? kendo.toString(kendo.parseDate(data.TuNgay), 'dd/MM/yyyy') : '';
+            var denNgay = data.DenNgay ? kendo.toString(kendo.parseDate(data.DenNgay), 'dd/MM/yyyy') : '';
+            if (tuNgay && denNgay) return tuNgay + ' - ' + denNgay;
+            if (tuNgay) return 'Từ ' + tuNgay;
+            return '-';
+        } else {
+            return data.NgayThucHien ? kendo.toString(kendo.parseDate(data.NgayThucHien), 'dd/MM/yyyy') : '-';
+        }
+    }
+</script>
+
+<!-- Main content -->
+<section class="content">
+    @* 06/12/2026: gộp 3 màn phụ cấp — thanh tab chung (Cơm trưa · Xăng xe · Khác), mỗi tab vẫn màn + quyền cũ *@
+    @await Html.PartialAsync("~/Views/QuanLyNhanSu/_PhuCapTabs.cshtml", "pckhac")
+    <div class="row">
+        <div class="col-md-12">
+            <h1 class="header-title">Phụ cấp khác</h1>
+        </div>
+    </div>
+    @* 14/12/2026: phụ cấp thật từng người theo tháng (bảng lương) — chỉ xem; danh sách mẫu phụ cấp cũ bên dưới giữ nguyên *@
+    @if (Model.IsXem)
+    {
+        <link rel="stylesheet" href="~/css/sb-pckhac-ky.css" asp-append-version="true" />
+        <section class="pckk" id="pckKy" aria-label="Phụ cấp theo tháng từ bảng lương"></section>
+        <script src="~/js/sb-pckhac-ky.js" asp-append-version="true" defer></script>
+    }
+    @if (Model.IsXem)
+    {
+        <!--FILTER-->
+        <div id="accordion">
+            <div class="card card-info">
+                <div class="card-header">
+                    <h4 class="box-title w-100">
+                        <a class="d-block w-100" data-toggle="collapse" href="#divFilter">
+                            <i class="fas fa-filter"></i> Lọc danh sách
+                        </a>
+                    </h4>
+                </div>
+                <div id="divFilter" class="accordion-collapse collapse show" data-parent="#accordion">
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-3 col-sm-6 mb-2">
+                                @(Html.Kendo().DropDownList()
+                                    .Name("FilterLoaiPhuCapId")
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .OptionLabel("-- Tất cả loại phụ cấp --")
+                                    .DataSource(ds => ds.Read(r => r.Action("GetAllCombobox", "PayrollAllowance")))
+                                    .Events(e => e.Change("refreshGrid"))
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                            </div>
+                            <div class="col-md-2 col-sm-6 mb-2">
+                                @(Html.Kendo().DropDownList()
+                                    .Name("FilterIsDinhKy")
+                                    .DataTextField("Text")
+                                    .DataValueField("Value")
+                                    .OptionLabel("-- Tất cả hình thức --")
+                                    .BindTo(new List<SelectListItem>
+                                    {
+                                        new SelectListItem { Text = "Chi trả 1 lần", Value = "0" },
+                                        new SelectListItem { Text = "Định kỳ nhiều tháng", Value = "1" }
+                                    })
+                                    .Events(e => e.Change("refreshGrid"))
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;" }))
+                            </div>
+                            <div class="col-md-2 col-sm-6 mb-2">
+                                @(Html.Kendo().DatePicker()
+                                    .Name("FilterTuNgay")
+                                    .Format("dd/MM/yyyy")
+                                    .Events(e => e.Change("refreshGrid"))
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Từ ngày..." }))
+                            </div>
+                            <div class="col-md-2 col-sm-6 mb-2">
+                                @(Html.Kendo().DatePicker()
+                                    .Name("FilterDenNgay")
+                                    .Format("dd/MM/yyyy")
+                                    .Events(e => e.Change("refreshGrid"))
+                                    .HtmlAttributes(new { @class = "form-control", @style = "width:100%; max-width:none;", @placeholder = "Đến ngày..." }))
+                            </div>
+                            <div class="col-md-3 col-sm-6 mb-2">
+                                <div class="input-group">
+                                    <input id="TextSearch" type="text" class="form-control" placeholder="Tìm kiếm nội dung, ghi chú..." onchange="refreshGrid()">
+                                    <button onclick="refreshGrid()" class="btn btn-light mr-auto" type="button"><i class="fas fa-search"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!--END FILTER-->
+
+        <div class="table-responsive">
+            @(Html.Kendo().Grid<MODELS.QUANLYNHANSU.PCKHAC.Dtos.MODELPhuCapKhac>()
+                .Name("gridData")
+                .HtmlAttributes(new { @class = "table table-hover" })
+                .Columns(columns =>
+                {
+                    columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(50);
+                    columns.Bound("").ClientTemplateId("GridButtonTemplate").Title("Chức năng")
+                        .HtmlAttributes(new { style = "text-align:center" })
+                        .Hidden(SoLuongNut > 0 ? false : true)
+                        .Width(SoLuongNut == 2 ? 110 : 70);
+                    columns.Bound("").ClientTemplate("#= xoFunc.renderNumberGrid() #").Title("STT").Width(60)
+                        .Filterable(false).Sortable(false).HtmlAttributes(new { @style = "text-align: center!important" });
+                    columns.Bound(c => c.TenLoaiPhuCap).Title("Loại phụ cấp").Width(150);
+                    columns.Bound(c => c.NoiDung).Title("Nội dung phụ cấp").Width(230);
+                    columns.Bound(c => c.IsDinhKy).Title("Hình thức").Width(110).HtmlAttributes(new { @class = "text-center" })
+                        .ClientTemplate("#= renderHinhThuc(data) #");
+                    columns.Bound("").Title("Thời gian áp dụng").Width(180).HtmlAttributes(new { @class = "text-center" })
+                        .ClientTemplate("#= renderThoiGianApDung(data) #");
+                    columns.Bound(c => c.ThanhTien).Title("Tổng thành tiền").Width(150).Format("{0:n0}")
+                        .HtmlAttributes(new { @class = "text-right font-weight-bold text-success" });
+                    columns.Bound(c => c.SoLuongNhanSu).Title("Số nhân sự").Width(100).HtmlAttributes(new { @class = "text-center" })
+                        .ClientTemplate("<span class='badge badge-info'>#= SoLuongNhanSu #</span>");
+                })
+                .Sortable()
+                .ToolBar(toolbar =>
+                {
+                    toolbar.ClientTemplateId("GridToolbarTemplate");
+                })
+                .Resizable(x => x.Columns(true))
+                .Pageable()
+                .EnableCustomBinding(true)
+                .PersistSelection()
+                .Scrollable()
+                .DataSource(dataSource => dataSource
+                    .Ajax()
+                    .Model(model => model.Id(p => p.Id))
+                    .Read(read => read.Action("GetList", "PCKhac").Data("gridDataFilter"))
+                    .PageSize(SYS_CONFIG.PAGE_SIZE_DEFAULT)
+                    .Events(e => e.Error("xoFunc.onErrorGrid"))
+                )
+                .Events(e => { e.DataBinding("xoFunc.onDataBindingGrid").Change("onGridChange"); })
+                .Pageable(pager => pager
+                    .Refresh(true).Input(true).Numeric(false)
+                    .PageSizes(SYS_CONFIG.PAGE_SIZES))
+                .NoRecords(n => n.Template("Không có dữ liệu"))
+            )
+        </div>
+    }
+</section>
+
+@*TOOLBAR TEMPLATE*@
+<script id="GridToolbarTemplate" type="text/x-kendo-template">
+@{
+    <div class="row">
+        @{
+            if (Model.IsThem)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-primary" onclick="themThongTin()"><i class="fas fa-layer-plus"></i>&nbsp; Thêm</a>
+                </div>
+            }
+            if (Model.IsXoa)
+            {
+                <div class="col-sm-auto">
+                    <a class="btn btn-danger mr-auto" onclick="xoaThongTin()" id="btnXoaThongTin" style="display: none"><i class="fa fa-trash" aria-hidden="true"></i>&nbsp; Xóa </a>
+                </div>
+            }
+        }
+    </div>
+}
+</script>
+
+@*ROWDATA TEMPLATE*@
+<script id="GridButtonTemplate" type="text/x-kendo-template">
+@{
+    if (Model.IsCapNhat)
+    {
+        <a class="btn btn-success mr-1 btn-capnhat" onclick="suaThongTinNew('#=Id#')" title="Cập nhật"><i class="fas fa-wrench"></i> </a>
+    }
+    if (Model.IsXoa)
+    {
+        <a class="btn btn-danger mr-auto" onclick="xoaThongTinNew('#=Id#')" title="Xóa"><i class="fas fa-trash"></i> </a>
+    }
+}
+</script>
+
+<script>
+    // Thêm thông tin
+    function themThongTin() {
+        var url = '@Url.Action("ShowInsertPopup", "PCKhac")';
+        showModal(url, "lx");
+    }
+
+    // Sửa thông tin
+    function suaThongTinNew(id) {
+        if (!id) return;
+        var url = '@Url.Action("ShowUpdatePopup", "PCKhac")' + "?id=" + id;
+        showModal(url, "lx");
+    }
+
+    // Xóa 1 dòng
+    function xoaThongTinNew(id) {
+        if (!id) return;
+        var myList = [id];
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "PCKhac")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: myList
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        };
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    // Xóa nhiều dòng
+    function xoaThongTin() {
+        var itemSelectedIds = getListIdSelected();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("Delete", "PCKhac")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGrid();
+                    } else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function () {
+                    showErrorNotify(errorMessage);
+                },
+                complete: function () {
+                    showLoading(false);
+                }
+            });
+        };
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    function refreshGrid() {
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.page(1);
+        }
+    }
+</script>

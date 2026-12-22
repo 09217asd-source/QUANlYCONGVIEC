@@ -1,0 +1,240 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewData["Title"] = "Phiếu in lương";
+
+    var today = DateTime.Today;
+    var defaultYear = today.Year;
+    var defaultMonth = today.Month;
+
+    if (today.Day < 15)
+    {
+        defaultMonth = today.Month - 1;
+        if (defaultMonth <= 0)
+        {
+            defaultMonth = 12;
+            defaultYear = today.Year - 1;
+        }
+    }
+}
+
+<style>
+    /* =========================================================
+       TOOLBAR & CONTAINER
+       ========================================================= */
+    .phieuin-wrapper {
+        padding: 18px 20px 40px;
+        background: #eaedf1;
+        min-height: calc(100vh - 120px);
+    }
+
+    .phieuin-toolbar-card {
+        background: var(--bg-card, #ffffff);
+        border-radius: 10px;
+        border: 1px solid var(--border-color-second, #d9dfe6);
+        box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+        padding: 16px 20px;
+        margin-bottom: 22px;
+    }
+
+    .phieuin-toolbar-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text-main, #2b3442);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .phieuin-toolbar-title i {
+        color: var(--color-success-text, #198754);
+        font-size: 18px;
+    }
+</style>
+
+<div class="phieuin-wrapper">
+
+    <!-- =====================================================
+         TOOLBAR / FILTER (NO PRINT)
+         ===================================================== -->
+    <div class="phieuin-toolbar-card no-print">
+        <div class="phieuin-toolbar-title">
+            <i class="fas fa-file-invoice-dollar"></i>
+            <span>IN PHIẾU LƯƠNG NHÂN SỰ (MẪU EXCEL PHIẾU-IN)</span>
+        </div>
+
+        <div class="row align-items-end">
+            <div class="col-xl-4 col-lg-4 col-md-4 col-sm-12 mb-2">
+                <label class="small font-weight-bold mb-1">Chọn nhân sự</label>
+                @(Html.Kendo()
+                    .DropDownList()
+                    .Name("fNhanSuId")
+                    .OptionLabel("-- Chọn nhân sự cần in phiếu --")
+                    .DataTextField("Text")
+                    .DataValueField("Value")
+                    .Filter(FilterType.Contains)
+                    .DataSource(source => source
+                        .Read(read => read.Action("GetList_Combobox", "ThongTinNhanSu"))
+                    )
+                    .Events(e => e.Change("onFilterChange"))
+                    .HtmlAttributes(new { style = "width: 100%;" }))
+            </div>
+
+            <div class="col-xl-2 col-lg-3 col-md-3 col-sm-4 mb-2">
+                <label class="small font-weight-bold mb-1">Tháng / Năm</label>
+                @(Html.Kendo()
+                    .DatePicker()
+                    .Name("fThangNam")
+                    .Start(CalendarView.Year)
+                    .Depth(CalendarView.Year)
+                    .Format("MM/yyyy")
+                    .Value(new DateTime(defaultYear, defaultMonth, 1))
+                    .Events(e => e.Change("onFilterChange"))
+                    .HtmlAttributes(new { style = "width: 100%;" }))
+            </div>
+
+            <div class="col-xl-6 col-lg-5 col-md-5 col-sm-8 mb-2 d-flex justify-content-end align-items-center flex-wrap" style="gap: 6px;">
+                <button type="button" class="btn btn-primary text-nowrap" onclick="loadPhieuLuong()">
+                    <i class="fas fa-sync-alt mr-1"></i> Xem phiếu
+                </button>
+                <button type="button" class="btn btn-info text-nowrap" onclick="exportPhieuLuong()">
+                    <i class="fas fa-file-excel mr-1"></i> Xuất Excel
+                </button>
+                @* <button type="button" class="btn btn-success text-nowrap" onclick="printPhieuLuong()">
+                    <i class="fas fa-print mr-1"></i> In phiếu (A4)
+                </button> *@
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================
+         PRINTABLE A4 EXCEL SHEET
+         ===================================================== -->
+    @Html.Partial("~/Views/QuanLyNhanSu/PhieuInLuong/_PhieuInLuongSheet.cshtml")
+</div>
+
+<script>
+    /* =========================================================
+       SỰ KIỆN ĐỔI FILTER
+       ========================================================= */
+    function onFilterChange() {
+        loadPhieuLuong();
+    }
+
+    /* =========================================================
+       LOAD PHIẾU LƯƠNG TỪ BACKEND
+       ========================================================= */
+    function loadPhieuLuong() {
+        var nhanSuDropDown = $("#fNhanSuId").data("kendoDropDownList");
+        var datePicker = $("#fThangNam").data("kendoDatePicker");
+
+        var nhanSuId = nhanSuDropDown ? nhanSuDropDown.value() : "";
+        var dateVal = datePicker ? datePicker.value() : new Date();
+        var thang = dateVal ? (dateVal.getMonth() + 1) : @defaultMonth;
+        var nam = dateVal ? dateVal.getFullYear() : @defaultYear;
+        var thangNamStr = kendo.toString(dateVal || new Date(), "yyyy-MM-01");
+
+        if (!nhanSuId) {
+            renderPhieuLuong(null, thang, nam);
+            return;
+        }
+
+        $.ajax({
+            url: "/PhieuInLuong/GetData",
+            type: "POST",
+            data: {
+                NhanSuId: nhanSuId,
+                ThangNam: thangNamStr
+            },
+            success: function (res) {
+                if (res && res.IsSuccess && res.Data) {
+                    renderPhieuLuong(res.Data, thang, nam);
+                } else {
+                    renderPhieuLuong(null, thang, nam);
+                }
+            },
+            error: function () {
+                renderPhieuLuong(null, thang, nam);
+            }
+        });
+    }
+
+    /* =========================================================
+       XUẤT EXCEL
+       ========================================================= */
+    function exportPhieuLuong() {
+        var nhanSuDropDown = $("#fNhanSuId").data("kendoDropDownList");
+        var datePicker = $("#fThangNam").data("kendoDatePicker");
+
+        var nhanSuId = nhanSuDropDown ? nhanSuDropDown.value() : "";
+        var dateVal = datePicker ? datePicker.value() : new Date();
+        var thangNamStr = kendo.toString(dateVal || new Date(), "yyyy-MM-01");
+
+        if (!nhanSuId) {
+            if (typeof showErrorNotify === "function") {
+                showErrorNotify("Vui lòng chọn nhân sự cần xuất phiếu lương.");
+            } else {
+                alert("Vui lòng chọn nhân sự cần xuất phiếu lương.");
+            }
+            return;
+        }
+
+        var formData = new URLSearchParams();
+        formData.append("NhanSuId", nhanSuId);
+        formData.append("ThangNam", thangNamStr);
+
+        fetch("/PhieuInLuong/Export", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+            },
+            body: formData.toString()
+        })
+        .then(function (res) {
+            if (!res.ok) {
+                return res.text().then(function (errText) {
+                    throw new Error(errText || "Không thể xuất file phiếu lương.");
+                });
+            }
+            var disposition = res.headers.get("Content-Disposition") || "";
+            var fileNameMatch = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+            var fileName = fileNameMatch && fileNameMatch[1]
+                ? decodeURIComponent(fileNameMatch[1].replace(/"/g, ""))
+                : ("PhieuInLuong_" + kendo.toString(dateVal || new Date(), "MMyyyy") + ".xlsx");
+
+            return res.blob().then(function (blob) {
+                return { blob: blob, fileName: fileName };
+            });
+        })
+        .then(function (result) {
+            var url = window.URL.createObjectURL(result.blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = result.fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        })
+        .catch(function (err) {
+            var msg = err && err.message ? err.message : "Xuất Excel thất bại.";
+            if (typeof showErrorNotify === "function") {
+                showErrorNotify(msg);
+            } else {
+                alert(msg);
+            }
+        });
+    }
+
+    /* =========================================================
+       IN PHIẾU
+       ========================================================= */
+    function printPhieuLuong() {
+        window.print();
+    }
+
+    // Khởi tạo trang ban đầu để trống
+    $(document).ready(function () {
+        renderPhieuLuong(null, "@defaultMonth", "@defaultYear");
+    });
+</script>

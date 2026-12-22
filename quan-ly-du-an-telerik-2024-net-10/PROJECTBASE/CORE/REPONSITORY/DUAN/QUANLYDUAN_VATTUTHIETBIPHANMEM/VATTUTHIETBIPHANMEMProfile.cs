@@ -1,0 +1,17 @@
+﻿using AutoMapper;
+using MODELS.DUAN.QUANLYDUAN_VATTUTHIETBIPHANMEM.Dtos;
+using MODELS.DUAN.QUANLYDUAN_VATTUTHIETBIPHANMEM.Requests;
+
+namespace REPONSITORY.DUAN.QUANLYDUAN_VATTUTHIETBIPHANMEM
+{
+    public class VATTUTHIETBIPHANMEMProfile : Profile
+    {
+        public VATTUTHIETBIPHANMEMProfile()
+        {
+            CreateMap<ENTITIES.DBContent.DUAN_QUANLYDUAN_VATTUTHIETBIPHANMEM, MODELVatTuThietBiPhanMem>();
+            CreateMap<MODELVatTuThietBiPhanMem, ENTITIES.DBContent.DUAN_QUANLYDUAN_VATTUTHIETBIPHANMEM>();
+            CreateMap<ENTITIES.DBContent.DUAN_QUANLYDUAN_VATTUTHIETBIPHANMEM, POSTVatTuThietBiPhanMemRequest>();
+            CreateMap<POSTVatTuThietBiPhanMemRequest, ENTITIES.DBContent.DUAN_QUANLYDUAN_VATTUTHIETBIPHANMEM>();
+        }
+    }
+}

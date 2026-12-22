@@ -1,0 +1,467 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.THONGKE.THONGKESOGIOCONG.Dtos
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+
+@{
+    var namHienTai = DateTime.Now.Year;
+    var thangHienTai = DateTime.Now.Month;
+    var dsThang = new List<object>();
+    for (int i = 1; i <= 12; i++) { dsThang.Add(new { Text = "Tháng " + i, Value = i.ToString() }); }
+}
+<style>
+    .ot-report-wrap {
+        background: var(--bg-card, #fff);
+        color: var(--text-main, #000);
+        font-family: "Times New Roman", serif;
+        font-size: 15px;
+        overflow-x: auto;
+    }
+
+    .ot-toolbar {
+        font-family: Arial, sans-serif;
+        border: 1px solid var(--border-color, #dee2e6);
+        background: var(--bg-card, #fff);
+        padding: 10px 13px;
+        margin-bottom: 8px;
+    }
+
+    .ot-company-title {
+        font-weight: 700;
+        font-size: 15.4px;
+        text-transform: uppercase;
+    }
+
+    .ot-company-address {
+        font-size: 15px;
+    }
+
+    .ot-logo {
+        max-height: 70px;
+        object-fit: contain;
+    }
+
+    .ot-report-title {
+        font-weight: 700;
+        text-align: center;
+        text-transform: uppercase;
+        font-size: 22px;
+        margin: 13px 0 4px;
+    }
+
+    .ot-unit {
+        font-style: italic;
+        margin-bottom: 6px;
+    }
+
+    .ot-table {
+        width: 100%;
+        min-width: 1280px;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+
+        .ot-table th,
+        .ot-table td {
+            border: 1px solid #000;
+            padding: 3px 4px;
+            vertical-align: middle;
+            line-height: 1.15;
+        }
+
+        .ot-table th {
+            text-align: center;
+            font-weight: 700;
+        }
+
+        .ot-table td {
+            font-size: 15px;
+        }
+
+    .ot-text-center {
+        text-align: center;
+    }
+
+    .ot-text-right {
+        text-align: right;
+    }
+
+    .ot-total-row td {
+        font-weight: 700;
+        background: var(--bg-body, #f8f9fa);
+    }
+
+    .ot-highlight {
+        background: #ffff00;
+        color: red;
+    }
+
+    .ot-row-soft {
+        background: #fdf0e6;
+    }
+
+    .ot-signature {
+        margin-top: 10px;
+        font-size: 15px;
+    }
+
+    .ot-sign-title {
+        font-weight: 700;
+        text-align: center;
+        text-transform: uppercase;
+    }
+
+    .ot-sign-note {
+        text-align: center;
+        font-style: italic;
+    }
+
+    .ot-action-cell {
+        font-family: Arial, sans-serif;
+    }
+
+    @@media print {
+        .ot-toolbar,
+        .ot-action-col,
+        .ot-action-cell,
+        .k-pager-wrap,
+        .btn {
+            display: none !important;
+        }
+
+        .ot-report-wrap {
+            padding: 0 !important;
+            overflow: visible !important;
+        }
+
+        .ot-table {
+            min-width: 100% !important;
+        }
+
+        @@page {
+            size: A4 landscape;
+            margin: 8mm;
+        }
+    }
+</style>
+<script>
+    function getFilterData() {
+        var namWidget = $("#fNam").data("kendoNumericTextBox");
+        var thangWidget = $("#fThang").data("kendoDropDownList");
+        var donViWidget = $("#DonViId").data("kendoDropDownList");
+        var phongBanWidget = $("#fPhongBanId").data("kendoComboBox") || $("#fPhongBanId").data("kendoDropDownList");   // 04/12: ô lọc là ComboBox
+
+        var nam = namWidget ? namWidget.value() : new Date().getFullYear();
+        var thang = thangWidget ? parseInt(thangWidget.value()) : (new Date().getMonth() + 1);
+
+        var tuNgay = new Date(nam, thang - 1, 1);
+        var denNgay = new Date(nam, thang, 0);
+
+        return {
+            iTuNgay: kendo.toString(tuNgay, "yyyy-MM-dd"),
+            iDenNgay: kendo.toString(denNgay, "yyyy-MM-dd"),
+            TuNgay: kendo.toString(tuNgay, "yyyy-MM-dd"),
+            DenNgay: kendo.toString(denNgay, "yyyy-MM-dd"),
+            DonViId: donViWidget ? donViWidget.value() : null,
+            PhongBanId: phongBanWidget && phongBanWidget.value() ? phongBanWidget.value() : null   // 04/12: tên đúng của tham số (trước gửi fPhongBanId → không lọc)
+        };
+    }
+
+    function reloadGrid() {
+        var namWidget = $("#fNam").data("kendoNumericTextBox");
+        var thangWidget = $("#fThang").data("kendoDropDownList");
+
+        var nam = namWidget ? namWidget.value() : "";
+        var thang = thangWidget ? thangWidget.value() : "";
+
+        $("#lblNam").text(nam);
+        $("#lblThang").text(thang);
+
+        var grid = $("#gridData").data("kendoGrid");
+        if (grid) {
+            grid.dataSource.page(1);
+        }
+    }
+
+    function renderSTT(data) {
+        var grid = $("#gridData").data("kendoGrid");
+
+        if (!grid) {
+            return data.STT || "";
+        }
+
+        var page = grid.dataSource.page() || 1;
+        var pageSize = grid.dataSource.pageSize() || 50;
+        var index = grid.dataSource.indexOf(data);
+
+        return (page - 1) * pageSize + index + 1;
+    }
+
+    function isZeroValue(value) {
+        if (value === null || value === undefined || value === "") {
+            return false;
+        }
+
+        var numberValue = Number(value);
+        return !isNaN(numberValue) && numberValue === 0;
+    }
+
+    function fmtNumber(value) {
+        if (value === null || value === undefined || value === "") {
+            return "";
+        }
+
+        var numberValue = Number(value);
+
+        if (isNaN(numberValue) || numberValue === 0) {
+            return "";
+        }
+
+        return kendo.toString(numberValue, numberValue % 1 === 0 ? "n0" : "n1");
+    }
+
+    function renderNumberCell(value) {
+        if (isZeroValue(value)) {
+            return "<span class='d-block w-100 grid-zero-cell'>&nbsp;</span>";
+        }
+
+        return fmtNumber(value);
+    }
+
+    function onGridDataBound(e) {
+        var grid = e.sender;
+
+        grid.tbody.find("tr").each(function () {
+            var dataItem = grid.dataItem(this);
+
+            if (!dataItem) {
+                return;
+            }
+
+            var tongNgay = Number(dataItem.TongSoNgayLamViec || 0);
+            var tongGioTieuChuan = Number(dataItem.TongSoGioCongTieuChuan || 0);
+
+            if (tongNgay === 0 && tongGioTieuChuan === 0) {
+                $(this).addClass("grid-row-danger-text");
+            }
+
+            $(this).find("td").each(function () {
+                if ($(this).find(".grid-zero-cell").length > 0) {
+                    $(this).addClass("grid-zero-bg");
+                }
+            });
+        });
+    }
+
+    function htmlEncode(value) {
+        return $("<div/>").text(value || "").html();
+    }
+
+    function printValue(value) {
+        return fmtNumber(value);
+    }
+</script>
+
+<div class="card">
+    <div class="card-header bg-white py-2">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h5 class="mb-0" style="font-size:15px;font-weight:700;line-height:1.3;color:var(--text-title-color,#1f2937)">
+                    <i class="fa fa-clock mr-2" style="font-size:14px;color:var(--primary-color)"></i>
+                    Giờ công nhân viên
+                </h5>
+                <small class="text-muted">
+                    Lọc theo tháng/năm, hệ thống tự quy đổi sang từ ngày - đến ngày
+                </small>
+            </div>
+
+            <div class="d-flex align-items-center" style="gap:8px;flex-wrap:wrap;">
+                <span class="text-muted font-weight-bold mr-1"><i class="far fa-calendar-alt mr-1"></i>Kỳ:</span>
+                @(Html.Kendo().DropDownList().Name("fThang").HtmlAttributes(new { style = "width:104px" })
+                    .DataTextField("Text").DataValueField("Value").BindTo(dsThang).Value(thangHienTai.ToString()).Events(e => e.Change("reloadGrid")))
+                @(Html.Kendo().NumericTextBox<int>().Name("fNam").Format("0").Spinners(false).Min(2000).Max(2100).Value(namHienTai).HtmlAttributes(new { style = "width:88px" }).Events(e => e.Change("reloadGrid")))
+                <button type="button" class="btn btn-primary" onclick="reloadGrid()"><i class="fa fa-filter mr-1"></i> Lọc</button>
+                <button type="button" class="btn btn-success" onclick="printThongKeSoGioCong()"><i class="fa fa-print mr-1"></i> In</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card-body p-0 ot-table">
+        @(Html.Kendo().Grid<MODELThongKeSoGioCong>()
+            .Name("gridData")
+            .Columns(columns =>
+            {
+                columns.Bound(x => x.STT)
+                    .Title("STT")
+                    .Width(55)
+                    .ClientTemplate("#= renderSTT(data) #")
+                    .Filterable(false)
+                    .Sortable(false)
+                    .HtmlAttributes(new { @class = "text-center align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.HoTen)
+                    .Title("Họ và tên")
+                    .Width(170)
+                    .HtmlAttributes(new { @class = "align-middle font-weight-bold" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.TenPhongBan)
+                    .Title("Tên phòng ban")
+                    .Width(160)
+                    .HtmlAttributes(new { @class = "align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.TongSoNgayLamViec)
+                    .Title("Tổng số<br/>ngày làm việc")
+                    .Encoded(false)
+                    .Width(95)
+                    .ClientTemplate("#= renderNumberCell(TongSoNgayLamViec) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.TongSoGioCongTieuChuan)
+                    .Title("Tổng giờ<br/>công tiêu chuẩn")
+                    .Encoded(false)
+                    .Width(100)
+                    .ClientTemplate("#= renderNumberCell(TongSoGioCongTieuChuan) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.SoGioOT)
+                    .Title("OT ngày<br/>thường")
+                    .Encoded(false)
+                    .Width(90)
+                    .ClientTemplate("#= renderNumberCell(SoGioOT) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.SoGioCongOTWeekend)
+                    .Title("OT cuối tuần")
+                    .Encoded(false)
+                    .Width(90)
+                    .ClientTemplate("#= renderNumberCell(SoGioCongOTWeekend) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.SoNgayChamCong)
+                    .Title("Số ngày chấm<br/>công trên máy")
+                    .Encoded(false)
+                    .Width(110)
+                    .ClientTemplate("#= renderNumberCell(SoNgayChamCong) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.LechNgaySoVoiMayChamCong)
+                    .Title("Lệch ngày<br/>so với máy<br/>chấm công")
+                    .Encoded(false)
+                    .Width(95)
+                    .ClientTemplate("#= renderNumberCell(LechNgaySoVoiMayChamCong) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.TongNgayHuongLuong)
+                    .Title("Nghỉ phép<br/>hưởng lương<br/>(ngày)")
+                    .Encoded(false)
+                    .Width(105)
+                    .ClientTemplate("#= renderNumberCell(TongNgayHuongLuong) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.TongNgayKhongHuongLuong)
+                    .Title("Nghỉ phép<br/>không hưởng<br/>lương (ngày)")
+                    .Encoded(false)
+                    .Width(110)
+                    .ClientTemplate("#= renderNumberCell(TongNgayKhongHuongLuong) #")
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+
+                columns.Bound(x => x.Id)
+                    .Title("Lương")
+                    .Width(110)
+                    .ClientTemplate("")
+                    .Filterable(false)
+                    .Sortable(false)
+                    .HtmlAttributes(new { @class = "text-right align-middle" })
+                    .HeaderHtmlAttributes(new { @class = "text-center align-middle" });
+            })
+            .ToolBar(t =>
+            {
+                t.ClientTemplate(
+                    "<div class='w-100 text-center'>" +
+                        "<div class='font-weight-bold text-uppercase'>" +
+                            "THỐNG KÊ SỐ GIỜ CÔNG NHÂN VIÊN THÁNG " +
+                            "<span id='lblThang'>" + thangHienTai + "</span>/<span id='lblNam'>" + namHienTai + "</span>" +
+                        "</div>" +
+                    "</div>"
+                );
+            })
+            .Scrollable()
+            .Sortable()
+            .Filterable()
+            .Resizable(r => r.Columns(true))
+            .Excel(excel => excel
+                .FileName("ThongKeSoGioCongNhanVien.xlsx")
+                .Filterable(true)
+                .AllPages(true)
+            )
+            .Pageable(p => p
+                .Refresh(true)
+                .PageSizes(new[] { 20, 50, 100, 200 })
+                .ButtonCount(5)
+            )
+            .NoRecords(n => n.Template(
+                "<div class='text-center text-muted p-4'>" +
+                    "<i class='fa fa-inbox fa-2x mb-2'></i><br/>Không có dữ liệu" +
+                "</div>"
+            ))
+            .Events(e => e.DataBound("onGridDataBound"))
+            .DataSource(dataSource => dataSource
+                .Ajax()
+                .PageSize(50)
+                .Read(read => read.Action("ThongKeSoGioCong_Read", "Luong").Data("getFilterData"))
+                .ServerOperation(true)
+            )
+        )
+    </div>
+</div>
+
+<style>
+    #gridData .k-grid-header th {
+     
+    }
+
+    #gridData td {
+        
+    }
+
+    #gridData .k-grid-header-wrap,
+    #gridData .k-grid-content,
+    #gridData table {
+      
+    }
+
+    #gridData .k-toolbar {
+      
+    }
+
+    #gridData .grid-zero-bg {
+        background-image: repeating-linear-gradient(
+            135deg,
+            rgba(0, 0, 0, 0.025) 0,
+            rgba(0, 0, 0, 0.025) 6px,
+            rgba(255, 255, 255, 0.85) 6px,
+            rgba(255, 255, 255, 0.85) 13px
+        );
+    }
+
+    #gridData .grid-zero-cell {
+        min-height: 19px;
+    }
+
+    #gridData .grid-row-danger-text td,
+    #gridData .grid-row-danger-text td a,
+    #gridData .grid-row-danger-text td span {
+        color: var(--color-danger-text, #dc3545) !important;
+        font-weight: 600;
+    }
+</style>

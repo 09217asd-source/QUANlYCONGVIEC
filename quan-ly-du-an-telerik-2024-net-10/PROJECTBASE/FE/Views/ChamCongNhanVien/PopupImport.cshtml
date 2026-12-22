@@ -1,0 +1,174 @@
+﻿<div class="modal-content" id="modalLoading">
+    <div class="modal-header align-items-center">
+        <h4 class="modal-title font-weight-bold">
+            <i class="fas fa-file-import text-primary mr-2"></i>Nhập chấm công dự án từ Excel
+        </h4>
+        <button type="button" class="close" onclick="closePopUp();" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmImportAttendance", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+        <div class="modal-body">
+            <div class="alert alert-info mb-3">
+                <h6 class="font-weight-bold mb-1">
+                    <i class="fas fa-info-circle mr-1"></i> Cách trình bày tệp Excel:
+                </h6>
+                <ul class="mb-0 pl-3 small">
+                    <li>Hỗ trợ file định dạng <b>.xls</b> hoặc <b>.xlsx</b> (dung lượng tối đa 50MB).</li>
+                    <li>
+                        File cần chứa các cột tiêu đề:
+                        <span class="badge badge-primary">CCCD</span> (dùng để xác định nhân sự),
+                        <span class="badge badge-success">Trạng thái</span> (Dòng có trạng thái "Thành công"),
+                        <span class="badge badge-info">Ngày</span> (Ngày giờ chấm công).
+                        Nên định dạng cột CCCD là <b>Text</b> để không bị mất số 0 ở đầu.
+                    </li>
+                    <li>
+                        Cột <span class="badge badge-secondary">Tài khoản</span> không bắt buộc: chỉ để tham khảo khi CCCD chưa khớp với nhân sự nào.
+                    </li>
+                    <li>Hệ thống sẽ tự động ghép lượt sớm nhất làm <b>Giờ vào</b> và lượt muộn nhất làm <b>Giờ ra</b> trong ngày cho từng nhân sự.</li>
+                </ul>
+            </div>
+
+            <div class="form-group mb-2">
+                <label class="font-weight-bold">
+                    Chọn tệp tin Excel <span class="text-danger">(*)</span>
+                </label>
+                @(Html.Kendo().Upload()
+                    .Name("uploadAttendanceFile")
+                    .Multiple(false)
+                    .Messages(m => m.Select("Chọn tệp tin..."))
+                    .Messages(m => m.InvalidFileExtension("Tệp không đúng định dạng (.xls, .xlsx)"))
+                    .Messages(m => m.InvalidMaxFileSize("Tệp vượt quá kích thước quy định (50MB)"))
+                    .Messages(m => m.StatusFailed("Đã xảy ra lỗi khi tải lên"))
+                    .Messages(m => m.StatusUploaded("Hoàn thành"))
+                    .Messages(m => m.StatusUploading("Đang tải lên"))
+                    .Messages(m => m.HeaderStatusUploaded("Hoàn thành"))
+                    .Messages(m => m.HeaderStatusUploading("Đang tải lên"))
+                    .Validation(validation => validation.AllowedExtensions(new string[] { ".xls", ".xlsx" }).MaxFileSize(52428800)))
+                <small class="form-text text-muted mt-1">
+                    Bạn chỉ có thể tải lên tệp có định dạng <cite><b>Excel (.xls, .xlsx)</b></cite> và kích thước không quá <cite><b>50MB</b></cite>.
+                </small>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+            <button type="button" class="btn btn-success mr-auto" onclick="downloadTemplate()">
+                <i class="fas fa-download mr-1"></i> Tải file mẫu
+            </button>
+
+            <div>
+                <button type="button" class="btn btn-secondary" onclick="closePopUp();">
+                    <i class="fas fa-times mr-1"></i> Đóng
+                </button>
+                <button type="submit" id="btnSubmitImport" class="btn btn-primary">
+                    <i class="fas fa-upload mr-1"></i> Import
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    var isImportSuccess = false;
+
+    $(document).ready(function () {
+        $("#frmImportAttendance").submit(function (event) {
+            event.preventDefault();
+            processImportAttendanceExcel();
+        });
+
+        var win = $("#modalLoading").closest(".k-window-content").data("kendoWindow") || $("#popupWindowModal").data("kendoWindow");
+        if (win) {
+            win.bind("close", function () {
+                if (isImportSuccess) {
+                    reloadMainGrid();
+                }
+            });
+        }
+    });
+
+    function downloadTemplate() {
+        window.location.href = '@Url.Action("DownloadTemplate", "ChamCongNhanVien")';
+    }
+
+    function processImportAttendanceExcel() {
+        var upload = $("#uploadAttendanceFile").data("kendoUpload");
+        var files = upload ? upload.getFiles() : [];
+
+        if (!files || files.length === 0) {
+            showErrorNotify("Vui lòng chọn file Excel cần import!");
+            return;
+        }
+
+        var file = files[0].rawFile;
+        if (!file) {
+            showErrorNotify("Không tìm thấy dữ liệu tệp tin!");
+            return;
+        }
+
+        var formData = new FormData();
+        formData.append("file", file);
+
+        var btnSubmit = $("#btnSubmitImport");
+        btnSubmit.prop("disabled", true);
+        showLoadingElement(true, 'modalLoading');
+
+        $.ajax({
+            url: '@Url.Action("Import", "ChamCongNhanVien")',
+            type: "POST",
+            data: formData,
+            processData: false,
+            contentType: false,
+            success: function (result) {
+                if (result && result.IsSuccess) {
+                    isImportSuccess = true;
+                    showSuccessNotify(result.Message || "Import dữ liệu thành công!");
+                    reloadMainGrid();
+                    closePopUp();
+                } else {
+                    showErrorNotify((result && result.Message) || "Import dữ liệu thất bại!");
+                }
+            },
+            error: function () {
+                showErrorNotify("Không thể kết nối đến máy chủ để import dữ liệu!");
+            },
+            complete: function () {
+                btnSubmit.prop("disabled", false);
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+    }
+
+    function reloadMainGrid() {
+        if (typeof refreshGrid === "function") {
+            refreshGrid();
+        } else {
+            var grid = $("#gridData").data("kendoGrid");
+            if (grid) {
+                grid.clearSelection();
+                if (grid.dataSource.page() === 1) {
+                    grid.dataSource.read();
+                } else {
+                    grid.dataSource.page(1);
+                }
+            }
+        }
+    }
+
+    function closePopUp() {
+        if (isImportSuccess) {
+            reloadMainGrid();
+        }
+        if (typeof hideModal === "function") {
+            hideModal();
+        } else {
+            var dialog = $("#popupWindowModal").data("kendoWindow");
+            if (dialog) {
+                dialog.close();
+            }
+        }
+    }
+</script>

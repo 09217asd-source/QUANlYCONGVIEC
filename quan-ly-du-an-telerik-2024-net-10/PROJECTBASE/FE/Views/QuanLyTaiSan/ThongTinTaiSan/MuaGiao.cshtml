@@ -1,0 +1,186 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Mua & giao thiết bị theo dự án";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 06/12/2026 — Theo Google Sheet vận hành, sheet «mua ts» (DOCUMENTS/RaSoat_LuongGoogleSheet_06-12.md mục 3):
+    // một dòng mua (hoá đơn, serial, đặc điểm, SL, tiền trước VAT, tổng TT, có / không hoá đơn, gắn tài sản sẵn có)
+    // → nhiều dòng giao (SL, người nhận, dự án, điểm thi công, thu hồi). Giao vượt SL mua: đánh dấu đỏ, không chặn.
+    // Cầu nối /ThongTinTaiSan/GiaoNhanApi/{lệnh} (quyền «Thông tin tài sản»).
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<style>
+    /* 06/12 tối: khi nhúng trong tab màn Tài sản (?sbembed=1) — khung ngoài đã đệm 10px → điện thoại bỏ đệm ngang của trang + thanh công cụ (không lồng 3 lớp đệm); nút dạng liên kết không gạch chân */
+    html body .kt-page .kt-toolbar a.kt-btn, html body .kt-page .kt-toolbar a.kt-btn:hover { text-decoration: none; }
+    @@media (max-width: 767.98px) {
+        html.sb-embed body #idpagebodywrapper > section.content.kt-page { padding-left: 0 !important; padding-right: 0 !important; }
+        html body .kt-page .card-body > .kt-toolbar { padding-left: 0; padding-right: 0; }
+    }
+</style>
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Mua &amp; giao thiết bị theo dự án<span class="kt-sub">Hoá đơn mua → số lượng giao cho từng người nhận, dự án, điểm thi công · còn lại trong kho</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="vs-kpi" id="mgKpi">
+            <div><span data-k="tien">–</span><small>Tổng thanh toán (đ)</small></div>
+            <div><span data-k="khonghd">–</span><small>Mua không hoá đơn (đ)</small></div>
+            <div><span data-k="con">–</span><small>Dòng còn chưa giao hết</small></div>
+            <div><span data-k="vuot" class="vs-do">–</span><small>Dòng giao vượt số mua</small></div>
+        </div>
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" id="mgTab">
+                        <button type="button" class="active" data-tab="mua">Dòng mua &amp; giao</button>
+                        <button type="button" data-tab="duan">Tổng theo dự án</button>
+                    </div>
+                    <input type="text" id="mgTim" class="kt-input" style="min-width:220px" placeholder="🔍 Tìm thiết bị, số HĐ, serial…" />
+                    <select id="mgDuAn" class="kt-input"><option value="">Mọi dự án</option></select>
+                    <div class="kt-spacer"></div>
+                    <a class="kt-btn kt-btn-ghost vs-ve" href="/ThongTinTaiSan/Index"><i class="fas fa-boxes"></i> Danh sách tài sản</a>
+                    @if (Model.IsCapNhat)
+                    {
+                        <button type="button" class="kt-btn kt-btn-primary" id="mgThem"><i class="fas fa-plus"></i> Thêm dòng mua</button>
+                    }
+                    <button type="button" class="kt-btn kt-btn-ghost" id="mgXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                </div>
+                <div id="mgLuoi"></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script src="~/js/sb-vhsheet.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var V = SBVH, api = V.api('/ThongTinTaiSan/GiaoNhanApi/'), esc = V.esc;
+            var Q = { ghi: @(Model.IsCapNhat ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+            var TAB = 'mua', CHON = null, DATA = [];
+            function napChon() {
+                return CHON ? Promise.resolve(CHON) : api('chon', {}).then(function (c) {
+                    CHON = c || {};
+                    $('#mgDuAn').html('<option value="">Mọi dự án</option>' + (CHON.DuAn || []).map(function (d) { return '<option value="' + d.Id + '">' + esc((d.MaDuAn ? d.MaDuAn + ' · ' : '') + d.TenDuAn) + '</option>'; }).join(''));
+                    return CHON;
+                });
+            }
+            var COT = {
+                mua: [
+                    { field: 'NgayHoaDon', title: 'Hoá đơn', width: 120, template: function (r) { return (r.CoHoaDon ? V.d(r.NgayHoaDon) + (r.SoHoaDon ? '<br><span class="vs-sub">Số ' + esc(r.SoHoaDon) + '</span>' : '') : '<span class="vs-tag cam">Không HĐ</span>' + (r.NgayHoaDon ? '<br><span class="vs-sub">' + V.d(r.NgayHoaDon) + '</span>' : '')); } },
+                    { field: 'TenThietBi', title: 'Thiết bị', width: 260, template: function (r) { return (r.NhomThietBi ? '<span class="vs-tag lam">' + esc(r.NhomThietBi) + '</span> ' : '') + '<b>' + esc(r.TenThietBi) + '</b>' + (r.DacDiem ? '<br><span class="vs-sub">' + esc(r.DacDiem) + '</span>' : '') + (r.SoSerial ? '<br><span class="vs-sub">Serial: ' + esc(r.SoSerial) + '</span>' : '') + (r.MaTaiSan ? '<br><span class="vs-sub">Tài sản ' + esc(r.MaTaiSan) + '</span>' : '') + (r.NhaCungCap ? '<br><span class="vs-sub">NCC: ' + esc(r.NhaCungCap) + '</span>' : ''); } },
+                    { field: 'SoLuongMua', title: 'SL mua', width: 80, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(r.SoLuongMua); } },
+                    { field: 'TienTruocVAT', title: 'Trước VAT', width: 120, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(r.TienTruocVAT); } },
+                    { field: 'TongThanhToan', title: 'Tổng TT', width: 120, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(r.TongThanhToan); } },
+                    { title: 'Giao cho', width: 330, template: function (r) {
+                        var ds = (r.PhanBo || []).map(function (p) {
+                            return '<li><b>' + V.n0(p.SoLuong) + '</b> → ' + esc(p.NguoiNhanTen || '(chưa ghi người nhận)') + (p.MaDuAn ? ' · <span class="vs-tag lam">' + esc(p.MaDuAn) + '</span>' : '') + (p.DiemThiCong ? ' · ' + esc(p.DiemThiCong) : '') +
+                                (p.TrangThai === 2 ? ' <span class="vs-tag xam">đã thu hồi ' + V.d(p.NgayThuHoi) + '</span>' : '') + (p.NgayGiao ? ' <span class="vs-sub">' + V.d(p.NgayGiao) + '</span>' : '') +
+                                (Q.ghi ? ' <span class="vs-act"><button class="pb-sua" data-mua="' + r.Id + '" data-id="' + p.Id + '" title="Sửa / thu hồi"><i class="fas fa-pen"></i></button>' + (Q.xoa ? '<button class="pb-xoa xoa" data-id="' + p.Id + '" title="Xoá dòng giao"><i class="fas fa-times"></i></button>' : '') + '</span>' : '') + '</li>';
+                        }).join('');
+                        var tt = r.GiaoVuot ? '<span class="vs-tag do">Giao vượt ' + V.n0(-r.ConLai) + '</span>' : (r.ConLai > 0 ? '<span class="vs-tag cam">Còn ' + V.n0(r.ConLai) + ' chưa giao</span>' : '<span class="vs-tag xanh">Đã giao hết</span>');
+                        return tt + (ds ? '<ul class="vs-pb">' + ds + '</ul>' : '');
+                    } },
+                    { title: '', width: 150, attributes: { 'class': 'text-right vs-act' }, template: function (r) {
+                        return (Q.ghi ? '<button class="mg-giao" data-id="' + r.Id + '" title="Thêm dòng giao"><i class="fas fa-share-square"></i> Giao</button>' : '') +
+                            '<button class="mg-ls" data-id="' + r.Id + '" title="Lịch sử"><i class="fas fa-history"></i></button>' +
+                            (Q.ghi ? '<button class="mg-sua" data-id="' + r.Id + '" title="Sửa"><i class="fas fa-pen"></i></button>' : '') +
+                            (Q.xoa ? '<button class="mg-xoa xoa" data-id="' + r.Id + '" title="Xoá"><i class="fas fa-trash"></i></button>' : '');
+                    } }
+                ],
+                duan: [
+                    { field: 'MaDuAn', title: 'Dự án', width: 300, template: function (r) { return '<b>' + esc(r.MaDuAn) + '</b>' + (r.TenDuAn ? '<br><span class="vs-sub">' + esc(r.TenDuAn) + '</span>' : ''); } },
+                    { field: 'SoLuong', title: 'Số lượng đang giữ', width: 140, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(r.SoLuong); } },
+                    { field: 'GiaTri', title: 'Giá trị thiết bị (đ)', width: 170, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(Math.round(r.GiaTri || 0)); } },
+                    { field: 'GiaTriKhongHD', title: 'Trong đó không hoá đơn (đ)', width: 190, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(Math.round(r.GiaTriKhongHD || 0)); } }
+                ]
+            };
+            function veLuoi() {
+                var g = $('#mgLuoi').data('kendoGrid'); if (g) { g.destroy(); $('#mgLuoi').empty(); }
+                $('#mgTim, #mgDuAn').prop('hidden', TAB !== 'mua');
+                $('#mgLuoi').kendoGrid({ dataSource: { data: [], pageSize: 20 }, columns: COT[TAB], pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Không có dữ liệu.</div>' } });
+                var p = TAB === 'mua' ? api('mua-ds', { Tim: $('#mgTim').val(), DuAnId: $('#mgDuAn').val() || null }) : api('mua-tonghop', {});
+                p.then(function (rows) {
+                    DATA = rows || []; $('#mgLuoi').data('kendoGrid').dataSource.data(DATA);
+                    if (TAB === 'mua') {
+                        var t = 0, k = 0, c = 0, v = 0;
+                        DATA.forEach(function (r) { t += r.TongThanhToan || 0; if (!r.CoHoaDon) k += r.TongThanhToan || 0; if (r.ConLai > 0) c++; if (r.GiaoVuot) v++; });
+                        $('#mgKpi [data-k=tien]').text(V.n0(t)); $('#mgKpi [data-k=khonghd]').text(V.n0(k)); $('#mgKpi [data-k=con]').text(c); $('#mgKpi [data-k=vuot]').text(v);
+                    }
+                }).catch(function (e) { V.bao(e.message, 'error'); });
+            }
+            function tim(id) { return DATA.filter(function (x) { return String(x.Id) === String(id); })[0]; }
+            function moMua(r) {
+                r = r || { CoHoaDon: true, SoLuongMua: 1 };
+                napChon().then(function (c) {
+                    var $w = V.cuaSo(r.Id ? 'Sửa dòng mua' : 'Thêm dòng mua thiết bị',
+                        '<div class="form-row">' +
+                        '<div class="col-12"><label><input type="checkbox" class="f-cohd"' + (r.CoHoaDon ? ' checked' : '') + '> Có hoá đơn</label></div>' +
+                        '<div class="col-md-4"><label>Ngày hoá đơn / ngày mua</label><input type="date" class="form-control f-ng" value="' + V.iso(r.NgayHoaDon) + '"></div>' +
+                        '<div class="col-md-4"><label>Số hoá đơn</label><input class="form-control f-sohd" maxlength="50" value="' + esc(r.SoHoaDon || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Nhóm thiết bị</label><input class="form-control f-nhom" maxlength="100" list="mgNhomDs" value="' + esc(r.NhomThietBi || '') + '" placeholder="Máy scan, Laptop, PC, Phần mềm…"></div>' +
+                        '<div class="col-12"><label>Tên thiết bị *</label><input class="form-control f-ten" maxlength="500" value="' + esc(r.TenThietBi || '') + '"></div>' +
+                        '<div class="col-md-6"><label>Đặc điểm</label><input class="form-control f-dd" maxlength="300" value="' + esc(r.DacDiem || '') + '" placeholder="scan A3, lap cũ…"></div>' +
+                        '<div class="col-md-6"><label>Số serial</label><input class="form-control f-se" maxlength="500" value="' + esc(r.SoSerial || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Số lượng mua *</label><input class="form-control f-sl" inputmode="decimal" value="' + (r.SoLuongMua || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Tiền trước VAT (đ)</label><input class="form-control f-tv" inputmode="numeric" value="' + (r.TienTruocVAT || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Tổng thanh toán (đ)</label><input class="form-control f-tt" inputmode="numeric" value="' + (r.TongThanhToan || '') + '" placeholder="bỏ trống = bằng tiền trước VAT"></div>' +
+                        '<div class="col-md-6"><label>Nhà cung cấp</label><input class="form-control f-ncc" maxlength="300" value="' + esc(r.NhaCungCap || '') + '"></div>' +
+                        '<div class="col-md-6"><label>Gắn tài sản (nếu đã lập thẻ)</label><input class="f-ts" style="width:100%"></div>' +
+                        '<div class="col-12"><label>Nguồn / ghi chú</label><input class="form-control f-gc" maxlength="1000" value="' + esc(r.GhiChu || '') + '"></div></div>' +
+                        '<datalist id="mgNhomDs"><option value="MÁY SCAN"><option value="LAPTOP"><option value="PC"><option value="PHẦN MỀM"><option value="Ổ CỨNG"></datalist>',
+                        function ($f) {
+                            return api('mua-luu', {
+                                Id: r.Id || null, CoHoaDon: $f.find('.f-cohd').prop('checked'), NgayHoaDon: $f.find('.f-ng').val() || null, SoHoaDon: $f.find('.f-sohd').val(),
+                                NhomThietBi: $f.find('.f-nhom').val(), TenThietBi: $f.find('.f-ten').val(), DacDiem: $f.find('.f-dd').val(), SoSerial: $f.find('.f-se').val(),
+                                SoLuongMua: Number(String($f.find('.f-sl').val()).replace(',', '.')) || null, TienTruocVAT: V.so($f.find('.f-tv').val()), TongThanhToan: V.so($f.find('.f-tt').val()) != null ? V.so($f.find('.f-tt').val()) : V.so($f.find('.f-tv').val()),
+                                NhaCungCap: $f.find('.f-ncc').val(), TaiSanId: V.giaTriCombo($f.find('.f-ts').data('kendoComboBox')).Id, GhiChu: $f.find('.f-gc').val()
+                            }).then(function (kq) { V.bao('Đã lưu dòng mua.'); veLuoi(); if (!r.Id && kq && kq.Id && confirm('Giao thiết bị này cho người nhận / dự án ngay?')) setTimeout(function () { moGiao(kq.Id, null); }, 300); });
+                        }, 760);
+                    V.chonKendo($w.find('.f-ts'), (c.TaiSan || []).map(function (t) { return { Id: t.Id, Ten: (t.MaTaiSan ? t.MaTaiSan + ' · ' : '') + t.TenTaiSan }; }), r.TaiSanId, 'Gõ mã / tên tài sản…');
+                });
+            }
+            function moGiao(muaId, p) {
+                p = p || {};
+                napChon().then(function (c) {
+                    var m = tim(muaId) || {};
+                    var $w = V.cuaSo((p.Id ? 'Sửa dòng giao' : 'Giao thiết bị') + (m.TenThietBi ? ' — ' + m.TenThietBi : ''),
+                        '<div class="form-row">' +
+                        (m.Id ? '<div class="col-12 vs-sub">Mua ' + V.n0(m.SoLuongMua) + ' · đã giao ' + V.n0(m.SoLuongGiao) + ' · còn ' + V.n0(m.ConLai) + '</div>' : '') +
+                        '<div class="col-md-4"><label>Số lượng giao *</label><input class="form-control f-sl" inputmode="decimal" value="' + (p.SoLuong || (m.ConLai > 0 ? m.ConLai : '')) + '"></div>' +
+                        '<div class="col-md-4"><label>Ngày giao</label><input type="date" class="form-control f-ng" value="' + (p.Id ? V.iso(p.NgayGiao) : V.iso(new Date())) + '"></div>' +
+                        '<div class="col-md-4"><label>Người nhận</label><input class="f-nn" style="width:100%"></div>' +
+                        '<div class="col-md-6"><label>Dự án</label><input class="f-da" style="width:100%"></div>' +
+                        '<div class="col-md-6"><label>Điểm thi công</label><input class="form-control f-dtc" maxlength="300" value="' + esc(p.DiemThiCong || '') + '"></div>' +
+                        '<div class="col-md-8"><label>Ghi chú</label><input class="form-control f-gc" maxlength="500" value="' + esc(p.GhiChu || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Ngày thu hồi</label><input type="date" class="form-control f-th" value="' + V.iso(p.NgayThuHoi) + '"></div></div>',
+                        function ($f) {
+                            var nn = V.giaTriCombo($f.find('.f-nn').data('kendoComboBox')), da = V.giaTriCombo($f.find('.f-da').data('kendoComboBox'));
+                            return api('pb-luu', { Id: p.Id || null, MuaId: muaId, SoLuong: Number(String($f.find('.f-sl').val()).replace(',', '.')) || null, NgayGiao: $f.find('.f-ng').val() || null,
+                                NguoiNhanId: nn.Id, NguoiNhanTen: nn.Id ? null : nn.Ten, DuAnId: da.Id, DiemThiCong: $f.find('.f-dtc').val(), GhiChu: $f.find('.f-gc').val(), NgayThuHoi: $f.find('.f-th').val() || null })
+                                .then(function (kq) { if (kq && kq.CanhBao) V.bao(kq.CanhBao, 'warning'); else V.bao('Đã lưu dòng giao.'); veLuoi(); });
+                        });
+                    var cb = V.chonKendo($w.find('.f-nn'), (c.TaiKhoan || []).map(function (t) { return { Id: t.Id, Ten: (t.HoTen || '') + ' (' + t.UserName + ')' }; }), p.NguoiNhanId, 'Gõ tên / tài khoản…', true);
+                    if (!p.NguoiNhanId && p.NguoiNhanTen) cb.text(p.NguoiNhanTen);
+                    V.chonKendo($w.find('.f-da'), (c.DuAn || []).map(function (d) { return { Id: d.Id, Ten: (d.MaDuAn ? d.MaDuAn + ' · ' : '') + d.TenDuAn }; }), p.DuAnId, 'Chọn dự án');
+                });
+            }
+            $('#mgTab').on('click', 'button', function () { TAB = this.dataset.tab; $('#mgTab button').removeClass('active'); $(this).addClass('active'); veLuoi(); });
+            var hen; $('#mgTim').on('input', function () { clearTimeout(hen); hen = setTimeout(veLuoi, 350); });
+            $('#mgDuAn').on('change', veLuoi);
+            $('#mgThem').on('click', function () { moMua(null); });
+            $('#mgXuat').on('click', function () { if (window.SBKT && SBKT.xuatLuoi) SBKT.xuatLuoi($('#mgLuoi'), 'Mua_giao_thiet_bi_' + TAB); });
+            $('#mgLuoi')
+                .on('click', '.mg-giao', function () { moGiao(this.dataset.id, null); })
+                .on('click', '.mg-sua', function () { moMua(tim(this.dataset.id)); })
+                .on('click', '.mg-xoa', function () { if (!confirm('Xoá dòng mua này cùng các dòng giao? (vẫn giữ trong lịch sử)')) return; api('mua-xoa', { Id: this.dataset.id }).then(veLuoi).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.mg-ls', function () { api('ls', { Id: this.dataset.id }).then(function (rows) { V.lichSu('dòng mua', rows); }).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.pb-sua', function () { var m = tim(this.dataset.mua), id = this.dataset.id; moGiao(m.Id, (m.PhanBo || []).filter(function (x) { return x.Id === id; })[0]); })
+                .on('click', '.pb-xoa', function () { if (!confirm('Xoá dòng giao này?')) return; api('pb-xoa', { Id: this.dataset.id }).then(veLuoi).catch(function (e) { V.bao(e.message, 'error'); }); });
+            napChon().then(veLuoi, veLuoi);
+        });
+    </script>
+}

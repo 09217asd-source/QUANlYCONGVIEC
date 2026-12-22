@@ -1,0 +1,105 @@
+@{
+    ViewBag.Title = "Biên bản cuộc họp";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Biên bản cuộc họp (Base Meeting, 1Office): chương trình, thành phần, nội dung, kết luận, việc cần làm → «Giao việc» tạo công việc QLCV.
+    // HT_CUOCHOP + HT_CUOCHOP_VIEC (phase32). Nối lượt đặt phòng (HT_PHONGHOP_DAT). /Home/ChApi/{id} → BE api/cuochop/{id}.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Biên bản cuộc họp<span class="kt-sub">Ghi chương trình, kết luận và giao việc sau họp thẳng vào Quản lý công việc</span></h1></div></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar">
+                <input type="text" id="chTim" class="kt-input" style="min-width:260px" placeholder="🔍 Tìm tiêu đề, thành phần, kết luận, dự án…" />
+                <div class="kt-spacer"></div>
+                <a class="kt-btn kt-btn-ghost" href="/Home/PhongHop"><i class="fas fa-door-open"></i> Đặt phòng họp</a>
+                <button type="button" class="kt-btn kt-btn-primary" id="chTao"><i class="fas fa-plus"></i> Tạo biên bản</button>
+            </div>
+            <div id="chLuoi" data-nhom-luoi="TrangThai:Trạng thái:nhan,ChuTri:Chủ trì,ThoiGian:Tháng:thang"></div>
+        </div>
+    </div>
+</section>
+<style>
+    .ch-form label { font-size: .85rem; color: var(--text-muted, #6b778c); margin-bottom: 4px; } .ch-form .form-row > div { margin-bottom: 13px; }
+    .ch-viec td { vertical-align: middle; } .ch-viec .btn-sm { min-height: 0 !important; height: 30px; padding: 0 8px; }
+    .ch-tt { font-size: .75rem; font-weight: 700; border-radius: 9px; padding: 2px 9px; } .ch-tt.t0 { background: #fff4e5; color: var(--color-warning-text, #b26a00); } .ch-tt.t1 { background: #e6f4ea; color: var(--color-success-text, #1e8e3e); }
+</style>
+<script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+<script>
+    $(function () {
+        var ND = [];
+        function api(id, o) {
+            return fetch('/Home/ChApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+        }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function d(v, g) { return v ? kendo.toString(new Date(v), g ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy') : ''; }
+        function opNguoi(id) { return '<option value="">—</option>' + ND.map(function (u) { return '<option value="' + u.Id + '"' + (String(id || '') === String(u.Id) ? ' selected' : '') + '>' + esc(u.HoTen || u.UserName) + '</option>'; }).join(''); }
+        $('#chLuoi').kendoGrid({
+            dataSource: { data: [], pageSize: 20 }, pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Chưa có biên bản họp.</div>' },
+            columns: [
+                { field: 'ThoiGian', title: 'Thời gian', width: 140, template: function (r) { return d(r.ThoiGian, 1); } },
+                { field: 'TieuDe', title: 'Cuộc họp', width: 280, template: function (r) { return '<a href="javascript:void(0)" class="ch-mo" data-id="' + r.Id + '"><b>' + esc(r.TieuDe) + '</b></a>' + (r.TenDuAn ? '<br><small class="text-muted">' + esc(r.MaDuAn || r.TenDuAn) + '</small>' : ''); } },
+                { field: 'ChuTri', title: 'Chủ trì', width: 160 },
+                { field: 'SoViec', title: 'Việc giao', width: 110, template: function (r) { return r.SoViec ? r.SoViecDaGiao + '/' + r.SoViec : '—'; } },
+                { field: 'TrangThai', title: 'Trạng thái', width: 110, template: function (r) { return '<span class="ch-tt t' + r.TrangThai + '">' + (r.TrangThai ? 'Đã chốt' : 'Nháp') + '</span>'; } },
+                { title: '', width: 50, template: function (r) { return SBHD.nut('CUOCHOP', r.Id, r.TieuDe, '/Home/CuocHop'); } }
+            ]
+        });
+        function nap() { api('danh-sach', { TuKhoa: $('#chTim').val() }).then(function (r) { $('#chLuoi').data('kendoGrid').dataSource.data(r || []); }).catch(function (e) { alert(e.message); }); }
+        var t; $('#chTim').on('input', function () { clearTimeout(t); t = setTimeout(nap, 300); });
+        function cbDuAn($el, id, ten) {
+            $el.kendoComboBox({ dataTextField: 'Ten', dataValueField: 'Id', filter: 'contains', autoBind: false, placeholder: 'Gõ mã hoặc tên dự án…',
+                dataSource: { serverFiltering: true, transport: { read: function (o) { var f = o.data.filter && o.data.filter.filters[0];
+                    fetch('/QuanLyCongViec/LapLaiApi/du-an', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ TuKhoa: f ? f.value : '' }) }).then(function (x) { return x.json(); })
+                        .then(function (j) { o.success(((j && j.Data) || []).map(function (x) { return { Id: x.Id, Ten: (x.MaDuAn ? x.MaDuAn + ' · ' : '') + x.TenDuAn }; })); }).catch(function () { o.success([]); }); } } } });
+            if (id) { var cb = $el.data('kendoComboBox'); cb.dataSource.add({ Id: id, Ten: ten || '' }); cb.value(id); }
+        }
+        function mo(id) {
+            var lay = id ? api('chi-tiet', { Id: id }) : Promise.resolve({ CuocHop: { ThoiGian: new Date(), TrangThai: 0 }, Viec: [], DuocSua: true });
+            Promise.all([lay, SBHD.api('nguoi-dung', {}), api('dat-phong', {}).catch(function () { return []; })]).then(function (kq) {
+                var k = kq[0], h = k.CuocHop, sua = k.DuocSua && (h.TrangThai !== 1 || k.QuanTri), dis = sua ? '' : ' disabled'; ND = kq[1] || []; var dp = kq[2] || [];
+                var $w = $('<div class="ch-form"></div>').html(
+                    '<div class="form-row"><div class="col-md-8"><label>Tiêu đề *</label><input class="form-control f-td" maxlength="300" value="' + esc(h.TieuDe || '') + '"' + dis + '></div>' +
+                    '<div class="col-md-4"><label>Thời gian *</label><input type="datetime-local" class="form-control f-tg" value="' + kendo.toString(new Date(h.ThoiGian), 'yyyy-MM-ddTHH:mm') + '"' + dis + '></div>' +
+                    '<div class="col-md-6"><label>Dự án (để giao việc)</label><input class="f-da" style="width:100%"></div>' +
+                    '<div class="col-md-6"><label>Lượt đặt phòng</label><select class="form-control f-dp"' + dis + '><option value="">—</option>' + dp.map(function (x) { return '<option value="' + x.Id + '"' + (String(h.DatPhongId || '') === String(x.Id) ? ' selected' : '') + '>' + esc(x.Phong) + ' · ' + d(x.TuLuc, 1) + ' · ' + esc(x.TieuDe) + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-4"><label>Địa điểm</label><input class="form-control f-dd" value="' + esc(h.DiaDiem || '') + '"' + dis + '></div>' +
+                    '<div class="col-md-4"><label>Chủ trì</label><select class="form-control f-ct"' + dis + '>' + opNguoi(h.ChuTriId) + '</select></div>' +
+                    '<div class="col-md-4"><label>Thư ký</label><select class="form-control f-tk"' + dis + '>' + opNguoi(h.ThuKyId) + '</select></div>' +
+                    '<div class="col-12"><label>Thành phần tham dự</label><input class="form-control f-tp" maxlength="2000" value="' + esc(h.ThanhPhan || '') + '"' + dis + '></div>' +
+                    '<div class="col-12"><label>Chương trình</label><textarea class="form-control f-chg" rows="3"' + dis + '>' + esc(h.ChuongTrinh || '') + '</textarea></div>' +
+                    '<div class="col-12"><label>Nội dung thảo luận</label><textarea class="form-control f-nd" rows="5"' + dis + '>' + esc(h.NoiDung || '') + '</textarea></div>' +
+                    '<div class="col-12"><label>Kết luận</label><textarea class="form-control f-kl" rows="3"' + dis + '>' + esc(h.KetLuan || '') + '</textarea></div></div>' +
+                    (h.Id ? '<h6 style="margin-top:13px">Việc cần làm sau họp</h6><table class="table ch-viec"><thead><tr><th>Việc</th><th style="width:200px">Người thực hiện</th><th style="width:140px">Hạn</th><th style="width:170px"></th></tr></thead><tbody>' +
+                        (k.Viec || []).map(function (v) { return '<tr data-v="' + v.Id + '"><td>' + esc(v.NoiDung) + '</td><td>' + esc(v.NguoiThucHien || '') + '</td><td>' + d(v.HanXuLy) + '</td><td class="text-right">' + (v.CongViecId ? '<a href="javascript:void(0)" onclick="showModal(\'/QuanLyCongViec/ShowUpdatePopup?id=' + v.CongViecId + '\',\'full\')">✔ đã giao</a>' : (sua || k.DuocSua ? '<button class="btn btn-sm btn-light ch-giao">Giao việc</button> ' : '') + (sua ? '<button class="btn btn-sm btn-light text-danger ch-vxoa">×</button>' : '')) + '</td></tr>'; }).join('') +
+                        (sua ? '<tr><td><input class="form-control f-vnd" placeholder="+ Việc cần làm…"></td><td><select class="form-control f-vth">' + opNguoi(null) + '</select></td><td><input type="date" class="form-control f-vhan"></td><td><button class="btn btn-sm btn-primary ch-vthem">Thêm</button></td></tr>' : '') +
+                        '</tbody></table>' + ((k.Viec || []).some(function (v) { return !v.CongViecId; }) && k.DuocSua ? '<button class="kt-btn kt-btn-ghost ch-giao-het"><i class="fas fa-share-square"></i> Giao tất cả việc chưa giao</button>' : '') : '<p class="text-muted">Lưu biên bản để thêm việc cần làm và giao việc.</p>') +
+                    '<div style="display:flex;gap:13px;justify-content:flex-end;margin-top:13px">' +
+                    (h.Id && k.DuocSua ? '<button class="kt-btn kt-btn-ghost ch-xoa" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i> Xoá</button>' : '') +
+                    (h.Id && h.TrangThai === 1 && k.QuanTri ? '<button class="kt-btn kt-btn-ghost ch-mo-lai"><i class="fas fa-lock-open"></i> Mở lại</button>' : '') +
+                    (sua ? '<button class="kt-btn kt-btn-ghost ch-luu"><i class="fas fa-save"></i> Lưu</button>' : '') +
+                    (sua && h.Id && h.TrangThai !== 1 ? '<button class="kt-btn kt-btn-primary ch-chot"><i class="fas fa-check"></i> Chốt biên bản</button>' : '') + '</div>').appendTo('body');
+                var w = $w.kendoWindow({ title: h.Id ? 'Biên bản: ' + h.TieuDe : 'Tạo biên bản họp', modal: true, width: 900, maxHeight: '92vh', actions: ['Maximize', 'Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); nap(); } }).data('kendoWindow'); w.center().open();
+                cbDuAn($w.find('.f-da'), h.DuAnId, (h.MaDuAn ? h.MaDuAn + ' · ' : '') + (h.TenDuAn || '')); if (!sua) $w.find('.f-da').data('kendoComboBox').enable(false);
+                function goi(tt) {
+                    return api('luu', { Id: h.Id || null, TieuDe: $w.find('.f-td').val(), ThoiGian: $w.find('.f-tg').val(), DiaDiem: $w.find('.f-dd').val(), DatPhongId: $w.find('.f-dp').val() || null,
+                        DuAnId: $w.find('.f-da').data('kendoComboBox').value() || null, ChuTriId: $w.find('.f-ct').val() || null, ThuKyId: $w.find('.f-tk').val() || null, ThanhPhan: $w.find('.f-tp').val(),
+                        ChuongTrinh: $w.find('.f-chg').val(), NoiDung: $w.find('.f-nd').val(), KetLuan: $w.find('.f-kl').val(), TrangThai: tt });
+                }
+                function lai(id2) { w.close(); setTimeout(function () { mo(id2); }, 120); }
+                $w.on('click', '.ch-luu', function () { goi(null).then(function (r) { lai(r.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-chot', function () { if (!confirm('Chốt biên bản? Sau khi chốt chỉ quản trị sửa được.')) return; goi(1).then(function (r) { lai(r.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-mo-lai', function () { goi(0).then(function (r) { lai(r.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-xoa', function () { if (!confirm('Xoá biên bản này?')) return; api('xoa', { Id: h.Id }).then(function () { w.close(); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-vthem', function () { api('viec-luu', { CuocHopId: h.Id, NoiDung: $w.find('.f-vnd').val(), NguoiThucHienId: $w.find('.f-vth').val() || null, HanXuLy: $w.find('.f-vhan').val() || null }).then(function () { lai(h.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-vxoa', function () { api('viec-xoa', { CuocHopId: h.Id, ViecId: $(this).closest('tr').data('v') }).then(function () { lai(h.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-giao', function () { api('tao-cong-viec', { CuocHopId: h.Id, ViecId: $(this).closest('tr').data('v') }).then(function (r) { if (window.toastr) toastr.success('Đã tạo ' + r.SoViec + ' công việc.'); lai(h.Id); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.ch-giao-het', function () { api('tao-cong-viec', { CuocHopId: h.Id }).then(function (r) { if (window.toastr) toastr.success('Đã tạo ' + r.SoViec + ' công việc.'); lai(h.Id); }).catch(function (e) { alert(e.message); }); });
+            }).catch(function (e) { alert(e.message); });
+        }
+        $('#chTao').on('click', function () { mo(null); });
+        $('#chLuoi').on('click', '.ch-mo', function () { mo(this.dataset.id); });
+        nap();
+    });
+</script>

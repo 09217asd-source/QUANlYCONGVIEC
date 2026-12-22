@@ -1,0 +1,501 @@
+﻿@using Kendo.Mvc.UI
+@using MODELS.QUANLYNHANSU.PAYROLL.Dtos
+@model SalaryGradeHistoryModel
+
+<script>
+    window.SalaryGradeEditor = window.SalaryGradeEditor || {};
+</script>
+
+<style>
+ 
+
+    .modal-content {
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+        .modal-content .card-body {
+            padding: .75rem !important;
+        }
+
+    .modal-header,
+    .modal-footer {
+        border-color: var(--border-color, #e9ecef);
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+
+    .card-header {
+        border-bottom-color: var(--border-color, #eef1f5);
+    }
+
+    .form-control,
+    .k-picker,
+    .k-numerictextbox,
+    .k-dropdown {
+        border-radius: 8px;
+    }
+
+    .btn {
+        min-height: 38px;
+        border-radius: 10px;
+        font-weight: 600;
+    }
+
+    .btn-default {
+        background: var(--bg-card, #fff);
+        border-color: var(--border-color, #dee2e6);
+        color: var(--text-main, #343a40);
+    }
+
+        .btn-default:hover {
+            background: var(--bg-body, #f8f9fa);
+            border-color: var(--border-color-second, #ced4da);
+        }
+
+    .k-animation-container {
+        z-index: 30000 !important;
+    }
+
+    @@media (max-width: 768px) {
+        .modal-body {
+            max-height: calc(100vh - 130px);
+            overflow-y: auto;
+        }
+    }
+</style>
+
+<div class="modal-content">
+    @Html.HiddenFor(x => x.Id, new { id = "SalaryGradeId" })
+
+    <div class="modal-header">
+        <div>
+            <h5 class="font-weight-bold text-dark mb-1">
+                <i class="fa fa-layer-group text-primary mr-2"></i>
+                @(Model.Id.HasValue && Model.Id.Value != Guid.Empty ? "Cập nhật bậc / hệ số lương" : "Thêm bậc / hệ số lương")
+            </h5>
+            <div class="text-muted small">
+                Bậc lương được tính tự động theo công thức: Bậc số / Tổng bậc.
+            </div>
+        </div>
+
+        <button type="button" class="close" onclick="closeModal();" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+
+    <div class="modal-body">
+
+        <div class="card card-outline card-primary shadow-sm mb-3">
+            <div class="card-body">
+                <div class="form-group mb-0">
+                    <label class="font-weight-semibold">
+                        <i class="fa fa-user text-primary mr-1"></i>
+                        Nhân sự <span class="text-danger">*</span>
+                    </label>
+
+                    @(Html.Kendo().DropDownListFor(x => x.NhanSuId)
+                                        .DataTextField("Text")
+                                        .DataValueField("Value")
+                                        .OptionLabel("-- Chọn nhân sự --")
+                                        .Filter(FilterType.Contains)
+                                        .Height(360)
+                                        .AutoBind(true)
+                                        .Popup(p => p.AppendTo(".modal-content"))
+                                        .DataSource(source =>
+                                        {
+                                            source.Read(read =>
+                                            {
+                                                read.Action("GetList_Combobox", "ThongTinNhanSu");
+                                            })
+                                            .ServerFiltering(false);
+                                        })
+                                        .HtmlAttributes(new { style = "width:100%;" }))
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-3">
+            <div class="card-header py-2 bg-white">
+                <h6 class="mb-0 font-weight-bold text-dark">
+                    <i class="fa fa-chart-line text-primary mr-2"></i>
+                    Bậc lương và hệ số
+                </h6>
+            </div>
+
+            <div class="card-body">
+                <div class="row">
+
+                    <div class="col-md-4 form-group">
+                        <label class="text-muted small mb-1">
+                            Bậc số <span class="text-danger">*</span>
+                        </label>
+
+                        @(Html.Kendo().NumericTextBoxFor(x => x.BacSo)
+                                                .Format("n0")
+                                                .Decimals(0)
+                                                .Min(1)
+                                                .Spinners(false)
+                                                .Events(e => e.Change("SalaryGradeEditor.syncBacLuongText"))
+                                                .HtmlAttributes(new { style = "width:100%;" }))
+                    </div>
+
+                    <div class="col-md-4 form-group">
+                        <label class="text-muted small mb-1">
+                            Tổng bậc <span class="text-danger">*</span>
+                        </label>
+
+                        @(Html.Kendo().NumericTextBoxFor(x => x.TongBac)
+                                                .Format("n0")
+                                                .Decimals(0)
+                                                .Min(1)
+                                                .Spinners(false)
+                                                .Events(e => e.Change("SalaryGradeEditor.syncBacLuongText"))
+                                                .HtmlAttributes(new { style = "width:100%;" }))
+                    </div>
+
+                    <div class="col-md-4 form-group">
+                        <label class="text-muted small mb-1">
+                            Bậc lương tự động
+                        </label>
+
+                        @Html.TextBoxFor(x => x.BacLuongText, new
+                                                {
+                            @class = "form-control text-center font-weight-bold",
+                                                @readonly = "readonly",
+                                                placeholder = "VD: 1/9"
+                                                })
+
+                        <small class="form-text text-muted">
+                            Tự động = Bậc số / Tổng bậc.
+                        </small>
+                    </div>
+
+                    <div class="col-md-6 form-group mb-md-0">
+                        <label class="text-muted small mb-1">
+                            Hệ số lương <span class="text-danger">*</span>
+                        </label>
+
+                        @Html.TextBoxFor(x => x.HeSoLuong, new
+                                                {
+                            @class = "form-control text-right",
+                                                id = "HeSoLuong",
+                                                inputmode = "decimal",
+                                                autocomplete = "off",
+                                                placeholder = "VD: 1,18"
+                                                })
+
+                        <small class="form-text text-muted">
+                            Nhập 1,18 hoặc 1.18. Khi lưu sẽ gửi dạng 1,18 để không mất phần thập phân.
+                        </small>
+                    </div>
+
+                    <div class="col-md-6 form-group mb-0">
+                        <label class="text-muted small mb-1 d-block">Trạng thái</label>
+
+                        <div class="d-flex align-items-center ceo-switch">
+                            @(Html.Kendo().SwitchFor(x => x.IsActived)
+                                                        .HtmlAttributes(new { @class = "ceo-switch-core" })
+                                                        .Messages(m => m.Checked("Dùng").Unchecked("Khóa")))
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert alert-primary mb-0 py-2 mt-3" id="salaryPreview">
+                    <i class="fa fa-info-circle mr-1"></i>
+                    <span>Bậc: --, Hệ số: 0,00</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-3">
+            <div class="card-header py-2 bg-white">
+                <h6 class="mb-0 font-weight-bold text-dark">
+                    <i class="fa fa-calendar-alt text-primary mr-2"></i>
+                    Thời điểm áp dụng
+                </h6>
+            </div>
+
+            <div class="card-body">
+                <div class="row">
+
+                    <div class="col-md-6 form-group mb-md-0">
+                        <label class="font-weight-semibold">
+                            Từ ngày <span class="text-danger">*</span>
+                        </label>
+
+                        @(Html.Kendo().DatePickerFor(x => x.TuNgay)
+                                                .Format("dd/MM/yyyy")
+                                                .HtmlAttributes(new { style = "width:100%;" }))
+                    </div>
+
+                    <div class="col-md-6 form-group mb-0">
+                        <label class="font-weight-semibold">Đến ngày</label>
+
+                        @(Html.Kendo().DatePickerFor(x => x.DenNgay)
+                                                .Format("dd/MM/yyyy")
+                                                .HtmlAttributes(new { style = "width:100%;" }))
+
+                        <small class="form-text text-muted">
+                            Để trống nếu đang áp dụng.
+                        </small>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-0">
+            <div class="card-body">
+                <div class="form-group mb-0">
+                    <label class="font-weight-semibold">Ghi chú</label>
+
+                    @Html.TextAreaFor(x => x.LyDo, new
+                                        {
+                        @class = "form-control",
+                                        rows = "2",
+                                        placeholder = "VD: Nâng bậc định kỳ, quyết định điều chỉnh..."
+                                        })
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="modal-footer">
+        <button type="button" class="btn btn-light mr-auto" onclick="closeModal()">
+            <i class="fa fa-times mr-1"></i> Đóng
+        </button>
+
+        <button type="button" class="btn btn-primary" onclick="SalaryGradeEditor.save()">
+            <i class="fa fa-save mr-1"></i> Lưu bậc lương
+        </button>
+    </div>
+</div>
+
+<script>
+    $.extend(window.SalaryGradeEditor, {
+        init: function () {
+            ["BacSo", "TongBac"].forEach(function (id) {
+                var nb = $("#" + id).data("kendoNumericTextBox");
+                if (nb) {
+                    nb.unbind("change", SalaryGradeEditor.syncBacLuongText);
+                    nb.bind("change", SalaryGradeEditor.syncBacLuongText);
+                }
+            });
+
+            $("#HeSoLuong")
+                .off(".salaryGrade")
+                .on("input.salaryGrade", function () {
+                    SalaryGradeEditor.updatePreview();
+                })
+                .on("blur.salaryGrade", function () {
+                    SalaryGradeEditor.formatHeSoLuongInput();
+                    SalaryGradeEditor.updatePreview();
+                })
+                .on("keypress.salaryGrade", function (e) {
+                    var key = e.key;
+                    var currentValue = $(this).val() || "";
+
+                    if (key >= "0" && key <= "9") return true;
+
+                    if (key === "," || key === ".") {
+                        if (currentValue.indexOf(",") >= 0 || currentValue.indexOf(".") >= 0) {
+                            e.preventDefault();
+                            return false;
+                        }
+
+                        return true;
+                    }
+
+                    e.preventDefault();
+                    return false;
+                });
+
+            setTimeout(function () {
+                SalaryGradeEditor.syncBacLuongText();
+                SalaryGradeEditor.formatHeSoLuongInput();
+                SalaryGradeEditor.updatePreview();
+            }, 250);
+        },
+
+        parseHeSoLuong: function () {
+            var raw = ($("#HeSoLuong").val() || "").toString().trim();
+
+            if (!raw) return 0;
+
+            raw = raw.replace(/\s/g, "");
+
+            var hasComma = raw.indexOf(",") >= 0;
+            var hasDot = raw.indexOf(".") >= 0;
+
+            if (hasComma && hasDot) {
+                raw = raw.replace(/\./g, "").replace(",", ".");
+            } else if (hasComma) {
+                raw = raw.replace(",", ".");
+            }
+
+            var value = Number(raw);
+
+            if (isNaN(value)) return 0;
+
+            return Math.round(value * 100) / 100;
+        },
+
+        getHeSoLuongForPost: function () {
+            var value = SalaryGradeEditor.parseHeSoLuong();
+
+            return value.toLocaleString("vi-VN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+                useGrouping: false
+            });
+        },
+
+        formatHeSoLuongInput: function () {
+            var value = SalaryGradeEditor.parseHeSoLuong();
+
+            $("#HeSoLuong").val(value.toLocaleString("vi-VN", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+                useGrouping: false
+            }));
+
+            return value;
+        },
+
+        getNumericValue: function (id) {
+            var nb = $("#" + id).data("kendoNumericTextBox");
+            return nb ? nb.value() : null;
+        },
+
+        getDateValue: function (id) {
+            var dp = $("#" + id).data("kendoDatePicker");
+            return dp ? dp.value() : null;
+        },
+
+        getDropDownValue: function (id) {
+            var ddl = $("#" + id).data("kendoDropDownList");
+            return ddl ? ddl.value() : null;
+        },
+
+        getSwitchValue: function () {
+            var sw = $("#IsActived").data("kendoSwitch");
+            return sw ? sw.check() : false;
+        },
+
+        syncBacLuongText: function () {
+            var bacSo = SalaryGradeEditor.getNumericValue("BacSo");
+            var tongBac = SalaryGradeEditor.getNumericValue("TongBac");
+
+            if (bacSo && tongBac && bacSo > 0 && tongBac > 0) {
+                $("#BacLuongText").val(parseInt(bacSo) + "/" + parseInt(tongBac));
+            } else {
+                $("#BacLuongText").val("");
+            }
+
+            SalaryGradeEditor.updatePreview();
+        },
+
+        updatePreview: function () {
+            var bacText = ($("#BacLuongText").val() || "--").trim();
+            var heSo = SalaryGradeEditor.parseHeSoLuong();
+
+            $("#salaryPreview span").text(
+                "Bậc: " + bacText + ", Hệ số: " + heSo.toLocaleString("vi-VN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                    useGrouping: false
+                })
+            );
+        },
+
+        save: function () {
+            SalaryGradeEditor.syncBacLuongText();
+
+            var heSoLuongNumber = SalaryGradeEditor.parseHeSoLuong();
+            var heSoLuongPost = SalaryGradeEditor.getHeSoLuongForPost();
+
+            var model = {
+                Id: $("#SalaryGradeId").val() || null,
+                NhanSuId: SalaryGradeEditor.getDropDownValue("NhanSuId"),
+
+                BacSo: SalaryGradeEditor.getNumericValue("BacSo"),
+                TongBac: SalaryGradeEditor.getNumericValue("TongBac"),
+                BacLuongText: $("#BacLuongText").val(),
+
+                HeSoLuong: heSoLuongPost,
+
+                TuNgay: SalaryGradeEditor.getDateValue("TuNgay"),
+                DenNgay: SalaryGradeEditor.getDateValue("DenNgay"),
+
+                LyDo: $("#LyDo").val(),
+                IsActived: SalaryGradeEditor.getSwitchValue()
+            };
+
+            if (!model.NhanSuId) {
+                alert("Vui lòng chọn nhân sự.");
+                return;
+            }
+
+            if (!model.TuNgay) {
+                alert("Vui lòng nhập Từ ngày.");
+                return;
+            }
+
+            if (model.DenNgay && model.DenNgay < model.TuNgay) {
+                alert("Đến ngày phải lớn hơn hoặc bằng Từ ngày.");
+                return;
+            }
+
+            if (!model.BacSo || model.BacSo <= 0) {
+                alert("Vui lòng nhập Bậc số.");
+                return;
+            }
+
+            if (!model.TongBac || model.TongBac <= 0) {
+                alert("Vui lòng nhập Tổng bậc.");
+                return;
+            }
+
+            if (parseInt(model.BacSo) > parseInt(model.TongBac)) {
+                alert("Bậc số không được lớn hơn Tổng bậc.");
+                return;
+            }
+
+            if (!model.BacLuongText) {
+                alert("Bậc lương tự động không hợp lệ.");
+                return;
+            }
+
+              if (heSoLuongNumber < 0) {
+        alert("Hệ số lương không được nhỏ hơn 0.");
+        return;
+    }
+
+            $.ajax({
+                url: "/SalaryGradeHistory/Save",
+                type: "POST",
+                data: model,
+                dataType: "json",
+                success: function (res) {
+                    if (res && (res.Success || res.success)) {
+                        if (typeof closeModal === "function") closeModal();
+
+                        var grid = $("#gridData").data("kendoGrid") || $("#gridSalaryGrade").data("kendoGrid");
+                        if (grid) grid.dataSource.read();
+                    } else {
+                        alert((res && (res.message || res.Message)) || "Lưu bậc lương không thành công.");
+                    }
+                },
+                error: function () {
+                    alert("Có lỗi khi lưu bậc lương.");
+                }
+            });
+        }
+    });
+
+    SalaryGradeEditor.init();
+</script>

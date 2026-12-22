@@ -1,0 +1,132 @@
+﻿@model MODELS.THONGKE.QUANLICONGVIEC.Dtos.MODELThongKeCongViecCaNhan
+@* Báo cáo công việc cá nhân: toolbar + thẻ KPI + cơ cấu giờ + 3 lưới theo tab. Chỉ dùng lớp dùng chung và CSS .tkcn trong theme.css. *@
+<link rel="stylesheet" href="~/css/sb-baocao-mau.css" asp-append-version="true" />
+<script src="~/js/sb-baocao-mau.js" asp-append-version="true"></script>
+<section class="content tkcn">
+    <header class="tkcn-dau">
+        <div class="tkcn-ten">
+            <span data-card-icon aria-hidden="true"><i class="fas fa-user-chart"></i></span>
+            <div>
+                <h1>Báo cáo công việc cá nhân</h1>
+                <small>Giờ công, kết quả và lỗi theo khoảng thời gian</small>
+            </div>
+        </div>
+        <div class="tkcn-loc">
+            <label><span>Từ ngày</span>
+                @(Html.Kendo().DatePicker().Name("FilterTuNgay").Format("dd/MM/yyyy").Value(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).HtmlAttributes(new { @class = "form-control" }))
+            </label>
+            <label><span>Đến ngày</span>
+                @(Html.Kendo().DatePicker().Name("FilterDenNgay").Format("dd/MM/yyyy").Value(DateTime.Today).HtmlAttributes(new { @class = "form-control" }))
+            </label>
+            <label class="tkcn-ht"><input type="checkbox" id="FilterIsHoanThanh" checked><span>Chỉ việc đã hoàn thành</span></label>
+            <button type="button" class="btn btn-primary tkcn-xem" onclick="refreshData()"><i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>Xem</button>
+        </div>
+    </header>
+
+    <div class="ln-kpi tkcn-kpi" id="tkcnKpi" aria-live="polite"></div>
+
+    <div class="tkcn-ve">
+        <section class="ln-card">
+            <h2>Cơ cấu giờ công</h2>
+            <div class="tkcn-donut" id="tkcnDonut" role="img" aria-label="Cơ cấu giờ công"></div>
+        </section>
+        <section class="ln-card">
+            <h2>Đạt chuẩn giờ công</h2>
+            <div id="tkcnChuan"></div>
+        </section>
+    </div>
+
+    <section class="ln-card ln-card--grid tkcn-luoi">
+        <ul class="nav nav-pills nav-fill mb-3 sb-tabthem tkcn-tab" role="tablist" aria-label="Chi tiết báo cáo">
+            <li class="nav-item" role="presentation"><a class="nav-link active" href="#chitiet" data-tk-tab="chitiet" role="tab" aria-selected="true"><i class="fas fa-list-ul mr-2" aria-hidden="true"></i>Chi tiết công việc</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#fix" data-tk-tab="fix" role="tab" aria-selected="false"><i class="fas fa-bug mr-2" aria-hidden="true"></i>Fix lỗi</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#test" data-tk-tab="test" role="tab" aria-selected="false"><i class="fas fa-vial mr-2" aria-hidden="true"></i>Test lỗi</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#phieuluong" data-tk-tab="phieuluong" role="tab" aria-selected="false"><i class="fas fa-file-invoice-dollar mr-2" aria-hidden="true"></i>Phiếu lương</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#baocao" data-tk-tab="baocao" role="tab" aria-selected="false"><i class="fas fa-file-signature mr-2" aria-hidden="true"></i>Báo cáo theo mẫu</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#duan" data-tk-tab="duan" role="tab" aria-selected="false"><i class="fas fa-folder-open mr-2" aria-hidden="true"></i>Dự án của tôi</a></li>
+            <li class="nav-item" role="presentation"><a class="nav-link" href="#dienbien" data-tk-tab="dienbien" role="tab" aria-selected="false"><i class="fas fa-stream mr-2" aria-hidden="true"></i>Diễn biến công việc</a></li>
+        </ul>
+        <div data-tk-pane="chitiet">@(Html.Partial("ListChiTietCongViecView.cshtml"))</div>
+        <div data-tk-pane="fix" class="d-none">@(Html.Partial("ListCongViecFixLoiView.cshtml"))</div>
+        <div data-tk-pane="test" class="d-none">@(Html.Partial("ListCongViecTestLoiView.cshtml"))</div>
+        <div data-tk-pane="phieuluong" class="d-none">@(Html.Partial("PhieuLuongCaNhanView.cshtml"))</div>
+        @* 04/12/2026 — Báo cáo công việc theo hình Drive (#32–#39, #137): tổng hợp · theo tuần (% giờ công, cảnh báo) · theo dự án · chi tiết · In / Lưu tệp *@
+        <div data-tk-pane="baocao" class="d-none" id="sbmCaNhan"></div>
+        @* 04/12/2026 — Dự án của tôi theo hình Drive «BC cá nhân-3»: DA chủ trì · có tham gia · đang duy trì (chỉ đọc, sp_QCV_DuAnCuaToi) *@
+        <div data-tk-pane="duan" class="d-none" id="sbmDuAnToi"></div>
+        @* 04/12/2026 — Diễn biến công việc (hình Drive «smartbee ban CN» / «ban TP-QL-GĐ»): còn hạn / sắp trễ hạn / trễ hạn + thanh diễn biến (sp_QCV_DienBienViec, chỉ đọc) *@
+        <div data-tk-pane="dienbien" class="d-none" id="sbmDienBien"></div>
+    </section>
+</section>
+
+<script>
+    var TKCN_UID = "@ViewBag.UserId", TKCN_USER = "@ViewBag.UserName";
+    function tkcnSo(v) { v = Number(v); return isNaN(v) ? 0 : v; }
+    function tkcnGio(v) { return kendo.toString(tkcnSo(v), "n1") + "h"; }
+    // Thẻ KPI + cơ cấu giờ + đạt chuẩn
+    function tkcnVe(r) {
+        r = r || {};
+        var th = tkcnSo(r.SoGioThucHien), te = tkcnSo(r.SoGioTest), fx = tkcnSo(r.SoGioFix), tong = tkcnSo(r.TongSoGioCong), chuan = tkcnSo(r.SoGioTieuChuan), thieu = tkcnSo(r.SoGioThieu), ot = tkcnSo(r.TongSoGioTinhOT);
+        var o = function (t, v, p, m) { return "<div class='ln-o" + (m ? " " + m : "") + "'><span>" + t + "</span><strong>" + v + "</strong><small>" + (p || "") + "</small></div>"; };
+        $("#tkcnKpi").html(
+            o("Tổng giờ làm việc", tkcnGio(tong), chuan ? "chuẩn " + tkcnGio(chuan) : "") +
+            o("Giờ thực hiện", tkcnGio(th), tong ? Math.round(th / tong * 100) + "% tổng giờ" : "") +
+            o("Giờ test", tkcnGio(te), "") +
+            o("Giờ fix lỗi", tkcnGio(fx), "") +
+            o("Giờ tính OT", tkcnGio(ot), "ngoài giờ") +
+            o("Giờ còn thiếu", tkcnGio(thieu), thieu > 0 ? "chưa đạt chuẩn" : "đã đạt", thieu > 0 ? "is-am" : ""));
+
+        // Donut cơ cấu: Thực hiện / Test / Fix
+        var pcs = [["Thực hiện", th, "var(--primary-color)"], ["Test", te, "var(--color-info)"], ["Fix lỗi", fx, "var(--color-warning)"]];
+        var sum = pcs.reduce(function (a, x) { return a + x[1]; }, 0), C = 2 * Math.PI * 52, goc = 0;
+        var vong = pcs.filter(function (x) { return x[1] > 0; }).map(function (x) {
+            var pct = sum ? x[1] / sum : 0, dash = pct * C, off = -goc; goc += dash;
+            return "<circle cx='60' cy='60' r='52' fill='none' stroke='" + x[2] + "' stroke-width='16' stroke-dasharray='" + dash + " " + (C - dash) + "' stroke-dashoffset='" + off + "' transform='rotate(-90 60 60)'></circle>";
+        }).join("");
+        $("#tkcnDonut").html(sum ? "<svg viewBox='0 0 120 120' width='150' height='150'><circle cx='60' cy='60' r='52' fill='none' stroke='var(--border-color-grid)' stroke-width='16'></circle>" + vong + "<text x='60' y='56' text-anchor='middle' class='tkcn-dn-so'>" + kendo.toString(sum, "n1") + "</text><text x='60' y='72' text-anchor='middle' class='tkcn-dn-chu'>giờ thực làm</text></svg>" +
+            "<ul class='tkcn-chu'>" + pcs.map(function (x) { return "<li><i style='background:" + x[2] + "'></i><span>" + x[0] + "</span><b>" + tkcnGio(x[1]) + "</b><small>" + (sum ? Math.round(x[1] / sum * 100) + "%" : "0%") + "</small></li>"; }).join("") + "</ul>"
+            : "<p class='ln-trong'>Chưa có giờ công trong khoảng này</p>");
+
+        // Đạt chuẩn
+        var pct = chuan ? Math.min(100, Math.round(tong / chuan * 100)) : (tong ? 100 : 0);
+        $("#tkcnChuan").html("<div class='tkcn-chuan'><div class='tkcn-chuan-so'><strong>" + pct + "%</strong><small>" + tkcnGio(tong) + " / " + tkcnGio(chuan) + "</small></div><div class='tkcn-thanh'><i class='bdx-" + (pct >= 100 ? "tot" : pct >= 80 ? "chinh" : "canh") + "' style='width:" + pct + "%'></i></div><p>" + (chuan ? (thieu > 0 ? "Còn thiếu <b>" + tkcnGio(thieu) + "</b> để đạt chuẩn tháng." : "Đã đạt chuẩn giờ công." + (ot > 0 ? " Thêm <b>" + tkcnGio(ot) + "</b> tính OT." : "")) : "Chưa có mức chuẩn.") + "</p></div>");
+    }
+
+    function loadDataAndRenderChart() {
+        var tu = $("#FilterTuNgay").data("kendoDatePicker").value(), den = $("#FilterDenNgay").data("kendoDatePicker").value();
+        if (!tu || !den) return;
+        $.ajax({
+            url: '/ThongKeBaoCaoCongViecCaNhan/GetSoGioCongViecCaNhan', type: 'GET',
+            data: { Id: TKCN_UID, TuNgay: tu.toJSON(), DenNgay: den.toJSON(), UserName: TKCN_USER, IsHoanThanh: $("#FilterIsHoanThanh").is(':checked') }
+        }).done(function (r) { if (r && r.error) return showErrorNotify(r.error); tkcnVe(r); })
+          .fail(function () { showErrorNotify("Không tải được báo cáo, hãy thử lại."); });
+    }
+    function refreshData() {
+        loadDataAndRenderChart();
+        [["gridDataChiTiet"], ["gridDataLoi"], ["gridDataLoiTest"]].forEach(function (g) { var k = $("#" + g[0]).data("kendoGrid"); if (k) k.dataSource.read(); });
+        showLoading(false);
+    }
+    function refreshGrid_ChiTiet() { var g = $("#gridDataChiTiet").data("kendoGrid"); if (g) g.dataSource.read(); }
+    function refreshGrid_Fixloi() { var g = $("#gridDataLoi").data("kendoGrid"); if (g) g.dataSource.read(); }
+    function refreshGrid_LoiTest() { var g = $("#gridDataLoiTest").data("kendoGrid"); if (g) g.dataSource.read(); }
+
+    $(function () {
+        var tabMo = (/[?&]tab=(baocao|duan|dienbien)\b/i.exec(location.search) || [])[1];   // 04/12: mở thẳng tab Báo cáo theo mẫu / Dự án của tôi
+        if (tabMo) setTimeout(function () { $(".tkcn-tab [data-tk-tab='" + tabMo.toLowerCase() + "']").trigger("click"); }, 0);
+        tkcnVe({});
+        loadDataAndRenderChart();
+        $("#FilterIsHoanThanh").on("change", refreshData);
+        $(".tkcn-tab").on("click", "[data-tk-tab]", function (e) {
+            e.preventDefault(); var t = this.getAttribute("data-tk-tab");
+            $(".tkcn-tab [data-tk-tab]").each(function () { var on = this.getAttribute("data-tk-tab") === t; $(this).toggleClass("active", on).attr("aria-selected", on); });
+            $("[data-tk-pane]").each(function () { $(this).toggleClass("d-none", this.getAttribute("data-tk-pane") !== t); });
+            var g = $("[data-tk-pane='" + t + "'] .k-grid").data("kendoGrid"); if (g) g.resize(true);
+            if (t === "baocao" && window.SBBaoCao && !window._sbmCaNhanLoaded) { window._sbmCaNhanLoaded = true; SBBaoCao.caNhan(document.getElementById("sbmCaNhan"), { chonNguoi: /^(ceo|admin)$/i.test(TKCN_USER) }); }
+            if (t === "dienbien" && window.SBBaoCao && SBBaoCao.dienBien && !window._sbmDienBienLoaded) { window._sbmDienBienLoaded = true; SBBaoCao.dienBien(document.getElementById("sbmDienBien"), { chonNguoi: /^(ceo|admin)$/i.test(TKCN_USER) }); }
+            if (t === "duan" && window.SBBaoCao && SBBaoCao.duAnToi && !window._sbmDuAnToiLoaded) { window._sbmDuAnToiLoaded = true; SBBaoCao.duAnToi(document.getElementById("sbmDuAnToi"), { chonNguoi: /^(ceo|admin)$/i.test(TKCN_USER) }); }
+            if (t === "phieuluong" && typeof loadPhieuLuongCaNhan === "function" && !window._phieuLuongCaNhanLoaded) {
+                loadPhieuLuongCaNhan(false);
+            }
+        });
+    });
+</script>

@@ -1,0 +1,201 @@
+﻿@model MODELS.QUANLYTAISAN.CHUYENGIAOTAISAN.Requests.POSTChuyenGiaoTaiSanRequest
+@{
+    var manHinh = ViewBag.ManHinh == null ? "" : ViewBag.ManHinh;
+    var urlLuu = manHinh == "TaiSanDangQuanLy" ? "/TaiSanDangQuanLy/ChuyenGiaoTaiSan" : "/ThongTinTaiSan/ChuyenGiaoTaiSan";
+}
+@*
+   POPUP CHUYỂN GIAO TÀI SẢN
+   - Chỉ lớp Bootstrap 4 / AdminLTE 3 + CSS dùng chung (hn-shared.css: data-popup-header); không <style> riêng.
+   - Màu, font theo :root.
+   - Khối "Tài sản được chuyển giao" đọc từ lưới đang mở (#gridData) nếu có; không có thì chỉ hiện số lượng.
+*@
+
+<div class="modal-content border-0 overflow-hidden" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmChuyenGiaoTaiSan", @class = "forms-sample mb-0" }))
+    {
+        @* ===== Tiêu đề ===== *@
+        <style>@@media (max-width: 767.98px) { html body .modal-header.ts-dau-trung[data-popup-header] { display: none !important; } }</style>@* 06/12: điện thoại — đầu popup chỉ lặp tiêu đề + ✕ đã có ở thanh tiêu đề Kendo / nút Đóng chân → ẩn cho gọn *@
+        <div class="modal-header ts-dau-trung d-flex align-items-center px-4 py-3" data-popup-header>
+            <span class="bg-primary text-white rounded-lg shadow-sm flex-shrink-0 mr-3" aria-hidden="true"><i class="fas fa-exchange-alt fa-fw"></i></span>
+            <div class="flex-grow-1 overflow-hidden">
+                <h5 class="h5 font-weight-bold text-primary text-truncate mb-0">Chuyển giao tài sản</h5>
+                <small class="d-block text-muted text-truncate">Giao tài sản đã chọn cho người quản lý mới</small>
+            </div>
+            <button type="button" class="btn btn-light border rounded-circle flex-shrink-0 ml-3" onclick="closePopUp(false);" title="Đóng" aria-label="Đóng">
+                <i class="fas fa-times" aria-hidden="true"></i>
+            </button>
+        </div>
+
+        <div class="modal-body px-4 py-3">
+            @Html.HiddenFor(model => model.FolderUpload)
+            @Html.HiddenFor(model => model.TaiSanIdsJSON)
+
+            @* ===== Tài sản được chuyển giao ===== *@
+            <div class="border rounded-lg bg-light px-3 py-2 mb-3">
+                <div class="d-flex align-items-center justify-content-between">
+                    <span class="small font-weight-bold text-muted text-uppercase">
+                        <i class="fas fa-boxes text-primary mr-2" aria-hidden="true"></i>Tài sản được chuyển giao
+                    </span>
+                    <span class="badge badge-pill badge-primary px-2 py-1"><span id="cgSoLuong">0</span> tài sản</span>
+                </div>
+                <div class="list-group list-group-flush mt-2 d-none" id="cgDanhSach" data-scroll-box aria-label="Danh sách tài sản chuyển giao"></div>
+            </div>
+
+            @* ===== Thông tin chuyển giao ===== *@
+            <div class="form-group mb-3">
+                <label class="small font-weight-bold text-muted mb-1" for="NguoiQuanLyId">
+                    <i class="fas fa-user-tie text-primary mr-2" aria-hidden="true"></i>Người quản lý mới <span class="text-danger">*</span>
+                </label>
+                @(Html.Kendo().DropDownListFor(m => m.NguoiQuanLyId)
+                            .DataTextField("Text")
+                            .DataValueField("Value")
+                            .OptionLabel("Chọn người nhận tài sản")
+                            .Filter(FilterType.Contains)
+                            .Height(300)
+                            .DataSource(source => source.Custom().Transport(transport => transport.Read(read => read.Action("GetList_Combobox", "ThongTinNhanSu"))))
+                            .HtmlAttributes(new { @class = "form-control w-100", required = "required", validationMessage = "Vui lòng chọn người quản lý" }))
+                                                                                                                                                             @Html.ValidationMessageFor(model => model.NguoiQuanLyId, "", new { @class = "small text-danger" })
+                                                                                                                                                         </div>
+
+            <div class="form-group mb-3">
+                <label class="small font-weight-bold text-muted mb-1" for="NgayGiao">
+                    <i class="far fa-calendar-alt text-primary mr-2" aria-hidden="true"></i>Ngày giao
+                </label>
+                @(Html.Kendo().DateTimePickerFor(model => model.NgayGiao)
+                            .Format("dd/MM/yyyy HH:mm")
+                            .TimeFormat("HH:mm")
+                            .HtmlAttributes(new { @class = "form-control w-100" }))
+                                                                               </div>
+
+            <div class="form-group mb-3">
+                <label class="small font-weight-bold text-muted mb-1" for="GhiChu">
+                    <i class="far fa-sticky-note text-primary mr-2" aria-hidden="true"></i>Ghi chú
+                </label>
+                @(Html.Kendo().TextAreaFor(m => m.GhiChu)
+                            .Rows(3)
+                            .Placeholder("Lý do chuyển giao, tình trạng tài sản khi bàn giao...")
+                            .HtmlAttributes(new { @class = "w-100 mw-100" }))
+        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="small font-weight-bold text-muted mb-1">
+                                <i class="fas fa-paperclip text-primary mr-2" aria-hidden="true"></i>Tệp đính kèm
+                            </label>
+                            @Html.Partial("~/Views/Shared/Components/UploadFileBase.cshtml",
+                            new MODELS.BASE.MODELUploadFileBase
+                            {
+                                FileSizeLimit = MODELS.COMMON.CommonConst._FileSizeLimit, // Megabyte (giới hạn dung lượng tệp)
+                                FileValidate = MODELS.COMMON.CommonConst._fileValid,      // Định dạng tệp cho phép
+                                FileValidateText = MODELS.COMMON.CommonConst._fileValidString,
+                                MultiFile = true
+                            })
+        </div>
+    </div>
+
+        @* ===== Chân popup ===== *@
+        <div class="modal-footer d-flex align-items-center justify-content-between bg-white border-top px-4 py-3">
+            <button type="button" class="btn btn-light border" onclick="closePopUp(false);">
+                <i class="fas fa-arrow-left mr-2" aria-hidden="true"></i>Đóng
+            </button>
+            <button type="submit" id="btnLuu" class="btn btn-primary">
+                <i class="fas fa-check mr-2" aria-hidden="true"></i>Xác nhận chuyển giao
+            </button>
+        </div>
+        }
+</div>
+
+<script>
+    (function () {
+        var $form = $("#frmChuyenGiaoTaiSan");
+
+        // Danh sách Id tài sản (TaiSanIdsJSON: mảng JSON hoặc chuỗi phân tách bằng dấu phẩy)
+        function cgIds() {
+            var raw = $("#TaiSanIdsJSON").val() || "";
+            try {
+                var v = JSON.parse(raw);
+                if (Array.isArray(v)) return v.map(String);
+            } catch (e) { }
+            return raw.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+        }
+
+        // Hiện tên tài sản lấy từ lưới đang mở (nếu có)
+        function cgRenderList() {
+            var ids = cgIds();
+            $("#cgSoLuong").text(ids.length);
+            var grid = $("#gridData").data("kendoGrid");
+            if (!grid || !ids.length) return;
+
+            var data = grid.dataSource.data();
+            var html = ids.map(function (id) {
+                var it = null;
+                for (var i = 0; i < data.length; i++) {
+                    if (String(data[i].Id).toLowerCase() === id.toLowerCase()) { it = data[i]; break; }
+                }
+                if (!it) return "";
+                var ten = it.LoaiThietBi || it.Hang_CauHinh || "Tài sản";
+                var phu = [it.SoSerial, it.NguoiQuanLy ? "Đang giao: " + it.NguoiQuanLy : "Chưa có người quản lý"].filter(Boolean).join(" · ");
+                return '<div class="list-group-item bg-transparent d-flex align-items-start px-0 py-2">' +
+                    '<i class="fas fa-laptop fa-fw text-info mt-1 mr-2" aria-hidden="true"></i>' +
+                    '<div class="overflow-hidden"><div class="font-weight-bold text-body text-break">' + kendo.htmlEncode(ten) + '</div>' +
+                    '<small class="d-block text-muted text-break">' + kendo.htmlEncode(phu) + '</small></div></div>';
+            }).join("");
+            if (html) $("#cgDanhSach").html(html).removeClass("d-none");
+        }
+
+        $(function () {
+            $form.find("span.field-validation-valid").hide();
+            cgRenderList();
+
+            // Ngày giao mặc định: hiện tại
+            var picker = $("#NgayGiao").data("kendoDateTimePicker");
+            if (picker && !picker.value()) picker.value(new Date());
+
+            var validator = $form.kendoValidator().data("kendoValidator");
+
+            $form.on("submit", async function (event) {
+                event.preventDefault();
+                if (!validator.validate()) return;
+                if (!cgIds().length) { showErrorNotify("Chưa chọn tài sản để chuyển giao"); return; }
+
+                var $btn = $("#btnLuu").prop("disabled", true);
+                showLoadingElement(true, "modalLoading");
+                try {
+                    await uploadFile();
+                } catch (e) {
+                    showLoadingElement(false, "modalLoading");
+                    $btn.prop("disabled", false);
+                    showErrorNotify("Không tải được tệp đính kèm");
+                    return;
+                }
+
+                $.ajax({
+                    url: "@urlLuu",
+                    type: "POST",
+                    data: $form.serializeArray(),
+                    success: function (data) {
+                        if (data && data.IsSuccess) {
+                            showSuccessNotify("Chuyển giao tài sản thành công");
+                            closePopUp(true);
+                        } else {
+                            showErrorNotify((data && data.Message) || "Chuyển giao không thành công");
+                        }
+                    },
+                    error: function () {
+                        showErrorNotify(typeof errorMessage !== "undefined" ? errorMessage : "Có lỗi xảy ra, vui lòng thử lại");
+                    },
+                    complete: function () {
+                        // Tắt chờ khi máy chủ trả lời xong (trước đây tắt ngay khi gửi)
+                        showLoadingElement(false, "modalLoading");
+                        $btn.prop("disabled", false);
+                    }
+                });
+            });
+        });
+    })();
+
+    // Đóng popup; chỉ làm mới danh sách khi đã chuyển giao xong
+    function closePopUp(refresh) {
+        if (refresh && typeof refreshGrid === "function") refreshGrid();
+        hideModal();
+    }
+</script>

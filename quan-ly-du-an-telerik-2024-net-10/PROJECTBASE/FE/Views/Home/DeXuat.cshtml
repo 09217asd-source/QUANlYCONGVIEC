@@ -1,0 +1,131 @@
+@{
+    ViewBag.Title = "Đề xuất & phê duyệt";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 01/12/2026 — Đề xuất & phê duyệt nhiều cấp dùng chung (1Office «Đề xuất», Base Request, MISA AMIS, Odoo Approvals). Bảng HT_DEXUAT (+_BUOC).
+    // Hộp: Của tôi · Cần tôi duyệt · Tôi đã duyệt. Người đề xuất chọn người duyệt theo thứ tự; duyệt lần lượt, từ chối phải ghi lý do.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Đề xuất &amp; phê duyệt<span class="kt-sub">Mua sắm nhỏ, mượn xe/thiết bị, công tác, ngoại lệ… duyệt nhiều cấp, có lịch sử ý kiến · Mua hàng theo danh sách mặt hàng: <a href="/KeToan/DeXuatMuaHang">Đề xuất mua hàng</a></span></h1></div></div>
+    @* 07/12/2026: link liên kết trong dòng phụ tiêu đề bị ẩn cùng hàng tiêu đề (script.js) → chép ra hàng nút riêng *@
+    <div class="d-flex flex-wrap justify-content-end mb-2" style="gap:8px"><a class="btn btn-light border" href="/KeToan/DeXuatMuaHang" style="min-height:41px;min-width:max-content"><i class="fas fa-shopping-cart mr-1" aria-hidden="true"></i>Đề xuất mua hàng</a></div>
+    <div class="card">
+        <div class="card-body">
+            <div class="kt-toolbar">
+                <div class="kt-seg" role="group" id="dxHop">
+                    <button type="button" class="active" data-hop="cua-toi">Của tôi <b data-dem="DangCho"></b></button>
+                    <button type="button" data-hop="can-duyet">Cần tôi duyệt <b data-dem="CanDuyet"></b></button>
+                    <button type="button" data-hop="da-duyet">Tôi đã duyệt</button>
+                </div>
+                <div class="kt-spacer"></div>
+                <input type="text" id="dxTim" class="kt-input" style="min-width:220px" placeholder="🔍 Tìm số, tiêu đề, loại…" />
+                <button type="button" class="kt-btn kt-btn-primary" id="dxTao"><i class="fas fa-plus"></i> Tạo đề xuất</button>
+            </div>
+            <div id="dxLuoi" data-nhom-luoi="TrangThai:Trạng thái:nhan,Loai:Loại,NguoiDeXuat:Người đề xuất,NgayTao:Tháng:thang" data-nhom-tien="SoTien"></div>
+        </div>
+    </div>
+</section>
+<style>
+    #dxHop b { margin-left: 4px; font-size: .75rem; background: var(--danger-color, #c5221f); color: #fff; border-radius: 9px; padding: 0 6px; }
+    #dxHop b:empty { display: none; }
+    .dx-tt { font-size: .75rem; font-weight: 700; border-radius: 9px; padding: 2px 9px; white-space: nowrap; }
+    .dx-tt.t0 { background: #f1f3f4; color: var(--color-label, #5f6368); } .dx-tt.t1 { background: #fff4e5; color: var(--color-warning-text, #b26a00); } .dx-tt.t2 { background: #e6f4ea; color: var(--color-success-text, #1e8e3e); } .dx-tt.t3 { background: #fce8e6; color: var(--color-danger-text, #c5221f); } .dx-tt.t4 { background: #f1f3f4; color: var(--text-muted, #80868b); }
+    .dx-buoc { display: flex; flex-direction: column; gap: 10px; margin: 13px 0 26px; }
+    .dx-buoc > div { display: flex; gap: 12px; align-items: flex-start; }
+    .dx-buoc .so { flex: 0 0 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; background: #eef3fb; color: var(--primary-color, #3166B3); }
+    .dx-buoc .so.k1 { background: var(--success-color, #1e8e3e); color: #fff; } .dx-buoc .so.k2 { background: var(--danger-color, #c5221f); color: #fff; }
+    .dx-form label { font-size: .85rem; color: var(--text-muted, #6b778c); margin-bottom: 4px; } .dx-form .form-row > div { margin-bottom: 13px; }
+    .dx-nd { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+    .dx-nd li { display: flex; gap: 8px; align-items: center; } .dx-nd li span { flex: 0 0 64px; font-size: .85rem; color: var(--text-muted, #6b778c); }
+</style>
+<script src="~/js/sb-hoatdong.js" asp-append-version="true"></script>
+<script>
+    $(function () {
+        var HOP = 'cua-toi', TT = ['Nháp', 'Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã rút lại'], LOAI = ['Mua sắm', 'Mượn xe / thiết bị', 'Công tác', 'Thanh toán nhỏ', 'Ngoại lệ chính sách', 'Nhân sự', 'Khác'];
+        function api(id, o) {
+            return fetch('/Home/DxApi/' + id, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(o || {}) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || 'Lỗi gọi máy chủ'); return j.Data; });
+        }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function d(v, g) { return v ? kendo.toString(new Date(v), g ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy') : ''; }
+        $('#dxLuoi').kendoGrid({
+            dataSource: { data: [], pageSize: 20 }, pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Không có đề xuất nào.</div>' },
+            columns: [
+                { field: 'SoDeXuat', title: 'Số', width: 120, template: function (r) { return '<a href="javascript:void(0)" class="dx-mo" data-id="' + r.Id + '"><b>' + esc(r.SoDeXuat) + '</b></a>'; } },
+                { field: 'TieuDe', title: 'Đề xuất', width: 280, template: function (r) { return '<a href="javascript:void(0)" class="dx-mo" data-id="' + r.Id + '">' + esc(r.TieuDe) + '</a><br><small class="text-muted">' + esc(r.Loai) + (r.TenDuAn ? ' · ' + esc(r.MaDuAn || r.TenDuAn) : '') + '</small>'; } },
+                { field: 'NguoiDeXuat', title: 'Người đề xuất', width: 160 },
+                { field: 'SoTien', title: 'Số tiền', width: 120, attributes: { 'class': 'text-right' }, template: function (r) { return r.SoTien ? kendo.toString(r.SoTien, 'n0') : ''; } },
+                { field: 'TrangThai', title: 'Trạng thái', width: 200, template: function (r) { return '<span class="dx-tt t' + r.TrangThai + '">' + TT[r.TrangThai] + '</span>' + (r.TrangThai === 1 ? '<br><small>Bước ' + r.BuocHienTai + '/' + r.SoBuoc + ': ' + esc(r.NguoiDuyetHienTai || '') + '</small>' : ''); } },
+                { field: 'NgayTao', title: 'Ngày tạo', width: 110, template: function (r) { return d(r.NgayTao); } },
+                { title: '', width: 50, template: function (r) { return SBHD.nut('DEXUAT', r.Id, r.SoDeXuat + ' · ' + r.TieuDe, '/Home/DeXuat'); } }
+            ]
+        });
+        function nap() {
+            api('danh-sach', { Hop: HOP, TuKhoa: $('#dxTim').val() }).then(function (rows) { $('#dxLuoi').data('kendoGrid').dataSource.data(rows || []); }).catch(function (e) { alert(e.message); });
+            api('dem', {}).then(function (k) { $('#dxHop [data-dem]').each(function () { this.textContent = k[this.dataset.dem] || ''; }); }).catch(function () { });
+        }
+        $('#dxHop').on('click', 'button', function () { HOP = this.dataset.hop; $('#dxHop button').removeClass('active'); $(this).addClass('active'); nap(); });
+        var t; $('#dxTim').on('input', function () { clearTimeout(t); t = setTimeout(nap, 300); });
+
+        function cuaSo(tieuDe, html, rong) {
+            var $w = $('<div class="dx-form"></div>').html(html).appendTo('body');
+            var w = $w.kendoWindow({ title: tieuDe, modal: true, width: rong || 680, maxHeight: '90vh', actions: ['Close'], close: function () { setTimeout(function () { w.destroy(); $w.remove(); }, 50); } }).data('kendoWindow');
+            w.center().open(); return { $w: $w, w: w };
+        }
+        function moForm(o) {
+            o = o || {}; var dsDuyet = (o._buoc || []).map(function (b) { return String(b.NguoiDuyetId); });
+            var c = cuaSo(o.Id ? 'Sửa đề xuất ' + o.SoDeXuat : 'Tạo đề xuất',
+                '<div class="form-row"><div class="col-md-5"><label>Loại</label><input class="form-control f-loai" list="dxLoai" value="' + esc(o.Loai || 'Mua sắm') + '"><datalist id="dxLoai">' + LOAI.map(function (l) { return '<option value="' + l + '">'; }).join('') + '</datalist></div>' +
+                '<div class="col-md-7"><label>Tiêu đề *</label><input class="form-control f-td" maxlength="500" value="' + esc(o.TieuDe || '') + '" placeholder="VD: Mua 2 ổ cứng SSD cho máy chủ dự án"></div>' +
+                '<div class="col-12"><label>Nội dung, lý do</label><textarea class="form-control f-nd" rows="4">' + esc(o.NoiDung || '') + '</textarea></div>' +
+                '<div class="col-md-4"><label>Số tiền (đ)</label><input class="form-control f-st" inputmode="numeric" value="' + (o.SoTien || '') + '"></div>' +
+                '<div class="col-md-4"><label>Từ ngày</label><input type="date" class="form-control f-tu" value="' + (o.TuNgay ? kendo.toString(new Date(o.TuNgay), 'yyyy-MM-dd') : '') + '"></div>' +
+                '<div class="col-md-4"><label>Đến ngày</label><input type="date" class="form-control f-den" value="' + (o.DenNgay ? kendo.toString(new Date(o.DenNgay), 'yyyy-MM-dd') : '') + '"></div>' +
+                '<div class="col-12"><label>Người duyệt theo thứ tự *</label><ol class="dx-nd"></ol><button type="button" class="kt-btn kt-btn-ghost f-them"><i class="fas fa-plus"></i> Thêm bước duyệt</button></div></div>' +
+                '<div class="text-right" style="display:flex;gap:13px;justify-content:flex-end"><button type="button" class="kt-btn kt-btn-ghost f-nhap"><i class="fas fa-save"></i> Lưu nháp</button><button type="button" class="kt-btn kt-btn-primary f-gui"><i class="fas fa-paper-plane"></i> Gửi duyệt</button></div>');
+            var $w = c.$w;
+            SBHD.api('nguoi-dung', {}).then(function (nd) {
+                function them(id) { var i = $w.find('.dx-nd li').length + 1; $w.find('.dx-nd').append('<li><span>Bước ' + i + '</span><select class="form-control f-nguoi"><option value="">— chọn người duyệt —</option>' + nd.map(function (u) { return '<option value="' + u.Id + '"' + (String(id || '') === String(u.Id) ? ' selected' : '') + '>' + esc(u.HoTen || u.UserName) + '</option>'; }).join('') + '</select><button type="button" class="kt-btn kt-btn-ghost f-bo" title="Bỏ bước"><i class="fas fa-times"></i></button></li>'); }
+                (dsDuyet.length ? dsDuyet : ['']).forEach(them);
+                $w.on('click', '.f-them', function () { if ($w.find('.dx-nd li').length < 6) them(''); });
+                $w.on('click', '.f-bo', function () { $(this).closest('li').remove(); $w.find('.dx-nd li span').each(function (i) { this.textContent = 'Bước ' + (i + 1); }); });
+            });
+            $w.on('click', '.f-nhap,.f-gui', function () {
+                var gui = $(this).hasClass('f-gui');
+                api('luu', { Id: o.Id || null, Loai: $w.find('.f-loai').val(), TieuDe: $w.find('.f-td').val(), NoiDung: $w.find('.f-nd').val(),
+                    SoTien: Number(String($w.find('.f-st').val()).replace(/[^\d]/g, '')) || null, TuNgay: $w.find('.f-tu').val() || null, DenNgay: $w.find('.f-den').val() || null,
+                    NguoiDuyet: $w.find('.f-nguoi').map(function () { return this.value; }).get().filter(Boolean), GuiLuon: gui })
+                    .then(function (r) { c.w.close(); if (window.toastr) toastr.success((gui ? 'Đã gửi đề xuất ' : 'Đã lưu nháp ') + r.SoDeXuat); nap(); }).catch(function (e) { alert(e.message); });
+            });
+        }
+        function moChiTiet(id) {
+            api('chi-tiet', { Id: id }).then(function (k) {
+                var x = k.DeXuat, b = k.Buoc || [];
+                var c = cuaSo(x.SoDeXuat + ' · ' + x.TieuDe,
+                    '<div><span class="dx-tt t' + x.TrangThai + '">' + TT[x.TrangThai] + '</span> <small class="text-muted">' + esc(x.Loai) + ' · ' + esc(x.NguoiDeXuat) + ' · gửi ' + d(x.NgayGui, 1) + '</small></div>' +
+                    (x.NoiDung ? '<p style="margin-top:13px;white-space:pre-wrap">' + esc(x.NoiDung) + '</p>' : '') +
+                    '<p class="text-muted">' + (x.SoTien ? 'Số tiền: <b>' + kendo.toString(x.SoTien, 'n0') + ' đ</b> · ' : '') + (x.TuNgay ? 'Thời gian: ' + d(x.TuNgay) + (x.DenNgay ? ' → ' + d(x.DenNgay) : '') : '') + '</p>' +
+                    '<h6>Các bước duyệt</h6><div class="dx-buoc">' + b.map(function (s) {
+                        return '<div><span class="so k' + s.KetQua + '">' + s.Buoc + '</span><div><b>' + esc(s.NguoiDuyet) + '</b> — ' + (s.KetQua === 1 ? 'Đã duyệt' : s.KetQua === 2 ? 'Từ chối' : (x.TrangThai === 1 && s.Buoc === x.BuocHienTai ? 'Đang chờ' : 'Chưa đến lượt')) +
+                            (s.NgayDuyet ? ' · ' + d(s.NgayDuyet, 1) : '') + (s.YKien ? '<br><i>“' + esc(s.YKien) + '”</i>' : '') + '</div></div>';
+                    }).join('') + '</div>' +
+                    (k.DuocDuyet ? '<textarea class="form-control f-yk" rows="2" placeholder="Ý kiến (bắt buộc khi từ chối)"></textarea><div style="display:flex;gap:13px;justify-content:flex-end;margin-top:13px"><button type="button" class="kt-btn kt-btn-ghost f-tc" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-times"></i> Từ chối</button><button type="button" class="kt-btn kt-btn-primary f-dy"><i class="fas fa-check"></i> Duyệt</button></div>' : '') +
+                    (k.LaNguoiDeXuat ? '<div style="display:flex;gap:13px;justify-content:flex-end;margin-top:13px">' +
+                        (x.TrangThai === 1 ? '<button type="button" class="kt-btn kt-btn-ghost f-rut"><i class="fas fa-undo"></i> Rút lại</button>' : '') +
+                        (x.TrangThai === 0 || x.TrangThai === 4 ? '<button type="button" class="kt-btn kt-btn-ghost f-sua"><i class="fas fa-pen"></i> Sửa &amp; gửi lại</button>' : '') +
+                        (x.TrangThai === 0 || x.TrangThai >= 3 ? '<button type="button" class="kt-btn kt-btn-ghost f-xoa" style="color:var(--color-danger-text, #c5221f)"><i class="fas fa-trash"></i> Xoá</button>' : '') + '</div>' : ''), 640);
+                var $w = c.$w;
+                $w.on('click', '.f-dy,.f-tc', function () {
+                    api('duyet', { Id: x.Id, DongY: $(this).hasClass('f-dy'), YKien: $w.find('.f-yk').val() }).then(function () { c.w.close(); nap(); }).catch(function (e) { alert(e.message); });
+                });
+                $w.on('click', '.f-rut', function () { if (!confirm('Rút lại đề xuất này?')) return; api('rut-lai', { Id: x.Id }).then(function () { c.w.close(); nap(); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.f-xoa', function () { if (!confirm('Xoá đề xuất này?')) return; api('xoa', { Id: x.Id }).then(function () { c.w.close(); nap(); }).catch(function (e) { alert(e.message); }); });
+                $w.on('click', '.f-sua', function () { c.w.close(); x._buoc = b; moForm(x); });
+            }).catch(function (e) { alert(e.message); });
+        }
+        $('#dxTao').on('click', function () { moForm(null); });
+        $('#dxLuoi').on('click', '.dx-mo', function () { moChiTiet(this.dataset.id); });
+        // Link sâu: /Home/DeXuat?hop=can-duyet
+        var q = new URLSearchParams(location.search).get('hop'); if (q) $('#dxHop button[data-hop="' + q + '"]').trigger('click'); else nap();
+    });
+</script>

@@ -1,0 +1,442 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  04/12/2026 — QUẢN LÝ GÓI THẦU (mọi dự án), theo mẫu QuanLyTamUng (cùng khuôn màn Quản lý hợp đồng):
+  thẻ số liệu 1 dòng (bấm để lọc) · hàng lọc nhanh luôn hiện (dự án · trạng thái · hình thức · thời gian mời thầu 1 chạm · tìm) ·
+  cột «Dự án» (trái) và «Biểu đồ» (phải) ẨN mặc định, nút bật ở 2 đầu hàng lọc · biểu đồ chia tab · bảng lấp đầy màn hình · dòng Tổng.
+  Dữ liệu: POST /QuanLyDuAn/DauThau_GoiThau_GetAll (BE api/dauthauhopdong/goithau/get-all, chỉ đọc).
+  Thêm / sửa / xoá: form ngay tại màn — cùng endpoint DauThau_GoiThau_Save/Delete của chi tiết dự án (không quyền mới).
+  Lối vào: phân hệ Dự án › ② Đấu thầu · Hợp đồng › Quản lý gói thầu (/QuanLyDuAn/QuanLyGoiThau); link từ tab Đấu thầu của dự án.
+*@
+@if (!Model.IsXem)
+{
+    <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+}
+else
+{
+<link rel="stylesheet" href="~/css/sb-dauthau-app.css" />
+<link rel="stylesheet" href="~/css/sb-mau-ds.css" asp-append-version="true" />
+<script src="~/js/sb-mau-ds.js" asp-append-version="true"></script>
+<style>
+    .gt-so { font-weight: 600; color: var(--text-title-color, var(--primary-color)); }
+    .gt-ten { font-size: 13px; color: var(--font-color, #6b7684); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gt-canh { font-size: 13px; white-space: nowrap; }
+    .gt-canh.d { color: var(--color-danger-text, #c62828); }
+    .gt-canh.w { color: var(--color-warning-text-dark, #a86400); }
+    .gt-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+    .gt-f { min-width: 0; }
+    .gt-f--rong { grid-column: 1 / -1; }
+    .gt-f > label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--text-title-color, #3a4352); }
+    .gt-f .k-dropdown, .gt-f .k-numerictextbox { width: 100%; }
+    .gt-chan { display: flex; align-items: center; gap: 13px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-color, #e9edf2); }
+    @@media (max-width: 575.98px) { .gt-form { grid-template-columns: 1fr; } }
+</style>
+
+<section class="content" style="margin-bottom:0 !important;padding-top:0 !important;padding-bottom:0 !important">
+    <div class="container-fluid pt-0 pb-0">
+
+        @* ===== Thẻ thống kê 1 dòng: bấm để lọc, bấm lại để bỏ ===== *@
+        <section class="sbm-kpi row align-items-stretch mx-n1" id="gtKpi" aria-label="Thống kê gói thầu" style="margin-bottom:6px !important">
+            @{
+                var the = new[] {
+                    new { K = "all", Mau = "primary", Ic = "fa-gavel", Ten = "Tổng gói thầu" },
+                    new { K = "dang", Mau = "info", Ic = "fa-bullhorn", Ten = "Đang đấu thầu" },
+                    new { K = "sap", Mau = "warning", Ic = "fa-hourglass-half", Ten = "Sắp đóng thầu" },
+                    new { K = "chuahd", Mau = "danger", Ic = "fa-file-signature", Ten = "Đã giao, chưa có HĐ" },
+                    new { K = "giao", Mau = "success", Ic = "fa-check-double", Ten = "Đã giao thầu" },
+                    new { K = "hd", Mau = "secondary", Ic = "fa-file-contract", Ten = "Giá trị HĐ đã ký" }
+                };
+            }
+            @foreach (var t in the)
+            {
+                <div class="col-6 col-md-4 col-xl-2 px-1 mb-2">
+                    <button type="button" class="alert alert-@t.Mau h-100 mb-0" data-kpi="sm" data-gt-kpi="@t.K" aria-pressed="false">
+                        <span class="sbm-k-ic bg-@t.Mau"><i class="fas @t.Ic fa-fw" aria-hidden="true"></i></span>
+                        <span class="d-block" style="flex:1;min-width:0">
+                            <span class="d-block font-weight-bold text-@t.Mau text-truncate sbm-k-t">@t.Ten</span>
+                            <small class="d-block text-muted text-truncate sbm-k-n" data-gt-note="@t.K">—</small>
+                        </span>
+                        <strong class="font-weight-bold text-@t.Mau flex-shrink-0 sbm-k-s" data-gt-stat="@t.K">—</strong>
+                    </button>
+                </div>
+            }
+        </section>
+
+        @* ===== Vùng làm việc: dự án | danh sách | biểu đồ ===== *@
+        <div class="row flex-lg-nowrap mb-0" style="margin-bottom:0 !important">
+
+            @* ----- Cột trái: dự án (ẩn mặc định) ----- *@
+            <aside id="gtTreeCol" class="col-12 col-lg-auto mb-3 mb-lg-0 d-none" data-fixed-col="tree" aria-label="Gói thầu theo dự án">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="gtTreeCard">
+                    <div class="card-header bg-transparent py-2">
+                        <div class="d-flex align-items-center">
+                            <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-project-diagram"></i></span>
+                            <div class="flex-grow-1 overflow-hidden">
+                                <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Dự án</h2>
+                                <small class="text-muted text-truncate d-block">Bấm một dự án để lọc</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="gtToggleTree()" title="Thu gọn" aria-label="Thu gọn cột dự án"><i class="fas fa-angle-double-left" aria-hidden="true"></i></button>
+                        </div>
+                        <div class="input-group input-group-sm mt-2">
+                            <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                            <input type="search" id="gtTreeTim" class="form-control border-left-0" placeholder="Tìm dự án..." autocomplete="off" aria-label="Tìm dự án" />
+                        </div>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto px-2 py-2"><ul class="sbm-ds" id="gtDuAnDs"></ul></div>
+                </div>
+            </aside>
+
+            @* ----- Cột giữa: danh sách ----- *@
+            <div class="col-12 col-lg overflow-hidden">
+                <div class="card h-100 mb-0" data-panel data-text="sm" id="gtListCard" style="margin-bottom:0 !important">
+                    <div class="card-header bg-transparent pt-2 pb-2">
+                        <div class="sbm-quick d-flex flex-wrap align-items-center" style="gap:8px 10px" id="gtQuick" role="group" aria-label="Lọc nhanh">
+                            <button type="button" class="btn btn-sm btn-light border position-relative" id="gtNutCay" onclick="gtToggleTree()" aria-controls="gtTreeCol" aria-pressed="false" title="Ẩn / hiện cột Dự án" style="white-space:nowrap"><i class="fas fa-project-diagram mr-1" aria-hidden="true"></i><span class="sbm-chu">Dự án</span></button>
+                            <i class="fas fa-circle-notch fa-spin text-primary d-none" id="gtLoading" aria-hidden="true"></i>
+                            <div class="sbm-q-da" style="flex:1 1 180px;max-width:230px;min-width:150px"><input id="gtLocDuAn" aria-label="Lọc theo dự án" /></div>
+                            <div class="sbm-q-dd" style="flex:0 1 130px;min-width:115px"><input id="gtLocTT" aria-label="Lọc theo trạng thái" /></div>
+                            <div class="sbm-q-dd" style="flex:0 1 130px;min-width:115px"><input id="gtLocHT" aria-label="Lọc theo hình thức lựa chọn" /></div>
+                            <div class="sbm-q-ky btn-group btn-group-sm flex-wrap" role="group" aria-label="Ngày mời thầu" id="gtKy">
+                                <button type="button" class="btn btn-light border" data-gt-ky="all">Mọi lúc</button>
+                                <button type="button" class="btn btn-light border" data-gt-ky="thang" title="Mời thầu trong tháng này">Tháng</button>
+                                <button type="button" class="btn btn-light border" data-gt-ky="quy" title="Mời thầu trong quý này">Quý</button>
+                                <button type="button" class="btn btn-light border" data-gt-ky="nam" title="Mời thầu trong năm nay">Năm</button>
+                                <button type="button" class="btn btn-light border" data-gt-ky="namtruoc">Năm trước</button>
+                            </div>
+                            <div class="input-group input-group-sm w-auto" style="min-width:200px">
+                                <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                                <input id="gtTim" type="search" class="form-control border-left-0" placeholder="Mã, tên gói, dự án, nguồn vốn..." autocomplete="off" aria-label="Tìm gói thầu" />
+                            </div>
+                            <button type="button" class="sbm-q-datlai btn btn-sm btn-light border" onclick="gtDatLai()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc"><i class="fas fa-undo" aria-hidden="true"></i></button>
+                            <span class="ml-auto d-flex align-items-center" style="gap:8px">
+                                @if (Model.IsThem)
+                                {
+                                    <button type="button" class="btn btn-sm btn-light border" onclick="gtThem()" title="Thêm gói thầu cho một dự án" style="white-space:nowrap"><i class="fas fa-plus mr-1" aria-hidden="true"></i><span class="sbm-chu">Thêm</span></button>
+                                }
+                                <button type="button" class="btn btn-sm btn-light border" id="gtNutBieuDo" onclick="gtToggleSide()" aria-controls="gtSideCol" aria-pressed="false" title="Ẩn / hiện cột Biểu đồ" style="white-space:nowrap"><i class="fas fa-chart-pie mr-1" aria-hidden="true"></i><span class="sbm-chu">Biểu đồ</span></button>
+                            </span>
+                        </div>
+                    </div>
+                    <div id="gtGrid" class="sbm-luoi" data-nhom-luoi="TenDuAn:Dự án,TrangThai:Trạng thái:nhan,HinhThucLuaChon:Hình thức lựa chọn:nhan,NgayMoiThau:Tháng mời thầu:thang" data-nhom-tien="GiaGoiThau"></div>
+                </div>
+            </div>
+
+            @* ----- Cột phải: biểu đồ (ẩn mặc định), chia tab ----- *@
+            <aside id="gtSideCol" class="col-12 col-lg-auto mt-3 mt-lg-0 d-none" data-fixed-col="side" aria-label="Biểu đồ gói thầu">
+                <div class="card h-100 mb-0 d-flex flex-column" data-panel id="gtSideCard">
+                    <div class="card-header bg-transparent d-flex align-items-center py-2">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Biểu đồ</h2>
+                            <small class="text-muted text-truncate d-block" id="gtSideNote">Theo dữ liệu đang lọc</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-light border flex-shrink-0 ml-2" onclick="gtToggleSide()" title="Thu gọn" aria-label="Thu gọn biểu đồ"><i class="fas fa-angle-double-right" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="card-body flex-grow-1 overflow-auto py-2">
+                        <div class="sbm-ctabs btn-group btn-group-sm d-flex flex-nowrap mb-2" role="tablist" id="gtCTabs">
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-gt-ctab-nut="tt">Trạng thái</button>
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-gt-ctab-nut="thang">Theo tháng</button>
+                            <button type="button" class="btn btn-light border flex-fill" role="tab" data-gt-ctab-nut="hang">Xếp hạng</button>
+                        </div>
+                        <div data-gt-ctab="tt" role="tabpanel"><div id="gtChartTT" style="height:260px"></div></div>
+                        <div data-gt-ctab="thang" role="tabpanel" class="d-none"><div id="gtChartThang" style="height:260px"></div><small class="text-muted">Giá gói thầu theo tháng mời thầu (12 tháng gần nhất)</small></div>
+                        <div data-gt-ctab="hang" role="tabpanel" class="d-none">
+                            <div class="btn-group btn-group-sm d-flex mb-2" role="group" id="gtHangTheo">
+                                <button type="button" class="btn btn-light border flex-fill" data-gt-hang="duan">Dự án</button>
+                                <button type="button" class="btn btn-light border flex-fill" data-gt-hang="hinhthuc">Hình thức</button>
+                            </div>
+                            <ul class="sbm-hang" id="gtHang"></ul>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+
+<script src="~/js/sb-dauthau-app.js"></script>
+<script>
+(function () {
+    "use strict";
+    // nhãn dùng chung với SBDauThauApp (sb-dauthau-app.js)
+    var ST = { 1: ["Chuẩn bị", ""], 2: ["Mời thầu", "w"], 3: ["Chấm thầu", "w"], 4: ["Đã giao", "g"], 5: ["Hủy", "d"] };
+    var LMS = { 1: "Vật tư", 2: "Thi công / giao thầu" }, HTLC = { 1: "Rộng rãi", 2: "Hạn chế", 3: "Chỉ định", 4: "Chào giá" };
+    var LS = "smartbee.gt.";
+    var tatCa = [], loc = { kpi: "", duAn: "", tt: "", ht: "", ky: "all", tim: "" }, hangTheo = "duan";
+    var M = SBMau, esc = M.esc, tien = M.tien, tienGon = M.tienGon, ngay = M.ngay, dmy = M.dmy, khongDau = M.khongDau, nutBat = M.nutBat;
+    var cot = M.cotBen({ ls: LS, tree: "#gtTreeCol", side: "#gtSideCol", nutTree: "#gtNutCay", nutSide: "#gtNutBieuDo", grid: "#gtGrid",
+        coLoc: function () { return !!loc.duAn; }, moTree: function () { veCay(); }, moSide: function () { apLoc(); } });
+
+    function conNgay(s) { var d = ngay(s); if (!d) return null; var h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((d - h) / 86400000); }
+    function dangThau(r) { return r.TrangThai === 2 || r.TrangThai === 3; }
+    function chuaXong(r) { return !(r.TrangThai === 4 || r.TrangThai === 5); }
+    // cảnh báo hạn đóng thầu (chỉ gói chưa giao / chưa huỷ): qua = đã quá ngày đóng thầu, sap = còn ≤ 7 ngày
+    function canhBao(r) { if (!chuaXong(r)) return ""; var c = conNgay(r.NgayDongThau); if (c == null) return ""; return c < 0 ? "qua" : c <= 7 ? "sap" : ""; }
+    function khoangKy(k) {
+        var n = new Date(), y = n.getFullYear(), m = n.getMonth(), q = Math.floor(m / 3);
+        if (k === "thang") return [new Date(y, m, 1), new Date(y, m + 1, 0)];
+        if (k === "quy") return [new Date(y, q * 3, 1), new Date(y, q * 3 + 3, 0)];
+        if (k === "nam") return [new Date(y, 0, 1), new Date(y, 11, 31)];
+        if (k === "namtruoc") return [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)];
+        return null;
+    }
+
+    /* ---------- lọc ---------- */
+    function quaLoc(r, boKpi) {
+        if (loc.duAn && r.DuAnId !== loc.duAn) return false;
+        if (loc.tt && String(r.TrangThai || "") !== loc.tt) return false;
+        if (loc.ht && String(r.HinhThucLuaChon || "-") !== loc.ht) return false;
+        var kk = khoangKy(loc.ky);
+        if (kk) { var d = ngay(r.NgayMoiThau); if (!d || d < kk[0] || d > kk[1]) return false; }
+        if (loc.tim) { var s = khongDau([r.MaGoiThau, r.TenGoiThau, r.TenDuAn, r.MaDuAn, r.NguonVon, r.GhiChu, HTLC[r.HinhThucLuaChon], LMS[r.LoaiMuaSam]].join(" ")); if (khongDau(loc.tim).split(/\s+/).some(function (w) { return w && s.indexOf(w) < 0; })) return false; }
+        if (!boKpi && loc.kpi) {
+            if (loc.kpi === "dang" && !dangThau(r)) return false;
+            if (loc.kpi === "sap" && !canhBao(r)) return false;
+            if (loc.kpi === "giao" && r.TrangThai !== 4) return false;
+            if (loc.kpi === "chuahd" && !(r.TrangThai === 4 && !r.SoHopDong)) return false;
+            if (loc.kpi === "hd" && !(r.SoHopDong > 0)) return false;
+        }
+        return true;
+    }
+    function apLoc() {
+        var nen = tatCa.filter(function (r) { return quaLoc(r, true); }), ds = nen.filter(function (r) { return quaLoc(r, false); });
+        var g = $("#gtGrid").data("kendoGrid"); if (g) g.dataSource.data(ds);
+        veKpi(nen); veCay(); if (!cot.sideAn) veBieuDo(ds);
+        try { localStorage.setItem(LS + "loc", JSON.stringify({ tt: loc.tt, ht: loc.ht, ky: loc.ky })); } catch (e) { }
+    }
+    function veKpi(ds) {
+        function cong(a, f) { return a.reduce(function (s, r) { return s + (Number(f(r)) || 0); }, 0); }
+        function gia(r) { return r.GiaGoiThau; }
+        var dang = ds.filter(dangThau), sap = ds.filter(function (r) { return !!canhBao(r); }), qua = sap.filter(function (r) { return canhBao(r) === "qua"; });
+        var giao = ds.filter(function (r) { return r.TrangThai === 4; }), chuahd = giao.filter(function (r) { return !r.SoHopDong; });
+        var gg = cong(ds, gia), ghd = cong(ds, function (r) { return r.GiaTriHopDong; }), ggGiao = cong(giao, gia);
+        var v = {
+            all: [ds.length, tienGon(gg) + " giá gói"], dang: [dang.length, tienGon(cong(dang, gia)) + " mời / chấm thầu"],
+            sap: [sap.length, qua.length ? qua.length + " gói đã quá hạn đóng thầu" : "đóng thầu trong ≤ 7 ngày"], chuahd: [chuahd.length, tienGon(cong(chuahd, gia)) + " giá gói"],
+            giao: [giao.length, tienGon(ggGiao) + " giá gói"], hd: [tienGon(ghd), ggGiao > 0 ? Math.round(ghd / ggGiao * 100) + "% giá gói đã giao" : ds.filter(function (r) { return r.SoHopDong > 0; }).length + " gói có HĐ"]
+        };
+        Object.keys(v).forEach(function (k) { $('[data-gt-stat="' + k + '"]').text(v[k][0]); $('[data-gt-note="' + k + '"]').text(v[k][1]); });
+        $("[data-gt-kpi]").each(function () { this.setAttribute("aria-pressed", this.getAttribute("data-gt-kpi") === (loc.kpi || "all") && loc.kpi ? "true" : "false"); });
+    }
+
+    /* ---------- cột dự án ---------- */
+    function veCay() {
+        if (cot.treeAn) return;
+        var nhom = {}, tim = khongDau($("#gtTreeTim").val());
+        tatCa.forEach(function (r) { var g = nhom[r.DuAnId] || (nhom[r.DuAnId] = { id: r.DuAnId, ten: (r.MaDuAn ? r.MaDuAn + " · " : "") + (r.TenDuAn || ""), n: 0, gt: 0 }); g.n++; g.gt += Number(r.GiaGoiThau) || 0; });
+        var ds = Object.keys(nhom).map(function (k) { return nhom[k]; }).filter(function (g) { return !tim || khongDau(g.ten).indexOf(tim) >= 0; }).sort(function (a, b) { return b.gt - a.gt; });
+        $("#gtDuAnDs").html('<li><a href="#" data-gt-da="" class="' + (loc.duAn ? "" : "active") + '"><span>Tất cả dự án</span><span class="badge badge-pill badge-light border">' + tatCa.length + '</span></a></li>' +
+            ds.map(function (g) { return '<li><a href="#" data-gt-da="' + g.id + '" class="' + (loc.duAn === g.id ? "active" : "") + '" title="' + esc(g.ten) + '"><span>' + esc(g.ten) + '</span><small class="text-muted">' + tienGon(g.gt) + '</small><span class="badge badge-pill badge-light border">' + g.n + '</span></a></li>'; }).join(""));
+    }
+    function chonDuAn(id) { loc.duAn = id || ""; var dd = $("#gtLocDuAn").data("kendoDropDownList"); if (dd) dd.value(loc.duAn); nutBat(document.getElementById("gtNutCay"), !cot.treeAn || !!loc.duAn); apLoc(); }
+
+    /* ---------- biểu đồ ---------- */
+    function veBieuDo(ds) {
+        if (!window.kendo || !kendo.dataviz) return;
+        $("#gtSideNote").text(ds.length + " gói thầu đang lọc");
+        var tt = {}; ds.forEach(function (r) { var k = ST[r.TrangThai] ? ST[r.TrangThai][0] : "Chưa đặt"; tt[k] = (tt[k] || 0) + 1; });
+        var cTT = $("#gtChartTT").data("kendoChart"); if (cTT) cTT.destroy();
+        $("#gtChartTT").kendoChart({ legend: { position: "bottom" }, chartArea: { background: "" }, seriesDefaults: { type: "donut", holeSize: 55 },
+            series: [{ data: Object.keys(tt).map(function (k) { return { category: k, value: tt[k] }; }), labels: { visible: true, template: "#= value #", background: "transparent" } }],
+            tooltip: { visible: true, template: "#= category #: #= value # gói" } });
+        var n = new Date(), thang = [], gt = [];
+        for (var i = 11; i >= 0; i--) { var d = new Date(n.getFullYear(), n.getMonth() - i, 1); thang.push(("0" + (d.getMonth() + 1)).slice(-2) + "/" + String(d.getFullYear()).slice(2)); gt.push(0); }
+        ds.forEach(function (r) { var d = ngay(r.NgayMoiThau); if (!d) return; var k = ("0" + (d.getMonth() + 1)).slice(-2) + "/" + String(d.getFullYear()).slice(2), j = thang.indexOf(k); if (j >= 0) gt[j] += Number(r.GiaGoiThau) || 0; });
+        var cTh = $("#gtChartThang").data("kendoChart"); if (cTh) cTh.destroy();
+        $("#gtChartThang").kendoChart({ legend: { visible: false }, chartArea: { background: "" }, series: [{ type: "column", data: gt.map(function (v) { return Math.round(v / 1e6); }), name: "Triệu đồng" }],
+            categoryAxis: { categories: thang, labels: { rotation: -45, font: "10px sans-serif" } }, valueAxis: { labels: { format: "n0" } }, tooltip: { visible: true, template: "#= category #: #= kendo.toString(value,'n0') # triệu" } });
+        var nh = {}; ds.forEach(function (r) { var k = hangTheo === "duan" ? (r.TenDuAn || "—") : (HTLC[r.HinhThucLuaChon] || "(chưa chọn hình thức)"); var g = nh[k] || (nh[k] = { ten: k, gt: 0, n: 0, id: r.DuAnId, ht: r.HinhThucLuaChon }); g.gt += Number(r.GiaGoiThau) || 0; g.n++; });
+        var top = Object.keys(nh).map(function (k) { return nh[k]; }).sort(function (a, b) { return b.gt - a.gt; }).slice(0, 10), max = top.length ? top[0].gt || 1 : 1;
+        $("#gtHang").html(top.length ? top.map(function (g) {
+            return '<li data-gt-hang-da="' + (hangTheo === "duan" ? g.id : "") + '" data-gt-hang-ht="' + (hangTheo === "duan" ? "" : (g.ht || "-")) + '" data-gt-hang-ten="' + esc(g.ten) + '" title="Lọc: ' + esc(g.ten) + '"><div class="d-flex justify-content-between" style="gap:8px"><span class="text-truncate">' + esc(g.ten) + '</span><small class="text-nowrap text-muted"><strong>' + tienGon(g.gt) + '</strong> · ' + g.n + '</small></div><div class="sbm-prog"><i style="width:' + Math.round(g.gt / max * 100) + '%"></i></div></li>';
+        }).join("") : '<li class="text-muted font-italic">Chưa có dữ liệu</li>');
+        $("[data-gt-hang]").each(function () { nutBat(this, this.getAttribute("data-gt-hang") === hangTheo); });
+    }
+    function chonCTab(k) { M.chonCTab("gt", LS, "#gtChartTT, #gtChartThang", k); }
+
+    /* ---------- ẩn / hiện 2 cột ---------- */
+    window.gtToggleTree = function () { cot.toggleTree(); };
+    window.gtToggleSide = function () { cot.toggleSide(); };
+
+    /* ---------- thời gian ---------- */
+    function chonKy(k) { loc.ky = k || "all"; $("[data-gt-ky]").each(function () { nutBat(this, this.getAttribute("data-gt-ky") === loc.ky); }); apLoc(); }
+    window.gtDatLai = function () {
+        loc = { kpi: "", duAn: "", tt: "", ht: "", ky: "all", tim: "" }; $("#gtTim").val("");
+        ["#gtLocDuAn", "#gtLocTT", "#gtLocHT"].forEach(function (s) { var dd = $(s).data("kendoDropDownList"); if (dd) dd.value(""); });
+        chonKy("all"); nutBat(document.getElementById("gtNutCay"), !cot.treeAn);
+    };
+
+    /* ---------- thêm / sửa gói thầu: form ngay tại màn (POST /QuanLyDuAn/DauThau_GoiThau_Save — cùng endpoint chi tiết dự án) ---------- */
+    var QUYEN = { them: @(Model.IsThem ? "true" : "false"), sua: @(Model.IsCapNhat ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+    function goi(action, obj) {
+        var body = new URLSearchParams();
+        Object.keys(obj || {}).forEach(function (k) { var v = obj[k]; if (v !== null && v !== undefined && v !== "") body.append(k, v); });
+        return fetch("/QuanLyDuAn/" + action, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest" }, body: body.toString() })
+            .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || "Lỗi máy chủ"); return j.Data; });
+    }
+    function iso(v) { return v ? String(v).substring(0, 10) : ""; }
+    // Cửa sổ «Đấu thầu & hợp đồng» của dự án (gói thầu · hợp đồng · phụ lục · đợt thanh toán) — ứng dụng có sẵn SBDauThauApp
+    function moDauThau(duAnId, tenDuAn) {
+        var $w = $("<div class='gt-cua'><div class='gt-host'></div></div>").appendTo("body");
+        $w.kendoWindow({ title: "Đấu thầu & hợp đồng · " + (tenDuAn || ""), modal: true, width: "min(1100px, 96vw)", height: "88vh", actions: ["Maximize", "Close"],
+            close: function () { setTimeout(function () { $w.data("kendoWindow").destroy(); $w.remove(); }, 0); napLai(); } });
+        $w.data("kendoWindow").center().open();
+        if (window.SBDauThauApp) SBDauThauApp.mount($w.find(".gt-host")[0], duAnId);
+    }
+    function moForm(r) {
+        var moi = !r; r = r || {};
+        var coSua = moi ? QUYEN.them : QUYEN.sua;
+        var o = function (k, nhan, html, rong) { return "<div class='gt-f" + (rong ? " gt-f--rong" : "") + "'><label for='gtF_" + k + "'>" + nhan + "</label>" + html + "</div>"; };
+        var txt = function (k, nhan, rong) { return o(k, nhan, "<input id='gtF_" + k + "' class='form-control' value='" + esc(r[k] || "") + "' />", rong); };
+        var ngayO = function (k, nhan) { return o(k, nhan, "<input id='gtF_" + k + "' type='date' class='form-control' value='" + iso(r[k]) + "' />"); };
+        var soO = function (k, nhan) { return o(k, nhan, "<input id='gtF_" + k + "' />"); };
+        var chon = function (k, nhan) { return o(k, nhan, "<input id='gtF_" + k + "' />"); };
+        var html = "<div class='gt-form'>" +
+            (moi ? chon("DuAnId", "Dự án <span class='text-danger'>*</span>") : o("DuAn", "Dự án", "<div class='form-control-plaintext text-truncate' title='" + esc(r.TenDuAn) + "'>" + esc((r.MaDuAn ? r.MaDuAn + " · " : "") + (r.TenDuAn || "")) + "</div>")) +
+            chon("TrangThai", "Trạng thái") +
+            txt("TenGoiThau", "Tên gói thầu <span class='text-danger'>*</span>", true) +
+            txt("MaGoiThau", "Mã gói thầu") + soO("GiaGoiThau", "Giá gói thầu (₫)") +
+            chon("LoaiMuaSam", "Loại mua sắm") + chon("HinhThucLuaChon", "Hình thức lựa chọn") +
+            txt("NguonVon", "Nguồn vốn") + soO("SoNhaThauNop", "Số nhà thầu nộp hồ sơ") +
+            ngayO("NgayMoiThau", "Ngày mời thầu") + ngayO("NgayDongThau", "Ngày đóng thầu") +
+            ngayO("NgayChonThau", "Ngày chọn nhà thầu") + ngayO("NgayKyHD", "Ngày ký hợp đồng (dự kiến)") +
+            o("GhiChu", "Ghi chú", "<textarea id='gtF_GhiChu' class='form-control' rows='2'>" + esc(r.GhiChu || "") + "</textarea>", true) +
+            (moi ? "" : "<div class='gt-f gt-f--rong small text-muted'>Hợp đồng gắn với gói: " + (r.SoHopDong || 0) + " · giá trị " + tien(r.GiaTriHopDong) + " ₫</div>") +
+            "</div><div class='gt-chan'>" +
+            (!moi && QUYEN.xoa ? "<button type='button' class='btn btn-light border' data-gt-f='xoa'><i class='fas fa-trash-alt mr-1'></i>Xoá</button>" : "") +
+            (!moi ? "<button type='button' class='btn btn-light border' data-gt-f='dauthau' title='Gói thầu · hợp đồng · phụ lục · đợt thanh toán của dự án'><i class='fas fa-file-contract mr-1'></i>Hợp đồng của dự án</button>" : "") +
+            "<span class='ml-auto'></span><button type='button' class='btn btn-light border' data-gt-f='dong'>Đóng</button>" +
+            (coSua ? "<button type='button' class='btn btn-light border font-weight-bold' data-gt-f='luu'><i class='fas fa-save text-primary mr-1'></i>Lưu</button>" : "") + "</div>";
+        var $w = $("<div class='gt-cua'></div>").html(html).appendTo("body");
+        var win = $w.kendoWindow({ title: moi ? "Thêm gói thầu" : "Gói thầu · " + (r.MaGoiThau || r.TenGoiThau || ""), modal: true, width: "min(760px, 96vw)", maxHeight: "92vh", actions: ["Close"],
+            close: function () { setTimeout(function () { win.destroy(); $w.remove(); }, 0); } }).data("kendoWindow");
+        function dd(k, map, val) { return $w.find("#gtF_" + k).kendoDropDownList({ optionLabel: "—", dataTextField: "Text", dataValueField: "Value", dataSource: Object.keys(map).map(function (x) { return { Text: Array.isArray(map[x]) ? map[x][0] : map[x], Value: x }; }), value: val == null ? "" : String(val) }).data("kendoDropDownList"); }
+        dd("TrangThai", ST, r.TrangThai || (moi ? 1 : ""));
+        dd("LoaiMuaSam", LMS, r.LoaiMuaSam); dd("HinhThucLuaChon", HTLC, r.HinhThucLuaChon);
+        if (moi) $w.find("#gtF_DuAnId").kendoDropDownList({ optionLabel: "— Chọn dự án —", dataTextField: "Text", dataValueField: "Value", filter: "contains",
+            dataSource: { transport: { read: { url: "/QuanLyDuAn/GetAllComboBox", dataType: "json" } } }, value: loc.duAn || "" });
+        $w.find("#gtF_GiaGoiThau").kendoNumericTextBox({ format: "n0", decimals: 0, min: 0, spinners: false, value: r.GiaGoiThau == null ? null : Number(r.GiaGoiThau) });
+        $w.find("#gtF_SoNhaThauNop").kendoNumericTextBox({ format: "n0", decimals: 0, min: 0, spinners: false, value: r.SoNhaThauNop == null ? null : Number(r.SoNhaThauNop) });
+        if (!coSua) $w.find("input, textarea").prop("disabled", true).end().find("[data-role=dropdownlist]").each(function () { $(this).data("kendoDropDownList").enable(false); });
+        $w.on("click", "[data-gt-f]", function () {
+            var k = this.getAttribute("data-gt-f");
+            if (k === "dong") return win.close();
+            if (k === "dauthau") { win.close(); return moDauThau(r.DuAnId, r.TenDuAn); }
+            if (k === "xoa") {
+                if (r.SoHopDong && !confirm("Gói thầu đang có " + r.SoHopDong + " hợp đồng gắn kèm. Vẫn xoá gói thầu?")) return;
+                if (!confirm("Xoá gói thầu «" + (r.TenGoiThau || "") + "»? (xoá mềm)")) return;
+                goi("DauThau_GoiThau_Delete", { Id: r.Id }).then(function () { if (window.showSuccessNotify) showSuccessNotify("Đã xoá gói thầu"); win.close(); napLai(); }).catch(function (e) { if (window.showErrorNotify) showErrorNotify(e.message); });
+                return;
+            }
+            var v = function (id) { var $e = $w.find("#gtF_" + id), n = $e.data("kendoNumericTextBox"), d = $e.data("kendoDropDownList"); return n ? (n.value() == null ? "" : n.value()) : d ? d.value() : ($e.val() || "").trim(); };
+            var duAnId = moi ? v("DuAnId") : r.DuAnId;
+            if (!duAnId) { if (window.showErrorNotify) showErrorNotify("Chọn dự án"); return; }
+            if (!v("TenGoiThau")) { if (window.showErrorNotify) showErrorNotify("Nhập tên gói thầu"); return; }
+            var m1 = v("NgayMoiThau"), m2 = v("NgayDongThau"); if (m1 && m2 && m2 < m1) { if (window.showErrorNotify) showErrorNotify("Ngày đóng thầu phải sau ngày mời thầu"); return; }
+            var b = { Id: r.Id || "", DuAnId: duAnId };
+            ["MaGoiThau", "TenGoiThau", "LoaiMuaSam", "HinhThucLuaChon", "GiaGoiThau", "NguonVon", "TrangThai", "NgayMoiThau", "NgayDongThau", "NgayChonThau", "NgayKyHD", "SoNhaThauNop", "GhiChu"].forEach(function (k) { b[k] = v(k); });
+            var nut = this; nut.disabled = true;
+            goi("DauThau_GoiThau_Save", b).then(function () { if (window.showSuccessNotify) showSuccessNotify(moi ? "Đã thêm gói thầu" : "Đã lưu gói thầu"); win.close(); napLai(); })
+                .catch(function (e) { nut.disabled = false; if (window.showErrorNotify) showErrorNotify(e.message); });
+        });
+        win.center().open();
+    }
+    window.gtMo = function (id) { var r = tatCa.filter(function (x) { return x.Id === id; })[0]; if (r) moForm(r); };
+    window.gtThem = function () { moForm(null); };
+    window.gtHopDong = function (id) { var r = tatCa.filter(function (x) { return x.Id === id; })[0]; if (r) moDauThau(r.DuAnId, r.TenDuAn); };
+
+    /* ---------- Excel ---------- */
+    window.gtXuatExcel = function () { var g = $("#gtGrid").data("kendoGrid"); if (g) g.saveAsExcel(); };
+
+    /* ---------- lưới ---------- */
+    function oTen(r) { return '<div class="gt-so text-truncate" title="' + esc(r.TenGoiThau) + '">' + esc(r.TenGoiThau || "") + '</div><div class="gt-ten">' + esc(r.MaGoiThau || "") + '</div>'; }
+    function oDuAn(r) { return '<div class="text-truncate" title="' + esc(r.TenDuAn) + '">' + esc(r.TenDuAn || "") + '</div><div class="gt-ten">' + esc(r.MaDuAn || "") + '</div>'; }
+    function oHinhThuc(r) { return '<div class="text-truncate">' + esc(HTLC[r.HinhThucLuaChon] || "—") + '</div><div class="gt-ten">' + esc([LMS[r.LoaiMuaSam], r.NguonVon].filter(Boolean).join(" · ")) + '</div>'; }
+    function oDong(r) {
+        var c = canhBao(r), n = conNgay(r.NgayDongThau);
+        return '<div>' + (r.NgayDongThau ? dmy(r.NgayDongThau) : '<span class="text-muted">—</span>') + '</div>' +
+            (c === "qua" ? '<div class="gt-canh d">Quá ' + (-n) + ' ngày</div>' : c === "sap" ? '<div class="gt-canh w">Còn ' + n + ' ngày</div>' : "");
+    }
+    function oHD(r) { return r.SoHopDong ? '<div>' + tien(r.GiaTriHopDong) + '</div><div class="gt-ten">' + r.SoHopDong + ' hợp đồng</div>' : (r.TrangThai === 4 ? '<span class="gt-canh d">Chưa có HĐ</span>' : '<span class="text-muted">—</span>'); }
+    function oTrangThai(r) { var s = ST[r.TrangThai]; return s ? '<span class="sbm-pill ' + s[1] + '">' + s[0] + '</span>' : '<span class="sbm-pill">Chưa đặt</span>'; }
+
+    function taoLuoi() {
+        $("#gtGrid").kendoGrid({
+            dataSource: { data: [], pageSize: 50,
+                aggregate: [{ field: "Id", aggregate: "count" }, { field: "GiaGoiThau", aggregate: "sum" }, { field: "GiaTriHopDong", aggregate: "sum" }],   // dòng «Tổng» theo dữ liệu đang lọc
+                schema: { model: { id: "Id", fields: { GiaGoiThau: { type: "number" }, GiaTriHopDong: { type: "number" }, SoNhaThauNop: { type: "number" } } } } },
+            sortable: true, resizable: true, scrollable: true, selectable: "row",
+            pageable: { refresh: false, pageSizes: [20, 50, 100, "all"], numeric: false, input: true },
+            excel: { fileName: "QuanLyGoiThau.xlsx", allPages: true, filterable: true },
+            noRecords: { template: "<div class='text-muted py-4'><i class='far fa-folder-open fa-2x d-block mb-2'></i>Không có gói thầu phù hợp</div>" },
+            columns: [
+                { title: "STT", width: 55, template: "<span class='gt-stt text-muted'></span>", footerTemplate: "<strong>Tổng</strong>", attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "TenGoiThau", title: "Tên / mã gói thầu", width: 250, template: oTen, footerTemplate: function () { var a = $("#gtGrid").data("kendoGrid"); a = a ? a.dataSource.aggregates() : {}; return "<span class='text-muted'>" + ((a.Id && a.Id.count) || 0) + " gói thầu</span>"; } },
+                { field: "TenDuAn", title: "Dự án", width: 220, template: oDuAn },
+                { field: "HinhThucLuaChon", title: "Hình thức · loại · vốn", width: 170, template: oHinhThuc },
+                { field: "NgayMoiThau", title: "Mời thầu", width: 100, template: function (r) { return dmy(r.NgayMoiThau); }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "NgayDongThau", title: "Đóng thầu", width: 110, template: oDong, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "SoNhaThauNop", title: "NT nộp", width: 80, template: function (r) { return r.SoNhaThauNop != null ? r.SoNhaThauNop : '<span class="text-muted">—</span>'; }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { field: "GiaGoiThau", title: "Giá gói (₫)", width: 140, template: function (r) { return tien(r.GiaGoiThau); }, attributes: { "class": "text-right" }, headerAttributes: { "class": "text-right" }, footerAttributes: { "class": "text-right" }, footerTemplate: function (d) { return "<strong class='text-nowrap'>" + tien((d.GiaGoiThau && d.GiaGoiThau.sum) || 0) + "</strong>"; } },
+                { field: "GiaTriHopDong", title: "Hợp đồng (₫)", width: 140, template: oHD, attributes: { "class": "text-right" }, headerAttributes: { "class": "text-right" }, footerAttributes: { "class": "text-right" }, footerTemplate: function (d) { return "<strong class='text-nowrap sbm-thu'>" + tien((d.GiaTriHopDong && d.GiaTriHopDong.sum) || 0) + "</strong>"; } },
+                { field: "TrangThai", title: "Trạng thái", width: 115, template: oTrangThai, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } },
+                { title: "Thao tác", width: 116, template: function (r) { return "<span class='d-inline-flex' style='gap:4px'><button type='button' class='btn btn-sm btn-light border' onclick=\"event.stopPropagation();gtMo('" + r.Id + "')\" title='Xem / sửa gói thầu'><i class='fas fa-pen'></i></button>" +
+                    "<button type='button' class='btn btn-sm btn-light border' onclick=\"event.stopPropagation();gtHopDong('" + r.Id + "')\" title='Hợp đồng · phụ lục · đợt thanh toán của dự án'><i class='fas fa-file-contract" + (r.SoHopDong ? " text-primary" : "") + "'></i></button></span>"; }, attributes: { "class": "text-center" }, headerAttributes: { "class": "text-center" } }
+            ],
+            dataBound: function (e) { M.sttLuoi("gt-stt").call(this, e); this.wrapper.toggleClass("sbm-rong", !this.dataSource.total()); },   // 04/12: không có dòng → ẩn dòng Tổng
+            excelExport: function (e) {   // xuất số liệu thô thay cho HTML của ô
+                var rows = e.workbook.sheets[0].rows, cols = ["", "TenGoiThau", "TenDuAn", "HinhThucLuaChon", "NgayMoiThau", "NgayDongThau", "SoNhaThauNop", "GiaGoiThau", "GiaTriHopDong", "TrangThai", ""];
+                var data = e.data || [], k = 0;
+                rows.forEach(function (row, i) {
+                    if (row.type !== "data") return; var r = data[k++]; if (!r) return;
+                    row.cells.forEach(function (c, j) { var f = cols[j]; if (!f) { c.value = j === 0 ? i : ""; return; } var v = r[f];
+                        c.value = f === "TrangThai" ? (ST[v] ? ST[v][0] : "") : f === "HinhThucLuaChon" ? (HTLC[v] || "") : (f === "NgayMoiThau" || f === "NgayDongThau") ? dmy(v) : f === "TenGoiThau" ? [r.MaGoiThau, r.TenGoiThau].filter(Boolean).join(" — ") : v; });
+                });
+            }
+        });
+        $("#gtGrid").on("click", "tbody tr", function () { var g = $("#gtGrid").data("kendoGrid"), r = g.dataItem(this); if (r) gtMo(r.Id); });   // bấm vào dòng để xem / sửa (như QuanLyTamUng)
+    }
+
+    function napLai() {
+        $("#gtLoading").removeClass("d-none");
+        $.post("/QuanLyDuAn/DauThau_GoiThau_GetAll").done(function (j) {
+            if (!j || j.IsSuccess === false) { if (window.showErrorNotify) showErrorNotify((j && j.Message) || "Không tải được danh sách gói thầu"); tatCa = []; }
+            else tatCa = (typeof j.Data === "string" ? JSON.parse(j.Data) : j.Data) || [];
+            taoDropDown(); apLoc();
+        }).fail(function () { if (window.showErrorNotify) showErrorNotify("Không tải được danh sách gói thầu"); }).always(function () { $("#gtLoading").addClass("d-none"); });
+    }
+    function taoDropDown() {
+        var da = {}, ht = {};
+        tatCa.forEach(function (r) { da[r.DuAnId] = (r.MaDuAn ? r.MaDuAn + " · " : "") + (r.TenDuAn || ""); ht[r.HinhThucLuaChon || "-"] = HTLC[r.HinhThucLuaChon] || "(chưa chọn)"; });
+        function dd(sel, nhan, ds, k) {
+            var $e = $(sel), w = $e.data("kendoDropDownList"), data = Object.keys(ds).map(function (x) { return { Text: ds[x], Value: x }; }).sort(function (a, b) { return a.Text.localeCompare(b.Text, "vi"); });
+            if (w) { w.setDataSource(data); w.value(loc[k]); return; }
+            $e.kendoDropDownList({ optionLabel: nhan, dataTextField: "Text", dataValueField: "Value", filter: data.length > 8 ? "contains" : "none", dataSource: data, value: loc[k],
+                change: function () { loc[k] = this.value() || ""; if (k === "duAn") chonDuAn(loc.duAn); else apLoc(); } });
+        }
+        dd("#gtLocDuAn", "Tất cả dự án", da, "duAn");
+        dd("#gtLocTT", "Mọi trạng thái", Object.keys(ST).reduce(function (o, k) { o[k] = ST[k][0]; return o; }, {}), "tt");
+        dd("#gtLocHT", "Mọi hình thức", ht, "ht");
+    }
+
+    $(function () {
+        try { var l = JSON.parse(localStorage.getItem(LS + "loc") || "{}"); loc.tt = l.tt || ""; loc.ht = l.ht || ""; loc.ky = l.ky || "all"; } catch (e) { }
+        taoLuoi();
+        $("[data-gt-kpi]").on("click", function () { var k = this.getAttribute("data-gt-kpi"); loc.kpi = (k === "all" || loc.kpi === k) ? "" : k; apLoc(); });
+        $("[data-gt-ky]").on("click", function () { chonKy(this.getAttribute("data-gt-ky")); });
+        var hen; $("#gtTim").on("input", function () { clearTimeout(hen); var v = this.value; hen = setTimeout(function () { loc.tim = v.trim(); apLoc(); }, 200); });
+        $("#gtTreeTim").on("input", veCay);
+        $("#gtDuAnDs").on("click", "[data-gt-da]", function (e) { e.preventDefault(); chonDuAn(this.getAttribute("data-gt-da")); });
+        $("#gtCTabs").on("click", "[data-gt-ctab-nut]", function () { chonCTab(this.getAttribute("data-gt-ctab-nut")); });
+        $("#gtHangTheo").on("click", "[data-gt-hang]", function () { hangTheo = this.getAttribute("data-gt-hang"); apLoc(); });
+        $("#gtHang").on("click", "li[data-gt-hang-ten]", function () {
+            var id = this.getAttribute("data-gt-hang-da"), ht = this.getAttribute("data-gt-hang-ht");
+            if (id) chonDuAn(id); else if (ht) { loc.ht = ht; var dd = $("#gtLocHT").data("kendoDropDownList"); if (dd) dd.value(ht); apLoc(); }
+        });
+        try { chonCTab(localStorage.getItem(LS + "ctab") || "tt"); } catch (e) { chonCTab("tt"); }
+        chonKy(loc.ky);
+        cot.capNhat();
+        napLai();
+    });
+})();
+</script>
+}

@@ -1,0 +1,104 @@
+@*
+    11/12/2026 khuya — phần dùng chung 3 màn «Kết quả công việc» (Theo tháng Index · Theo năm IndexY · Theo tuần IndexT):
+    CSS kq-* (một hàng điều khiển gọn, nút gạt kiểu xem, dải tháng, dải số, 2 cột, bảng nhiệt, dòng chọn tô màu) + SBKqcv (hàm vẽ).
+    Chủ dự án: «trống quá», «chồng lấn», «bấm chọn mục nào thì cho màu chọn mục đó».
+*@
+@* 12/12: thư viện Excel nạp ở phần chung — trước chỉ màn Theo tháng có, nút Excel màn Theo năm / Theo tuần báo «Chưa nạp được thư viện Excel» *@
+<script src="~/lib/sheetjs/xlsx.full.min.js" asp-append-version="true"></script>
+<style>
+    .kq { display: flex; flex-direction: column; gap: 8px; padding-top: 0 !important; margin-top: 0 !important; }
+    html body .kq > :not(.kq-than):not(.kq-bang-khung) { flex-shrink: 0 !important; }
+    .kq-khung { overflow: hidden; }   /* không để nội dung khung tràn đè khung khác */
+    .kq-loc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .kq-loc > * { min-width: 0; }
+    .kq-nam { position: relative; flex: 0 0 auto; }
+    .kq-nam > i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--primary-color, #2d78ba); pointer-events: none; }
+    .kq-nam .form-control { height: 41px; width: 100px; padding-left: 30px; text-align: center; font-weight: 600; }
+    /* dải tháng + nút gạt: khung chung một viền, mục chọn tô màu chính */
+    .kq-thang, .kq-gat { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-color-second, #dbe2ea); border-radius: var(--sb-bo-o, 8px); background: var(--bg-white, #fff); overflow-x: auto; max-width: 100%; }
+    .kq-thang .btn, .kq-gat .btn { min-height: 35px; min-width: 38px; padding: 0 10px; border: 0 !important; border-radius: 6px; background: transparent; color: var(--color-label, #475569); font-weight: 600; white-space: nowrap; box-shadow: none !important; display: inline-flex; align-items: center; justify-content: center; }
+    .kq-thang .btn:hover, .kq-gat .btn:hover { background: color-mix(in srgb, var(--primary-color, #2d78ba) 10%, transparent); color: var(--primary-color, #2d78ba); }
+    html body .kq .kq-thang .btn.active, html body .kq .kq-gat .btn.active { background: var(--primary-color, #2d78ba) !important; color: #fff !important; }
+    html body #idpagebodywrapper .kq .sb-hang-nut, .kq .sb-hang-nut { flex-wrap: nowrap !important; width: auto !important; }
+    html body #idpagebodywrapper .kq .sb-hang-nut > .btn, .kq .sb-hang-nut > .btn { flex: 0 0 auto !important; }
+    .kq-gat { margin-left: auto; }
+    .kq-nut { min-height: 41px; min-width: max-content; padding: 0 12px; color: var(--primary-color, #2d78ba); background: var(--bg-white, #fff); border: 1px solid var(--border-color-second, #dbe2ea); border-radius: var(--sb-bo-o, 8px); font-weight: 600; }
+    .kq-so { display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 8px 14px; border: 1px solid var(--border-color-second, #e2e8f0); border-radius: var(--sb-bo-khung, 10px); background: var(--bg-white, #fff); color: var(--color-label, #475569); }
+    .kq-so:empty { display: none; }
+    .kq-so b { color: var(--primary-color, #2d78ba); font-size: 16px; }
+    .kq-than { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 8px; flex: 1 1 auto; min-height: 413px; }
+    .kq-khung { border: 1px solid var(--border-color-second, #e2e8f0); border-radius: var(--sb-bo-khung, 10px); background: var(--bg-white, #fff); padding: 8px 12px; display: flex; flex-direction: column; min-height: 413px; }
+    .kq-khung h6 { margin: 0 0 6px; font-weight: 700; color: var(--color-label, #334155); display: flex; align-items: center; gap: 8px; }
+    .kq-cuon { overflow: auto; flex: 1 1 auto; min-height: 0; position: relative; }
+    .kq-bd { position: relative; flex: 1 1 auto; min-height: 260px; overflow: hidden; }
+    .kq-bang { width: 100%; border-collapse: separate; border-spacing: 2px; font-size: 13px; }
+    .kq-bang th { position: sticky; top: 0; z-index: 2; background: var(--bg-white, #fff); padding: 6px; font-weight: 700; white-space: nowrap; text-align: right; }
+    .kq-bang th[data-sx] { cursor: pointer; user-select: none; }
+    .kq-bang th:nth-child(-n+2) { text-align: left; }
+    .kq-bang th[data-sx]::after { content: " ↕"; color: #cbd5e1; font-weight: 400; }
+    .kq-bang th.sx-giam::after { content: " ↓"; color: var(--primary-color, #2d78ba); }
+    .kq-bang th.sx-tang::after { content: " ↑"; color: var(--primary-color, #2d78ba); }
+    .kq-bang td { padding: 6px 7px; border-radius: 4px; white-space: nowrap; text-align: right; }
+    .kq-bang td.ten { text-align: left; position: sticky; left: 0; background: var(--bg-white, #fff); z-index: 1; font-weight: 600; }
+    .kq-bang td.stt { text-align: left; color: var(--color-label, #94a3b8); }
+    .kq-bang td.o0 { color: #cbd5e1; text-align: center; }
+    .kq-bang td.tong { font-weight: 700; }
+    .kq-bang tbody tr { cursor: pointer; }
+    .kq-bang tbody tr:hover td.ten, .kq-bang tbody tr:hover td.stt { color: var(--primary-color, #2d78ba); }
+    html body .kq .kq-bang tbody tr.kq-chon > td.ten, html body .kq .kq-bang tbody tr.kq-chon > td.stt, html body .kq .kq-bang tbody tr.kq-chon > td.tong { background: var(--primary-color, #2d78ba) !important; color: #fff !important; }
+    .kq-bang tbody tr.kq-chon > td { outline: 2px solid var(--primary-color, #2d78ba); outline-offset: -1px; }
+    .kq-bang tfoot td { font-weight: 700; background: var(--bg-body, #f8fafc); position: sticky; bottom: 0; }
+    .kq-chu { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; color: var(--color-label, #64748b); margin-top: 6px; }
+    .kq-chu i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+    .kq-trong { display: none; align-items: center; justify-content: center; min-height: 300px; color: var(--color-label, #64748b); text-align: center; }
+    @@media (max-width: 991.98px) { .kq-than { grid-template-columns: 1fr; } .kq-gat { margin-left: 0; } }
+</style>
+<script>
+    window.SBKqcv = window.SBKqcv || (function () {
+        const bien = (k, d) => getComputedStyle(document.documentElement).getPropertyValue(k).trim() || d;
+        const so = v => (Math.round((+v || 0) * 10) / 10).toLocaleString("vi-VN");
+        const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        return {
+            bien, so, esc,
+            // ô bảng nhiệt: màu theo % so với giờ chuẩn (≥100% xanh ngọc, 80–100% xanh, <80% cam), «·» = chưa ghi giờ
+            oNhiet(v, chuan) {
+                v = +v || 0; if (!v) return '<td class="o0">·</td>';
+                let pt = chuan ? v / chuan : 0, nen, a;
+                if (!chuan) { nen = "--chart-1"; a = 40; }
+                else if (pt >= 1) { nen = "--chart-3"; a = Math.min(95, 55 + (pt - 1) * 60); }
+                else if (pt >= 0.8) { nen = "--chart-1"; a = 35 + (pt - 0.8) * 120; }
+                else { nen = "--chart-5"; a = 20 + pt * 35; }
+                return `<td style="background:color-mix(in srgb,${bien(nen, "#4B69BD")} ${Math.round(a)}%,transparent);${a > 60 ? "color:#fff;" : ""}" title="${so(v)} h${chuan ? " · " + Math.round(pt * 100) + "% chuẩn " + chuan + " h" : ""}">${so(v)}</td>`;
+            },
+            // cột đơn, số trên đầu cột, không chú thích
+            cotDon(canvas, nhan, giaTri) {
+                let chu = bien("--color-label", "#475569");
+                return new Chart(canvas.getContext("2d"), {
+                    type: "bar",
+                    data: { labels: nhan, datasets: [{ data: giaTri.map(v => Math.round(v * 10) / 10), backgroundColor: bien("--chart-1", "#4B69BD"), borderRadius: 4, maxBarThickness: 48, sbGiuMau: true }] },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, layout: { padding: { top: 18 } },
+                        scales: { x: { grid: { display: false }, ticks: { font: { size: 11 } } }, y: { beginAtZero: true, grid: { color: "rgba(148,163,184,.2)" }, ticks: { callback: v => so(v), maxTicksLimit: 5 } } },
+                        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => so(c.raw) + " h" } } }
+                    },
+                    plugins: [{ id: "kqSoDauCot", afterDatasetsDraw(ch) {
+                        let ctx = ch.ctx; ctx.save(); ctx.font = "600 11px system-ui, sans-serif"; ctx.fillStyle = chu; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+                        ch.getDatasetMeta(0).data.forEach((el, i) => { let v = ch.data.datasets[0].data[i]; if (v) ctx.fillText(so(v), el.x, el.y - 3); }); ctx.restore(); } }]
+                });
+            },
+            // bấm dòng → tô dòng chọn (bấm lại bỏ chọn)
+            chonDong(tr) {
+                if (!tr) return;
+                let dang = tr.classList.contains("kq-chon");
+                tr.parentNode.querySelectorAll("tr.kq-chon").forEach(x => x.classList.remove("kq-chon"));
+                if (!dang) tr.classList.add("kq-chon");
+            },
+            xuatExcel(table, ten) {
+                if (typeof XLSX === "undefined") { alert("Chưa nạp được thư viện Excel — kiểm tra kết nối mạng."); return; }
+                let wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(table), "Gio cong");
+                XLSX.writeFile(wb, ten + ".xlsx");
+            }
+        };
+    })();
+</script>

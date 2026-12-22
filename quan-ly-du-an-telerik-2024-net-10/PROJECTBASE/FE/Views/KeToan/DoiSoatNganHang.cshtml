@@ -1,0 +1,240 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@*
+  Đối soát sao kê ngân hàng (phase 17, 30/11/2026): dán sao kê (copy từ file Excel/CSV của ngân hàng) → khớp tiền vào với
+  hóa đơn bán ra ("TT HD <số>") / đợt thanh toán hợp đồng ("TT <số HĐ> DOT <n>") theo nội dung mã VietQR, hoặc theo số tiền
+  → tạo PHIẾU THU NHÁP (Tài chính › Quản lý thu). Kế toán duyệt phiếu thì mới ghi sổ Nợ 112 / Có 131. Không gọi API ngân hàng.
+*@
+@{ ViewData["Title"] = "Đối soát sao kê ngân hàng"; var coGhi = Model.IsThem || Model.IsCapNhat; }
+<style>
+    .dsk{--bd:var(--bs-border-color,#e3e6ec);--mu:#6b7280;padding:10px 12px 16px}
+    .dsk-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+    .dsk-ten{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0 6px 0 0}
+    .dsk-ten i{width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:rgba(37,99,235,.12);color:var(--primary-color, #2563eb);font-size:14px}
+    .dsk select,.dsk input[type=text]{height:var(--sb-ctl-h,34px);border:1px solid var(--bd);border-radius:8px;font-size:13px;padding:0 8px;background:var(--bg-card, #fff);max-width:100%}
+    .dsk textarea{width:100%;min-height:150px;border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--bg-card, #fff)}
+    .dsk-the{border:1px solid var(--bd);border-radius:10px;background:var(--bg-card, #fff);padding:10px 12px;margin-bottom:10px}
+    .dsk-the h6{font-size:13px;font-weight:600;margin:0 0 6px;color:var(--text-main, #374151)}
+    .dsk-chu{font-size:11.5px;color:var(--mu)}
+    .dsk-bang{border:1px solid var(--bd);border-radius:10px;background:var(--bg-card, #fff);overflow:auto;max-height:calc(100vh - 260px)}
+    .dsk table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+    .dsk th{position:sticky;top:0;background:var(--bg-body, #f7f8fa);color:var(--color-label, #4b5563);font-size:11.5px;font-weight:600;padding:7px 8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap;z-index:1}
+    .dsk td{padding:6px 8px;border-bottom:1px solid var(--border-color, #f3f4f6);vertical-align:top}
+    .dsk .so{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dsk tr.da td{color:#9ca3af;background:var(--bg-body, #fafafa)}
+    .dsk .pill{display:inline-block;font-size:11px;border-radius:999px;padding:1px 8px;font-weight:600;white-space:nowrap}
+    .dsk .p-nd{background:var(--success-bg, #dcfce7);color:var(--color-success-text, #166534)}.dsk .p-st{background:var(--warning-bg, #fef3c7);color:#92400e}.dsk .p-no{background:var(--bg-body, #f3f4f6);color:var(--text-muted, #6b7280)}.dsk .p-err{background:#fee2e2;color:var(--color-danger-text, #b91c1c)}
+    .dsk-map{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .dsk-map label{display:flex;flex-direction:column;font-size:11px;color:var(--mu);gap:2px}
+    .dsk-map select{height:var(--sb-ctl-h, 41px);min-height:var(--sb-ctl-h, 41px);font-size:13px}
+    .dsk .kq{font-size:11.5px;margin-top:3px}
+</style>
+<section class="content dsk">
+    <div class="dsk-bar">
+        <h1 class="dsk-ten"><i class="fas fa-university"></i>Đối soát sao kê ngân hàng</h1>
+        <span style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span class="dsk-chu">Tài khoản nhận</span><select id="dsTk" style="min-width:240px"><option value="">— đang tải —</option></select>
+        </span>
+    </div>
+
+    <div class="dsk-the">
+        <h6 style="display:flex;align-items:center;gap:13px;flex-wrap:wrap">1. Dán sao kê <span class="dsk-chu">hoặc</span>
+            <button type="button" class="btn btn-light btn-sm" id="dsMoTep"><i class="fas fa-folder-open"></i> Mở tệp sao kê (.xlsx, .xls, .csv)</button>
+            <input type="file" id="dsTep" accept=".xlsx,.xls,.csv" hidden /><span class="dsk-chu" id="dsTepTen"></span></h6>
+        <textarea id="dsDan" placeholder="Mở file sao kê (Excel/CSV) của ngân hàng → chọn các dòng (kèm dòng tiêu đề nếu có) → Ctrl+C → dán vào đây."></textarea>
+        <div class="dsk-map" id="dsMap"></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" id="dsDoi"><i class="fas fa-search-dollar"></i> Đối chiếu</button>
+            <span class="dsk-chu" id="dsDem"></span>
+        </div>
+        <div class="dsk-chu" style="margin-top:6px">Chỉ lấy dòng <b>tiền vào</b>. Hệ thống khớp nội dung chuyển khoản theo mã VietQR đã in (<code>TT HD &lt;số HĐ&gt;</code>, <code>TT &lt;số hợp đồng&gt; DOT &lt;n&gt;</code>); không khớp chữ thì gợi ý theo số tiền còn phải thu. Giao dịch đã xử lý sẽ không tạo lại.</div>
+    </div>
+
+    <div class="dsk-the" id="dsKq" hidden>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h6 style="margin:0">2. Kết quả đối chiếu</h6><span class="dsk-chu" id="dsTom"></span>
+            @if (coGhi)
+            {
+                <button type="button" class="btn btn-light btn-sm" id="dsXuat" style="margin-left:auto"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                <button type="button" class="btn btn-success btn-sm" id="dsGhi"><i class="fas fa-file-invoice-dollar"></i> Xử lý các dòng đã chọn</button>
+            }
+        </div>
+        <div class="dsk-bang"><table><thead><tr><th style="width:28px"><input type="checkbox" id="dsAll" /></th><th>Ngày</th><th class="so">Số tiền</th><th>Nội dung</th><th>Khớp với</th><th style="min-width:220px">Xử lý</th></tr></thead><tbody id="dsBody"></tbody></table></div>
+        <div class="dsk-chu" style="margin-top:6px">Phiếu thu được tạo ở trạng thái <b>nháp</b> (Tài chính › Quản lý thu). Kế toán duyệt phiếu thì sổ mới ghi Nợ 112 / Có 131. Khớp đợt thanh toán: phiếu thu được gắn vào hợp đồng và cấn trừ đợt (đủ tiền → đợt "Đã thanh toán").</div>
+    </div>
+</section>
+<script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+<script src="~/js/sb-nhomds.js" asp-append-version="true"></script>
+<script>
+    (function () {
+        var $i = function (id) { return document.getElementById(id); };
+        var coGhi = @(coGhi ? "true" : "false");
+        function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
+        function vnd(n) { return Math.round(Number(n || 0)).toLocaleString("vi-VN"); }
+        function bo(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase(); }
+        function api(id, body) {
+            return fetch("/KeToan/DsApi/" + id, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" }, body: JSON.stringify(body) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.IsSuccess === false) throw new Error((j && j.Message) || "Lỗi máy chủ"); return j.Data; });
+        }
+        // ---- tài khoản nhận
+        fetch("/KeToan/DsTaiKhoanNhan", { headers: { "X-Requested-With": "XMLHttpRequest" } }).then(function (r) { return r.json(); }).then(function (j) {
+            var ds = (j && j.Data) || [];
+            $i("dsTk").innerHTML = (ds.length ? "" : '<option value="">(chưa khai báo — Danh mục › Tài khoản chuyển)</option>') +
+                ds.map(function (t) { return '<option value="' + t.Id + '">' + esc((t.TenVietTat || t.MaNganHang || "") + " · " + t.SoTaiKhoan + " · " + (t.ChuTaiKhoan || "")) + "</option>"; }).join("");
+        }).catch(function () { $i("dsTk").innerHTML = '<option value="">(không tải được)</option>'; });
+
+        // ---- đọc sao kê dán vào
+        var COT = [["", "Bỏ qua"], ["ngay", "Ngày giao dịch"], ["nd", "Nội dung"], ["co", "Tiền vào (Có)"], ["no", "Tiền ra (Nợ)"], ["gd", "Số giao dịch"]];
+        var bangDan = [], coTieuDe = false, map = [];
+        function tachDong(t) {
+            var dong = String(t || "").replace(/\r/g, "").split("\n").filter(function (x) { return x.trim(); });
+            var sep = dong.some(function (x) { return x.indexOf("\t") >= 0; }) ? "\t" : (dong.some(function (x) { return x.indexOf(";") >= 0; }) ? ";" : ",");
+            return dong.map(function (x) {
+                if (sep !== ",") return x.split(sep).map(function (c) { return c.trim().replace(/^"|"$/g, ""); });
+                var o = [], cur = "", q = false;   // CSV có ngoặc kép
+                for (var i = 0; i < x.length; i++) { var ch = x[i]; if (ch === '"') q = !q; else if (ch === "," && !q) { o.push(cur.trim()); cur = ""; } else cur += ch; }
+                o.push(cur.trim()); return o;
+            });
+        }
+        function soTien(s) {
+            s = String(s == null ? "" : s).replace(/\s|đ|vnd|VND|₫/g, ""); if (!s) return 0;
+            var am = /^-|^\(.*\)$/.test(s); s = s.replace(/[()+-]/g, "");
+            var c = s.lastIndexOf(","), d = s.lastIndexOf(".");
+            if (c >= 0 && d >= 0) s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+            else if (c >= 0) s = /,\d{3}(,|$)/.test(s) && !/,\d{1,2}$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+            else if (d >= 0) s = /\.\d{3}(\.|$)/.test(s) && !/\.\d{1,2}$/.test(s) ? s.replace(/\./g, "") : s;
+            var n = parseFloat(s); return isNaN(n) ? 0 : (am ? -n : n);
+        }
+        function ngay(s) {
+            s = String(s || "").trim(); var m;
+            if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+            if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))) { var y = m[3].length === 2 ? "20" + m[3] : m[3]; return y + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2); }
+            return null;
+        }
+        function doan(tieuDe, cot) {   // đoán vai trò cột từ tiêu đề hoặc dữ liệu
+            var t = bo(tieuDe);
+            if (t) {
+                if (/so (giao dich|gd|tham chieu|but toan|ct)|ma gd|reference|ref\b|transaction ?(no|id)/.test(t)) return "gd";
+                if (/ngay|date|thoi gian/.test(t)) return "ngay";
+                if (/noi dung|dien giai|mo ta|description|chi tiet|remark/.test(t)) return "nd";
+                if (/(ghi )?co\b|credit|tien vao|so tien vao|phat sinh co/.test(t)) return "co";
+                if (/(ghi )?no\b|debit|tien ra|phat sinh no/.test(t)) return "no";
+                if (/so tien|amount/.test(t)) return "co";
+            }
+            var mau = cot.filter(function (x) { return x; }).slice(0, 8); if (!mau.length) return "";
+            if (mau.every(function (x) { return ngay(x); })) return "ngay";
+            if (mau.every(function (x) { return /^[\d.,\s()+-]+(đ|vnd)?$/i.test(x); })) return "co";
+            return mau.some(function (x) { return x.length > 20; }) ? "nd" : "";
+        }
+        function docDan() {
+            var b = tachDong($i("dsDan").value); bangDan = b; map = [];
+            if (!b.length) { $i("dsMap").innerHTML = ""; $i("dsDem").textContent = ""; return; }
+            var n = Math.max.apply(null, b.map(function (r) { return r.length; }));
+            coTieuDe = !ngay(b[0].find(function (x) { return ngay(x); }) || "") && b[0].some(function (x) { return /[a-zA-ZÀ-ỹ]/.test(x); }) && b.length > 1;
+            var dl = coTieuDe ? b.slice(1) : b, dung = {};
+            for (var c = 0; c < n; c++) {
+                var v = doan(coTieuDe ? b[0][c] : "", dl.map(function (r) { return r[c] || ""; }));
+                if (v && dung[v] && v !== "co") v = ""; if (v === "co" && dung.co) v = "";   // mỗi vai trò 1 cột
+                if (v) dung[v] = 1; map.push(v);
+            }
+            $i("dsMap").innerHTML = map.map(function (v, c) {
+                var tieu = coTieuDe ? b[0][c] : "Cột " + (c + 1), vd = (dl[0] || [])[c] || "";
+                return '<label title="' + esc(vd) + '">' + esc((tieu || "Cột " + (c + 1)).slice(0, 24)) + '<select data-c="' + c + '">' + COT.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>";
+            }).join("");
+            $i("dsMap").querySelectorAll("select").forEach(function (s) { s.onchange = function () { map[+s.getAttribute("data-c")] = s.value; dem(); }; });
+            dem();
+        }
+        function dongVao() {
+            var dl = coTieuDe ? bangDan.slice(1) : bangDan, i = map.indexOf("ngay"), nd = map.indexOf("nd"), co = map.indexOf("co"), no = map.indexOf("no"), gd = map.indexOf("gd"), out = [];
+            if (i < 0 || co < 0) return null;
+            dl.forEach(function (r, k) {
+                var tien = soTien(r[co]), n = ngay(r[i]);
+                if (no >= 0 && soTien(r[no]) > 0 && !(tien > 0)) return;   // dòng tiền ra
+                if (!(tien > 0) || !n) return;
+                out.push({ I: k, Ngay: n, SoTien: Math.round(tien * 100) / 100, NoiDung: nd >= 0 ? r[nd] : "", SoGiaoDich: gd >= 0 ? r[gd] : "" });
+            });
+            return out;
+        }
+        function dem() { var d = dongVao(); $i("dsDem").textContent = d == null ? "Chọn cột Ngày giao dịch và Tiền vào." : d.length + " dòng tiền vào · " + vnd(d.reduce(function (s, x) { return s + x.SoTien; }, 0)) + " đ"; }
+        $i("dsDan").addEventListener("input", docDan);
+        // Mở thẳng tệp sao kê: BE đọc sheet đầu → văn bản tách tab → đổ vào ô dán, đi tiếp luồng đối chiếu sẵn có
+        $i("dsMoTep").addEventListener("click", function () { $i("dsTep").click(); });
+        $i("dsTep").addEventListener("change", function () {
+            var f = this.files && this.files[0]; this.value = ""; if (!f) return;
+            $i("dsTepTen").textContent = "Đang đọc " + f.name + "…";
+            var fr = new FileReader();
+            fr.onload = function () {
+                var b64 = String(fr.result || ""); b64 = b64.substring(b64.indexOf(",") + 1);
+                SBKT.api("doc-tep", { TenFile: f.name, NoiDungBase64: b64 }).then(function (d) {
+                    $i("dsDan").value = (d && d.VanBan) || ""; $i("dsTepTen").textContent = "✓ " + f.name; docDan();
+                }).catch(function (e) { $i("dsTepTen").textContent = ""; alert(e.message); });
+            };
+            fr.readAsDataURL(f);
+        });
+        $i("dsXuat").addEventListener("click", function () { SBKT.xuatBang(document.querySelector("#dsKq table"), "Doi_soat_sao_ke"); });
+
+        // ---- đối chiếu
+        var DONG = [], DUAN = [];
+        $i("dsDoi").onclick = function () {
+            var d = dongVao(); if (!d || !d.length) { alert("Chưa có dòng tiền vào hợp lệ (cần cột Ngày và Tiền vào)."); return; }
+            var b = this; b.disabled = true;
+            api("goi-y", { TaiKhoanChuyenId: $i("dsTk").value || null, Dong: d }).then(function (kq) {
+                DUAN = kq.DuAn || []; var m = {}; (kq.Dong || []).forEach(function (x) { m[x.I] = x; });
+                DONG = d.map(function (x) { return Object.assign({}, x, m[x.I] || {}); });
+                ve();
+            }).catch(function (e) { alert(e.message); }).finally(function () { b.disabled = false; });
+        };
+        function luaChonDuAn(x) {
+            return '<select data-da style="width:100%;margin-top:4px"><option value="">— chọn dự án —</option>' + DUAN.map(function (a) { return '<option value="' + a.Id + '"' + (x.Khop && String(x.Khop.DuAnId).toLowerCase() === String(a.Id).toLowerCase() ? " selected" : "") + ">" + esc(a.Ten) + "</option>"; }).join("") + "</select>";
+        }
+        // 05/12/2026: gom nhóm giao dịch (sb-nhomds.js) theo tình trạng khớp / dự án; data-k vẫn là chỉ số trong DONG
+        var dsNH = null;
+        function dsTinhTrang(x) { return x.DaXuLy ? "Đã xử lý" : !x.Khop ? "Chưa khớp" : x.Khop.DoTin === "NOIDUNG" ? "Khớp nội dung" : "Gợi ý theo số tiền"; }
+        function ve() {
+            var tong = 0, khop = 0, da = 0;
+            DONG.forEach(function (x) { tong += x.SoTien; if (x.Khop) khop++; if (x.DaXuLy) da++; });
+            if (!dsNH && window.sbNhomDs) {
+                dsNH = sbNhomDs({ khoa: "dsNhom", dat: document.querySelector(".dsk-bang"), ve: ve, tien: function (x) { return x.SoTien; },
+                    chon: { tt: ["Tình trạng", dsTinhTrang, { thuTu: ["Khớp nội dung", "Gợi ý theo số tiền", "Chưa khớp", "Đã xử lý"] }], da: ["Dự án", function (x) { return x.Khop && x.Khop.TenDuAn; }] } });
+                dsNH.gan($i("dsBody"));
+            }
+            var dongHtml = function (x) {
+                var k = DONG.indexOf(x);
+                var k1 = x.Khop, pill = !k1 ? '<span class="pill p-no">Chưa khớp</span>' : k1.DoTin === "NOIDUNG" ? '<span class="pill p-nd">Khớp nội dung</span>' : '<span class="pill p-st">Gợi ý theo số tiền</span>';
+                var moTa = k1 ? '<div>' + esc(k1.MoTa) + '</div><div class="dsk-chu">' + esc(k1.TenDuAn || "") + " · còn phải thu " + vnd(k1.ConPhaiThu) + " đ" + (k1.LechTien ? ' · <b style="color:#b45309">lệch ' + vnd(k1.LechTien) + " đ</b>" : "") + "</div>" : "";
+                var xl = x.DaXuLy ? '<span class="pill p-no">Đã xử lý' + (x.DaXuLy.SoPhieu ? " · " + esc(x.DaXuLy.SoPhieu) : x.DaXuLy.TrangThai === "BOQUA" ? " · bỏ qua" : "") + "</span>"
+                    : '<select data-hd style="width:100%"><option value="THU"' + (k1 ? " selected" : "") + '>Tạo phiếu thu</option><option value="BOQUA">Bỏ qua (không phải thu khách)</option></select>' + (k1 && (k1.HoaDonId || k1.DotThanhToanId) ? "" : luaChonDuAn(x));
+                return '<tr data-k="' + k + '"' + (x.DaXuLy ? ' class="da"' : "") + '><td><input type="checkbox" data-chon' + (x.DaXuLy ? " disabled" : (k1 && k1.DoTin === "NOIDUNG" ? " checked" : "")) + "></td><td>" + esc(x.Ngay.split("-").reverse().join("/")) + '</td><td class="so"><b>' + vnd(x.SoTien) + "</b></td><td>" + esc(x.NoiDung) + (x.SoGiaoDich ? '<div class="dsk-chu">GD ' + esc(x.SoGiaoDich) + "</div>" : "") + "</td><td>" + pill + moTa + "</td><td>" + xl + '<div class="kq" data-kq></div></td></tr>';
+            };
+            $i("dsBody").innerHTML = dsNH ? dsNH.html(DONG, dongHtml, 6) : DONG.map(dongHtml).join("");
+            $i("dsTom").textContent = DONG.length + " giao dịch · " + vnd(tong) + " đ · khớp " + khop + (da ? " · đã xử lý trước " + da : "");
+            $i("dsKq").hidden = false;
+        }
+        $i("dsAll").onchange = function () { var v = this.checked; document.querySelectorAll("#dsBody [data-chon]:not([disabled])").forEach(function (c) { c.checked = v; }); };
+        var nutGhi = $i("dsGhi");
+        if (nutGhi) nutGhi.onclick = function () {
+            var chon = [], loi = [];
+            document.querySelectorAll("#dsBody tr").forEach(function (tr) {
+                var cb = tr.querySelector("[data-chon]"); if (!cb || !cb.checked || cb.disabled) return;
+                var x = DONG[+tr.getAttribute("data-k")], hd = tr.querySelector("[data-hd]").value, da = tr.querySelector("[data-da]");
+                var d = { I: x.I, Ngay: x.Ngay, SoTien: x.SoTien, NoiDung: x.NoiDung, SoGiaoDich: x.SoGiaoDich, HanhDong: hd };
+                if (hd === "THU") {
+                    if (x.Khop && (x.Khop.HoaDonId || x.Khop.DotThanhToanId)) { d.HoaDonId = x.Khop.HoaDonId; d.DotThanhToanId = x.Khop.DotThanhToanId; d.DuAnId = x.Khop.DuAnId; }
+                    else { d.DuAnId = da && da.value ? da.value : null; if (!d.DuAnId) loi.push(x.Ngay + " · " + vnd(x.SoTien)); }
+                }
+                chon.push(d);
+            });
+            if (!chon.length) { alert("Chưa chọn dòng nào."); return; }
+            if (loi.length) { alert("Chọn dự án cho các dòng chưa khớp:\n" + loi.join("\n")); return; }
+            if (!confirm("Xử lý " + chon.length + " giao dịch? Dòng 'Tạo phiếu thu' sẽ sinh phiếu thu nháp.")) return;
+            var b = this; b.disabled = true;
+            api("ghi", { TaiKhoanChuyenId: $i("dsTk").value || null, Dong: chon }).then(function (kq) {
+                (kq.Dong || []).forEach(function (r) {
+                    var k = DONG.findIndex(function (x) { return x.I === r.I; }), tr = document.querySelector('#dsBody tr[data-k="' + k + '"]'); if (!tr) return;
+                    tr.querySelector("[data-kq]").innerHTML = '<span class="pill ' + (r.Ok ? "p-nd" : "p-err") + '">' + esc(r.ThongBao) + "</span>";
+                    if (r.Ok) { var cb = tr.querySelector("[data-chon]"); cb.checked = false; cb.disabled = true; tr.classList.add("da"); var s = tr.querySelector("[data-hd]"); if (s) s.disabled = true; }
+                });
+                alert(kq.Message || "Đã xử lý");
+            }).catch(function (e) { alert(e.message); }).finally(function () { b.disabled = false; });
+        };
+    })();
+</script>

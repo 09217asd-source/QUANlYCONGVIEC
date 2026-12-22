@@ -1,0 +1,229 @@
+@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Giao nhận xe & giấy tờ";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    // 06/12/2026 — Theo Google Sheet vận hành, sheet «giao XE oto» (DOCUMENTS/RaSoat_LuongGoogleSheet_06-12.md mục 4):
+    // sổ giao / trả xe, kiểm 5 giấy tờ + GPLX khi giao, chi phí phát sinh; giấy tờ xe có hạn (+ 📎 bản scan) → nhắc chuông ≤ 30 ngày.
+    // Cầu nối /ThongTinTaiSan/GiaoNhanApi/{lệnh} (quyền «Thông tin tài sản»). Danh mục xe gốc: /ThongTinTaiSan/QuanLyXe.
+}
+<link href="~/css/ketoan.css" asp-append-version="true" rel="stylesheet" />
+<style>
+    /* 06/12 tối: khi nhúng trong tab màn Tài sản (?sbembed=1) — khung ngoài đã đệm 10px → điện thoại bỏ đệm ngang của trang + thanh công cụ (không lồng 3 lớp đệm); nút dạng liên kết không gạch chân */
+    html body .kt-page .kt-toolbar a.kt-btn, html body .kt-page .kt-toolbar a.kt-btn:hover { text-decoration: none; }
+    @@media (max-width: 767.98px) {
+        html.sb-embed body #idpagebodywrapper > section.content.kt-page { padding-left: 0 !important; padding-right: 0 !important; }
+        html body .kt-page .card-body > .kt-toolbar { padding-left: 0; padding-right: 0; }
+    }
+</style>
+<section class="content kt-page">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Giao nhận xe &amp; giấy tờ<span class="kt-sub">Sổ giao – trả xe công tác, giấy tờ theo xe và hạn đăng kiểm · bảo hiểm · bảo dưỡng</span></h1></div></div>
+    @if (!Model.IsXem)
+    {
+        <div class="card"><div class="card-body text-center text-muted">Bạn chưa được cấp quyền xem chức năng này.</div></div>
+    }
+    else
+    {
+        <div class="vs-kpi" id="gxKpi">
+            <div><span data-k="xe">–</span><small>Xe đang quản lý</small></div>
+            <div><span data-k="dang">–</span><small>Xe đang giao đi</small></div>
+            <div><span data-k="sap" class="vs-cam">–</span><small>Giấy tờ hết hạn trong 30 ngày</small></div>
+            <div><span data-k="qua" class="vs-do">–</span><small>Giấy tờ đã quá hạn</small></div>
+        </div>
+        <div class="vs-lich"><i class="fas fa-info-circle"></i><div>Xe chỉ được bàn giao cho người có <b>giấy phép lái xe hợp lệ</b>. Người nhận xe chấp hành quy định về trật tự, an toàn giao thông và tự chịu trách nhiệm với vi phạm phát sinh trong quá trình sử dụng xe. Khi nhận bàn giao, kiểm giấy tờ theo xe: đăng ký / cà vẹt, đăng kiểm, bảo hiểm TNDS, giấy lưu hành / điều động, sổ bảo dưỡng.</div></div>
+        <div class="card">
+            <div class="card-body">
+                <div class="kt-toolbar">
+                    <div class="kt-seg" role="group" id="gxTab">
+                        <button type="button" class="active" data-tab="xe">Xe</button>
+                        <button type="button" data-tab="so">Sổ giao nhận</button>
+                        <button type="button" data-tab="giayto">Giấy tờ &amp; hạn</button>
+                    </div>
+                    <select id="gxLocXe" class="kt-input" hidden><option value="">Tất cả xe</option></select>
+                    <div class="kt-spacer"></div>
+                    <a class="kt-btn kt-btn-ghost" href="/ThongTinTaiSan/QuanLyXe" target="_top"><i class="fas fa-car"></i> Danh mục xe</a>
+                    @if (Model.IsCapNhat)
+                    {
+                        <button type="button" class="kt-btn kt-btn-ghost" id="gxThemGT"><i class="fas fa-id-card"></i> Thêm giấy tờ</button>
+                        <button type="button" class="kt-btn kt-btn-primary" id="gxGiao"><i class="fas fa-key"></i> Giao xe</button>
+                    }
+                    <button type="button" class="kt-btn kt-btn-ghost" id="gxXuat"><i class="fas fa-file-excel"></i> Xuất Excel</button>
+                </div>
+                <div id="gxLuoi"></div>
+            </div>
+        </div>
+    }
+</section>
+@if (Model.IsXem)
+{
+    <script src="~/js/sb-kt-congcu.js" asp-append-version="true"></script>
+    <script src="~/js/sb-vhsheet.js" asp-append-version="true"></script>
+    <script>
+        $(function () {
+            var V = SBVH, api = V.api('/ThongTinTaiSan/GiaoNhanApi/'), esc = V.esc;
+            var Q = { ghi: @(Model.IsCapNhat ? "true" : "false"), xoa: @(Model.IsXoa ? "true" : "false") };
+            var LOAI = { DANGKY: 'Đăng ký / cà vẹt', DANGKIEM: 'Đăng kiểm', BAOHIEM: 'Bảo hiểm TNDS', LUUHANH: 'Lưu hành / điều động', BAODUONG: 'Bảo dưỡng' };
+            var TAB = (location.hash || '').indexOf('giayto') >= 0 ? 'giayto' : 'xe', CHON = null, XE = [], DATA = [];
+            function han(conNgay, ngay) {
+                if (!ngay) return '<span class="text-muted">—</span>';
+                var c = conNgay < 0 ? 'do' : (conNgay <= 30 ? 'cam' : 'xanh');
+                return '<span class="vs-tag ' + c + '">' + V.d(ngay) + (conNgay < 0 ? ' · quá ' + (-conNgay) + ' ngày' : (conNgay <= 30 ? ' · còn ' + conNgay + ' ngày' : '')) + '</span>';
+            }
+            // giấy tờ có hạn của 1 xe: bản ghi giấy tờ + hạn đăng kiểm/bảo dưỡng ở Danh mục xe khi chưa nhập giấy tờ (dùng chung lưới + thẻ đếm)
+            function giayToXe(r) {
+                var m = {}; (r.GiayTo || []).forEach(function (g) { m[g.Loai] = g; });
+                var con = function (ngay) { return Math.floor((new Date(ngay) - new Date(new Date().toDateString())) / 864e5); };
+                if (!m.DANGKIEM && r.HanDangKiem) m.DANGKIEM = { HanDen: r.HanDangKiem, ConNgay: con(r.HanDangKiem) };
+                if (!m.BAODUONG && r.HanBaoDuong) m.BAODUONG = { HanDen: r.HanBaoDuong, ConNgay: con(r.HanBaoDuong) };
+                return m;
+            }
+            function napChon() { return CHON ? Promise.resolve(CHON) : api('chon', {}).then(function (c) { CHON = c || {}; return CHON; }); }
+            function napXe() {
+                return api('xe-ds', {}).then(function (rows) {
+                    XE = rows || [];
+                    var dang = 0, sap = 0, qua = 0;
+                    XE.forEach(function (x) { if (x.DangGiaoId) dang++; var m = giayToXe(x); Object.keys(m).forEach(function (k) { var g = m[k]; if (g.ConNgay == null) return; if (g.ConNgay < 0) qua++; else if (g.ConNgay <= 30) sap++; }); });
+                    $('#gxKpi [data-k=xe]').text(XE.length); $('#gxKpi [data-k=dang]').text(dang); $('#gxKpi [data-k=sap]').text(sap); $('#gxKpi [data-k=qua]').text(qua);
+                    var v = $('#gxLocXe').val();
+                    $('#gxLocXe').html('<option value="">Tất cả xe</option>' + XE.map(function (x) { return '<option value="' + x.Id + '">' + esc((x.BienSoXe || '').trim() + ' · ' + (x.TenXe || '')) + '</option>'; }).join('')).val(v || '');
+                });
+            }
+            var COT = {
+                xe: [
+                    { field: 'BienSoXe', title: 'Xe', width: 190, template: function (r) { return '<b>' + esc((r.BienSoXe || '').trim()) + '</b><br><span class="vs-sub">' + esc(r.TenXe || '') + (r.ThongTinXe ? ' · ' + esc(r.ThongTinXe) : '') + '</span>'; } },
+                    { title: 'Tình trạng', width: 230, template: function (r) { return r.DangGiaoId ? '<span class="vs-tag cam">Đang giao</span> <span class="vs-sub">từ ' + V.dt(r.DangGiaoTu) + '</span><br>' + esc(r.DangGiaoCho || '') + (r.DangMucDich ? '<br><span class="vs-sub">' + esc(r.DangMucDich) + '</span>' : '') : '<span class="vs-tag xanh">Ở công ty</span>'; } },
+                    { title: 'Giấy tờ có hạn', width: 330, template: function (r) {
+                        var m = giayToXe(r);
+                        return ['DANGKY', 'DANGKIEM', 'BAOHIEM', 'BAODUONG'].map(function (k) { return '<div><span class="vs-sub" style="display:inline-block;min-width:118px">' + LOAI[k] + '</span> ' + (m[k] ? han(m[k].ConNgay, m[k].HanDen) : '<span class="text-muted">chưa nhập</span>') + '</div>'; }).join('');
+                    } },
+                    { title: '', width: 230, attributes: { 'class': 'text-right vs-act' }, template: function (r) {
+                        var h = '<button class="gx-xemgt" data-id="' + r.Id + '" title="Giấy tờ của xe"><i class="fas fa-id-card"></i> Giấy tờ</button>';
+                        if (Q.ghi) h += r.DangGiaoId ? '<button class="gx-tra" data-gn="' + r.DangGiaoId + '" title="Nhận trả xe"><i class="fas fa-undo"></i> Nhận trả</button>' : '<button class="gx-giao" data-id="' + r.Id + '" title="Giao xe"><i class="fas fa-key"></i> Giao xe</button>';
+                        return h;
+                    } }
+                ],
+                so: [
+                    { field: 'NgayGiao', title: 'Giao', width: 140, template: function (r) { return V.dt(r.NgayGiao); } },
+                    { field: 'BienSoXe', title: 'Xe', width: 120, template: function (r) { return '<b>' + esc((r.BienSoXe || '').trim()) + '</b>'; } },
+                    { field: 'NguoiNhanTen', title: 'Người nhận', width: 170, template: function (r) { return esc(r.NguoiNhanTen || '') + (r.CoGPLX ? '' : ' <span class="vs-tag do" title="Chưa xác nhận GPLX">GPLX?</span>'); } },
+                    { field: 'MucDich', title: 'Mục đích công tác', width: 220, template: function (r) { return esc(r.MucDich || '') + (r.MaDuAn ? '<br><span class="vs-sub">Dự án ' + esc(r.MaDuAn) + '</span>' : '') + (r.ThanhPhan ? '<br><span class="vs-sub">Thành phần: ' + esc(r.ThanhPhan) + '</span>' : ''); } },
+                    { field: 'TinhTrangGiao', title: 'Tình trạng', width: 180, template: function (r) { return esc(r.TinhTrangGiao || '') + (r.TinhTrangTra ? '<br><span class="vs-sub">Khi trả: ' + esc(r.TinhTrangTra) + '</span>' : ''); } },
+                    { field: 'NgayTra', title: 'Trả', width: 140, template: function (r) { return r.NgayTra ? V.dt(r.NgayTra) + (r.SoKmTra && r.SoKmGiao ? '<br><span class="vs-sub">' + V.n0(r.SoKmTra - r.SoKmGiao) + ' km</span>' : '') : '<span class="vs-tag cam">Đang giao</span>'; } },
+                    { field: 'ChiPhiPhatSinh', title: 'Chi phí phát sinh', width: 130, attributes: { 'class': 'text-right' }, template: function (r) { return V.n0(r.ChiPhiPhatSinh); } },
+                    { title: '', width: 170, attributes: { 'class': 'text-right vs-act' }, template: function (r) {
+                        return '<button class="gx-dk" data-id="' + r.Id + '" title="Biên bản / ảnh tình trạng xe"><i class="fas fa-paperclip"></i>' + (r.SoTep ? ' ' + r.SoTep : '') + '</button>' +
+                            '<button class="gx-ls" data-id="' + r.Id + '" title="Lịch sử"><i class="fas fa-history"></i></button>' +
+                            (Q.ghi ? '<button class="gx-sua" data-id="' + r.Id + '" title="Sửa / nhận trả"><i class="fas fa-pen"></i></button>' : '') +
+                            (Q.xoa ? '<button class="gx-xoa xoa" data-id="' + r.Id + '" title="Xoá"><i class="fas fa-trash"></i></button>' : '');
+                    } }
+                ],
+                giayto: [
+                    { field: 'XeId', title: 'Xe', width: 150, template: function (r) { var x = XE.filter(function (k) { return k.Id === r.XeId; })[0]; return x ? '<b>' + esc((x.BienSoXe || '').trim()) + '</b><br><span class="vs-sub">' + esc(x.TenXe || '') + '</span>' : ''; } },
+                    { field: 'Loai', title: 'Giấy tờ', width: 170, template: function (r) { return esc(LOAI[r.Loai] || r.Loai) + (r.HienHanh ? '' : ' <span class="vs-tag xam">bản cũ</span>'); } },
+                    { field: 'SoGiayTo', title: 'Số', width: 130 },
+                    { field: 'NgayCap', title: 'Ngày cấp', width: 110, template: function (r) { return V.d(r.NgayCap); } },
+                    { field: 'HanDen', title: 'Có hạn đến', width: 200, template: function (r) { return r.HienHanh ? han(r.ConNgay, r.HanDen) : V.d(r.HanDen); } },
+                    { field: 'GhiChu', title: 'Ghi chú', width: 200 },
+                    { title: '', width: 160, attributes: { 'class': 'text-right vs-act' }, template: function (r) {
+                        return '<button class="gt-dk" data-id="' + r.Id + '" title="Bản scan giấy tờ"><i class="fas fa-paperclip"></i>' + (r.SoTep ? ' ' + r.SoTep : '') + '</button>' +
+                            '<button class="gt-ls" data-id="' + r.Id + '" title="Lịch sử"><i class="fas fa-history"></i></button>' +
+                            (Q.ghi ? '<button class="gt-sua" data-id="' + r.Id + '" title="Sửa"><i class="fas fa-pen"></i></button>' : '') +
+                            (Q.xoa ? '<button class="gt-xoa xoa" data-id="' + r.Id + '" title="Xoá"><i class="fas fa-trash"></i></button>' : '');
+                    } }
+                ]
+            };
+            function doc() {
+                var xe = $('#gxLocXe').val() || null;
+                if (TAB === 'xe') return Promise.resolve(XE);
+                if (TAB === 'so') return api('gn-ds', { XeId: xe });
+                return api('gt-ds', { XeId: xe });
+            }
+            function veLuoi() {
+                var g = $('#gxLuoi').data('kendoGrid'); if (g) { g.destroy(); $('#gxLuoi').empty(); }
+                $('#gxLocXe').prop('hidden', TAB === 'xe');
+                $('#gxLuoi').kendoGrid({ dataSource: { data: [], pageSize: 20 }, columns: COT[TAB], pageable: true, sortable: true, scrollable: false, noRecords: { template: '<div class="text-muted p-3">Không có dữ liệu.</div>' } });
+                doc().then(function (rows) { DATA = rows || []; $('#gxLuoi').data('kendoGrid').dataSource.data(DATA); }).catch(function (e) { V.bao(e.message, 'error'); });
+            }
+            function napLai() { return napXe().then(veLuoi).catch(function (e) { V.bao(e.message, 'error'); }); }
+            function tim(id) { return DATA.filter(function (x) { return String(x.Id) === String(id); })[0]; }
+
+            function moGiao(r, xeId) {
+                r = r || {};
+                napChon().then(function (c) {
+                    var laTra = !!r.Id;
+                    var $w = V.cuaSo(r.Id ? 'Phiếu giao xe — sửa / nhận trả' : 'Giao xe đi công tác',
+                        '<div class="form-row">' +
+                        '<div class="col-md-6"><label>Xe *</label><select class="form-control f-xe">' + (c.Xe || []).map(function (x) { return '<option value="' + x.Id + '">' + esc((x.BienSoXe || '').trim() + ' · ' + (x.TenXe || '')) + '</option>'; }).join('') + '</select></div>' +
+                        '<div class="col-md-6"><label>Ngày giờ giao *</label><input type="datetime-local" class="form-control f-ng" value="' + (r.NgayGiao ? V.isoDt(r.NgayGiao) : V.isoDt(new Date())) + '"></div>' +
+                        '<div class="col-md-6"><label>Người nhận xe *</label><input class="f-nn" style="width:100%"></div>' +
+                        '<div class="col-md-6"><label>Dự án / điểm đến</label><input class="f-da" style="width:100%"></div>' +
+                        '<div class="col-12"><label>Mục đích công tác</label><input class="form-control f-md" maxlength="500" value="' + esc(r.MucDich || '') + '" placeholder="VD: đi dự án Lái Thiêu, Thuận Giao"></div>' +
+                        '<div class="col-md-8"><label>Thành phần đi công tác</label><input class="form-control f-tp" maxlength="500" value="' + esc(r.ThanhPhan || '') + '"></div>' +
+                        '<div class="col-md-4"><label>Số km khi giao</label><input class="form-control f-kmg" inputmode="numeric" value="' + (r.SoKmGiao || '') + '"></div>' +
+                        '<div class="col-12"><label>Tình trạng khi giao</label><input class="form-control f-ttg" maxlength="300" value="' + esc(r.TinhTrangGiao || 'Hoạt động bình thường') + '"></div>' +
+                        '<div class="col-12"><label>Giấy tờ theo xe đã kiểm khi bàn giao</label><div class="vs-chk">' + Object.keys(LOAI).map(function (k) { return '<label><input type="checkbox" class="f-gt" value="' + k + '"' + ((r.GiayToDaKiem || (r.Id ? '' : 'DANGKY,DANGKIEM,BAOHIEM')).split(',').indexOf(k) >= 0 ? ' checked' : '') + '> ' + LOAI[k] + '</label>'; }).join('') + '</div></div>' +
+                        '<div class="col-12"><label class="vs-do" style="font-weight:600"><input type="checkbox" class="f-gplx"' + (r.CoGPLX ? ' checked' : '') + '> Đã kiểm giấy phép lái xe hợp lệ của người nhận *</label></div>' +
+                        '<div class="col-12"><hr style="margin:4px 0 10px"><b>Nhận trả xe</b> <span class="vs-sub">(để trống nếu xe chưa về)</span></div>' +
+                        '<div class="col-md-6"><label>Ngày giờ trả</label><input type="datetime-local" class="form-control f-nt" value="' + (r.NgayTra ? V.isoDt(r.NgayTra) : '') + '"></div>' +
+                        '<div class="col-md-6"><label>Số km khi trả</label><input class="form-control f-kmt" inputmode="numeric" value="' + (r.SoKmTra || '') + '"></div>' +
+                        '<div class="col-md-6"><label>Tình trạng khi trả</label><input class="form-control f-ttt" maxlength="300" value="' + esc(r.TinhTrangTra || '') + '"></div>' +
+                        '<div class="col-md-6"><label>Chi phí phát sinh (đ)</label><input class="form-control f-cp" inputmode="numeric" value="' + (r.ChiPhiPhatSinh || '') + '" placeholder="xăng, cầu đường, gửi xe…"></div>' +
+                        '<div class="col-12"><label>Ghi chú</label><textarea class="form-control f-gc" rows="2">' + esc(r.GhiChu || '') + '</textarea></div></div>',
+                        function ($f) {
+                            if (!$f.find('.f-gplx').prop('checked')) throw new Error('Xe chỉ được bàn giao cho người có giấy phép lái xe hợp lệ — hãy xác nhận GPLX.');
+                            var nn = V.giaTriCombo($f.find('.f-nn').data('kendoComboBox')), da = V.giaTriCombo($f.find('.f-da').data('kendoComboBox'));
+                            return api('gn-luu', {
+                                Id: r.Id || null, XeId: $f.find('.f-xe').val(), NgayGiao: $f.find('.f-ng').val(), NguoiNhanId: nn.Id, NguoiNhanTen: nn.Id ? null : nn.Ten,
+                                DuAnId: da.Id, MucDich: $f.find('.f-md').val(), ThanhPhan: $f.find('.f-tp').val(), TinhTrangGiao: $f.find('.f-ttg').val(),
+                                GiayToDaKiem: $f.find('.f-gt:checked').map(function () { return this.value; }).get().join(','), CoGPLX: true,
+                                SoKmGiao: V.so($f.find('.f-kmg').val()), NgayTra: $f.find('.f-nt').val() || null, TinhTrangTra: $f.find('.f-ttt').val(),
+                                SoKmTra: V.so($f.find('.f-kmt').val()), ChiPhiPhatSinh: V.so($f.find('.f-cp').val()), GhiChu: $f.find('.f-gc').val()
+                            }).then(function () { V.bao('Đã lưu phiếu giao xe.'); napLai(); });
+                        }, 760);
+                    $w.find('.f-xe').val(r.XeId || xeId || ($w.find('.f-xe option').first().val()));
+                    var cbNn = V.chonKendo($w.find('.f-nn'), (c.TaiKhoan || []).map(function (t) { return { Id: t.Id, Ten: (t.HoTen || '') + ' (' + t.UserName + ')' }; }), r.NguoiNhanId, 'Gõ tên / tài khoản…', true);
+                    if (!r.NguoiNhanId && r.NguoiNhanTen) cbNn.text(r.NguoiNhanTen);
+                    V.chonKendo($w.find('.f-da'), (c.DuAn || []).map(function (d) { return { Id: d.Id, Ten: (d.MaDuAn ? d.MaDuAn + ' · ' : '') + d.TenDuAn }; }), r.DuAnId, 'Chọn dự án (không bắt buộc)');
+                    if (laTra && !r.NgayTra) $w.find('.f-nt').val(V.isoDt(new Date()));
+                });
+            }
+            function moGiayTo(r, xeId) {
+                r = r || {};
+                var $w = V.cuaSo(r.Id ? 'Sửa giấy tờ xe' : 'Thêm giấy tờ / gia hạn',
+                    '<div class="form-row">' +
+                    '<div class="col-md-6"><label>Xe *</label><select class="form-control f-xe">' + XE.map(function (x) { return '<option value="' + x.Id + '">' + esc((x.BienSoXe || '').trim() + ' · ' + (x.TenXe || '')) + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-6"><label>Loại giấy tờ *</label><select class="form-control f-loai">' + Object.keys(LOAI).map(function (k) { return '<option value="' + k + '"' + (r.Loai === k ? ' selected' : '') + '>' + LOAI[k] + '</option>'; }).join('') + '</select></div>' +
+                    '<div class="col-md-4"><label>Số giấy tờ</label><input class="form-control f-so" maxlength="100" value="' + esc(r.SoGiayTo || '') + '"></div>' +
+                    '<div class="col-md-4"><label>Ngày cấp</label><input type="date" class="form-control f-nc" value="' + V.iso(r.NgayCap) + '"></div>' +
+                    '<div class="col-md-4"><label>Có hạn đến</label><input type="date" class="form-control f-hd" value="' + V.iso(r.HanDen) + '"></div>' +
+                    '<div class="col-12"><label>Ghi chú</label><input class="form-control f-gc" maxlength="500" value="' + esc(r.GhiChu || '') + '"></div>' +
+                    '<div class="col-12 vs-sub">Gia hạn: thêm dòng mới cùng loại (giữ lịch sử bản cũ). Đăng kiểm / bảo dưỡng tự cập nhật vào danh mục xe. Sau khi lưu, bấm 📎 để đính kèm bản scan.</div></div>',
+                    function ($f) {
+                        return api('gt-luu', { Id: r.Id || null, XeId: $f.find('.f-xe').val(), Loai: $f.find('.f-loai').val(), SoGiayTo: $f.find('.f-so').val(),
+                            NgayCap: $f.find('.f-nc').val() || null, HanDen: $f.find('.f-hd').val() || null, GhiChu: $f.find('.f-gc').val() })
+                            .then(function (kq) { V.bao('Đã lưu giấy tờ.'); napLai(); if (!r.Id && kq && kq.Id && window.SBKT) SBKT.dinhKem('XEGT', kq.Id, 'Bản scan giấy tờ xe', napLai, '/ThongTinTaiSan/GiaoNhanDinhKem/'); });
+                    });
+                $w.find('.f-xe').val(r.XeId || xeId || $('#gxLocXe').val() || $w.find('.f-xe option').first().val());
+            }
+            function chuyenTab(t) { TAB = t; $('#gxTab button').removeClass('active').filter('[data-tab=' + t + ']').addClass('active'); veLuoi(); }
+
+            $('#gxTab').on('click', 'button', function () { chuyenTab(this.dataset.tab); });
+            $('#gxLocXe').on('change', veLuoi);
+            $('#gxGiao').on('click', function () { moGiao(null); });
+            $('#gxThemGT').on('click', function () { moGiayTo(null); });
+            $('#gxXuat').on('click', function () { if (window.SBKT && SBKT.xuatLuoi) SBKT.xuatLuoi($('#gxLuoi'), 'Giao_nhan_xe_' + TAB); });
+            $('#gxLuoi')
+                .on('click', '.gx-giao', function () { moGiao(null, this.dataset.id); })
+                .on('click', '.gx-tra', function () { var id = this.dataset.gn; api('gn-ds', {}).then(function (rows) { moGiao((rows || []).filter(function (x) { return x.Id === id; })[0]); }); })
+                .on('click', '.gx-xemgt', function () { $('#gxLocXe').val(this.dataset.id); chuyenTab('giayto'); })
+                .on('click', '.gx-sua', function () { moGiao(tim(this.dataset.id)); })
+                .on('click', '.gx-xoa', function () { if (!confirm('Xoá phiếu giao xe này? (vẫn giữ trong lịch sử)')) return; api('gn-xoa', { Id: this.dataset.id }).then(napLai).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.gx-dk', function () { var r = tim(this.dataset.id); SBKT.dinhKem('XEGN', r.Id, 'Giao xe ' + (r.BienSoXe || '').trim() + ' · ' + V.dt(r.NgayGiao), napLai, '/ThongTinTaiSan/GiaoNhanDinhKem/'); })
+                .on('click', '.gx-ls, .gt-ls', function () { var id = this.dataset.id; api('ls', { Id: id }).then(function (rows) { V.lichSu('phiếu', rows); }).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.gt-sua', function () { moGiayTo(tim(this.dataset.id)); })
+                .on('click', '.gt-xoa', function () { if (!confirm('Xoá giấy tờ này? (vẫn giữ trong lịch sử)')) return; api('gt-xoa', { Id: this.dataset.id }).then(napLai).catch(function (e) { V.bao(e.message, 'error'); }); })
+                .on('click', '.gt-dk', function () { var r = tim(this.dataset.id); SBKT.dinhKem('XEGT', r.Id, LOAI[r.Loai] + ' · hạn ' + V.d(r.HanDen), napLai, '/ThongTinTaiSan/GiaoNhanDinhKem/'); });
+            $('#gxTab button').removeClass('active').filter('[data-tab=' + TAB + ']').addClass('active');
+            napLai();
+        });
+    </script>
+}

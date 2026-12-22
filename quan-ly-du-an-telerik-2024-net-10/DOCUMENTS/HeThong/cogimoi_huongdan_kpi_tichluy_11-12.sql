@@ -1,0 +1,4 @@
+-- «Có gì mới»: bài hướng dẫn công khai KPI & Điểm tích luỹ (11/12/2026, phiên huongdan-kpi). BẢN DEV — ĐÃ CHẠY DEV ✓ 11/12 (nháp v2026.12.11-b1); PROD dùng tệp _prod_ (nháp PROD b1 đã xoá).
+-- SP tự ghi vào nháp mới nhất. Tệp có kiểm trùng: đã có mục cùng liên kết bài trong nháp thì bỏ qua.
+IF NOT EXISTS (SELECT 1 FROM dbo.HETHONG_HUONGDAN WHERE Ma LIKE N'phien-ban-v%' AND ISNULL(IsDeleted,0) = 0 AND NoiDung LIKE N'%?ma=kpi-diem-tichluy-cho-moi-nguoi%')
+EXEC dbo.sp_HT_PhienBan_GhiThayDoi @PhienBanDangChay='v2026.12.06-b23', @Muc=N'Nhân sự', @NoiDung=N'**Bài hướng dẫn «KPI và Điểm tích luỹ» cho mọi người**: đọc nhanh KPI tháng khác điểm tích luỹ thế nào, được cộng / trừ điểm ra sao (kèm 3 ví dụ bằng con số), điểm tích luỹ có về 0 không và khi nào quy đổi thưởng cuối năm; mở ở nút «Hướng dẫn» của màn Điểm đánh giá & KPI — [/Home/HuongDan?ma=kpi-diem-tichluy-cho-moi-nguoi](/Home/HuongDan?ma=kpi-diem-tichluy-cho-moi-nguoi)', @Nguoi='claude:huongdan-kpi-1112';

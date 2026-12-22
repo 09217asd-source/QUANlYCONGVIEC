@@ -1,0 +1,240 @@
+@using FE.Controllers.DANHMUC
+@{
+    // 12/12/2026 — «Danh mục dùng chung» (Quản trị hệ thống › 03), DanhMucDungChungController.
+    // Bản 2 (chủ dự án «vẫn còn xấu, khó dùng»): kiểu màn Cài đặt — danh sách gọn bên trái (tìm, nhóm thu gọn),
+    // bấm là mở NGAY nội dung danh mục bên phải (không còn bước bảng thẻ); mở lại danh mục dùng lần trước. Từng màn gốc giữ nguyên.
+    ViewBag.Title = "Danh mục dùng chung";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    var ds = (List<DanhMucDungChungController.MucDanhMuc>)(ViewBag.DanhMuc ?? new List<DanhMucDungChungController.MucDanhMuc>());
+    var iconNhom = DanhMucDungChungController.NHOM.ToDictionary(x => x.Ten, x => x.Icon);
+    string IconNhom(string n) => iconNhom.TryGetValue(n ?? "", out var i) ? i : "folder";
+}
+
+<section class="content dmc">
+    <h1 class="header-title">Danh mục dùng chung</h1>
+    @if (ds.Count == 0)
+    {
+        <div class="dmc-rong dmc-rong--trang"><i class="far fa-folder-open" aria-hidden="true"></i><p>Bạn chưa được giao quản lý danh mục nào.</p></div>
+    }
+    else
+    {
+        <div class="dmc-khung" id="dmcKhung">
+            <aside class="dmc-trai card mb-0" data-panel aria-label="Danh sách danh mục">
+                <div class="card-header bg-transparent py-2">
+                    <div class="d-flex flex-nowrap align-items-center">
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i class="fas fa-layer-group"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h2 class="h6 font-weight-bold text-primary text-truncate mb-0">Danh mục dùng chung</h2>
+                            <small class="text-muted text-truncate d-block">@ds.Count danh mục · bấm để mở</small>
+                        </div>
+                    </div>
+                    <div class="input-group input-group-sm mt-2">
+                        <div class="input-group-prepend"><span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span></div>
+                        <input type="search" id="dmcTim" class="form-control border-left-0" placeholder="Tìm danh mục..." aria-label="Tìm danh mục" autocomplete="off" />
+                    </div>
+                </div>
+                <nav class="dmc-ds" id="dmcDs">
+                    @foreach (var g in ds.GroupBy(x => x.Nhom))
+                    {
+                        <div class="dmc-nhom" data-nhom="@g.Key">
+                            <button type="button" class="dmc-nhom__ten" aria-expanded="true">
+                                <i class="fas fa-@IconNhom(g.Key)" aria-hidden="true"></i><span>@g.Key</span><b>@g.Count()</b><i class="fas fa-chevron-down dmc-nhom__mui" aria-hidden="true"></i>
+                            </button>
+                            <div class="dmc-nhom__ds">
+                                @foreach (var m in g)
+                                {
+                                    <div class="dmc-muc" data-ma="@m.Ma" data-ten="@m.Ten" data-mota="@m.MoTa" data-nhom="@m.Nhom" data-url="@m.Url" data-icon="@m.Icon" data-bm="@m.BoMay">
+                                        <a href="@(string.IsNullOrEmpty(m.Url) ? "?ma=" + m.Ma : m.Url)" class="dmc-muc__mo"><i class="fas fa-@m.Icon fa-fw" aria-hidden="true"></i><span>@m.Ten</span></a>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <div class="dmc-rong dmc-rong--nho" id="dmcKhong" hidden><i class="fas fa-search" aria-hidden="true"></i><p>Không có dữ liệu</p></div>
+                </nav>
+            </aside>
+
+            <main class="dmc-phai card mb-0" data-panel data-text="sm" id="dmcPhai">
+                <div class="card-header bg-transparent py-2 dmc-phai__dau">
+                    <div class="d-flex flex-nowrap align-items-center">
+                        <button type="button" class="btn btn-sm btn-light border mr-2 dmc-nut--ve" id="dmcVe" title="Danh sách danh mục" aria-label="Về danh sách danh mục"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+                        <span class="mr-2" data-card-icon="sm" aria-hidden="true"><i id="dmcIco" class="fas fa-list"></i></span>
+                        <div class="flex-grow-1 overflow-hidden">
+                            <h2 class="h6 font-weight-bold text-primary text-truncate mb-0" id="dmcTen"></h2>
+                            <small class="text-muted text-truncate d-block dmc-phai__phu"><span id="dmcNhom"></span><span id="dmcMoTa"></span></small>
+                        </div>
+                        <span class="d-flex align-items-center ml-2 dmc-phai__nut">
+                            <button type="button" class="btn btn-sm btn-light border" id="dmcNap" title="Tải lại" aria-label="Tải lại"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                            <a class="btn btn-sm btn-light border" id="dmcRieng" target="_blank" rel="noopener" title="Mở trang riêng" aria-label="Mở trang riêng"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a>
+                        </span>
+                    </div>
+                </div>
+                <div class="dmc-phai__than">
+                    <div class="dmc-tai" id="dmcTai" role="status"><i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Đang mở…</div>
+                    <iframe id="dmcFrame" title="Nội dung danh mục"></iframe>
+                    <div class="dmc-bm" id="dmcBm" hidden></div>
+                </div>
+            </main>
+        </div>
+    }
+</section>
+
+<style>
+    .dmc { padding: 12px !important; }
+    .dmc > .header-title { display: none; }
+    /* bản 4 (12/12 «theo chuẩn theme của hệ thống»): hai thẻ card[data-panel] chuẩn cạnh nhau (như Nhà cung cấp) — màu / viền / chữ do theme lo */
+    .dmc-khung { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 13px; height: calc(100vh - var(--sb-header-h, 57px) - 26px - 24px); min-height: 443px; }
+    .dmc-trai, .dmc-phai { display: flex; flex-direction: column; min-height: 0; margin: 0 !important; overflow: hidden; }
+    .dmc-trai > .card-header, .dmc-phai > .card-header { flex: none; }
+    .dmc-ds { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 14px; }
+    /* nút cha (nhóm): dòng đậm + ô biểu tượng; nút con (danh mục): lùi vào, đường dẫn cây bên trái */
+    .dmc-nhom { margin-top: 6px; }
+    .dmc-nhom + .dmc-nhom { padding-top: 6px; border-top: 1px solid var(--border-color); }
+    .dmc-nhom[hidden] { display: none; }
+    .dmc-nhom__ten { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 41px; padding: 6px 8px; border: 0 !important; border-radius: var(--sb-bo-o, 8px);
+                     background: none !important; box-shadow: none !important; color: var(--text-title-color); font-size: 10pt; font-weight: 700; text-align: left; }
+    .dmc-nhom__ten:hover { background: var(--bg-muted, rgba(127,127,127,.07)) !important; }
+    .dmc-nhom__ten > i:first-child { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px;
+                                     background: var(--primary-color-soft); color: var(--primary-color); font-size: 12px; }
+    .dmc-nhom__ten > span { flex: 1; min-width: 0; }
+    .dmc-nhom__ten > b { padding: 0 7px; border-radius: 999px; background: var(--bg-muted, rgba(127,127,127,.1)); color: var(--font-color); font-size: 8.5pt; font-weight: 600; }
+    .dmc-nhom__mui { color: var(--font-color); font-size: 10px; transition: transform .15s ease; }
+    .dmc-nhom__ten[aria-expanded=false] .dmc-nhom__mui { transform: rotate(-90deg); }
+    .dmc-nhom__ds { position: relative; margin: 2px 0 4px 22px; padding-left: 10px; border-left: 1px solid var(--border-color); }
+    .dmc-nhom__ten[aria-expanded=false] + .dmc-nhom__ds { display: none; }
+    .dmc-muc { position: relative; }
+    .dmc-muc[hidden] { display: none; }
+    .dmc-muc__mo { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 10px; font-size: 9.5pt; border-radius: var(--sb-bo-o, 8px);
+                   color: var(--text-title-color) !important; text-decoration: none !important; line-height: 1.3; }
+    .dmc-muc__mo > i { flex: none; color: var(--font-color); font-size: 12px; opacity: .75; }
+    .dmc-muc__mo > span { min-width: 0; overflow-wrap: anywhere; }
+    .dmc-muc__mo > em { margin-left: auto; padding-left: 8px; color: var(--font-color); font-size: 8.5pt; font-style: normal; font-variant-numeric: tabular-nums; opacity: .8; }
+    .dmc-muc__mo:hover, .dmc-muc.chon-phim .dmc-muc__mo { background: var(--bg-muted, rgba(127,127,127,.07)); }
+    .dmc-muc[aria-current] .dmc-muc__mo { background: var(--primary-color-soft); color: var(--primary-color) !important; font-weight: 600; }
+    .dmc-muc[aria-current] .dmc-muc__mo::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--primary-color); }
+    .dmc-muc[aria-current] .dmc-muc__mo > i, .dmc-muc[aria-current] .dmc-muc__mo > em { color: var(--primary-color); opacity: 1; }
+    .dmc-phai.bo-may > .dmc-phai__dau { display: none; }
+    .dmc-muc__mo:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+
+    /* ---- Cột phải: nội dung ---- */
+    .dmc-phai__phu span + span:not(:empty)::before { content: " · "; }
+    .dmc-phai__nut { gap: 8px; }
+    .dmc-nut--ve { display: none !important; }
+    .dmc-phai__than { position: relative; flex: 1; min-height: 0; }
+    .dmc-phai__than iframe { display: block; width: 100%; height: 100%; border: 0; }
+    .dmc-phai__than iframe[hidden] { display: none; }
+    .dmc-bm { position: absolute; inset: 0; overflow: hidden; }
+    .dmc-bm[hidden] { display: none; }
+    .dmc-tai { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--bg-card, #fff); color: var(--font-color); }
+    .dmc-tai[hidden] { display: none; }
+    .dmc-rong { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--font-color); text-align: center; }
+    .dmc-rong > i { font-size: 30px; opacity: .45; }
+    .dmc-rong[hidden] { display: none; }
+    .dmc-rong--nho { padding: 40px 0; }
+    .dmc-rong--trang { min-height: 413px; background: var(--bg-card, #fff); border: 1px solid var(--border-color); border-radius: var(--sb-bo-khung, 10px); }
+
+    /* ---- Điện thoại / màn hẹp: một cột — danh sách, chọn thì sang nội dung (nút ←) ---- */
+    @@media (max-width: 991.98px) {
+        .dmc { padding: 10px !important; }
+        .dmc-khung { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--sb-header-h, 57px) - 20px); }
+        .dmc-khung.dang-xem .dmc-trai, .dmc-khung:not(.dang-xem) .dmc-phai { display: none; }
+        .dmc-nut--ve { display: inline-flex !important; }
+        .dmc-phai__phu #dmcMoTa { display: none; }
+    }
+</style>
+
+<link rel="stylesheet" href="~/css/sb-mau-ds.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/sb-dm-chung.css" asp-append-version="true" />
+<script src="~/js/sb-mau-ds.js" asp-append-version="true"></script>
+<script src="~/js/sb-dm-chung.js" asp-append-version="true"></script>
+<script>
+    (function ($) {
+        var frame = document.getElementById("dmcFrame");
+        if (!frame) return;
+        var KHOA_CUOI = "dmcCuoi", dang = null;   // 12/12: bỏ ghim (chủ dự án «bỏ ghi nhớ đã ghim»)
+        try { localStorage.removeItem("dmGhim"); } catch (e) { }   // xoá danh sách ghim đã nhớ của bản trước
+        var hep = window.matchMedia("(max-width: 991.98px)");
+        function bo(s) { return (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase(); }
+        function goc(ma) { return $(".dmc-nhom[data-nhom] .dmc-muc").filter(function () { return ma && this.dataset.ma.toLowerCase() === String(ma).toLowerCase(); })[0]; }
+        function luu(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+
+        function danhDau() { $(".dmc-muc").removeAttr("aria-current").filter(function () { return dang && this.dataset.ma === dang.dataset.ma; }).attr("aria-current", "page"); }
+
+        function mo(m, ghi) {
+            if (!m) return;
+            dang = goc(m.dataset.ma) || m;
+            $("#dmcTen").text(dang.dataset.ten); $("#dmcNhom").text(dang.dataset.nhom); $("#dmcMoTa").text(dang.dataset.mota || "");
+            $("#dmcIco").attr("class", "fas fa-" + dang.dataset.icon);
+            $("#dmcRieng").attr("href", dang.dataset.url || "#").prop("hidden", !dang.dataset.url);   // đợt 6: danh mục không có trang riêng
+            $("#dmcKhung").addClass("dang-xem");
+            var boMay = dang.hasAttribute("data-bm") && window.SBDmChung;   // 12/12: danh mục chạy bằng bộ máy chung → lưới chuẩn, không nhúng màn cũ
+            $("#dmcBm").prop("hidden", !boMay); $(frame).prop("hidden", !!boMay); $("#dmcPhai").toggleClass("bo-may", !!boMay);
+            if (boMay) {
+                $("#dmcTai").prop("hidden", true); frame.removeAttribute("src");
+                SBDmChung.mo($("#dmcBm"), dang.dataset.ma, dang.dataset.bm || "",
+                    { ten: dang.dataset.ten, mota: dang.dataset.mota, nhom: dang.dataset.nhom, icon: dang.dataset.icon, url: dang.dataset.url, ve: function () { veDs(true); } });
+            } else {
+                if (window.SBDmChung) SBDmChung.dong();
+                $("#dmcTai").prop("hidden", false);
+                var u = dang.dataset.url.split("#");   // link sâu có #tab — thêm sbembed trước dấu #
+                frame.src = u[0] + (u[0].indexOf("?") >= 0 ? "&" : "?") + "sbembed=1" + (u[1] ? "#" + u.slice(1).join("#") : "");
+            }
+            $(dang).closest(".dmc-nhom").find(".dmc-nhom__ten").attr("aria-expanded", true);
+            danhDau();
+            var a = $(".dmc-nhom[data-nhom] .dmc-muc[aria-current]")[0]; if (a && a.scrollIntoView) a.scrollIntoView({ block: "nearest" });
+            luu(KHOA_CUOI, dang.dataset.ma);
+            if (ghi) history.pushState(null, "", "?ma=" + encodeURIComponent(dang.dataset.ma));
+        }
+        function veDs(ghi) { $("#dmcKhung").removeClass("dang-xem"); if (ghi) history.pushState(null, "", location.pathname); }
+        function theoUrl() {
+            var ma = new URLSearchParams(location.search).get("ma");
+            if (ma && goc(ma)) return mo(goc(ma), false);
+            if (hep.matches) { veDs(false); return; }   // màn hẹp: vào trang là thấy danh sách
+            var cuoi = null; try { cuoi = localStorage.getItem(KHOA_CUOI); } catch (e) { }
+            mo(goc(cuoi) || $(".dmc-nhom[data-nhom] .dmc-muc")[0], false);   // máy tính: mở luôn danh mục dùng lần trước (hoặc đầu tiên)
+        }
+        function moThuong(e) { return e.ctrlKey || e.metaKey || e.shiftKey || e.button; }   // Ctrl/⌘ + bấm: mở thẻ mới như trang riêng
+
+        function loc() {
+            var q = bo($("#dmcTim").val()), co = 0;
+            $(".dmc-nhom[data-nhom]").each(function () {
+                var n = 0;
+                $(this).find(".dmc-muc").each(function () {
+                    var on = !q || bo(this.dataset.ten + " " + this.dataset.mota + " " + this.dataset.nhom).indexOf(q) >= 0;
+                    this.hidden = !on; n += on;
+                });
+                this.hidden = !n; co += n;
+                if (q && n) $(this).find(".dmc-nhom__ten").attr("aria-expanded", true);
+            });
+            $("#dmcKhong").prop("hidden", co > 0);
+            $(".dmc-muc.chon-phim").removeClass("chon-phim");
+            if (q) $(".dmc-nhom[data-nhom] .dmc-muc:not([hidden])").first().addClass("chon-phim");
+        }
+
+        frame.addEventListener("load", function () { if (frame.getAttribute("src")) $("#dmcTai").prop("hidden", true); });
+        $("#dmcDs").on("click", ".dmc-muc__mo", function (e) { if (moThuong(e)) return; e.preventDefault(); mo($(this).closest(".dmc-muc")[0], true); });
+        $("#dmcDs").on("click", ".dmc-nhom__ten[aria-expanded]", function () { $(this).attr("aria-expanded", $(this).attr("aria-expanded") !== "true"); });
+        $("#dmcVe").on("click", function () { veDs(true); });
+        $("#dmcNap").on("click", function () { if (!$("#dmcBm").prop("hidden") && window.SBDmChung) { SBDmChung.nap(); return; } $("#dmcTai").prop("hidden", false); try { frame.contentWindow.location.reload(); } catch (e) { frame.src = frame.src; } });
+        $("#dmcTim").on("input", loc).on("keydown", function (e) {   // ↑ ↓ chọn, Enter mở, Esc xoá ô tìm
+            var ds = $(".dmc-nhom[data-nhom] .dmc-muc:not([hidden])"), i = ds.index(ds.filter(".chon-phim"));
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                i = e.key === "ArrowDown" ? Math.min(ds.length - 1, i + 1) : Math.max(0, i - 1);
+                var c = ds.removeClass("chon-phim").eq(i).addClass("chon-phim")[0];
+                if (c) c.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "Enter") { e.preventDefault(); mo(ds.filter(".chon-phim")[0] || ds[0], true); }
+            else if (e.key === "Escape" && this.value) { e.preventDefault(); e.stopPropagation(); this.value = ""; loc(); }
+        });
+        $(document).on("keydown.dmc", function (e) {
+            var o = e.target, go = o && (o.tagName === "INPUT" || o.tagName === "TEXTAREA" || o.tagName === "SELECT" || o.isContentEditable);
+            if (e.key === "/" && !go) { e.preventDefault(); if (hep.matches) veDs(true); $("#dmcTim").trigger("focus"); }
+            if (e.key === "Escape" && hep.matches && $("#dmcKhung").hasClass("dang-xem") && !$(".k-window:visible, .modal.show").length && !(window.SBDmChung && SBDmChung.dangMoNgan())) { e.preventDefault(); veDs(true); }
+        });
+        window.addEventListener("popstate", theoUrl);
+        if (window.SBDmChung) SBDmChung.soDong().then(function (m) {   // số giá trị cạnh danh mục chạy bộ máy chung
+            $(".dmc-muc[data-bm]").each(function () { var n = m[this.dataset.ma.toLowerCase()]; if (n != null) $(this).find(".dmc-muc__mo").append($("<em>").text(n.toLocaleString("vi-VN"))); });
+        }).catch(function () { });
+        $(theoUrl);
+    })(jQuery);
+</script>

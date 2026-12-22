@@ -1,0 +1,115 @@
+﻿@model MODELS.HETHONG.TAIKHOAN.Dtos.MODELPhanQuyen
+@{
+    ViewBag.Title = "Vai trò và phân quyền";
+    var nhom = (ViewBag.NhomPhanQuyen as List<MODELS.BASE.MODELCombobox> ?? new()).Select(x => new { x.Value, x.Text });
+    // 08/12/2026: admin = toàn quyền phân quyền, KHÔNG lệ thuộc dòng quyền vaitrocontroller (đợt khoá 07/12 từng zero → admin bị khoá chỉ xem).
+    var laAdminPq = FE.Controllers.HETHONG.VaiTroController.LaQuanTriQuyenRieng(Context.User?.Identity?.Name);
+    var pqXem = Model.IsXem || laAdminPq;
+    var pqThem = Model.IsThem || laAdminPq;
+    var pqSua = Model.IsCapNhat || laAdminPq;
+    var pqXoa = Model.IsXoa || laAdminPq;
+}
+<section class="content">
+    <div class="row"><div class="col-md-12"><h1 class="header-title">Vai trò và phân quyền<span class="kt-sub">Vai trò · tra cứu quyền theo đơn vị / phòng / cá nhân và theo nhóm quyền / quyền</span></h1></div></div>
+    @* 07/12/2026: link sâu hai chiều → tab «Sơ đồ phân quyền» (Cấu hình hệ thống, sb-sodo-quyen.js) + «Uỷ quyền».
+       Hàng riêng: script.js ẩn cả .row chứa .header-title (tiêu đề chuyển lên breadcrumb) *@
+    <div class="d-flex flex-wrap justify-content-end mb-2 sb-hang-nut" style="gap:8px">
+        @* 12/12/2026 P1-4: Sơ đồ / Uỷ quyền / Rà soát quý / Chức năng / Nhóm quyền thành TAB của màn này (một nơi phân quyền); nút đầu trang chỉ còn khi không xem được tab *@
+        @if (!pqXem)
+        {
+        <a class="btn btn-light border" href="/CauHinhHeThong#so-do-quyen" title="Sơ đồ tư duy: vai trò → người → chức năng → quyền, phân hệ, uỷ quyền" style="min-height:41px;min-width:max-content"><i class="fas fa-project-diagram mr-1" aria-hidden="true"></i>Sơ đồ phân quyền</a>
+        @if (FE.Controllers.HETHONG.VaiTroController.LaQuanTriQuyenRieng(Context.User?.Identity?.Name))
+        {
+            @* 07/12/2026: hộp duyệt yêu cầu xin cấp quyền (sb-xinquyen.js) *@
+            <button type="button" class="btn btn-light border" onclick="window.SBXinQuyen && SBXinQuyen.moDuyet()" title="Yêu cầu xin cấp quyền đang chờ duyệt" style="min-height:41px;min-width:max-content"><i class="fas fa-user-check mr-1" aria-hidden="true"></i>Yêu cầu cấp quyền</button>
+        }
+        }
+        <a class="btn btn-light border@(pqXem ? " d-none" : "")" href="/TaiKhoan/UyQuyen" title="Uỷ quyền tài khoản: cho người khác dùng quyền / làm thay trong thời hạn" style="min-height:41px;min-width:max-content"><i class="fas fa-user-shield mr-1" aria-hidden="true"></i>Uỷ quyền</a>
+        @* 12/12/2026: rà soát quyền theo quý (access review) — /Home/RaSoatQuyen, sb-rasoatquyen.js *@
+        <a class="btn btn-light border@(pqXem ? " d-none" : "")" href="/Home/RaSoatQuyen" title="Người quản lý xác nhận Giữ / Thu hồi quyền của người mình quản lý mỗi quý; admin áp dụng thu hồi" style="min-height:41px;min-width:max-content"><i class="fas fa-clipboard-check mr-1" aria-hidden="true"></i>Rà soát quyền theo quý</a>
+    </div>
+    <div id="vaiTro"></div>
+    @if (!pqXem)
+    {
+        @* 07/12/2026: tài khoản không có quyền Xem (vd. ceo vai trò «Điều hành (CEO)») → báo rõ thay vì để trang trống *@
+        <div class="text-center text-muted" style="padding:48px 16px;border:1px dashed var(--border-color,#d9dee7);border-radius:var(--sb-bo-khung,10px)">
+            <i class="fas fa-user-lock fa-2x mb-2" aria-hidden="true"></i>
+            <div style="font-size:15px">Bạn chưa có quyền xem phân quyền.</div>
+            <div style="font-size:13px">Phân quyền hệ thống do tài khoản <b>admin</b> thực hiện.</div>
+            @* 07/12/2026: xin quyền ngay tại chỗ → gửi admin (sb-xinquyen.js) *@
+            <button type="button" class="btn btn-light border mt-3" style="min-height:41px;min-width:max-content" onclick="window.SBXinQuyen && SBXinQuyen.mo('vaitrocontroller')"><i class="fas fa-key mr-1" aria-hidden="true"></i>Xin cấp quyền</button>
+        </div>
+    }
+</section>
+@if (pqXem)
+{
+    <script src="/js/sb-vaitro-r4.js?v=1312r4c"></script>
+}
+<script>
+    $(function () {
+        @if (pqXem)
+        {
+            <text>sbVaiTro($("#vaiTro"), { goc: "/VaiTro", nhom: @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(nhom)), them: @(pqThem ? "true" : "false"), sua: @(pqSua ? "true" : "false"), xoa: @(pqXoa ? "true" : "false") });</text>
+            @* 03/12/2026: tra cứu phân quyền hai chiều — theo đơn vị/phòng/cá nhân và theo nhóm quyền/quyền (sb-phanquyen-tracuu.js, tải khi mở tab) *@
+            <text>
+            (function () {
+                window.SBPQTC_SUA = @(pqSua ? "true" : "false");   // 06/12: nút «Chép quyền sang người khác» + Phục hồi (cần Cập nhật; admin luôn có)
+                function nap(f) { return function ($o) { var chay = function () { SBPQTC[f]($o); }; if (window.SBPQTC) chay(); else $.ajax({ url: "/js/sb-phanquyen-tracuu.js?v=0612mt2", dataType: "script", cache: true }).done(chay); }; }
+                // 07/12/2026: tab «Phân quyền từng người» (vai trò làm mẫu + nhóm cộng dồn ± riêng; ghi chỉ admin) — sb-quyen-canhan.js
+                window.SBQCN_SUA = @(laAdminPq ? "true" : "false");   // 08/12: chỉ admin được ghi quyền riêng — admin luôn có, không lệ thuộc dòng vaitrocontroller
+                function napQcn($o, id) { var d = $.Deferred(), kq = { mo: function (x) { d.done(function (o) { o.mo(x); }); } }; var chay = function () { var o = SBQuyenCaNhan.tab($o, { sua: window.SBQCN_SUA }); if (id) o.mo(id); d.resolve(o); }; if (window.SBQuyenCaNhan) chay(); else $.ajax({ url: "/js/sb-quyen-canhan.js?v=1312r3b", dataType: "script", cache: true }).done(chay); return kq; }
+                // 09/12/2026: tab «Sắp xếp chức năng vào nhóm quyền» (sb-sapxep-nhom.js) — di dời SYS_MENU.NhomQuyenId; ghi chỉ admin
+                window.SBSXN_SUA = @(laAdminPq ? "true" : "false");
+                function napSxn($o) { var chay = function () { SBSapXepNhom.tab($o, { sua: window.SBSXN_SUA }); }; if (window.SBSapXepNhom) chay(); else $.ajax({ url: "/js/sb-sapxep-nhom.js?v=0912a", dataType: "script", cache: true }).done(chay); }
+                // 12/12/2026 P1-4 — /VaiTro là NƠI DUY NHẤT phân quyền: màn rời (Chức năng SYS_MENU, Nhóm quyền, Uỷ quyền, Rà soát quý) nhúng thành tab
+                // (khung ?sbembed=1&sbgoc=1 — màn gốc giữ quyền + BE của nó), Sơ đồ phân quyền vẽ thẳng (sb-sodo-quyen.js). Tab chỉ hiện khi có quyền màn gốc.
+                function nhung(u, ten) { return function ($o) {
+                    var $f = $(document.createElement("iframe")).addClass("sb-tabgom-khung").attr({ src: u + (u.indexOf("?") === -1 ? "?" : "&") + "sbembed=1&sbgoc=1", title: ten }).css({ width: "100%", border: 0 }).appendTo($o);
+                    function cao() { var f = $f[0]; if (!f || !f.isConnected) return $(window).off("resize", cao); if (!f.offsetParent) return; f.style.height = Math.max(443, Math.floor(window.innerHeight - f.getBoundingClientRect().top - 26)) + "px"; }
+                    $f.on("load", cao); $(window).on("resize", cao); setTimeout(cao, 0);
+                    return { hien: function () { setTimeout(cao, 0); } };
+                }; }
+                function napVdq(loai) { return function ($o) { var kq = {}; var chay = function () { $.extend(kq, SBVongDoiQuyen.tab($o, loai)); }; if (window.SBVongDoiQuyen) chay(); else $.ajax({ url: "/js/sb-vongdoi-quyen.js?v=1212p2", dataType: "script", cache: true }).done(chay); return kq; }; }
+                function napSoDo($o) { var kq = {}; if (window.SBSoDoQuyen) return SBSoDoQuyen.mount($o); $.ajax({ url: "/js/sb-sodo-quyen.js?v=0712g", dataType: "script", cache: true }).done(function () { $.extend(kq, SBSoDoQuyen.mount($o)); }); return kq; }
+                // 13/12/2026 R4: «Danh mục» gom Sắp xếp vào nhóm · Chức năng (Menu) · Nhóm quyền · Rà soát màn thiếu chức năng (nút gạt cấp dưới, sb-vaitro-r4.js)
+                var mucDm = [
+                    ["sap-xep-nhom", "Sắp xếp vào nhóm", "layer-group", napSxn],
+                    @(FE.Helpers.Common.CoTab(Context.User?.Identity?.Name, "menucontroller") ? Html.Raw("[\"chuc-nang\", \"Chức năng (Menu)\", \"list-ul\", nhung(\"/Menu\", \"Chức năng\")],") : Html.Raw(""))
+                    @(FE.Helpers.Common.CoTab(Context.User?.Identity?.Name, "nhomquyencontroller") ? Html.Raw("[\"nhom-quyen\", \"Nhóm quyền\", \"folder-open\", nhung(\"/NhomQuyen\", \"Nhóm quyền\")],") : Html.Raw(""))
+                    ["ra-soat-man", "Rà soát màn thiếu chức năng", "search", SBVaiTroR4.raSoat]
+                ];
+                var tabMoi = [
+                    ["theo-bang", "Bảng quyền theo người", "table", nap("maTran")],
+                    ["uy-quyen", "Uỷ quyền", "user-shield", nhung("/TaiKhoan/UyQuyen", "Uỷ quyền")],
+                    ["ra-soat-quy", "Rà soát quý", "clipboard-check", nhung("/Home/RaSoatQuyen", "Rà soát quyền theo quý")],
+                    @(FE.Helpers.Common.CoTab(Context.User?.Identity?.Name, "cauhinhhethong_sodoquyencontroller") ? Html.Raw("[\"so-do\", \"Sơ đồ phân quyền\", \"project-diagram\", napSoDo],") : Html.Raw(""))
+                    @* 12/12/2026 P2 vòng đời quyền (sb-vongdoi-quyen.js, chỉ quản trị hệ thống — SP dbo.sp_HT_VongDoiQuyen chặn lần nữa) *@
+                    @(laAdminPq ? Html.Raw("[\"mau-vi-tri\", \"Mẫu theo vị trí\", \"id-badge\", napVdq(\"dx\")], [\"ngoai-le\", \"Ngoại lệ có hạn\", \"hourglass-half\", napVdq(\"nl\")], [\"tach-nhiem\", \"Tách nhiệm\", \"balance-scale\", napVdq(\"tn\")], [\"luu-tru\", \"Lưu trữ\", \"archive\", napVdq(\"lt\")],") : Html.Raw(""))
+                ];
+                // 13/12/2026 R3 (chủ dự án «Làm R3»): «Phân quyền từng người» → «Tài khoản & gán quyền» (danh sách phân trang máy chủ + lọc «có quyền chức năng» / «quyền riêng có hạn»
+                // + gán / gỡ vai trò, nhóm hàng loạt + quyền riêng có nhãn Theo vai trò · Theo nhóm · Tuỳ chỉnh riêng). Bỏ 2 tab đã được thay: «Theo đơn vị · phòng · cá nhân», «Theo nhóm quyền · quyền» — link cũ chuyển sang tab mới.
+                if (/^#(theo-nguoi|theo-quyen)\b/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + "#phan-quyen-ca-nhan");
+                // 13/12/2026 R4 (chủ dự án «Làm R4»): 4 tab chính — Ma trận · Tài khoản & gán quyền · Danh mục · Lịch sử thay đổi; tab ít dùng thu vào «⋯ Khác» (ẩn mặc định, bấm mới mở).
+                // Link cũ #sap-xep-nhom / #chuc-nang / #nhom-quyen chuyển sang Danh mục.
+                (function () { var m = /^#(sap-xep-nhom|chuc-nang|nhom-quyen)\b/.exec(location.hash); if (m) history.replaceState(null, "", location.pathname + location.search + "#danh-muc" + (m[1] === "sap-xep-nhom" ? "" : "=" + m[1])); })();
+                if (window.sbTabThem) sbTabThem($("section.content").first(), ["Vai trò & phân quyền", "user-shield"], [["phan-quyen-ca-nhan", "Tài khoản & gán quyền", "users-cog", napQcn], ["danh-muc", "Danh mục", "sitemap", SBVaiTroR4.danhMuc(mucDm)], ["lich-su", "Lịch sử thay đổi", "history", SBVaiTroR4.lichSu]].concat(tabMoi));
+                (function () {
+                    var ul = $("section.content").first().children(".sb-tabthem").first()[0]; if (!ul) return;
+                    var khac = tabMoi.map(function (x) { return x[0]; }), $li = $(ul).children("li").filter(function () { return khac.indexOf($(this).find("[data-tt]").attr("data-tt")) >= 0; }).addClass("vt4-khac");
+                    if (!$li.length) return;
+                    var $nut = $("<li class='nav-item vt4-khac-nut' role='presentation'><button type='button' class='nav-link' aria-expanded='false' title='Chức năng ít dùng'><i class='fas fa-ellipsis-h mr-2' aria-hidden='true'></i>Khác (" + $li.length + ")</button></li>").insertBefore($li.first());
+                    function dangMo() { $li.removeClass("vt4-dangmo").filter(function () { return $(this).find(".nav-link.active").length; }).addClass("vt4-dangmo"); $nut.toggleClass("vt4-co", $li.hasClass("vt4-dangmo")); }
+                    $nut.on("click", "button", function () { var mo = !$(ul).hasClass("vt4-mo-khac"); $(ul).toggleClass("vt4-mo-khac", mo); this.setAttribute("aria-expanded", mo); });
+                    $(ul).on("click", ".nav-link", function () { setTimeout(dangMo, 0); }); $(window).on("hashchange", function () { setTimeout(dangMo, 0); }); dangMo();
+                })();
+                // 13/12/2026 chủ dự án «Cho thanh tab cuộn ngang»: 15 tab → một hàng cuộn ngang (chuẩn: thanh tab chỉ cuộn ngang), tab đang mở cuộn vào tầm nhìn
+                (function () {
+                    var ul = $("section.content").first().children(".sb-tabthem").first().addClass("sb-tab-cuon")[0]; if (!ul) return;
+                    function hien() { var a = ul.querySelector(".nav-link.active"); if (a && ul.scrollWidth > ul.clientWidth) ul.scrollLeft = a.parentNode.offsetLeft - 10; }
+                    hien(); $(ul).on("click", ".nav-link", function () { setTimeout(hien, 0); }); $(window).on("hashchange", function () { setTimeout(hien, 0); });
+                })();
+            })();
+            </text>
+        }
+    });
+</script>

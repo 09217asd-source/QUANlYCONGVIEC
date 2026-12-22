@@ -1,0 +1,553 @@
+﻿@model MODELS.QUANLYBANHANG.BANHANG.Requests.PostBanHangRequest
+
+<style>
+    #ClientHangHoa-list.k-popup .k-list .k-item {
+        word-wrap: break-word;
+        display: block !important;
+        max-width: 500px;
+        text-wrap-mode: wrap;
+    }
+</style>
+
+<script>
+    $(document).ready(function () {
+            calculateTongTienTamUng();
+            var grid = $("#gridChiTietBanHang").data("kendoGrid");
+
+            grid.dataSource.bind("change", function (e) {
+                calculateTongTienTamUng();
+            });
+            layDuLieuNhapHang();
+
+    });
+    function layDuLieuNhapHang()
+    {
+        return
+        {
+            BanHang : true
+        };
+    }
+    //HÀM TINH TỔNG TIỀN
+     function calculateTongTienTamUng() {
+
+            var gridChiTiet = $("#gridChiTietBanHang").data("kendoGrid");
+            var TongTien = gridChiTiet?.dataSource.view()
+                .map(x => x.ThanhTien || 0)
+                .reduce((sum, curr) => sum + curr, 0);
+
+              $('#TongTien').data('kendoNumericTextBox')?.value(TongTien);
+             var tongTienChu = NumberToText(TongTien);
+             $('#TongTienBangChu').val(tongTienChu);
+        }
+            $(document).ready(function () {
+            var grid = $("#gridChiTietBanHang").data("kendoGrid");
+
+            grid.dataSource.bind("change", function (e) {
+                calculateTongTienTamUng();
+            });
+    });
+    //HÀM TÍNH LỢI NHUẬN
+    function onTinhLoiNhuanChange() {
+        var grid = $("#gridChiTietBanHang").data("kendoGrid");
+        var row = grid.current().closest("tr");
+        var dataItem = grid.dataItem(row);
+
+        if (!dataItem) return;
+
+        var soLuong = dataItem.get("SoLuong") || 0;
+        var donGiaBan = dataItem.get("DonGiaBan") || 0;
+        var giaVon = dataItem.get("GiaVon") || 0;
+
+        dataItem.LoiNhuan=  soLuong * donGiaBan - giaVon;
+        grid.closeCell(input.closest("td")[0]);
+         tinhTongThanhTien();
+         calculateTongTienTamUng();
+         grid.refresh();
+    }
+    //HÀM CONVERT SANG CHỮ
+      function NumberToText(inputNumber, suffix = false)
+       {
+        var unitNumbers = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín" ];
+        var placeValues = ["", "nghìn", "triệu", "tỷ"];
+        var isNegative = false;
+
+        // -12345678.3445435 => "-12345678"
+        var sNumber = inputNumber.toString();
+        var number = parseFloat(sNumber);
+        if (number < 0) {
+            number = -number;
+            sNumber = number.toString();
+            isNegative = true;
+        }
+
+
+        var ones, tens, hundreds;
+        var positionDigit = sNumber.length;   // last -> first
+        var result = " ";
+
+
+        if (positionDigit == 0)
+            result = unitNumbers[0] + result;
+        else {
+            // 0:       ###
+            // 1: nghìn ###,###
+            // 2: triệu ###,###,###
+            // 3: tỷ    ###,###,###,###
+            var placeValue = 0;
+
+            while (positionDigit > 0) {
+                // Check last 3 digits remain ### (hundreds tens ones)
+                tens = hundreds = -1;
+                ones = parseInt(sNumber.substr(positionDigit - 1, 1));
+                positionDigit--;
+                if (positionDigit > 0) {
+                    tens = parseInt(sNumber.substr(positionDigit - 1, 1));
+                    positionDigit--;
+                    if (positionDigit > 0) {
+                        hundreds = parseInt(sNumber.substr(positionDigit - 1, 1));
+                        positionDigit--;
+                    }
+                }
+
+                if ((ones > 0) || (tens > 0) || (hundreds > 0) || (placeValue == 3))
+                    result = placeValues[placeValue] + result;
+
+                placeValue++;
+                if (placeValue > 3) placeValue = 1;
+
+                if ((ones == 1) && (tens > 1))
+                    result = "mốt " + result;
+                else {
+                    if ((ones == 5) && (tens > 0))
+                        result = "lăm " + result;
+                    else if (ones > 0)
+                        result = unitNumbers[ones] + " " + result;
+                }
+                if (tens < 0)
+                    break;
+                else {
+                    if ((tens == 0) && (ones > 0)) result = "lẻ " + result;
+                    if (tens == 1) result = "mười " + result;
+                    if (tens > 1) result = unitNumbers[tens] + " mươi " + result;
+                }
+                if (hundreds < 0) break;
+                else {
+                    if ((hundreds > 0) || (tens > 0) || (ones > 0))
+                        result = unitNumbers[hundreds] + " trăm " + result;
+                }
+                result = " " + result;
+            }
+        }
+        result = result.trim();
+        if (isNegative) result = "Âm " + result;
+        return result + (suffix ? " đồng chẵn" : "");
+    }
+    //HÀM XÓA grid gridChiTietBanHang
+     function gridChiTietBanHang_DeleteData() {
+        var row = $(event.currentTarget).closest("tr")[0];
+        $("#gridChiTietBanHang").data("kendoGrid").removeRow(row);
+
+    }
+
+    //HÀM ĐỖI SỐ LƯỢNG HÀNG HÓA
+    function onSoLuongChange(e) {
+        var input = e.sender.element;
+        var grid = $("#gridChiTietBanHang").data("kendoGrid");
+        var row = input.closest("tr");
+        var dataItem = grid.dataItem(row);
+
+        if (!dataItem) return;
+
+        var soLuong = e.sender.value();
+        var hangHoaId = dataItem.get("ClientHangHoa")?.Value;
+        var chiTietBanHangId = dataItem.Id;
+        // Gọi Ajax để lấy thông tin Giá Vốn dựa vào HangHoaId và SoLuong
+            $.ajax({
+            url: '/PhieuNhap/Get_VonBanHang',
+            type: "GET",
+            contentType: "application/json",
+            data: {
+                HangHoaId: hangHoaId,
+                SoLuong: soLuong,
+                BanHangId: '@Model.Id',
+            },
+            success: function (res) {
+                if (res.IsSuccess)  {
+                    var giaVon = res.Data.GiaVon;
+                    if(giaVon < 0 )
+                    {
+                        showErrorNotify("Mặt hàng này chỉ còn tồn kho là "+res.SoLuongTon);
+                        dataItem.set("GiaVon", 0);
+                        dataItem.set("SoLuong", 0);
+                        dataItem.set("DonGiaXuat", '');
+                        return;
+                    }
+                    dataItem.set("GiaVon", giaVon);
+                    if (res.Data.ChuoiGia != null)
+                    {
+                        dataItem.set("DonGiaXuat", res.Data.ChuoiGia);
+                        dataItem.set("PhieuNhapId", res.Data.PhieuNhapId);
+                        dataItem.set("ChiTietSoLuong", res.Data.ChiTietSoLuong);
+                        dataItem.set("DonViTinh", res.Data.DonViTinh);
+                    }
+
+                    tinhTongThanhTien();
+                    calculateTongTienTamUng();
+
+                    grid.closeCell(input.closest("td")[0]);
+                    grid.refresh();
+                } else {
+                    showErrorNotify(res.Message);
+                    dataItem.set("GiaVon", 0);
+                    dataItem.set("SoLuong", 0);
+                    dataItem.set("DonGiaXuat", '');
+                    return;
+                }
+            },
+            error: function () {
+                showErrorNotify("Lỗi khi gọi server lấy giá vốn");
+            },
+            complete: function () {
+                showLoadingElement(false, 'modalLoading');
+            }
+        });
+        tinhTongThanhTien();
+    }
+
+    ///HÀM XỬ LÝ LẤY DỮ LIỆU TỪ GRID
+    function gridChiTietBanHang_GetListData() {
+        var BanHangId = '@(Model.Id != Guid.Empty ? Model.Id.ToString() : "00000000-0000-0000-0000-000000000000")';
+        var listData = [];
+        var gridData = $("#gridChiTietBanHang").data("kendoGrid");
+        for (let i = 0; i < gridData.dataSource._data.length; i++) {
+            listData.push({
+                HangHoaId: gridData.dataSource._data[i].ClientHangHoa.Value,
+                SoLuong: gridData.dataSource._data[i].SoLuong,
+                DonGiaBan: gridData.dataSource._data[i].DonGiaBan,
+                ThanhTien: gridData.dataSource._data[i].ThanhTien,
+                DonGiaXuat : gridData.dataSource._data[i].DonGiaXuat,
+                GiaVon : gridData.dataSource._data[i].GiaVon,
+                DonViTinh : gridData.dataSource._data[i].DonViTinh,
+                LoiNhuan : gridData.dataSource._data[i].LoiNhuan,
+                BanHangId: BanHangId,
+                ChiTietSoLuong : gridData.dataSource._data[i].ChiTietSoLuong,
+                PhieuNhapId : gridData.dataSource._data[i].PhieuNhapId,
+                Id: gridData.dataSource._data[i].Id || "00000000-0000-0000-0000-000000000000",
+            });
+        }
+        return listData;
+    }
+    //HÀM ĐỔI COMBOBX HÀNG HÓA
+    function onHangHoaChange(e) {
+        var comboBox = this;
+        var hangHoa = comboBox.dataItem();
+
+        if (!hangHoa) return;
+
+        var grid = $("#gridChiTietBanHang").data("kendoGrid");
+        if (!grid) return;
+
+        var row = $(comboBox.element).closest("tr");
+        var dataItem = grid.dataItem(row);
+        if (!dataItem) return;
+        dataItem.GiaVon = hangHoa.GiaVon || 0;
+        dataItem.set("HangHoaId", hangHoa.Value); // nếu có
+        dataItem.set("ClientHangHoa", hangHoa);   // set lại đối tượng đầy đủ (Text, Value)
+
+        // Reset các trường liên quan nếu thay đổi hàng hóa
+        dataItem.set("SoLuong", 0);
+        dataItem.set("DonGiaBan", 0);
+        dataItem.set("ThanhTien", 0);
+        dataItem.set("DonViTinh", "");
+        dataItem.set("DonGiaXuat","");
+        dataItem.set("GiaVon", hangHoa.GiaVon || 0);
+        dataItem.set("LoiNhuan", hangHoa.LoiNhuan || 0);
+        // Đóng cell & refresh lại dòng
+        grid.closeCell(comboBox.element.closest("td")[0]);
+        grid.refresh();
+
+        grid.refresh();
+        tinhTongThanhTien();
+
+    }
+    // HÀM TÍNH GIÁ BÁN
+    function onTinhGiaBanChange(e) {
+        var input = e.sender.element;
+        var grid = $("#gridChiTietBanHang").data("kendoGrid");
+        var row = input.closest("tr");
+        var dataItem = grid.dataItem(row);
+
+        if (!dataItem) return;
+
+        var giaBan = e.sender.value();
+        var soLuong = dataItem.get("SoLuong") || 0;
+        var giaVon = dataItem.get("GiaVon") || 0;
+        dataItem.ThanhTien=  soLuong * giaBan;
+        dataItem.LoiNhuan = soLuong * giaBan -giaVon;
+
+        grid.closeCell(input.closest("td")[0]);
+         tinhTongThanhTien();
+         calculateTongTienTamUng();
+         onTinhLoiNhuanChange();
+         grid.refresh();
+    }
+    //HÀM TÍNH TỔNG TIỀN
+    function tinhTongThanhTien() {
+        var grid = $("#gridChiTietBanHang").data("kendoGrid");
+        if (!grid) return;
+
+        var tong = 0;
+        var items = grid.dataSource.view();
+
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var thanhTien = parseFloat(item.ThanhTien) || 0;
+            tong += thanhTien;
+        }
+
+        // Cập nhật vào ô Tổng tiền
+        var tongTienTextbox = $("input[name='TongTien']").data("kendoNumericTextBox");
+        if (tongTienTextbox) {
+            tongTienTextbox.value(tong);
+            tongTienTextbox.trigger("change");
+        }
+        grid.refresh();
+        calculateTongTienTamUng();
+
+    }
+
+    function onBeforeEdit(e) {
+        var dataItem = e.model;
+        //if (!dataItem.IsEdit) {
+        //    e.preventDefault();
+        //}
+
+        // e.container is the <td> element that is being edited
+        var cell = e.sender._current;
+        if (cell !== null) {
+            // Find the parent <tr> and then get the dataItem for that row
+            var index = cell.index();
+            var item = $("#gridChiTietBanHang").data("kendoGrid").columns[index];
+            if (item.field === "ClientHangHoa" && !dataItem.IsEdit) {
+                e.preventDefault();
+            }
+        }
+    }
+</script>
+<div class="modal-content" id="modalLoading">
+    @using (Html.BeginForm(null, null, FormMethod.Post, new { id = "frmPhieuBanHang", @class = "forms-sample" }))
+    {
+        @Html.AntiForgeryToken()
+
+
+        <div class="modal-header">
+            @if (!Model.IsEdit)
+            {
+                <h4 class="modal-title">Thêm phiếu bán hàng</h4>
+            }
+            else
+            {
+                <h4 class="modal-title">Sửa phiếu bán hàng</h4>
+            }
+            <button type="button" class="close" onclick="closePopUp();" aria-label="Close" data-bs-dismiss="modal">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <div class="modal-body shadow">
+            @Html.HiddenFor(model => model.IsEdit)
+            @Html.HiddenFor(model => model.Id)
+            @Html.HiddenFor(model => model.NgayTao)
+            <div class="row">
+                <div class="col-md-6">
+                    <label>Ngày bán <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().DatePickerFor(model => model.NgayBan).Value(Model.NgayBan).Format("dd/MM/yyyy").HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.NgayBan, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6">
+                    <label>Người bán <span class="text-danger">(*)</span></label>
+                    @(Html.Kendo().TextBoxFor(model => model.NguoiBan).HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;" }))
+                    @Html.ValidationMessageFor(model => model.NguoiBan, "", new { @class = "text-danger" })
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6">
+                    <label>Tổng tiền</label>
+                    @(Html.Kendo().NumericTextBoxFor(model => model.TongTien).Min(0).Format("n0").Spinners(false).HtmlAttributes(new { @class = "form-control", @style = "width:100%;  max-width:none;", @readonly = "readonly" }))
+                    @Html.ValidationMessageFor(model => model.TongTien, "", new { @class = "text-danger" })
+                </div>
+                <div class="col-md-6">
+                    <label>Tổng tiền bằng chữ</label>
+                    @(Html.Kendo().TextBoxFor(model => model.TongTienBangChu).HtmlAttributes(new { @class = "form-control", id = "TongTienBangChu", @style = "width:100%;  max-width:none;", @readonly = "readonly" }))
+                    @Html.ValidationMessageFor(model => model.TongTienBangChu, "", new { @class = "text-danger", })
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-12">
+                    <label class="col-sm-5 col-form-label my-0-hiday" style="text-transform: uppercase; font-size: 20px; margin-top: 20px">Chi tiết bán hàng<span class="text-danger">(*)</span></label>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    @(
+                        Html.Kendo().Grid<MODELS.QUANLYBANHANG.BANHANG.Requests.PostBanHang_ChiTietRequest>()
+                        .Name("gridChiTietBanHang")
+                        .HtmlAttributes(new { @class = "table table-hover table-striped" })
+                        .Columns
+                        (
+                            columns =>
+                            {
+                                columns.Command(command =>
+                                {
+                                    command.Custom("btnDeleteMaTran").Template("<button type='button' class='btn btn-success' onclick='gridChiTietBanHang_DeleteData()'><i class='fa fa-trash' aria-hidden='true'></i></button>");
+                                }).Title("Chức năng")
+                                .HtmlAttributes(new { style = "text-align:center" })
+                                .Width(134);
+                                columns.Bound(c => c.ClientHangHoa).Title("Tên hàng hóa").ClientTemplate("#=ClientHangHoa.Text#").Width(150);
+                                columns.Bound(c => c.SoLuong).Title("Số lượng").EditorTemplateName("ClientSoLuongHangHoa").ClientTemplate("#= kendo.toString(SoLuong, 'n2') #").Width(134);
+                                columns.Bound(c => c.DonViTinh).Title("Đơn vị tính").HeaderHtmlAttributes(new { style = "white-space: normal;", }).Width(134).ClientTemplate("#= kendo.toString(DonViTinh, 'n0') #");
+                                columns.Bound(c => c.DonGiaXuat).Title("Đơn giá xuất").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(200).ClientTemplate("#= kendo.toString(DonGiaXuat, 'n0') #");
+                                columns.Bound(c => c.GiaVon).Title("Giá vốn").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134).ClientTemplate("#= kendo.toString(GiaVon, 'n0') #");
+                                columns.Bound(c => c.DonGiaBan).Title("Đơn giá bán").EditorTemplateName("ClientDonGiaBan").ClientTemplate("#= kendo.toString(DonGiaBan, 'n0') #").Width(134);
+                                columns.Bound(c => c.ThanhTien).Title("Thành tiền").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134).ClientTemplate("#= kendo.toString(ThanhTien, 'n0') #");
+                                columns.Bound(c => c.LoiNhuan).Title("Lợi nhuận").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134).ClientTemplate("#= kendo.toString(LoiNhuan, 'n0') #");
+                                columns.Bound(c => c.PhieuNhapId).Hidden(true).Title("PhieuNhapId").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134);
+                                columns.Bound(c => c.ChiTietSoLuong).Hidden(true).Title("ChiTietSoLuong").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134);
+                                columns.Bound(c => c.SoLuongCu).Hidden(true).Title("SoLuongCu").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134);
+                                columns.Bound(c => c.Id).Hidden(true).Title("").HeaderHtmlAttributes(new { style = "white-space: normal;" }).Width(134).ClientTemplate("#= kendo.toString(DonViTinh, 'n0') #");
+                            }
+                        )
+                        .ToolBar(toolbar => toolbar.Create().Text("Thêm"))
+                        .Editable(editable => editable.Mode(GridEditMode.InCell).DisplayDeleteConfirmation(false))
+                        .Resizable(x => x.Columns(true))
+                        .Scrollable()
+                        .Navigatable() //Cho phép tab để di chuyển đến column kế tiếp
+                        .BindTo(Model.ListChiTiet)
+                        .DataSource
+                        (
+                        dataSource => dataSource
+                        .Ajax()
+                        .Batch(true)
+                        .Model(model =>
+                        {
+                            model.Id(p => p.Id);
+                            model.Field(p => p.ClientHangHoa).DefaultValue(new MODELS.BASE.MODELCombobox());
+                            model.Field(p => p.SoLuong);  //.DefaultValue(1);
+                            model.Field(p => p.DonViTinh);
+                            model.Field(p => p.DonGiaBan);
+                            model.Field(p => p.DonGiaXuat);
+                            model.Field(p => p.GiaVon);
+                            model.Field(p => p.LoiNhuan).Editable(false);
+                            model.Field(p => p.ThanhTien).Editable(false);
+                            model.Field(p => p.ChiTietSoLuong);
+                            model.Field(p => p.PhieuNhapId);
+                            model.Field(p => p.IsEdit).DefaultValue(true);
+
+                        })
+                        )
+                        .Events(events => events.BeforeEdit("onBeforeEdit"))
+                    )
+                </div>
+            </div>
+
+        </div>
+        <div class="modal-footer justify-content-between">
+            <button type="button" class="btn btn-light mr-auto" onclick="closePopUp();"><i class="fas fa-arrow-alt-circle-left"></i></button>
+            <div>
+                <button type="submit" id="btnLuu" class="btn btn-primary"><i class="fas fa-check-square"></i> Lưu</button>
+                @if (!Model.IsEdit)
+                {
+                    <button type="button" class="btn btn-success" id="btnLuuTiep"><i class="fad fa-save"></i> Lưu và thêm </button>
+                }
+            </div>
+        </div>
+
+    }
+</div>
+<script>
+    $(document).ready(function () {
+        // Ẩn thông báo validation ban đầu
+        $("#frmPhieuBanHang").find("span.field-validation-valid").hide();
+
+        // Khởi tạo validator
+        var validator = $("#frmPhieuBanHang").kendoValidator().data("kendoValidator");
+
+        // Xử lý sự kiện "Lưu Tiếp"
+        $("#btnLuuTiep").click(function (event) {
+            event.preventDefault();
+
+            if (validator.validate()) {
+                var listChiTiet = gridChiTietBanHang_GetListData();
+                var param = $("#frmPhieuBanHang").serializeArray();
+
+                param.push({
+                    name: "Json_ListChiTiet",
+                    value: JSON.stringify(listChiTiet)
+                });
+
+                showLoadingElement(true, 'modalLoading');
+
+                $.ajax({
+                    url: '/BanHang/Post',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            showSuccessNotify(addSuccess);
+                            var url = '@Url.Action("ShowInsertPopup", "BanHang")';
+                            reloadModal(url);
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+
+        // Xử lý submit form (nút "Lưu")
+        $("#frmPhieuBanHang").submit(function (event) {
+            event.preventDefault();
+
+            if (validator.validate()) {
+                var listChiTiet = gridChiTietBanHang_GetListData();
+                var param = $("#frmPhieuBanHang").serializeArray();
+
+                param.push({
+                    name: "Json_ListChiTiet",
+                    value: JSON.stringify(listChiTiet)
+                });
+
+                showLoadingElement(true, 'modalLoading');
+
+                $.ajax({
+                    url: '/BanHang/Post',
+                    type: "POST",
+                    data: param,
+                    success: function (data) {
+                        if (data.IsSuccess) {
+                            if (data.Data)
+                                showSuccessNotify(updateSuccess);
+                            else
+                                showSuccessNotify(addSuccess);
+
+                            closePopUp();
+                        } else {
+                            showErrorNotify(data.Message);
+                        }
+                    },
+                    complete: function () {
+                        showLoadingElement(false, 'modalLoading');
+                    }
+                });
+            }
+        });
+    });
+    function closePopUp() {
+        refreshGrid();
+        hideModal();
+    }
+</script>
+

@@ -1,0 +1,18 @@
+﻿using AutoMapper;
+using ENTITIES.DBContent;
+using MODELS.TAICHINH.QUYTRINHXULYPHIEUTAICHINH.Dtos;
+using MODELS.TAICHINH.QUYTRINHXULYPHIEUTAICHINH.Requests;
+
+namespace REPONSITORY.TAICHINH.QUYTRINHXULYPHIEUTAICHINH
+{
+    public class QUYTRINHXULYPHIEUTAICHINHProfile : Profile
+    {
+        public QUYTRINHXULYPHIEUTAICHINHProfile()
+        {
+            CreateMap<POSTQuyTrinhXuLyPhieuTaiChinhRequest, TAICHINH_QUYTRINHXULYPHIEUTAICHINH>();
+            CreateMap<TAICHINH_QUYTRINHXULYPHIEUTAICHINH, POSTQuyTrinhXuLyPhieuTaiChinhRequest>();
+            CreateMap<TAICHINH_QUYTRINHXULYPHIEUTAICHINH, MODELQuyTrinhXuLyPhieuTaiChinh>();
+            CreateMap<MODELQuyTrinhXuLyPhieuTaiChinh, TAICHINH_QUYTRINHXULYPHIEUTAICHINH>();
+        }
+    }
+}

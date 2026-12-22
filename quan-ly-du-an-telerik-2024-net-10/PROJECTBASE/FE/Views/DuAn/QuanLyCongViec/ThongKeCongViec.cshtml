@@ -1,0 +1,1082 @@
+﻿@{
+	ViewData["Title"] = "Thống kê công việc";
+}
+@* @Html.AntiForgeryToken() *@
+@* Giao diện chỉ dùng lớp có sẵn của Bootstrap 4 / AdminLTE 3 / FontAwesome – không có lớp/CSS tự tạo cho trang này. *@
+@* Màn THỐNG KÊ CÔNG VIỆC (trước đây tên "Nhắc việc dự kiến" — đổi 30/11/2026 cho đúng chức năng): thống kê giờ công + tổng hợp công việc. *@
+<div id="thongKeCongViec" class="container-fluid px-0 content">
+	@* 11/12/2026 tối — bảng «Tổng hợp theo phòng» gọn cho cột hẹp *@
+	<style>#thongKeCongViec .tk-pb-gon{font-size:.85rem}#thongKeCongViec .tk-pb-gon th,#thongKeCongViec .tk-pb-gon td{padding:.35rem .4rem;letter-spacing:0}#thongKeCongViec .tk-pb-gon td+td,#thongKeCongViec .tk-pb-gon th+th{white-space:nowrap}</style>
+
+	@* ===================== THỐNG KÊ GIỜ CÔNG ===================== *@
+	<div id="tk-gio-cong" data-url="@Url.Action("GetThongKeGioCongPhongBan", "QuanLyCongViec")">
+		@* 11/12/2026 tối — chủ dự án «làm gọn và ráp nối lại các số liệu này cho đúng»: 6 số CÙNG KỲ đang chọn, khớp bảng xếp hạng bên dưới
+		   (trước: 4 thẻ, «Công việc»/«Dự án» trống, hàng tổng trong bảng trùng số). Rê chuột vào từng số để xem cách tính. Không ai nhập tay — tự tính. *@
+		@* Tổng phụ cũ của bảng — vẫn tính để nối số, không hiện (tránh trùng) *@
+		<div class="d-none" aria-hidden="true"><span id="tk-people">0</span><span id="tk-regular">0</span><span id="tk-ot">0</span><span id="tk-weekend">0</span><span id="tk-total">0</span></div>
+
+		@* 11/12/2026 tối — chủ dự án «chồng chữ và khoảng trống quá nhiều»: KHÔNG dùng form-group/form-row (CSS chung dàn lại nhãn + ô thành lưới 2 cột gây chồng chữ);
+		   khung riêng: nhãn sát ô, các ô nối tiếp; dải số mỗi ô = nhãn nhỏ trên + số dưới, khe 18px, tự xuống dòng khi hẹp *@
+		<style>
+			/* 11/12/2026 khuya (chủ dự án «không cân đối, nhiều khoảng trống»): lưới ô đều nhau, nhãn nhỏ trên ô → không còn ô lẻ một hàng, khổ hẹp 4 ô vẫn một hàng, điện thoại 2 × 2 */
+			#thongKeCongViec .tk-loc{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:flex-end}
+			#thongKeCongViec .tk-o{display:flex;flex-direction:column;gap:2px;margin:0;min-width:0;flex:1 1 140px;max-width:220px}
+			#thongKeCongViec .tk-o.d-none{display:none!important}
+			#thongKeCongViec .tk-o>label{margin:0;font-size:.75rem;line-height:1.2;color:var(--text-muted,#6c757d);white-space:nowrap;font-weight:600;flex:none}
+			#thongKeCongViec .tk-o>select{width:100%;min-width:0;max-width:none}
+			@@media (max-width:767.98px){#thongKeCongViec .tk-loc{display:grid;grid-template-columns:1fr 1fr}#thongKeCongViec .tk-o{max-width:none}#thongKeCongViec .tk-so{grid-template-columns:repeat(3,1fr)}#thongKeCongViec .tk-so .tk-ky{grid-column:1/-1}}
+			/* 11/12 khuya (chủ dự án «làm tiếp các tab còn lại» — cân đối): bảng xếp hạng + tổng hợp phòng dạng lưới; khối phòng đủ rộng (≥390px) để tên phòng một dòng; dưới 1700px (bảng xếp hạng cần ~900px) khối phòng xuống dưới trọn hàng */
+			#thongKeCongViec .row.tk-hang{display:grid;grid-template-columns:minmax(0,1fr) minmax(390px,30%);gap:0 16px;margin-left:0!important;margin-right:0!important}
+			#thongKeCongViec .tk-hang>[class*=col-]{max-width:none;flex:none;width:auto;padding:0;min-width:0}
+			#thongKeCongViec .tk-hang>.d-none{display:none!important}
+			#thongKeCongViec .tk-pb-gon td:first-child{white-space:nowrap}
+			@@media (max-width:1699.98px){#thongKeCongViec .row.tk-hang{grid-template-columns:minmax(0,1fr)}#thongKeCongViec .tk-pb-gon th+th,#thongKeCongViec .tk-pb-gon td+td{width:150px}}
+			/* điện thoại: ô lọc mỗi ô một hàng, nhãn cột cố định + ô chọn trọn phần còn lại (thẳng mép); dải số 3 cột, kỳ trải hàng (rule cũ bị rule gốc đặt sau đè) */
+			@@media (max-width:767.98px){html body #thongKeCongViec .tk-loc{display:grid!important;grid-template-columns:minmax(0,1fr);gap:8px}
+				html body #thongKeCongViec .tk-loc>.tk-o:not(.d-none){display:grid!important;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:8px;max-width:none;width:100%}
+				html body #thongKeCongViec .tk-o>label{white-space:normal}html body #thongKeCongViec .tk-o>select{width:100%!important;max-width:none!important}
+				html body #thongKeCongViec .tk-so{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}html body #thongKeCongViec .tk-so>.tk-ky{grid-column:1/-1}html body #thongKeCongViec .tk-so>div{white-space:normal}}
+			#thongKeCongViec .tk-so{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));align-items:end;gap:4px 12px;border-top:1px solid var(--border-color,#e5e7eb);margin-top:8px;padding-top:6px}
+			#thongKeCongViec .tk-so>div{line-height:1.15;white-space:nowrap}
+			#thongKeCongViec .tk-so small{display:block;font-size:.72rem;color:var(--text-muted,#6c757d)}
+			#thongKeCongViec .tk-so b{font-size:1.02rem}
+			#thongKeCongViec .tk-so .tk-ky small{display:block}
+		</style>
+		@* Bộ lọc kỳ thống kê — 11/12/2026 khuya lưới ô đều (nhãn nhỏ trên ô) để bảng hiện nhiều dòng hơn *@
+		<div class="card mb-2">
+			<div class="card-body py-2">
+				<div class="tk-loc">
+					<div class="tk-o">
+						<label for="tk-group" >Thống kê theo</label>
+						<select id="tk-group" class="custom-select custom-select-sm">
+							<option value="employee">Nhân viên</option>
+							<option value="department">Phòng ban</option>
+						</select>
+					</div>
+					<div class="tk-o">
+						<label for="tk-view" >Kỳ xem</label>
+						<select id="tk-view" class="custom-select custom-select-sm">
+							<option value="month">Một tháng</option>
+							<option value="year" selected>Tổng năm</option>
+							<option value="timeline">Các tháng trong năm</option>
+							<option value="compare" data-department-only="true">So sánh nhiều năm</option>
+						</select>
+					</div>
+					<div id="tk-from-wrap" class="tk-o d-none">
+						<label for="tk-from" >Năm từ</label>
+						<select id="tk-from" class="custom-select custom-select-sm"></select>
+					</div>
+					<div class="tk-o">
+						<label for="tk-to" >Năm <span id="tk-range-note" class="badge badge-pill badge-warning d-none">tối đa 10 năm</span></label>
+						<select id="tk-to" class="custom-select custom-select-sm"></select>
+					</div>
+					<div id="tk-month-wrap" class="tk-o">
+						<label for="tk-month" >Tháng</label>
+						<select id="tk-month" class="custom-select custom-select-sm"></select>
+					</div>
+					<div id="tk-metric-wrap" class="tk-o d-none">
+						<label for="tk-metric" >Chỉ số biểu đồ</label>
+						<select id="tk-metric" class="custom-select custom-select-sm">
+							<option value="total">Tổng giờ</option>
+							<option value="regular">Giờ làm việc</option>
+							<option value="ot">OT ngày thường</option>
+							<option value="weekend">OT cuối tuần</option>
+						</select>
+					</div>
+				</div>
+				@* 11/12/2026 tối — dải số gọn CÙNG KỲ đang chọn (chủ dự án «làm gọn và ráp nối lại các số liệu», «nhiều khoảng trống»): rê chuột xem cách tính, tự tính, không nhập tay *@
+				<div class="tk-so">
+					<div class="tk-ky"><small id="tk-period-title" class="text-primary font-weight-bold">MỘT THÁNG</small><small id="tk-period-detail">Tháng hiện tại</small></div>
+					<div title="Nhân viên trong bảng xếp hạng: có tài khoản, được trả lương và có chấm công trong kỳ (hoặc đã có điểm tích luỹ tự tính); đã bỏ người nghỉ việc / không lương / Ban Giám Đốc / tài khoản khoá / danh sách CEO chỉ định ẩn."><small>Nhân viên</small><b id="rv-db-people" class="text-success">—</b></div>
+					<div title="Tổng giờ = giờ làm việc (giờ tự làm + giờ duyệt việc chia đều cho người duyệt) + OT ngày thường + OT cuối tuần, cộng các nhân viên trong bảng."><small>Tổng giờ</small><b id="rv-db-hours" class="text-warning">—</b></div>
+					<div title="Quy đổi KPI = giờ tự làm × hệ số độ khó + giờ duyệt chia đều (+ phần bù mức sàn người quản lý), lấy từ điểm tháng đã tính tự động, cộng các tháng trong kỳ."><small>Quy đổi KPI</small><b id="tk-kpi" class="text-info">—</b></div>
+					<div title="Điểm tích luỹ = Σ tháng (giờ quy đổi KPI × điểm tháng ÷ 100) — đúng số ở Điểm đánh giá & tích luỹ; bảng xếp hạng sắp theo số này."><small>Điểm tích luỹ</small><b id="tk-tl" class="text-primary">—</b></div>
+					<div title="Số công việc có ghi giờ trong cùng kỳ."><small>Công việc</small><b id="rv-db-works" class="text-body">—</b></div>
+					<div title="Số dự án có công việc ghi giờ trong cùng kỳ."><small>Dự án</small><b id="rv-db-projects" class="text-body">—</b></div>
+				</div>
+			</div>
+		</div>
+
+		<div id="tk-error" class="alert alert-danger d-none" role="alert"></div>
+		<div id="tk-loading" class="text-primary font-weight-bold small py-2 d-none" role="status">
+			<span class="spinner-border spinner-border-sm mr-1"></span> Đang tổng hợp số liệu…
+		</div>
+
+		@* Bảng xếp hạng + tổng hợp theo phòng (11/12/2026 tối — chủ dự án: bỏ biểu đồ «Tổng giờ của từng nhân viên» bên phải, thay bằng kết quả tổng của các phòng) *@
+		<div class="row tk-hang">
+			<div class="col-xl-9 mb-3">
+				<div id="tk-table-card" class="card h-100 mb-0">
+					<div class="card-header d-flex align-items-center"><h3 id="tk-table-title" class="card-title mb-0">Bảng xếp hạng nhân viên</h3>
+						@if (FE.Helpers.Common.CeoHoacCo(User?.Identity?.Name, "qlcv_loaitruxephangcontroller"))
+						{
+							@* 11/12/2026 tối — chỉ CEO: quản lý loại trừ / chỉ định ẩn (sp_QCV_ThongKe_LoaiTru kiểm lại quyền CEO) *@
+							<button type="button" id="tk-lt-mo" class="btn btn-sm btn-outline-secondary ml-auto" style="min-width:max-content" title="CEO: chỉ định tài khoản / nhân sự luôn ẩn hoặc luôn hiện ở Kết quả tích luỹ"><i class="fas fa-user-slash mr-1" aria-hidden="true"></i>Loại trừ</button>
+						}
+					</div>
+					<div class="card-body d-flex flex-column">
+						<div class="table-responsive flex-grow-1">
+							<table class="table table-hover table-sm mb-0">
+								<thead>
+									<tr>
+										<th class="text-center" style="width:58px">Hạng</th>
+											<th id="tk-th-ky">Thời kỳ</th>
+										<th>Nhân viên / phòng</th>
+										<th class="text-right" title="Giờ tự làm trong ngày công (đã chấm công) + giờ duyệt việc của người khác chia đều cho số người duyệt. Tháng thống kê chấm công ra 0 giờ: lấy giờ đã ghi trong công việc cấp lá (dấu CV)">Giờ làm việc</th>
+										<th class="text-right" title="OT ngày thường + OT thứ Bảy / Chủ nhật / lễ, đã khai trong công việc (gộp một cột cho gọn)">OT thường + CN</th>
+										<th class="text-right" title="Tổng giờ = Giờ làm việc + OT + OT cuối tuần">Tổng giờ</th>
+										<th class="text-right" title="Giờ tính điểm tích luỹ KPI đã lưu: giờ tự làm × hệ số độ khó + giờ duyệt chia đều">Quy đổi KPI</th>
+										<th class="text-right" title="Giờ quy đổi KPI × điểm tháng ÷ 100, cộng các tháng trong kỳ — dùng xếp hạng">Điểm tích luỹ ▼</th>
+									</tr>
+								</thead>
+								<tbody id="tk-rows"></tbody>
+							</table>
+						</div>
+						<small id="tk-count" class="text-muted pt-2"></small>
+					</div>
+				</div>
+			</div>
+			<div class="col-xl-3 mb-3">
+				<div id="tk-pb-card" class="card h-100 mb-0">
+					<div class="card-header"><h3 class="card-title" title="Cùng kỳ và cùng danh sách nhân viên với bảng xếp hạng · xếp theo điểm tích luỹ giảm dần · rê chuột vào dòng xem tổng giờ / quy đổi KPI">Tổng hợp theo phòng</h3></div>
+					<div class="card-body d-flex flex-column">
+						<div class="table-responsive flex-grow-1">
+							<table class="table table-hover table-sm mb-0 tk-pb-gon">
+								<thead>
+									<tr>
+										<th>Phòng</th>
+										<th class="text-right" title="Số nhân viên của phòng đang có trong bảng xếp hạng">NV</th>
+										<th class="text-right" title="Tổng điểm tích luỹ = cộng điểm tích luỹ của nhân viên trong phòng">Tích luỹ ▼</th>
+										<th class="text-right" title="Bình quân = tích luỹ của phòng ÷ số nhân viên">BQ</th>
+									</tr>
+								</thead>
+								<tbody id="tk-pb-rows"></tbody>
+								<tfoot id="tk-pb-tong"></tfoot>
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="col-xl-6 mb-3 d-none" aria-hidden="true">
+				<div id="tk-chart-card" class="card h-100 mb-0">
+					<div class="card-header d-block">
+						<h3 id="tk-chart-title" class="card-title">Biểu đồ so sánh</h3>
+						<p id="tk-subtitle" class="small text-muted mb-0 clearfix"></p>
+					</div>
+					<div class="card-body d-flex flex-column">
+						<div class="flex-grow-1 overflow-auto"><div id="tk-chart"></div></div>
+						<div class="d-flex flex-wrap small text-muted pt-2">
+							<span class="mr-3"><i class="fas fa-square text-primary mr-1"></i> Giờ làm việc</span>
+							<span class="mr-3"><i class="fas fa-square text-warning mr-1"></i> OT ngày thường</span>
+							<span><i class="fas fa-square text-danger mr-1"></i> OT cuối tuần</span>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		@* Diễn biến OT *@
+		<div class="row">
+			<div class="col-lg-6 mb-3">
+				<section id="tk-ot-card" class="card h-100 mb-0" aria-label="Diễn biến giờ OT">
+					<div class="card-header d-flex flex-wrap align-items-end">
+						<div class="mr-auto"><h3 class="card-title">Giờ làm thêm theo thời gian</h3><p id="tk-ot-subtitle" class="small text-muted mb-0 clearfix">Theo kỳ thống kê đã chọn</p></div>
+						<div class="form-group mb-0">
+							<label for="tk-ot-kind">Hiển thị</label>
+							<select id="tk-ot-kind" class="custom-select custom-select-sm">
+								<option value="both">OT ngày thường và cuối tuần</option>
+								<option value="weekday">OT ngày thường</option>
+								<option value="weekend">OT cuối tuần</option>
+								<option value="total">Tổng OT</option>
+							</select>
+						</div>
+					</div>
+					<div class="card-body overflow-auto"><div id="tk-ot-chart"></div></div>
+				</section>
+			</div>
+			<div class="col-lg-6 mb-3">
+				<section id="tk-ot-people-card" class="card h-100 mb-0" aria-label="So sánh OT tất cả nhân viên">
+					<div class="card-header d-block">
+						<h3 class="card-title">So sánh giờ làm thêm của nhân viên</h3>
+						<p id="tk-ot-people-subtitle" class="small text-muted mb-0 clearfix">Theo kỳ thống kê đã chọn</p>
+					</div>
+					<div class="card-body overflow-auto"><div id="tk-ot-people-chart"></div></div>
+				</section>
+			</div>
+		</div>
+	</div>
+
+	@* ===================== TỔNG HỢP CÔNG VIỆC ===================== *@
+	@* 01/12/2026: bỏ khối «Tổng hợp công việc» (7 biểu đồ lặp lại bảng xếp hạng phía trên và đếm cả người không được trả lương).
+	   Chỉ giữ lời gọi GetDashboardPhanViec để điền 2 ô KPI «Công việc», «Dự án». *@
+	<div id="rv-dashboard" hidden data-url="@Url.Action("GetDashboardPhanViec", "QuanLyCongViec")"></div>
+
+</div>
+
+@if (FE.Helpers.Common.CeoHoacCo(User?.Identity?.Name, "qlcv_loaitruxephangcontroller"))
+{
+	@* 11/12/2026 tối — Quản lý loại trừ Kết quả tích luỹ (chỉ CEO). Luôn ẩn / Luôn hiện theo tài khoản hoặc nhân sự; xoá = xoá mềm có lịch sử; thêm lại để phục hồi. *@
+	<div class="modal fade" id="tk-lt" tabindex="-1" role="dialog" aria-labelledby="tk-lt-tieude" aria-hidden="true">
+		<div class="modal-dialog modal-lg modal-dialog-scrollable" role="document">
+			<div class="modal-content">
+				<div class="modal-header">
+					<h5 class="modal-title" id="tk-lt-tieude">Loại trừ khỏi Kết quả tích luỹ <small class="text-muted">(chỉ CEO)</small></h5>
+					<button type="button" class="close" data-dismiss="modal" aria-label="Đóng"><span aria-hidden="true">&times;</span></button>
+				</div>
+				<div class="modal-body">
+					<p class="small text-muted mb-2">Tự động đã ẩn: người nghỉ việc trong kỳ, loại không lương, Ban Giám Đốc, tài khoản khoá, người không có tài khoản.
+						<b>Luôn ẩn</b>: ẩn thêm người được chọn. <b>Luôn hiện</b>: gỡ loại trừ tự động cho người được chọn (vẫn cần được trả lương + chấm công hoặc đã có điểm tích luỹ).</p>
+					<div class="form-row align-items-end">
+						<div class="col-md-5 form-group mb-2"><label for="tk-lt-ai">Tài khoản / nhân sự</label><input id="tk-lt-ai" class="form-control" list="tk-lt-dl" placeholder="Gõ tên, tài khoản hoặc mã nhân sự" autocomplete="off"><datalist id="tk-lt-dl"></datalist></div>
+						<div class="col-md-2 form-group mb-2"><label for="tk-lt-loai">Loại</label><select id="tk-lt-loai" class="custom-select"><option value="AN">Luôn ẩn</option><option value="HIEN">Luôn hiện</option></select></div>
+						<div class="col-md-3 form-group mb-2"><label for="tk-lt-lydo">Lý do</label><input id="tk-lt-lydo" class="form-control" maxlength="500" placeholder="Không bắt buộc"></div>
+						<div class="col-md-2 form-group mb-2"><button type="button" id="tk-lt-them" class="btn btn-primary btn-block" style="min-width:max-content"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Thêm</button></div>
+					</div>
+					<div id="tk-lt-bao" class="small text-danger mb-2" role="alert"></div>
+					<h6 class="mt-2">Đang áp dụng</h6>
+					<div class="table-responsive" data-no-min><table class="table table-sm mb-2"><thead><tr><th>Người</th><th>Phòng</th><th>Loại</th><th>Lý do</th><th>Người đặt</th><th></th></tr></thead><tbody id="tk-lt-ds"></tbody></table></div>
+					<details><summary class="small text-muted">Lịch sử (đã gỡ / đã thay)</summary>
+						<div class="table-responsive" data-no-min><table class="table table-sm mb-0"><thead><tr><th>Người</th><th>Loại</th><th>Lý do</th><th>Đặt</th><th>Gỡ</th><th></th></tr></thead><tbody id="tk-lt-ls"></tbody></table></div>
+					</details>
+				</div>
+				<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Đóng</button></div>
+			</div>
+		</div>
+	</div>
+	<script>
+		(function () {
+			var chon = [], banDau = '';
+			function e(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+			function ngay(d) { if (!d) return ''; var x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('vi-VN') + ' ' + x.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }); }
+			function nhan(r) { return (r.HoTen || r.UserName || '') + (r.UserName ? ' · ' + r.UserName : '') + (r.MaNhanSu ? ' · ' + r.MaNhanSu : '') + (r.Theo === 'NS' ? ' (nhân sự)' : ''); }
+			function goi(d) {
+				return fetch('/QuanLyCongViec/LoaiTruApi', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(d) })
+					.then(function (r) { return r.json(); }).then(function (j) {
+						if (j && j.IsSuccess === false) throw new Error(j.Message || 'Lỗi');
+						var ds = (j && (j.Data || j.data || j.result || j.Result)) || j || []; return Array.isArray(ds) ? ds : [];
+					});
+			}
+			function ve(ds) {
+				chon = ds.filter(function (r) { return r.Nhom === 'CHON'; });
+				document.getElementById('tk-lt-dl').innerHTML = chon.map(function (r) { return '<option value="' + e(nhan(r)) + '">' + e((r.PhongBan || '') + (r.GhiChu ? ' — ' + r.GhiChu : '')) + '</option>'; }).join('');
+				var a = ds.filter(function (r) { return r.Nhom === 'DS'; });
+				document.getElementById('tk-lt-ds').innerHTML = a.length ? a.map(function (r) {
+					return '<tr><td>' + e(nhan(r)) + '</td><td>' + e(r.PhongBan) + '</td><td>' + (r.Loai === 'AN' ? '<span class="badge badge-danger">Luôn ẩn</span>' : '<span class="badge badge-success">Luôn hiện</span>') +
+						'</td><td>' + e(r.GhiChu) + '</td><td class="small">' + e(r.NguoiTao) + '<br>' + ngay(r.NgayTao) + '</td><td class="text-right"><button type="button" class="btn btn-sm btn-outline-danger" data-xoa="' + e(r.Id) + '" title="Gỡ (giữ lịch sử)" aria-label="Gỡ"><i class="fas fa-times"></i></button></td></tr>';
+				}).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">Chưa chỉ định ai — chỉ áp dụng loại trừ tự động.</td></tr>';
+				var l = ds.filter(function (r) { return r.Nhom === 'LS'; });
+				document.getElementById('tk-lt-ls').innerHTML = l.length ? l.map(function (r) {
+					return '<tr><td>' + e(nhan(r)) + '</td><td>' + (r.Loai === 'AN' ? 'Luôn ẩn' : 'Luôn hiện') + '</td><td>' + e(r.GhiChu) + '</td><td class="small">' + e(r.NguoiTao) + ' ' + ngay(r.NgayTao) +
+						'</td><td class="small">' + e(r.NguoiXoa) + ' ' + ngay(r.NgayXoa) + '</td><td class="text-right"><button type="button" class="btn btn-sm btn-outline-secondary" data-phuchoi="' + e(r.Theo + '|' + r.DoiTuongId + '|' + r.Loai) + '" data-lydo="' + e(r.GhiChu) + '" title="Áp dụng lại">Phục hồi</button></td></tr>';
+				}).join('') : '<tr><td colspan="6" class="text-center text-muted py-2">Chưa có.</td></tr>';
+			}
+			function bao(t) { document.getElementById('tk-lt-bao').textContent = t || ''; }
+			function napLai(d) { bao(''); return goi(d || { Lenh: 'ds' }).then(function (ds) { ve(ds); if (d && d.Lenh !== 'ds' && window.sbTkTaiLai) window.sbTkTaiLai(); }).catch(function (x) { bao(x.message); }); }
+			function them(theo, id, loai, lydo) {
+				var d = { Lenh: 'them', Loai: loai, LyDo: lydo || null }; if (theo === 'NS') d.NhanSuId = id; else d.TaiKhoanId = id; return napLai(d);
+			}
+			document.getElementById('tk-lt-mo').addEventListener('click', function () { $('#tk-lt').modal('show'); napLai(); });
+			document.getElementById('tk-lt-them').addEventListener('click', function () {
+				var v = document.getElementById('tk-lt-ai').value.trim(), r = chon.find(function (x) { return nhan(x) === v; });
+				if (!r) { bao('Chọn một người trong danh sách gợi ý.'); return; }
+				them(r.Theo, r.DoiTuongId, document.getElementById('tk-lt-loai').value, document.getElementById('tk-lt-lydo').value.trim()).then(function () { document.getElementById('tk-lt-ai').value = ''; document.getElementById('tk-lt-lydo').value = ''; });
+			});
+			document.getElementById('tk-lt').addEventListener('click', function (ev) {
+				var x = ev.target.closest('[data-xoa]'); if (x) { if (confirm('Gỡ chỉ định này? (vẫn lưu trong lịch sử)')) napLai({ Lenh: 'xoa', Id: x.getAttribute('data-xoa') }); return; }
+				var p = ev.target.closest('[data-phuchoi]'); if (p) { var a = p.getAttribute('data-phuchoi').split('|'); them(a[0], a[1], a[2], p.getAttribute('data-lydo')); }
+			});
+		})();
+	</script>
+}
+<script>
+	// Màu biểu đồ lấy từ :root (root.css) để đồng bộ giao diện
+	window.hnChartColors = window.hnChartColors || (function () {
+		const css = getComputedStyle(document.documentElement);
+		const v = (name, fallback) => (css.getPropertyValue(name) || '').trim() || fallback;
+		return {
+			primary: v('--primary-color', '#5856d6'),
+			success: v('--color-success', '#2f9a6c'),
+			warning: v('--color-warning', '#d4881f'),
+			danger: v('--color-danger', '#d9475a'),
+			info: v('--color-info', '#3478d4'),
+			purple: v('--color-purple', '#8a63d2'),
+			text: v('--text-color', '#3c3e5c'),
+			line: v('--border-color-grid', '#efeff6'),
+			font: '11px ' + getComputedStyle(document.body).fontFamily
+		};
+	})();
+</script>
+
+@* Khối "Công việc dự kiến" (lịch + danh sách nhắc việc cá nhân, tự gọi GetNhacViecDuKien khi mở trang) đã bỏ: trùng chuông "Nhắc việc cá nhân" trên header (30/11/2026) *@
+<script>
+	(function () {
+		'use strict';
+		const root = document.getElementById('tk-gio-cong');
+		if (!root || root.dataset.ready === '1') return;
+		const by = id => root.querySelector(`[id="${id}"]`);
+		if (!by('tk-from') || !by('tk-to') || !by('tk-error') || !by('tk-loading')) return;
+		const C = window.hnChartColors;
+		const formatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+		const metrics = ['SoGioCong', 'SoGioOT', 'SoGioCongOTWeekend'];
+		const get = (object, key) => object?.[key] ?? object?.[key.charAt(0).toLowerCase() + key.slice(1)];
+		const number = value => Math.max(0, Number(value) || 0);
+		const total = values => values.reduce((sum, value) => sum + value, 0);
+		const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+			'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+		})[character]);
+		let data = [];
+		let loaded = false;
+		let view = 'employeeYear';
+		let requestId = 0;
+		const currentYear = new Date().getFullYear();
+		const currentMonth = new Date().getMonth() + 1;
+		for (let year = currentYear; year >= 2000; year--) {
+			by('tk-from').add(new Option(year, year));
+			by('tk-to').add(new Option(year, year));
+		}
+		for (let month = 1; month <= 12; month++) {
+			by('tk-month').add(new Option('Tháng ' + month, month));
+		}
+		by('tk-month').value = String(currentMonth);
+		function periodRows() {
+			return data.map(item => {
+				const raw = get(item, 'NhanVien');
+				const employees = Array.isArray(raw) ? raw : (get(raw, 'Data') || []);
+				return {
+					year: number(get(item, 'Nam')),
+					month: number(get(item, 'Thang')),
+					employees: Array.isArray(employees) ? employees : []
+				};
+			});
+		}
+		function people(rows) {
+			const map = new Map();
+			for (const row of rows) {
+				for (const employee of row.employees) {
+					const id = String(get(employee, 'TaiKhoanId') || get(employee, 'Id') || '').trim().toLowerCase();
+					const username = String(get(employee, 'UserName') || '').trim().toLowerCase();
+					const name = String(get(employee, 'HoTen') || '').trim();
+					const department = String(get(employee, 'TenPhongBan') || '').trim();
+					const departmentId = String(get(employee, 'PhongBanId') || '').trim().toLowerCase();
+					const key = id ? 'id:' + id : username ? 'user:' + username :
+						name ? 'name:' + department.toLowerCase() + '|' + name.toLowerCase() : '';
+					if (!key) continue;
+					let item = map.get(key);
+					if (!item) {
+						item = {
+							key,
+							name: name || username,
+							department: department || 'Chưa xác định phòng ban',
+							departmentId,
+							values: [0, 0, 0]
+						};
+						map.set(key, item);
+					}
+					metrics.forEach((metric, index) => {
+						item.values[index] += number(get(employee, metric));
+					});
+					// 11/12/2026 tối — đặc tả giờ công mục 4: giờ công = giờ tự làm + giờ việc mình duyệt chia đều cho người duyệt (cùng số KPI)
+					item.values[0] += number(get(employee, 'GioDuyetChia'));
+					// 11/12/2026 tối (chủ dự án «Lấy giờ từ công việc»): tháng không chấm công → BE lấy giờ đã ghi trong công việc, gắn cờ để ghi chú
+					if (get(employee, 'GioTuCongViec')) item.cv = (item.cv || 0) + number(get(employee, 'SoGioCong'));
+					// 11/12/2026 tối — cột «Quy đổi KPI» (giữ riêng, không cộng vào Tổng giờ); null = tháng chưa tính KPI
+					const kpi = get(employee, 'GioQuyDoiKPI');
+					if (kpi !== null && kpi !== undefined && kpi !== '') item.kpi = (item.kpi || 0) + number(kpi);
+					// 11/12/2026 tối — cột «Điểm tích luỹ» (chủ dự án: xếp hạng theo điểm tích luỹ)
+					const tl = get(employee, 'DiemTichLuy');
+					if (tl !== null && tl !== undefined && tl !== '') item.tl = (item.tl || 0) + number(tl);
+				}
+			}
+			return [...map.values()].sort((left, right) =>
+				hangTL(left, right) || left.name.localeCompare(right.name, 'vi'));
+		}
+		// 11/12/2026 tối — khung phải «Tổng hợp theo phòng»: gom đúng các dòng đang hiện ở bảng xếp hạng (nhân viên → theo phòng; bảng phòng ban thì dùng luôn)
+		function tongPhong(rows) {
+			const body = by('tk-pb-rows'), foot = by('tk-pb-tong');
+			if (!body) return;
+			const g = new Map();
+			for (const r of rows) {
+				const ten = r.department || r.name || 'Chưa xác định phòng ban';
+				const key = (r.departmentId || ten).toString().toLocaleLowerCase('vi');
+				if (!g.has(key)) g.set(key, { ten, nv: new Set(), gio: 0, kpi: undefined, tl: undefined });
+				const x = g.get(key);
+				x.nv.add(r.department ? (r.key || r.name) : key + ':' + (r.period || ''));
+				x.gio += total(r.values);
+				if (r.kpi !== undefined) x.kpi = (x.kpi || 0) + r.kpi;
+				if (r.tl !== undefined) x.tl = (x.tl || 0) + r.tl;
+			}
+			const ds = [...g.values()].sort((a, b) => (b.tl || 0) - (a.tl || 0) || b.gio - a.gio);
+			// Bảng phòng hiện số nguyên cho gọn (cột hẹp); số lẻ xem ở chú thích dòng / bảng nhân viên
+			const f0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+			const o = v => v === undefined ? '<span class="text-muted">—</span>' : '<span title="' + formatter.format(v) + '">' + f0.format(v) + '</span>';
+			if (!ds.length) { body.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Chưa có số liệu.</td></tr>'; foot.innerHTML = ''; return; }
+			const laNv = rows.some(r => r.department);
+			// Gọn 4 cột (11/12/2026 tối): tổng giờ + quy đổi KPI của phòng đưa vào chú thích dòng
+			const ghi = (gio, kpi) => ' title="Tổng giờ ' + formatter.format(gio) + ' · Quy đổi KPI ' + (kpi === undefined ? '—' : formatter.format(kpi)) + '"';
+			body.innerHTML = ds.map(x => '<tr' + ghi(x.gio, x.kpi) + '><td class="font-weight-bold">' + escapeHtml(x.ten) + '</td><td class="text-right">' + (laNv ? x.nv.size : '—') +
+				'</td><td class="text-right"><b class="text-primary">' + o(x.tl) + '</b></td><td class="text-right">' +
+				(laNv && x.tl !== undefined && x.nv.size ? f0.format(x.tl / x.nv.size) : '<span class="text-muted">—</span>') + '</td></tr>').join('');
+			const t = ds.reduce((a, x) => ({ nv: a.nv + x.nv.size, gio: a.gio + x.gio, kpi: x.kpi === undefined ? a.kpi : (a.kpi || 0) + x.kpi, tl: x.tl === undefined ? a.tl : (a.tl || 0) + x.tl }), { nv: 0, gio: 0, kpi: undefined, tl: undefined });
+			foot.innerHTML = '<tr class="font-weight-bold bg-light"' + ghi(t.gio, t.kpi) + '><td>Cả công ty</td><td class="text-right">' + (laNv ? t.nv : '—') +
+				'</td><td class="text-right text-primary">' + o(t.tl) + '</td><td class="text-right">' +
+				(laNv && t.tl !== undefined && t.nv ? f0.format(t.tl / t.nv) : '—') + '</td></tr>';
+		}
+		// 11/12/2026 tối — xếp hạng theo điểm tích luỹ giảm dần, bằng nhau / chưa có điểm thì theo tổng giờ
+		function hangTL(a, b) {
+			return (b.tl || 0) - (a.tl || 0) || total(b.values) - total(a.values);
+		}
+		function departments(rows) {
+			const grouped = new Map();
+			for (const employee of people(rows)) {
+				const name = employee.department;
+				const key = employee.departmentId || name.toLocaleLowerCase('vi');
+				if (!grouped.has(key)) {
+					grouped.set(key, { key, name, values: [0, 0, 0] });
+				}
+				const item = grouped.get(key);
+				employee.values.forEach((value, index) => {
+					item.values[index] += value;
+				});
+				if (employee.kpi !== undefined) item.kpi = (item.kpi || 0) + employee.kpi;
+				if (employee.tl !== undefined) item.tl = (item.tl || 0) + employee.tl;
+			}
+			return [...grouped.values()].sort(hangTL);
+		}
+		function selectedYear() {
+			return Number(by('tk-to').value);
+		}
+		function selectedMonth() {
+			return Number(by('tk-month').value);
+		}
+		function updateMonthOptions(year) {
+			const lastMonth = year === currentYear ? currentMonth : 12;
+			for (const option of by('tk-month').options) {
+				option.disabled = Number(option.value) > lastMonth;
+			}
+			if (selectedMonth() > lastMonth) by('tk-month').value = String(lastMonth);
+		}
+		function chart(rows, kind) {
+			const element = $('#tk-chart');
+			if (typeof $.fn.kendoChart !== 'function') {
+				element.html('<div class="alert alert-warning">Chưa tải thư viện Kendo Chart. Bảng số liệu vẫn hiển thị bên dưới.</div>');
+				return;
+			}
+			const horizontal = kind === 'bar';
+			element.width(horizontal ? '100%' : Math.max(650, rows.length * 70));
+			element.height(horizontal ? Math.max(300, rows.length * 42 + 100) : 365);
+			if (element.data('kendoChart')) element.data('kendoChart').destroy();
+			element.empty();
+			if (!rows.length) {
+				element.html('<div class="text-muted p-4">Chưa có số liệu trong kỳ này.</div>');
+				return;
+			}
+			const labels = ['Giờ làm việc', 'OT ngày thường', 'OT cuối tuần'];
+			const colors = [C.primary, C.warning, C.danger];
+			const series = metrics.map((metric, index) => ({
+				name: labels[index],
+				data: rows.map(row => Number(row.values[index].toFixed(2))),
+				color: colors[index],
+				stack: true
+			}));
+			element.kendoChart({
+				theme: 'default',
+				chartArea: { background: 'transparent' },
+				seriesDefaults: { type: kind, spacing: 0.25 },
+				series,
+				categoryAxis: {
+					categories: rows.map(row => row.name),
+					labels: {
+						rotation: horizontal ? 0 : -35,
+						font: C.font,
+						color: C.text,
+						skip: 0,
+						step: 1,
+						template: horizontal ? function(e) {
+							const rank = e.index;
+							const medals = ['🏆 Hạng 1', '🥈 Hạng 2', '🥉 Hạng 3'];
+							return rank < 3 ? medals[rank] + ' · ' + e.value : e.value;
+						} : undefined
+					},
+					majorGridLines: { visible: false }
+				},
+				valueAxis: { min: 0, labels: { format: '{0}' }, majorGridLines: { color: C.line } },
+				legend: { visible: false },
+				tooltip: { visible: true, format: '{0:n1} giờ' },
+				pannable: false,
+				transitions: false
+			});
+		}
+		function otTimeline(rows, year, month) {
+			const element = $('#tk-ot-chart');
+			const existing = element.data('kendoChart');
+			if (existing) existing.destroy();
+			element.empty();
+			const selected = view === 'departmentCompare' ? rows.filter(row =>
+				row.year >= Number(by('tk-from').value) && row.year <= year) :
+				rows.filter(row => row.year === year &&
+					(view === 'employeeMonth' || view === 'departmentMonth' ? row.month === month : true));
+			const points = selected.sort((a, b) => a.year - b.year || a.month - b.month).map(row => {
+				const values = people([row]).reduce((sum, employee) => {
+					sum.weekday += employee.values[1];
+					sum.weekend += employee.values[2];
+					return sum;
+				}, { weekday: 0, weekend: 0 });
+				return { label: 'T' + row.month + '/' + row.year,
+					weekday: Number(values.weekday.toFixed(2)), weekend: Number(values.weekend.toFixed(2)) };
+			});
+			by('tk-ot-subtitle').textContent = points.length === 1 ?
+				'Tổng giờ OT tháng ' + month + '/' + year + ' · dữ liệu theo tháng' :
+				'Tổng giờ OT theo tháng · ' + (view === 'departmentCompare' ?
+					by('tk-from').value + '–' + year : year) + ' · tất cả ' +
+					(by('tk-group').value === 'employee' ? 'nhân viên' : 'phòng ban');
+			if (!points.length) {
+				element.html('<div class="text-muted p-4">Chưa có dữ liệu OT trong kỳ này.</div>');
+				return;
+			}
+			if (typeof $.fn.kendoChart !== 'function') {
+				element.html('<div class="alert alert-warning">Chưa tải thư viện Kendo Chart.</div>');
+				return;
+			}
+			const mode = by('tk-ot-kind').value;
+			const series = mode === 'total' ? [{ name: 'Tổng OT', data: points.map(p => p.weekday + p.weekend), color: C.primary }] :
+				[{ name: 'OT ngày thường', data: points.map(p => p.weekday), color: C.warning },
+				{ name: 'OT cuối tuần', data: points.map(p => p.weekend), color: C.danger }]
+				.filter((_, index) => mode === 'both' || (mode === 'weekday' ? index === 0 : index === 1));
+			element.width(Math.max(650, points.length * 55));
+			element.height(310);
+			element.kendoChart({
+				chartArea: { background: 'transparent' },
+				seriesDefaults: { type: points.length === 1 ? 'column' : 'line', markers: { visible: true, size: 5 } },
+				series,
+				categoryAxis: { categories: points.map(p => p.label), labels: { rotation: points.length > 12 ? -45 : 0, font: C.font, color: C.text }, majorGridLines: { visible: false } },
+				valueAxis: { min: 0, labels: { format: '{0:n0}' }, title: { text: 'Giờ OT' }, majorGridLines: { color: C.line } },
+				legend: { visible: series.length > 1, position: 'bottom' },
+				tooltip: { visible: true, format: '{0:n1} giờ' },
+				transitions: false
+			});
+		}
+		function otPeopleComparison(rows, year, month) {
+			const element = $('#tk-ot-people-chart');
+			const existing = element.data('kendoChart');
+			if (existing) existing.destroy();
+			element.empty();
+			const selected = view === 'departmentCompare' ? rows.filter(row =>
+				row.year >= Number(by('tk-from').value) && row.year <= year) :
+				rows.filter(row => row.year === year &&
+					(view === 'employeeMonth' || view === 'departmentMonth' ? row.month === month : true));
+			const employees = people(selected).filter(person => person.values[1] + person.values[2] > 0)
+				.sort((left, right) => right.values[1] + right.values[2] - left.values[1] - left.values[2]);
+			by('tk-ot-people-subtitle').textContent = employees.length + ' nhân viên có OT · ' +
+				(view === 'departmentCompare' ? by('tk-from').value + '–' + year :
+				(view === 'employeeMonth' || view === 'departmentMonth' ? 'tháng ' + month + '/' + year : 'năm ' + year));
+			if (!employees.length) {
+				element.html('<div class="text-muted p-4">Chưa có nhân viên phát sinh OT trong kỳ này.</div>');
+				return;
+			}
+			if (typeof $.fn.kendoChart !== 'function') {
+				element.html('<div class="alert alert-warning">Chưa tải thư viện Kendo Chart.</div>');
+				return;
+			}
+			const mode = by('tk-ot-kind').value;
+			const series = mode === 'total' ? [
+				{ name: 'Tổng OT', data: employees.map(person => person.values[1] + person.values[2]), color: C.primary }
+			] : [
+				{ name: 'OT ngày thường', data: employees.map(person => person.values[1]), color: C.warning },
+				{ name: 'OT cuối tuần', data: employees.map(person => person.values[2]), color: C.danger }
+			].filter((_, index) => mode === 'both' || (mode === 'weekday' ? index === 0 : index === 1));
+			element.height(Math.max(310, employees.length * 32 + 90));
+			element.kendoChart({
+				chartArea: { background: 'transparent' },
+				seriesDefaults: { type: 'bar', stack: mode === 'both', gap: 0.45 },
+				series,
+				categoryAxis: { categories: employees.map((person, index) =>
+					(index < 3 ? ['🏆 Hạng 1 · ','🥈 Hạng 2 · ','🥉 Hạng 3 · '][index] : '') + person.name),
+					labels: { font: C.font, color: C.text, margin: { right: 8 } }, majorGridLines: { visible: false } },
+				valueAxis: { min: 0, labels: { format: '{0:n0}' }, title: { text: 'Giờ OT' }, majorGridLines: { color: C.line } },
+				legend: { visible: series.length > 1, position: 'bottom' },
+				tooltip: { visible: true, format: '{0:n1} giờ' },
+				transitions: false
+			});
+		}
+		function table(rows, period) {
+			// 11/12/2026 tối — cột «Thời kỳ» chỉ hiện khi bảng có nhiều kỳ (các tháng / nhiều năm); một kỳ thì đã ghi ở dải số trên, bỏ cho gọn
+			const coKy = rows.some(r => r.period);
+			if (by('tk-th-ky')) by('tk-th-ky').classList.toggle('d-none', !coKy);
+			const tbody = by('tk-rows');
+			const multipleMonths = view === 'employeeTimeline' || view === 'departmentMonths' || view === 'departmentCompare';
+			if (!rows.length) {
+				tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Chưa có số liệu.</td></tr>';
+			} else {
+				// Xếp hạng chỉ áp dụng khi xem một kỳ (bảng đã sắp giảm dần theo điểm tích luỹ, chưa có điểm thì theo tổng giờ).
+				// Bảng so sánh nhiều tháng không có hạng toàn cục nên để dấu "—".
+				const maxTotal = Math.max(1, ...rows.map(r => total(r.values)));
+				const medals = ['🥇', '🥈', '🥉'];
+				tbody.innerHTML = rows.map((row, i) => {
+					const rowTotal = total(row.values);
+					// values = [giờ làm việc, OT thường, OT cuối tuần]; 2 cột OT gộp một ô «thường + CN» (11/12/2026 tối, cho gọn)
+					const v0 = row.values || [0, 0, 0];
+					const cvTit = row.cv ? ' title="Có ' + formatter.format(row.cv) + ' giờ lấy từ công việc đã ghi (tháng thống kê chấm công ra 0 giờ)"' : '';
+					const cells = '<td class="text-right"' + cvTit + '>' + formatter.format(v0[0] || 0) + (row.cv ? '<sup class="text-info ml-1">CV</sup>' : '') + '</td><td class="text-right text-nowrap">' +
+						((v0[1] || v0[2]) ? formatter.format(v0[1] || 0) + ' <span class="text-muted">+</span> ' + formatter.format(v0[2] || 0) : '<span class="text-muted">0</span>') + '</td>';
+					const name = row.department ? '<span class="font-weight-bold">' + escapeHtml(row.name) +
+						'</span><small class="d-block text-muted">' + escapeHtml(row.department) + '</small>' : escapeHtml(row.name);
+					const rank = multipleMonths ? '<span class="text-muted">—</span>' :
+						i < 3 ? '<span class="nvk-medal" title="Hạng ' + (i + 1) + '">' + medals[i] + '</span>' :
+						'<span class="badge badge-pill badge-light border font-weight-bold">' + (i + 1) + '</span>';
+					const topClass = (!multipleMonths && i < 3) ? ' class="nvk-top nvk-top-' + (i + 1) + '"' : '';
+					const pct = Math.round(rowTotal / maxTotal * 100);
+					const totalCell = '<td class="text-right"><b class="text-primary">' + formatter.format(rowTotal) +
+						'</b><span class="nvk-bar" aria-hidden="true"><i style="width:' + pct + '%;background:' +
+						(!multipleMonths && i === 0 ? 'var(--color-warning)' : 'var(--primary-color)') + '"></i></span></td>';
+					return '<tr' + topClass + '><td class="text-center align-middle">' + rank + '</td>' + (coKy ? '<td>' + escapeHtml(period(row)) + '</td>' : '') + '<td>' + name + '</td>' + cells + totalCell +
+						'<td class="text-right">' + (row.kpi === undefined ? '<span class="text-muted">—</span>' : '<b class="text-success">' + formatter.format(row.kpi) + '</b>') + '</td>' +
+						'<td class="text-right" title="Σ tháng (giờ quy đổi KPI × điểm tháng ÷ 100) — tự tính, đúng số ở Điểm đánh giá">' + (row.tl === undefined ? '<span class="text-muted">—</span>' : '<b class="text-primary">' + formatter.format(row.tl) + '</b>') + '</td></tr>';
+				}).join('');
+			}
+			by('tk-count').textContent = rows.length + ' dòng · ' + (multipleMonths ?
+				'Theo tháng tăng dần, trong mỗi tháng theo điểm tích luỹ giảm dần' : 'Xếp hạng theo điểm tích luỹ giảm dần (chưa có điểm thì theo tổng giờ) · 🥇🥈🥉 top 3');
+		}
+		function chartAllEmployees(monthRows, employeeRows) {
+			const element = $('#tk-chart');
+			if (typeof $.fn.kendoChart !== 'function') {
+				element.html('<div class="alert alert-warning">Chưa tải thư viện Kendo Chart. Bảng so sánh vẫn hiển thị bên dưới.</div>');
+				return;
+			}
+			if (element.data('kendoChart')) element.data('kendoChart').destroy();
+			element.empty();
+			if (!monthRows.length || !employeeRows.length) {
+				element.html('<div class="text-muted p-4">Chưa có dữ liệu nhân viên trong năm này.</div>');
+				return;
+			}
+			const metric = by('tk-metric').value;
+			const index = { regular: 0, ot: 1, weekend: 2 }[metric];
+			const series = employeeRows.map(employee => ({
+				name: employee.name,
+				data: monthRows.map(month => {
+					const matching = people([month]).find(person => person.key === employee.key);
+					if (!matching) return 0;
+					return Number((index === undefined ? total(matching.values) : matching.values[index]).toFixed(2));
+				})
+			}));
+			element.width(Math.max(900, monthRows.length * 100));
+			element.height(Math.max(390, 280 + employeeRows.length * 17));
+			element.kendoChart({
+				chartArea: { background: 'transparent' },
+				seriesDefaults: { type: 'line', markers: { visible: true, size: 4 } },
+				series,
+				categoryAxis: {
+					categories: monthRows.map(item => 'T' + item.month),
+					majorGridLines: { visible: false }
+				},
+				valueAxis: { min: 0, labels: { format: '{0}' }, majorGridLines: { color: C.line } },
+				legend: { visible: true, position: 'bottom', labels: { font: C.font, color: C.text } },
+				tooltip: { visible: true, format: '{0:n1} giờ' },
+				transitions: false
+			});
+		}
+		function render() {
+			if (!loaded) return;
+			const currentRows = periodRows().filter(item => item.year < currentYear || item.month <= currentMonth);
+			const year = selectedYear();
+			updateMonthOptions(year);
+			const month = selectedMonth();
+			const yearRows = currentRows.filter(item => item.year === year).sort((a, b) => a.month - b.month);
+			const selectedMonthRows = yearRows.filter(item => item.month === month);
+			const lastMonth = year === currentYear ? currentMonth : 12;
+			let rows = [];
+			let chartRows = [];
+			let kind = 'bar';
+			let title = '';
+			let period = () => String(year);
+			let employeeSeries = null;
+			if (view === 'employeeYear') {
+				rows = people(yearRows);
+				title = 'Tổng giờ của từng nhân viên · năm ' + year;
+			} else if (view === 'employeeMonth') {
+				rows = people(selectedMonthRows);
+				title = 'Giờ công từng nhân viên · tháng ' + month + '/' + year;
+				period = () => month + '/' + year;
+			} else if (view === 'employeeTimeline') {
+				employeeSeries = people(yearRows);
+				for (const item of yearRows) {
+					for (const person of people([item])) {
+						rows.push({ ...person, period: item.month + '/' + year, month: item.month });
+					}
+				}
+				title = 'Tất cả nhân viên · so sánh tháng 1–' + lastMonth + '/' + year;
+				period = row => row.period;
+			} else if (view === 'departmentMonth') {
+				rows = departments(selectedMonthRows);
+				period = () => month + '/' + year;
+				title = 'So sánh giờ công các phòng · tháng ' + month + '/' + year;
+			} else if (view === 'departmentYear') {
+				rows = departments(yearRows);
+				title = 'So sánh giờ công các phòng · năm ' + year;
+			} else if (view === 'departmentMonths') {
+				rows = yearRows.flatMap(item => departments([item]).map(room => ({
+					...room,
+					name: 'T' + item.month + ' · ' + room.name,
+					period: item.month + '/' + year,
+					month: item.month
+				})));
+				kind = 'column';
+				title = 'Các phòng ban · so sánh tháng 1–' + lastMonth + '/' + year;
+				period = row => row.period;
+			} else if (view === 'departmentCompare') {
+				rows = currentRows.flatMap(item => departments([item]).map(room => ({
+					...room,
+					name: 'T' + item.month + '/' + item.year + ' · ' + room.name,
+					period: item.month + '/' + item.year,
+					month: item.month,
+					year: item.year
+				})));
+				kind = 'column';
+				title = 'Phòng ban · so sánh nhiều năm';
+				period = row => row.period;
+			}
+			chartRows = rows.slice();
+			if (view === 'employeeTimeline' || view === 'departmentMonths') {
+				rows.sort((a, b) => a.month - b.month || hangTL(a, b));
+			} else if (view === 'departmentCompare') {
+				rows.sort((a, b) => a.year - b.year || a.month - b.month || hangTL(a, b));
+			} else {
+				rows.sort(hangTL);
+			}
+			const totals = rows.reduce((values, row) =>
+				values.map((value, index) => value + row.values[index]), [0, 0, 0]);
+			['tk-regular', 'tk-ot', 'tk-weekend'].forEach((id, index) => {
+				by(id).textContent = formatter.format(totals[index]);
+			});
+			by('tk-total').textContent = formatter.format(total(totals));
+			const coKpi = rows.some(row => row.kpi !== undefined);
+			by('tk-kpi').textContent = coKpi ? formatter.format(rows.reduce((sum, row) => sum + (row.kpi || 0), 0)) : '—';
+			const coTl = rows.some(row => row.tl !== undefined);
+			by('tk-tl').textContent = coTl ? formatter.format(rows.reduce((sum, row) => sum + (row.tl || 0), 0)) : '—';
+			by('tk-people').textContent = people(view === 'departmentCompare' ? currentRows :
+				view === 'employeeMonth' || view === 'departmentMonth' ? selectedMonthRows : yearRows).length;
+			// 01/12/2026: ô KPI «Nhân sự» và «Giờ công» lấy đúng theo bảng xếp hạng (chỉ nhân viên được trả lương VÀ có chấm công)
+			if (by('rv-db-people')) by('rv-db-people').textContent = by('tk-people').textContent;
+			if (by('rv-db-hours')) by('rv-db-hours').textContent = by('tk-total').textContent;
+			const monthComparison = view === 'employeeTimeline' || view === 'departmentMonths' || view === 'departmentCompare';
+			by('tk-period-title').textContent = monthComparison ? 'SO SÁNH THEO THÁNG' :
+				view === 'employeeMonth' || view === 'departmentMonth' ? 'MỘT THÁNG' : 'TỔNG HỢP NĂM';
+			by('tk-period-detail').textContent = view === 'departmentCompare' ?
+				'Từ năm ' + by('tk-from').value + ' đến ' + by('tk-to').value +
+				' · năm hiện tại chỉ tính đến tháng ' + currentMonth :
+				view === 'employeeMonth' || view === 'departmentMonth' ? 'Tháng ' + month + '/' + year :
+				'Tháng 1–' + lastMonth + '/' + year + (year === currentYear ? ' · đến tháng hiện tại' : ' · đủ 12 tháng');
+			by('tk-table-title').textContent = view.startsWith('employee') ?
+				'Danh sách nhân viên · điểm tích luỹ giảm dần' :
+				'Danh sách phòng ban · điểm tích luỹ giảm dần';
+			by('tk-chart-title').textContent = title;
+			by('tk-subtitle').textContent = monthComparison ?
+				'Biểu đồ theo từng tháng; bảng bên trái thể hiện đủ ba loại giờ.' :
+				'Biểu đồ cột ngang gồm Giờ làm việc, OT ngày thường và OT cuối tuần.';
+			table(rows, period);
+			tongPhong(rows);
+			// 11/12/2026 tối — khung biểu đồ đã ẩn → không vẽ (đỡ tốn thời gian)
+			if (!by('tk-chart-card').closest('.d-none')) try {
+				if (view === 'employeeTimeline') chartAllEmployees(yearRows, employeeSeries);
+				else chart(chartRows, kind);
+			} catch (error) {
+				by('tk-chart').textContent = 'Không vẽ được biểu đồ: ' + error.message;
+			}
+			try { otTimeline(currentRows, year, month); }
+			catch (error) { by('tk-ot-chart').textContent = 'Không vẽ được biểu đồ OT: ' + error.message; }
+			try { otPeopleComparison(currentRows, year, month); }
+			catch (error) { by('tk-ot-people-chart').textContent = 'Không vẽ được biểu đồ so sánh OT: ' + error.message; }
+			by('tk-month-wrap').classList.toggle('d-none', view !== 'employeeMonth' && view !== 'departmentMonth');
+			by('tk-metric-wrap').classList.toggle('d-none', view !== 'employeeTimeline');
+			by('tk-from-wrap').classList.toggle('d-none', view !== 'departmentCompare');
+			by('tk-range-note').classList.toggle('d-none', view !== 'departmentCompare');
+		}
+		let loadedKey = '';
+		window.sbTkTaiLai = function () { load.ep = true; load(); };   // 11/12/2026 tối — CEO đổi danh sách loại trừ thì nạp lại ngay
+		async function load() {
+			let from = view === 'departmentCompare' ? Number(by('tk-from').value) : selectedYear();
+			let to = Number(by('tk-to').value);
+			if (from > to) {
+				by('tk-to').value = String(from);
+				to = from;
+			}
+			if (to - from > 9) {
+				by('tk-from').value = String(to - 9);
+				from = to - 9;
+			}
+			// 11/12/2026 tối — đã có số của đúng khoảng năm này thì chỉ vẽ lại (đổi Kỳ xem / Thống kê theo không phải gọi máy chủ lần nữa)
+			const khoa = from + '-' + to;
+			if (loaded && loadedKey === khoa && !load.ep) { render(); return; }
+			load.ep = false;
+			const id = ++requestId;
+			by('tk-error').classList.add('d-none');
+			by('tk-loading').classList.remove('d-none');
+			try {
+				const url = new URL(root.dataset.url, location.href);
+				url.searchParams.set('NamTu', from);
+				url.searchParams.set('NamDen', to);
+				const response = await fetch(url, { credentials: 'same-origin' });
+				if (!response.ok) {
+					const failure = await response.json().catch(() => ({}));
+					throw new Error(failure.message || failure.Message || 'Không tải được thống kê giờ công.');
+				}
+				const json = await response.json();
+				if (id !== requestId || !root.isConnected) return;
+				const payload = get(json, 'Data');
+				const months = Array.isArray(payload) ? payload :
+					(get(payload, 'Data') || get(payload, 'items') || []);
+				if (!Array.isArray(months)) throw new Error('Dữ liệu thống kê không phải danh sách tháng.');
+				data = months;
+				loaded = true;
+				loadedKey = khoa;
+				render();
+				if (!periodRows().some(row => row.employees.length)) {
+					by('tk-error').textContent = 'Chưa có giờ công trong thời gian đã chọn — chọn năm / kỳ khác hoặc kiểm tra nhân viên đã ghi giờ công việc.';
+					by('tk-error').classList.remove('d-none');
+				}
+			} catch (error) {
+				if (id === requestId && root.isConnected) {
+					// Nguyên tắc «lọc rỗng / lỗi phải báo + xoá số cũ»: không giữ bảng của kỳ trước khi tải kỳ mới lỗi
+					data = []; loaded = true; loadedKey = '';
+					try { render(); } catch (e) { }   // vẽ bảng rỗng «Chưa có số liệu»
+					loaded = false;
+					['rv-db-people', 'rv-db-hours', 'tk-kpi', 'tk-tl'].forEach(i => { if (by(i)) by(i).textContent = '—'; });
+					by('tk-error').textContent = error.message + ' — bấm đổi Năm / Kỳ xem để thử lại.';
+					by('tk-error').classList.remove('d-none');
+				}
+			} finally {
+				if (id === requestId && root.isConnected) {
+					by('tk-loading').classList.add('d-none');
+				}
+			}
+		}
+		function changeView() {
+			const group = by('tk-group').value;
+			const period = by('tk-view').value;
+			by('tk-view').querySelector('[value="compare"]').disabled = group !== 'department';
+			if (group === 'employee' && period === 'compare') {
+				by('tk-view').value = 'year';
+			}
+			const selected = by('tk-view').value;
+			const suffix = selected === 'month' ? 'Month' :
+				selected === 'year' ? 'Year' : selected === 'timeline' ?
+				(group === 'employee' ? 'Timeline' : 'Months') : 'Compare';
+			view = group + suffix;
+			by('tk-month-wrap').classList.toggle('d-none', selected !== 'month');
+			by('tk-metric-wrap').classList.toggle('d-none', view !== 'employeeTimeline');
+			by('tk-from-wrap').classList.toggle('d-none', view !== 'departmentCompare');
+			by('tk-range-note').classList.toggle('d-none', view !== 'departmentCompare');
+			load();
+		}
+		by('tk-group').addEventListener('change', changeView);
+		by('tk-view').addEventListener('change', changeView);
+		by('tk-from').addEventListener('change', () => {
+			if (view === 'departmentCompare') load();
+		});
+		by('tk-to').addEventListener('change', load);
+		by('tk-month').addEventListener('change', render);
+		by('tk-metric').addEventListener('change', render);
+		by('tk-ot-kind').addEventListener('change', render);
+		root.dataset.ready = '1';
+		load();
+	})();
+</script>
+<script>
+	(function ($) {
+		"use strict";
+		var root = $("#rv-dashboard");
+		if (!root.length) return;
+		var C = window.hnChartColors;
+		var palette = [C.primary, C.success, C.warning, C.purple, C.info, C.danger];
+		var currentRequest;
+		function value(object, name) {
+			if (!object) return null;
+			var key = name.charAt(0).toLowerCase() + name.substring(1);
+			return object[key] !== undefined ? object[key] : object[name];
+		}
+		function rows(object, name) {
+			var result = value(object, name);
+			return Array.isArray(result) ? result : [];
+		}
+		function number(input) {
+			var result = Number(input);
+			return isFinite(result) ? result : 0;
+		}
+		function format(input, decimals) {
+			return kendo.toString(number(input), "n" + (decimals || 0));
+		}
+		function empty(selector, message) {
+			var element = $(selector);
+			var old = element.data("kendoChart");
+			if (old) old.destroy();
+			// "<div>" (thẻ mới) – bản cũ dùng "div" nên không tạo được thông báo
+			element.empty().append($("<div>", {
+				"class": "d-flex align-items-center justify-content-center text-muted small text-center border rounded-lg bg-light py-5",
+				text: message || "Chưa có dữ liệu trong kỳ"
+			}));
+		}
+		function chart(selector, options, count) {
+			if (!count) { empty(selector); return; }
+			if (typeof $.fn.kendoChart !== "function") { empty(selector, "Chưa tải thư viện Kendo Chart"); return; }
+			var element = $(selector);
+			var old = element.data("kendoChart");
+			if (old) old.destroy();
+			element.empty().height(options.height || 280);
+			delete options.height;
+			try {
+				element.kendoChart($.extend(true, {
+					chartArea: { background: "transparent" },
+					legend: { position: "bottom", labels: { font: C.font, color: C.text } },
+					tooltip: { visible: true, format: "{0:n1}" }
+				}, options));
+			} catch (error) {
+				empty(selector, "Không thể vẽ biểu đồ");
+				if (window.console) console.error(error);
+			}
+		}
+		function personChart(selector, items) {
+			var data = items.map(function (item) {
+				return {
+					Name: value(item, "Name") || "Chưa xác định",
+					TotalHours: number(value(item, "TotalHours")),
+					CompletedHours: number(value(item, "CompletedHours")),
+					IncompleteHours: number(value(item, "IncompleteHours"))
+				};
+			});
+			chart(selector, {
+				height: Math.max(280, data.length * 38 + 90),
+				dataSource: { data: data },
+				seriesDefaults: { type: "bar", gap: 0.7 },
+				series: [
+					{ field: "TotalHours", categoryField: "Name", name: "Tổng giờ", color: C.primary },
+					{ field: "CompletedHours", categoryField: "Name", name: "Hoàn thành", color: C.success },
+					{ field: "IncompleteHours", categoryField: "Name", name: "Chưa hoàn thành", color: C.warning }
+				],
+				categoryAxis: { majorGridLines: { visible: false }, labels: { font: C.font, color: C.text } },
+				valueAxis: { min: 0, majorGridLines: { color: C.line } }
+			}, data.length);
+		}
+		function donut(selector, items) {
+			var data = items.map(function (item) {
+				return { category: value(item, "Name") || "Chưa xác định", value: number(value(item, "TotalHours")) };
+			}).filter(function (item) { return item.value > 0; });
+			chart(selector, {
+				series: [{ type: "donut", data: data, field: "value", categoryField: "category", holeSize: 58 }],
+				seriesColors: palette
+			}, data.length);
+		}
+		function timeline(selector, items) {
+			var view = $("#tk-view").val();
+			var mode = view === "month" ? "day" : view === "compare" ? "year" : "month";
+			var groups = {};
+			items.forEach(function (item) {
+				var date = kendo.parseDate(value(item, "Date"));
+				if (!date) return;
+				var year = date.getFullYear();
+				var month = date.getMonth() + 1;
+				var day = date.getDate();
+				var key = mode === "year" ? String(year) : mode === "month"
+					? year + "-" + String(month).padStart(2, "0")
+					: year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+				if (!groups[key]) {
+					groups[key] = { Key: key, Label: mode === "year" ? String(year) : mode === "month"
+						? "T" + month + "/" + year : String(day).padStart(2, "0") + "/" + String(month).padStart(2, "0"),
+						WorkCount: 0, TotalHours: 0 };
+				}
+				groups[key].WorkCount += number(value(item, "WorkCount"));
+				groups[key].TotalHours += number(value(item, "TotalHours"));
+			});
+			var data = Object.keys(groups).sort().map(function (key) { return groups[key]; });
+			var caption = mode === "day" ? "ngày" : mode === "year" ? "năm" : "tháng";
+			$(selector + "-title").text("Giờ công theo " + caption + (selector === "#rv-db-all-timeline" ? " · Toàn bộ" : " · Cá nhân tôi"));
+			chart(selector, {
+				dataSource: { data: data },
+				legend: { visible: false },
+				series: [{ type: "column", field: "TotalHours", categoryField: "Label", name: "Giờ công", color: C.primary, gap: 0.6 }],
+				categoryAxis: {
+					labels: { rotation: mode === "day" ? -35 : 0, step: mode === "day" ? Math.max(1, Math.ceil(data.length / 12)) : 1, font: C.font, color: C.text },
+					majorGridLines: { visible: false },
+					line: { visible: false }
+				},
+				valueAxis: { min: 0, labels: { format: "{0:n0}" }, majorGridLines: { color: C.line } },
+				tooltip: {
+					visible: true,
+					template: function (event) {
+						var point = event.dataItem || {};
+						return kendo.htmlEncode(point.Label || event.category) + ": " + format(point.TotalHours, 1)
+							+ " giờ công<br>" + format(point.WorkCount) + " công việc";
+					}
+				}
+			}, data.length);
+		}
+		function render(data) {
+			var summary = value(data, "Summary") || {};
+			$("#rv-db-works").text(format(value(summary, "TotalWorks")));
+			$("#rv-db-projects").text(format(value(summary, "TotalProjects")));
+			// Nhân sự / Giờ công: lấy từ bảng xếp hạng đã lọc (xem phần giờ công phía trên), không lấy từ đây.
+		}
+		function load() {
+			var today = new Date();
+			var view = $("#tk-view").val();
+			var year = Number($("#tk-to").val()) || today.getFullYear();
+			var month = Number($("#tk-month").val()) || today.getMonth() + 1;
+			var from;
+			var to;
+			if (view === "month") {
+				from = new Date(year, month - 1, 1);
+				to = year === today.getFullYear() && month === today.getMonth() + 1
+					? today : new Date(year, month, 0);
+			} else if (view === "compare" && $("#tk-group").val() === "department") {
+				var fromYear = Number($("#tk-from").val()) || year;
+				fromYear = Math.max(year - 9, Math.min(fromYear, year));
+				from = new Date(fromYear, 0, 1);
+				to = year === today.getFullYear() ? today : new Date(year, 11, 31);
+			} else {
+				from = new Date(year, 0, 1);
+				to = year === today.getFullYear() ? today : new Date(year, 11, 31);
+			}
+			var period = { TuNgay: kendo.toString(from, "yyyy-MM-dd"), DenNgay: kendo.toString(to, "yyyy-MM-dd") };
+			var signature = period.TuNgay + ":" + period.DenNgay;
+			if (signature === load.lastSignature) return;
+			load.lastSignature = signature;
+			$("#rv-dashboard-period").text(kendo.toString(from, "dd/MM/yyyy") + " – " + kendo.toString(to, "dd/MM/yyyy"));
+			$("#rv-dashboard-error").addClass("d-none").empty();
+			if (currentRequest && currentRequest.readyState !== 4) currentRequest.abort();
+			$("#rv-dashboard-loading").removeClass("d-none");
+			var thisRequest = $.ajax({ url: root.attr("data-url"), type: "POST", dataType: "json", data: period });
+			currentRequest = thisRequest;
+			thisRequest.done(function (response) {
+				if (currentRequest !== thisRequest) return;
+				if (!response || response.status === false || response.Status === false) {
+					load.lastSignature = null;
+					$("#rv-dashboard-error").text(response && (response.message || response.Message) || "Không tải được tổng hợp công việc.").removeClass("d-none");
+					return;
+				}
+				render(response.data || response.Data || {});
+			}).fail(function (_, status) {
+				if (status !== "abort" && currentRequest === thisRequest) {
+					load.lastSignature = null;
+					$("#rv-dashboard-error").text("Không thể kết nối đến thống kê công việc.").removeClass("d-none");
+				}
+			}).always(function () {
+				if (currentRequest === thisRequest) $("#rv-dashboard-loading").addClass("d-none");
+			});
+		}
+		$("#rv-dashboard-refresh").on("click", function () { load.lastSignature = null; load(); });
+		$("#tk-view, #tk-to, #tk-month, #tk-from, #tk-group").on("change", function () {
+			// Đợi bộ lọc giờ công chuẩn hóa năm, tháng và chế độ so sánh trước khi đọc kỳ.
+			setTimeout(load, 0);
+		});
+		load();
+	})(jQuery);
+</script>
+
+@* 04/12/2026 — khối «Tình trạng công việc theo phòng ban» (hình Drive «smartbee NV 1 tong hop», «smartbee ban CN»): nhân sự %, công việc đang mở %,
+   còn hạn / sắp trễ hạn / trễ hạn + «tôi so với phòng». Chỉ đọc — SBBaoCao.tinhTrangPB (wwwroot/js/sb-baocao-mau.js), API /QuanLyCongViec/TtpbApi. *@
+<link rel="stylesheet" href="~/css/sb-baocao-mau.css" asp-append-version="true" />
+<div id="sbmTinhTrangPB"></div>
+@* 05/12/2026 — «Tổng hợp chi thưởng đóng góp thêm» theo nhân sự (hình Drive «smartbee CN- THUONG»). Chỉ đọc — SBBaoCao.dongGop, API /QuanLyCongViec/DgtApi. *@
+<div id="sbmDongGopThem" style="margin-top:16px"></div>
+<script src="~/js/sb-baocao-mau.js" asp-append-version="true"></script>
+<script>
+	$(function () { if (window.SBBaoCao && SBBaoCao.tinhTrangPB) SBBaoCao.tinhTrangPB(document.getElementById("sbmTinhTrangPB")); });
+	$(function () { if (window.SBBaoCao && SBBaoCao.dongGop) SBBaoCao.dongGop(document.getElementById("sbmDongGopThem")); });
+</script>

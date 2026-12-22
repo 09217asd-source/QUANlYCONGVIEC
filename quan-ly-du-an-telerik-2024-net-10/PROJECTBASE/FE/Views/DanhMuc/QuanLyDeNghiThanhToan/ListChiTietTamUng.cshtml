@@ -1,0 +1,273 @@
+﻿@model MODELS.BASE.MODELPartialView
+@*@{
+    bool quyensua = Model.XacNhanNguoiTao == true && Model.KeToanId != null && Model.TongGiamDocId != null && Model.TruongPhongId != null && Model.IsNguoiNhan == true && Model.IsEdit == true ? false : true;
+}*@
+
+<style>
+    #gridDataChiTiet .k-grid-cancel.k-command-cell{
+        text-align: center;
+    }
+
+    #gridDataChiTiet .k-button.k-button-icontext.k-primary.k-grid-update.btn{
+        color: white
+    }
+
+    #gridDataChiTiet .wrapTextTepDinhKem {
+        display: inline-block;
+        width: 80%;
+        word-wrap: break-word;
+    }
+</style>
+
+<script>
+    @*function gridDataSusTask_GetListData() {
+        const listData = [];
+        const gridData = $("#gridDataSubTask").data("kendoGrid");
+
+        if (gridData) {
+            const data = gridData.dataSource._data;
+
+            for (let i = 0; i < data.length; i++) {
+                const item = data[i];
+                listData.push({
+                    Id: item.Id,
+                    QuanLyDeNghiThanhToanId: "@(Model?.Id)",
+                    NoiDung: item.NoiDung,
+                    DonViTinh: item.DonViTinh,
+                    SoLuong: item.SoLuong,
+                    DonGia: item.DonGia,
+                    ThanhTien: item.ThanhTien,
+                    GhiChu: item.GhiChu
+                });
+            }
+        }
+
+        return listData;
+    }*@
+
+    function gridDataChiTietFilter() {
+        filter = {
+            QuanLyTamUngId: '@Model.ReferenceId',
+        }
+        return filter;
+    }
+
+    function xoaThongTinGridDataChiTiet() {
+        var g = $("#gridDataChiTiet").getKendoGrid();
+        var itemSelectedIds = g.selectedKeyNames();
+        if (itemSelectedIds.length == 0) {
+            showErrorNotify(noDataMessage);
+            return;
+        }
+
+        var XoaThongTin = function () {
+            showLoading(true);
+            $.ajax({
+                url: '@Url.Action("DeleteList", "QuanLyDeNghiThanhToan_ChiTiet")',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    listSelectedId: itemSelectedIds
+                },
+                success: function (data) {
+                    if (data.IsSuccess) {
+                        showSuccessNotify(deleteSuccess);
+                        refreshGridChiTiet();
+                    }
+                    else {
+                        showErrorNotify(data.Message);
+                    }
+                },
+                error: function (request, status, err) {
+                    showErrorNotify(errorMessage);
+                }
+            });
+            showLoading(false);
+        }
+        return xoFunc.confirmDialogYesNo(deleteContent, titleConfirm, XoaThongTin);
+    }
+
+    async function OnSaveGridChiTiet(e) {
+        //const soLuong =
+        //    e.values.SoLuong !== undefined ? e.values.SoLuong : e.model.SoLuong || 0;
+
+        //const donGia =
+        //    e.values.DonGia !== undefined ? e.values.DonGia : e.model.DonGia || 0;
+
+        //e.model.set("ThanhTien", soLuong * donGia);
+
+        e.preventDefault();
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        var editor = $(".k-grid-update");
+        var dataItem = grid.dataItem(editor.closest("tr"));
+
+        var param= {
+            Id: dataItem.Id,
+            QuanLyDeNghiThanhToanId: "@Model.ReferenceId",
+            DonViTinh: dataItem.DonViTinh,
+            SoLuong: dataItem.SoLuong,
+            DonGia: dataItem.DonGia,
+            ThanhTien: dataItem.SoLuong * dataItem.DonGia,
+            GhiChu: dataItem.GhiChu,
+            NoiDung: dataItem.NoiDung,
+            FolderUpload: dataItem.FolderUpload,
+            TepDinhKemIDs: getTepDinhKemUploadFile(),
+            IsEdit: dataItem.IsEdit
+        }
+
+        showLoading(true);
+        await uploadFileInGrid(param.FolderUpload);
+
+        $.ajax({
+            type: 'POST',
+            url:  '@Url.Action("Post", "QuanLyDeNghiThanhToan_ChiTiet")',
+            data: param,
+            success: function (data, textstatus) {
+                showLoading(false);
+                if (data.IsSuccess)
+                {
+                    refreshGridChiTiet();
+                }
+                else {
+                    showErrorNotify(data.Message);
+                }
+            },
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                showErrorNotify(errorThrown);
+                showLoading(false);
+            }
+        });
+    }
+
+    function OnEditGridChiTiet(e) {
+        var inputSoLuong = e.container.find("input[name='SoLuong']");
+        var inputDonGia = e.container.find("input[name='DonGia']");
+
+        inputSoLuong.on("change", function () {
+            capNhatThanhTien(e.container);
+        });
+
+        inputDonGia.on("change", function () {
+            capNhatThanhTien(e.container);
+        });
+
+        $.ajax({
+            url: "/Home/ShowPartialUploadFileInGrid",
+            type: "POST",
+            data: { obj: e.model.ListTepDinhKem.toJSON() },
+            success: function (data) {
+                $('#divUploadFilePartial').html(data);
+            },
+            error: function (xhr, status, err) {
+                alert(err);
+            }
+        });
+    }
+
+    function showTepDinhKem_ChiTiet(listDinhKem) {
+        // 06/12/2026: ô tệp dùng chung (chip biểu tượng · tên · tải) — site.js sbTepOLuoi
+        return window.sbTepOLuoi(listDinhKem);
+    }
+
+    function refreshGridChiTiet() {
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        grid.clearSelection();
+        grid.dataSource.page(0);
+        showLoading(false);
+    }
+    
+    function capNhatThanhTien(container) {
+        var soLuong = parseFloat(container.find("input[name='SoLuong']").val()) || 0;
+        var donGia = parseFloat(container.find("input[name='DonGia']").val()) || 0;
+        var thanhTien = soLuong * donGia;
+
+        // Cập nhật vào model hiện tại của grid
+        var grid = $("#gridDataChiTiet").data("kendoGrid");
+        var dataItem = grid.dataItem(container.closest("tr"));
+        dataItem.set("ThanhTien", thanhTien);
+    }
+</script>
+
+<div class="row form-group">
+    <div class="col-md-12">
+        @(Html.Kendo().Grid<MODELS.DANHMUC.QUANLYDENGHITHANHTOAN.ChiTiet.Dtos.MODELDeNghiThanhToanChiTiet>()
+            .Name("gridDataChiTiet")
+            .HtmlAttributes(new { @class = "table table-hover" })
+            .Columns(columns =>
+            {
+                columns.Select().HtmlAttributes(new { @style = "text-align:center;" }).Width(60);
+                if (!Model.IsView)
+                {
+                    columns.Command(command =>
+                    {
+                        command.Edit().Text("Sửa").UpdateText("Lưu").CancelText("Hủy").HtmlAttributes(new { @class = "btn" });
+                    })
+                    .HtmlAttributes(new { @class = "k-grid-edit" })
+                    .HtmlAttributes(new { @class = "k-grid-update" })
+                    .HtmlAttributes(new { @class = "k-grid-cancel" })
+                    .Title("Hành động")
+                    .Width(180);
+                }
+
+                columns.Bound(c => c.NoiDung).HtmlAttributes(new { @style = "white-space: normal; word-wrap: break-word; word-break: break-word;" }).Title("Nội dung").Width(153);
+                columns.Bound(c => c.DonViTinh).Title("Đơn vị tính").Width(150);
+                columns.Bound(c => c.SoLuong).Title("Số lượng").Width(150).HtmlAttributes(new { style = "text-align:right" });
+                columns.Bound(c => c.DonGia).Title("Đơn giá").Format("{0:#,0}").Width(131).HtmlAttributes(new { style = "text-align:right" });
+                columns.Bound(c => c.ThanhTien)
+                .Title("Thành tiền")
+                .Width(131)
+                .HtmlAttributes(new { style = "text-align:right;pointer-events: none" })
+                .Format("{0:#,0}")
+                .ClientTemplate("#= kendo.toString(ThanhTien, 'n0') #");
+                columns.Bound(c => c.ListTepDinhKem).Title("Tệp đính kèm").Width(200).ClientTemplate("#=showTepDinhKem_ChiTiet(ListTepDinhKem)#");
+                columns.Bound(c => c.GhiChu).HtmlAttributes(new { @style = "white-space: normal; word-wrap: break-word; word-break: break-word;" }).Title("Ghi chú").Width(153);
+            })
+            .Editable(editable =>
+            {
+                if (!Model.IsView)
+                {
+                    editable.Mode(GridEditMode.InLine).DisplayDeleteConfirmation(false);
+                }
+            })
+
+            .ToolBar(toolbar => {
+                if (!Model.IsView)
+                {
+                    toolbar.Create().Text("Thêm").HtmlAttributes(new { @class = "toolbar-button-add" });
+                    toolbar.Custom().Text("<div onclick='xoaThongTinGridDataChiTiet()'><i class='fa fa-trash' aria-hidden='true'></i> Xoá</div>").HtmlAttributes(new { @class = "toolbar-button-remove" });
+                }
+            })
+            .Resizable(x => x.Columns(true))
+            .PersistSelection()
+            .Pageable()
+            .EnableCustomBinding(true)
+            .Scrollable()
+            .DataSource(dataSource => dataSource
+                .Ajax()
+                .Batch(true)
+                .Model(model =>
+                {
+                    model.Id(p => p.Id);
+                    model.Field(y => y.Id).DefaultValue(Guid.Empty);
+                    model.Field(m => m.FolderUpload).DefaultValue(Guid.NewGuid().ToString());
+                    model.Field(m => m.ListTepDinhKem).DefaultValue(new List<MODELS.BASE.MODELTepDinhKem>());
+                    model.Field(m => m.ThanhTien).DefaultValue(0);
+                })
+                .Read(read => read.Action("GetList", "QuanLyDeNghiThanhToan_ChiTiet")
+                .Data("gridDataChiTietFilter"))
+                .PageSize(1000)
+                .Events(e => e.Error("xoFunc.onErrorGrid"))
+            )
+            .Navigatable(true)
+            .Events(e => e.DataBinding("xoFunc.onDataBindingGrid")
+                            .Save("OnSaveGridChiTiet")
+                            .Edit("OnEditGridChiTiet")
+            )
+            .Pageable(pager => pager
+            .Refresh(true).Input(true).Numeric(false)
+            .PageSizes(SYS_CONFIG.PAGE_SIZES))
+            .NoRecords(n => n.Template("Không có dữ liệu"))
+        )
+    </div>
+</div>
+

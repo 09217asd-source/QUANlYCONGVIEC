@@ -1,0 +1,661 @@
+
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_DUAN_ChiThuong_Luu
+    @iUserName VARCHAR(256), @iDuAnId UNIQUEIDENTIFIER, @iJson NVARCHAR(MAX), @iLyDo NVARCHAR(500) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN WHERE Id = @iDuAnId AND ISNULL(IsDeleted, 0) = 0) THROW 51501, N'Không tìm thấy dự án.', 1;
+    DECLARE @lan UNIQUEIDENTIFIER = NEWID(), @ct UNIQUEIDENTIFIER, @ttCu TINYINT, @quyCu DECIMAL(18, 0), @tlCu DECIMAL(9, 4);
+    SELECT TOP 1 @ct = Id, @ttCu = TrangThai, @quyCu = QuyA, @tlCu = TyLeA FROM dbo.DUAN_CHITHUONG WHERE DuAnId = @iDuAnId AND IsDeleted = 0 ORDER BY NgayTao DESC;
+    IF @ttCu = 2 AND @iUserName <> 'ceo' THROW 51502, N'Phân bổ đã chi — chỉ ceo được sửa.', 1;
+    DECLARE @quy DECIMAL(18, 0) = TRY_CAST(JSON_VALUE(@iJson, '$.QuyA') AS DECIMAL(18, 0)), @tl DECIMAL(9, 4) = TRY_CAST(JSON_VALUE(@iJson, '$.TyLeA') AS DECIMAL(9, 4)),
+            @tt TINYINT = ISNULL(TRY_CAST(JSON_VALUE(@iJson, '$.TrangThai') AS TINYINT), ISNULL(@ttCu, 0)), @gc NVARCHAR(1000) = JSON_VALUE(@iJson, '$.GhiChu');
+    IF @quy < 0 OR @tl < 0 OR @tl > 100 THROW 51503, N'Quỹ / tỷ lệ không hợp lệ.', 1;
+    -- 04/12: TyLeTre (% trễ — null = theo gợi ý); CoTre = dòng có gửi khoá TyLeTre (giao diện cũ không gửi → giữ giá trị cũ, dòng mới = 0)
+    SELECT j.*, CAST(CASE WHEN EXISTS (SELECT 1 FROM OPENJSON(d.value) WHERE [key] = 'TyLeTre') THEN 1 ELSE 0 END AS BIT) CoTre INTO #j
+    FROM OPENJSON(@iJson, '$.Dong') d CROSS APPLY OPENJSON(d.value) WITH (Id UNIQUEIDENTIFIER, TaiKhoanId UNIQUEIDENTIFIER, HoTen NVARCHAR(255), VaiTro NVARCHAR(100), LaQuanLy BIT,
+        TyLeQuanLy DECIMAL(9, 4), SoGio DECIMAL(12, 2), MucPhucTap DECIMAL(6, 2), DaTamUng DECIMAL(18, 0), GhiChu NVARCHAR(500), ThuTu INT, Xoa BIT, TyLeTre DECIMAL(9, 4)) j;
+    IF EXISTS (SELECT 1 FROM #j WHERE ISNULL(Xoa, 0) = 0 AND (TyLeQuanLy < 0 OR TyLeQuanLy > 100 OR SoGio < 0 OR MucPhucTap < 0 OR DaTamUng < 0 OR TyLeTre < 0 OR TyLeTre > 100)) THROW 51504, N'Có ô âm hoặc tỷ lệ ngoài 0–100.', 1;
+    IF (SELECT SUM(ISNULL(TyLeQuanLy, 0)) FROM #j WHERE ISNULL(Xoa, 0) = 0 AND LaQuanLy = 1) > 100 THROW 51505, N'Tổng % quản lý vượt 100%.', 1;
+
+    DECLARE @soThem INT = (SELECT COUNT(*) FROM #j j WHERE ISNULL(j.Xoa, 0) = 0 AND (j.Id IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_NGUOI n WHERE n.Id = j.Id)));
+    BEGIN TRAN;
+    IF @ct IS NULL
+    BEGIN
+        SET @ct = NEWID();
+        INSERT dbo.DUAN_CHITHUONG (Id, DuAnId, QuyA, TyLeA, TrangThai, GhiChu, NguoiTao) VALUES (@ct, @iDuAnId, @quy, @tl, @tt, @gc, @iUserName);
+        INSERT dbo.DUAN_CHITHUONG_LS (LanId, ChiThuongId, DuAnId, Truong, GiaTriMoi, LyDo, NguoiSua) VALUES (@lan, @ct, @iDuAnId, '_TAO', N'Lập phân bổ chi thưởng', @iLyDo, @iUserName);
+    END
+    ELSE
+    BEGIN
+        INSERT dbo.DUAN_CHITHUONG_LS (LanId, ChiThuongId, DuAnId, Truong, GiaTriCu, GiaTriMoi, LyDo, NguoiSua)
+        SELECT @lan, @ct, @iDuAnId, x.Truong, x.Cu, x.Moi, @iLyDo, @iUserName FROM (VALUES
+            ('QuyA', CONVERT(NVARCHAR(50), @quyCu), CONVERT(NVARCHAR(50), @quy)), ('TyLeA', CONVERT(NVARCHAR(50), @tlCu), CONVERT(NVARCHAR(50), @tl)),
+            ('TrangThai', CONVERT(NVARCHAR(5), @ttCu), CONVERT(NVARCHAR(5), @tt))) x(Truong, Cu, Moi)
+        WHERE ISNULL(x.Cu, N'∅') <> ISNULL(x.Moi, N'∅');
+        UPDATE dbo.DUAN_CHITHUONG SET QuyA = @quy, TyLeA = @tl, TrangThai = @tt, GhiChu = ISNULL(@gc, GhiChu),
+               NgayChot = CASE WHEN @tt >= 1 AND ISNULL(@ttCu, 0) = 0 THEN GETDATE() ELSE NgayChot END,
+               NguoiChot = CASE WHEN @tt >= 1 AND ISNULL(@ttCu, 0) = 0 THEN @iUserName ELSE NguoiChot END,
+               NgaySua = GETDATE(), NguoiSua = @iUserName WHERE Id = @ct;
+    END
+    -- dòng: sửa (ghi nhật ký từng ô), thêm, xoá mềm
+    INSERT dbo.DUAN_CHITHUONG_LS (LanId, ChiThuongId, DuAnId, DongId, Truong, GiaTriCu, GiaTriMoi, LyDo, NguoiSua)
+    SELECT @lan, @ct, @iDuAnId, n.Id, v.Truong, v.Cu, v.Moi, @iLyDo, @iUserName
+    FROM #j j JOIN dbo.DUAN_CHITHUONG_NGUOI n ON n.Id = j.Id AND n.ChiThuongId = @ct AND n.IsDeleted = 0
+    CROSS APPLY (VALUES ('VaiTro', n.VaiTro, j.VaiTro), ('TyLeQuanLy', CONVERT(NVARCHAR(50), n.TyLeQuanLy), CONVERT(NVARCHAR(50), j.TyLeQuanLy)),
+                        ('SoGio', CONVERT(NVARCHAR(50), n.SoGio), CONVERT(NVARCHAR(50), j.SoGio)), ('MucPhucTap', CONVERT(NVARCHAR(50), n.MucPhucTap), CONVERT(NVARCHAR(50), j.MucPhucTap)),
+                        ('DaTamUng', CONVERT(NVARCHAR(50), n.DaTamUng), CONVERT(NVARCHAR(50), j.DaTamUng)), ('LaQuanLy', CONVERT(NVARCHAR(5), CAST(n.LaQuanLy AS INT)), CONVERT(NVARCHAR(5), CAST(j.LaQuanLy AS INT))),
+                        ('TyLeTre', CONVERT(NVARCHAR(50), n.TyLeTre), CASE WHEN j.CoTre = 1 THEN CONVERT(NVARCHAR(50), j.TyLeTre) ELSE CONVERT(NVARCHAR(50), n.TyLeTre) END),
+                        ('_XOA', NULL, CASE WHEN j.Xoa = 1 THEN N'Xoá dòng ' + ISNULL(n.HoTen, N'') END)) v(Truong, Cu, Moi)
+    WHERE ISNULL(v.Cu, N'∅') <> ISNULL(v.Moi, N'∅') AND (v.Truong <> '_XOA' OR j.Xoa = 1);
+    UPDATE n SET TaiKhoanId = j.TaiKhoanId, HoTen = j.HoTen, VaiTro = j.VaiTro, LaQuanLy = ISNULL(j.LaQuanLy, 0), TyLeQuanLy = j.TyLeQuanLy, SoGio = j.SoGio,
+                 MucPhucTap = j.MucPhucTap, DaTamUng = j.DaTamUng, GhiChu = j.GhiChu, ThuTu = j.ThuTu, IsDeleted = ISNULL(j.Xoa, 0), NgaySua = GETDATE(), NguoiSua = @iUserName,
+                 TyLeTre = CASE WHEN j.CoTre = 1 THEN j.TyLeTre ELSE n.TyLeTre END
+    FROM dbo.DUAN_CHITHUONG_NGUOI n JOIN #j j ON j.Id = n.Id WHERE n.ChiThuongId = @ct AND n.IsDeleted = 0;
+    INSERT dbo.DUAN_CHITHUONG_NGUOI (Id, ChiThuongId, DuAnId, TaiKhoanId, HoTen, VaiTro, LaQuanLy, TyLeQuanLy, SoGio, MucPhucTap, DaTamUng, GhiChu, ThuTu, NguoiTao, TyLeTre)
+    SELECT NEWID(), @ct, @iDuAnId, j.TaiKhoanId, j.HoTen, j.VaiTro, ISNULL(j.LaQuanLy, 0), j.TyLeQuanLy, j.SoGio, j.MucPhucTap, j.DaTamUng, j.GhiChu, j.ThuTu, @iUserName,
+           CASE WHEN j.CoTre = 1 THEN j.TyLeTre ELSE 0 END
+    FROM #j j WHERE ISNULL(j.Xoa, 0) = 0 AND (j.Id IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_NGUOI n WHERE n.Id = j.Id));
+    -- 12/12 đợt 4: chốt bất biến (ảnh chụp THUONG_CHOT; đã chốt thì chỉ ceo sửa / về nháp, kèm lý do)
+    DECLARE @coSua BIT = CASE WHEN @soThem > 0 OR EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_LS WHERE LanId = @lan AND Truong NOT IN ('TrangThai', '_TAO')) THEN 1 ELSE 0 END;
+    EXEC dbo.sp_THUONG_ChotChiThuong @ct, @iDuAnId, @ttCu, @tt, @coSua, @iUserName, @iLyDo;
+    COMMIT;
+    SELECT @ct ChiThuongId, @lan LanId;
+END
+
+GO
+
+/* 12/12/2026 cấu hình thưởng động đợt 3: đọc tham số qua dbo.fn_THUONG_* (nguồn chính giữ nguyên màn sửa cũ) */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_DUAN_ChiThuong_ChiTiet
+    @iDuAnId UNIQUEIDENTIFIER, @iTuNgay DATE = '2025-01-01', @iDenNgay DATE = NULL,
+    @iChiJson BIT = 0, @oKetQuaJson NVARCHAR(MAX) = NULL OUTPUT, @oDauVaoJson NVARCHAR(MAX) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @iDenNgay IS NULL SET @iDenNgay = CAST(GETDATE() AS DATE);
+    DECLARE @tlMd DECIMAL(9, 4) = dbo.fn_THUONG_So('QUY.TRICH_DUAN_PCT', @iDenNgay, NULL);
+    DECLARE @ct UNIQUEIDENTIFIER, @quyA DECIMAL(18, 0), @tyLeA DECIMAL(9, 4), @tt TINYINT, @gc NVARCHAR(1000), @ngayChot DATETIME, @nguoiChot VARCHAR(256);
+    SELECT TOP 1 @ct = Id, @quyA = QuyA, @tyLeA = TyLeA, @tt = TrangThai, @gc = GhiChu, @ngayChot = NgayChot, @nguoiChot = NguoiChot
+    FROM dbo.DUAN_CHITHUONG WHERE DuAnId = @iDuAnId AND IsDeleted = 0 ORDER BY NgayTao DESC;
+    DECLARE @anh NVARCHAR(MAX), @anhLan INT, @anhNgay DATETIME, @anhNguoi VARCHAR(256);
+    IF ISNULL(@tt, 0) >= 1 AND ISNULL(@iChiJson, 0) = 0
+        SELECT TOP 1 @anh = KetQuaJson, @anhLan = LanChot, @anhNgay = NgayChot, @anhNguoi = NguoiChot
+        FROM dbo.THUONG_CHOT WHERE NguonId = @ct AND Loai = 'CHITHUONG_DUAN' AND TrangThai = 1 ORDER BY LanChot DESC;
+    DECLARE @thucThu DECIMAL(18, 0) = dbo.fn_DUAN_ThucThu(@iDuAnId);
+    DECLARE @tlDA DECIMAL(9, 4) = COALESCE(@tyLeA, dbo.fn_THUONG_TyLeTrichRieng(@iDuAnId, @iDenNgay), @tlMd);
+    DECLARE @A DECIMAL(18, 0) = COALESCE(@quyA, CAST(ROUND(@thucThu * @tlDA / 100.0, 0) AS DECIMAL(18, 0)));
+
+    -- giờ công theo người trong dự án
+    SELECT g.TaiKhoanId, MAX(g.NhanSuId) NhanSuId, SUM(g.SoGio) SoGio INTO #g
+    FROM dbo.fn_DUAN_GioCong_ThongKe(@iTuNgay, @iDenNgay) g WHERE g.DuAnId = @iDuAnId AND g.TaiKhoanId IS NOT NULL GROUP BY g.TaiKhoanId;
+
+    CREATE TABLE #d (DongId UNIQUEIDENTIFIER NULL, TaiKhoanId UNIQUEIDENTIFIER NULL, HoTen NVARCHAR(255), VaiTro NVARCHAR(100), LaQuanLy BIT, TyLeQuanLy DECIMAL(9, 4),
+                     SoGio DECIMAL(12, 2), SoGioTuDong DECIMAL(12, 2), MucPhucTap DECIMAL(6, 2), DaTamUng DECIMAL(18, 0), GhiChu NVARCHAR(500), ThuTu INT, GoiY BIT,
+                     TyLeTre DECIMAL(9, 4) NULL);   -- 04/12: NULL = theo gợi ý trễ hạn
+    IF @ct IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_NGUOI WHERE ChiThuongId = @ct AND IsDeleted = 0)
+        INSERT #d SELECT n.Id, n.TaiKhoanId, COALESCE(n.HoTen, m.HoTen, LTRIM(CONCAT(t.HoLot, N' ', t.Ten))), n.VaiTro, n.LaQuanLy, n.TyLeQuanLy,
+                         COALESCE(n.SoGio, g.SoGio, 0), ISNULL(g.SoGio, 0), n.MucPhucTap, n.DaTamUng, n.GhiChu, n.ThuTu, 0, n.TyLeTre
+        FROM dbo.DUAN_CHITHUONG_NGUOI n LEFT JOIN #g g ON g.TaiKhoanId = n.TaiKhoanId
+        LEFT JOIN dbo.TAIKHOAN t ON t.Id = n.TaiKhoanId LEFT JOIN dbo.fn_DUAN_TaiKhoanNhanSu() m ON m.TaiKhoanId = n.TaiKhoanId
+        WHERE n.ChiThuongId = @ct AND n.IsDeleted = 0;
+    ELSE
+    BEGIN
+        DECLARE @ceo UNIQUEIDENTIFIER = (SELECT TOP 1 Id FROM dbo.TAIKHOAN WHERE UserName = 'ceo'), @chuTri UNIQUEIDENTIFIER = (SELECT NguoiChuTriId FROM dbo.DUAN_QUANLYDUAN WHERE Id = @iDuAnId);
+        INSERT #d SELECT NULL, @ceo, (SELECT LTRIM(CONCAT(HoLot, N' ', Ten)) FROM dbo.TAIKHOAN WHERE Id = @ceo), N'GĐ', 1, dbo.fn_THUONG_So('VAITRO.QL.GD_PCT', @iDenNgay, @iDuAnId), 0, ISNULL((SELECT SoGio FROM #g WHERE TaiKhoanId = @ceo), 0), NULL, NULL, NULL, 1, 1, NULL WHERE @ceo IS NOT NULL;
+        INSERT #d SELECT NULL, @chuTri, (SELECT LTRIM(CONCAT(HoLot, N' ', Ten)) FROM dbo.TAIKHOAN WHERE Id = @chuTri), N'Leader', 1, dbo.fn_THUONG_So('VAITRO.QL.CHUTRI_PCT', @iDenNgay, @iDuAnId), 0, ISNULL((SELECT SoGio FROM #g WHERE TaiKhoanId = @chuTri), 0), NULL, NULL, NULL, 2, 1, NULL
+        WHERE @chuTri IS NOT NULL AND ISNULL(@chuTri, '00000000-0000-0000-0000-000000000000') <> ISNULL(@ceo, '00000000-0000-0000-0000-000000000000');
+        INSERT #d SELECT NULL, g.TaiKhoanId, COALESCE(m.HoTen, LTRIM(CONCAT(t.HoLot, N' ', t.Ten))), ISNULL(cv.TenChucVu, N'thực hiện'), 0, NULL, g.SoGio, g.SoGio,
+                         COALESCE(dbo.fn_DUAN_MucPhucTapDMCN(@iDuAnId, g.TaiKhoanId), dbo.fn_DUAN_MucPhucTapMacDinh(cv.TenChucVu)),   -- 03/12: ưu tiên phân loại DMCN (dmcn_phanloai_mucphuctap_03-12.sql)
+                         (SELECT SUM(ISNULL(x.SoTien, 0)) FROM dbo.HR_CHIPHI_DUAN_NHANSU x WHERE x.DuAnId = @iDuAnId AND x.NhanSuId = g.NhanSuId AND ISNULL(x.IsDeleted, 0) = 0),
+                         NULL, 10 + ROW_NUMBER() OVER (ORDER BY g.SoGio DESC), 1, NULL
+        FROM #g g LEFT JOIN dbo.TAIKHOAN t ON t.Id = g.TaiKhoanId LEFT JOIN dbo.fn_DUAN_TaiKhoanNhanSu() m ON m.TaiKhoanId = g.TaiKhoanId
+        LEFT JOIN dbo.THONGTINNHANSU ns ON ns.Id = COALESCE(g.NhanSuId, m.NhanSuId) LEFT JOIN dbo.DM_CHUCVU cv ON cv.Id = ns.ChucVuId
+        WHERE NOT EXISTS (SELECT 1 FROM #d d WHERE d.TaiKhoanId = g.TaiKhoanId);
+    END
+
+    -- tính: R = A − Σ%QL×A; điểm TH = giờ × mức phức tạp; thành tiền TH = R × điểm/Σđiểm TH
+    DECLARE @tlQL DECIMAL(9, 4) = ISNULL((SELECT SUM(ISNULL(TyLeQuanLy, 0)) FROM #d WHERE LaQuanLy = 1), 0);
+    DECLARE @diemTH DECIMAL(18, 4) = ISNULL((SELECT SUM(SoGio * ISNULL(MucPhucTap, 0)) FROM #d WHERE LaQuanLy = 0), 0);
+    DECLARE @R DECIMAL(18, 4) = @A * (1 - @tlQL / 100.0);
+    DECLARE @diemTong DECIMAL(18, 4) = CASE WHEN @tlQL < 100 THEN @diemTH / (1 - @tlQL / 100.0) ELSE @diemTH END;
+
+    SELECT @ct ChiThuongId, da.Id DuAnId, da.MaDuAn, da.TenDuAn, ISNULL(cdt.TenToChuc, da.ChuDauTu) ChuDauTu, ld.TenGoi LoaiDuAn,
+           CAST(ISNULL(da.GiaTriHD, 0) AS DECIMAL(18, 0)) GiaTriHD, @thucThu ThucThu, @tlDA TyLeA, CASE WHEN @tyLeA IS NULL THEN 0 ELSE 1 END TyLeARieng,
+           @A QuyA, CASE WHEN @quyA IS NULL THEN 0 ELSE 1 END QuyANhapTay,
+           ISNULL((SELECT SUM(ISNULL(DaTamUng, 0)) FROM #d), 0) DaChi, @A - ISNULL((SELECT SUM(ISNULL(DaTamUng, 0)) FROM #d), 0) ConLai,
+           ISNULL(@tt, 0) TrangThai, @gc GhiChu, @ngayChot NgayChot, @nguoiChot NguoiChot, CASE WHEN @ct IS NULL THEN 1 ELSE 0 END LaGoiY,
+           @tlQL TongTyLeQuanLy, @diemTong TongDiem, (SELECT SUM(SoGio) FROM #d WHERE LaQuanLy = 0) TongGio, @tlMd TyLeMacDinh,
+           ct.UserName LeaderUser, LTRIM(CONCAT(ct.HoLot, N' ', ct.Ten)) Leader
+    INTO #h
+    FROM dbo.DUAN_QUANLYDUAN da LEFT JOIN dbo.DM_CHUDAUTU cdt ON cdt.Id = da.ChuDauTuId LEFT JOIN dbo.DM_LOAIDUAN ld ON ld.Id = da.LoaiDuAnId
+    LEFT JOIN dbo.TAIKHOAN ct ON ct.Id = da.NguoiChuTriId
+    WHERE da.Id = @iDuAnId;
+
+    SELECT d.*, t.UserName,
+           CAST(CASE WHEN d.LaQuanLy = 1 THEN ISNULL(d.TyLeQuanLy, 0) / 100.0 * @diemTong ELSE d.SoGio * ISNULL(d.MucPhucTap, 0) END AS DECIMAL(18, 2)) Diem,
+           CAST(CASE WHEN @A = 0 THEN 0 WHEN d.LaQuanLy = 1 THEN ISNULL(d.TyLeQuanLy, 0)
+                     WHEN @diemTH = 0 THEN 0 ELSE 100.0 * (@R * d.SoGio * ISNULL(d.MucPhucTap, 0) / @diemTH) / @A END AS DECIMAL(9, 4)) TyLeThucHien,
+           CAST(ROUND(CASE WHEN d.LaQuanLy = 1 THEN @A * ISNULL(d.TyLeQuanLy, 0) / 100.0
+                           WHEN @diemTH = 0 THEN 0 ELSE @R * d.SoGio * ISNULL(d.MucPhucTap, 0) / @diemTH END, 0) AS DECIMAL(18, 0)) ThanhTien
+    INTO #kq FROM #d d LEFT JOIN dbo.TAIKHOAN t ON t.Id = d.TaiKhoanId;
+    -- 04/12/2026 (hình «Thưởng DA»): Thưởng = phần chia như cũ; % trễ = nhập tay hoặc gợi ý (giờ việc trễ / giờ việc của người trong DA);
+    -- Trừ = Thưởng × % trễ; Thành tiền = Thưởng − Trừ; còn lại = Thành tiền − đã tạm ứng
+    SELECT k.*, k.ThanhTien Thuong, CAST(ROUND(k.ThanhTien * x.Tre / 100.0, 0) AS DECIMAL(18, 0)) Tru, x.Tre TyLeTreApDung, x.GoiY TyLeTreGoiY,
+           CAST(CASE WHEN k.TyLeTre IS NULL THEN 0 ELSE 1 END AS BIT) TyLeTreNhapTay
+    INTO #kq2 FROM #kq k
+    CROSS APPLY (SELECT dbo.fn_DUAN_TyLeTreGoiY(@iDuAnId, k.TaiKhoanId) GoiY) g
+    CROSS APPLY (SELECT COALESCE(k.TyLeTre, g.GoiY, 0) Tre, g.GoiY) x;
+    UPDATE #kq2 SET ThanhTien = Thuong - Tru;
+    SELECT k.*, k.ThanhTien - ISNULL(k.DaTamUng, 0) ConLai,
+           ISNULL(nk.TrangThaiCK, 0) TrangThaiCK, nk.NgayCK, nk.NguoiCK, nk.DiemDongGop, nk.SoTien SoTienPhanBo
+    INTO #r FROM #kq2 k LEFT JOIN dbo.DUAN_CHITHUONG_NGUOI nk ON nk.Id = k.DongId AND nk.IsDeleted = 0;
+    IF @iChiJson = 1
+    BEGIN
+        SET @oKetQuaJson = (SELECT JSON_QUERY((SELECT * FROM #h FOR JSON PATH, INCLUDE_NULL_VALUES)) H,
+                                   JSON_QUERY(ISNULL((SELECT * FROM #r ORDER BY LaQuanLy DESC, ThuTu, ThanhTien DESC FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')) R
+                            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+        SET @oDauVaoJson = (SELECT @iTuNgay TuNgay, @iDenNgay DenNgay, @thucThu ThucThu, @tlMd TyLeMacDinh, @tlDA TyLeA, @quyA QuyANhapTay, @A QuyA,
+                                   JSON_QUERY(ISNULL((SELECT * FROM #g FOR JSON PATH), N'[]')) GioCong FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+        RETURN;
+    END
+    IF @anh IS NOT NULL
+    BEGIN   -- đã chốt: số theo ảnh chụp; trạng thái / ghi chú / chuyển khoản vẫn theo dữ liệu sống
+        DELETE FROM #h; DELETE FROM #r;
+        DECLARE @jh NVARCHAR(MAX) = JSON_QUERY(@anh, '$.H'), @jr NVARCHAR(MAX) = JSON_QUERY(@anh, '$.R');
+        EXEC dbo.sp_THUONG_JsonVaoBang '#h', @jh;
+        EXEC dbo.sp_THUONG_JsonVaoBang '#r', @jr;
+        UPDATE #h SET TrangThai = ISNULL(@tt, 0), GhiChu = @gc, NgayChot = @ngayChot, NguoiChot = @nguoiChot;
+        UPDATE r SET TrangThaiCK = ISNULL(nk.TrangThaiCK, 0), NgayCK = nk.NgayCK, NguoiCK = nk.NguoiCK
+        FROM #r r LEFT JOIN dbo.DUAN_CHITHUONG_NGUOI nk ON nk.Id = r.DongId AND nk.IsDeleted = 0;
+    END
+    SELECT h.*, CAST(CASE WHEN @anh IS NULL THEN 0 ELSE 1 END AS BIT) TheoAnhChot, @anhLan AnhChotLan, @anhNgay AnhChotNgay, @anhNguoi AnhChotNguoi FROM #h h;
+    SELECT * FROM #r ORDER BY LaQuanLy DESC, ThuTu, ThanhTien DESC;
+END
+
+GO
+
+/* ===== 2) Tính/điều phối phân bổ theo điểm đóng góp (Bể 1 dự án) ===== */
+/* 12/12/2026 cấu hình thưởng động đợt 3: đọc tham số qua dbo.fn_THUONG_* (nguồn chính giữ nguyên màn sửa cũ) */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_DUAN_ChiThuong_TinhPhanBo
+    @iUserName VARCHAR(256) = NULL, @iDuAnId UNIQUEIDENTIFIER, @iTuNgay DATE = '2025-01-01', @iDenNgay DATE = NULL,
+    @iGhi BIT = 0, @iLyDo NVARCHAR(500) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF @iDenNgay IS NULL SET @iDenNgay = CAST(GETDATE() AS DATE);
+    DECLARE @tlMd DECIMAL(9,4) = dbo.fn_THUONG_So('QUY.TRICH_DUAN_PCT', @iDenNgay, NULL);
+    DECLARE @ct UNIQUEIDENTIFIER, @quyA DECIMAL(18,0), @tyLeA DECIMAL(9,4);
+    SELECT TOP 1 @ct = Id, @quyA = QuyA, @tyLeA = TyLeA FROM dbo.DUAN_CHITHUONG WHERE DuAnId = @iDuAnId AND IsDeleted = 0 ORDER BY NgayTao DESC;
+    DECLARE @thucThu DECIMAL(18,0) = dbo.fn_DUAN_ThucThu(@iDuAnId);
+    DECLARE @tlDA DECIMAL(9,4) = COALESCE(@tyLeA, dbo.fn_THUONG_TyLeTrichRieng(@iDuAnId, @iDenNgay), @tlMd);
+    DECLARE @A DECIMAL(18,0) = COALESCE(@quyA, CAST(ROUND(@thucThu * @tlDA / 100.0, 0) AS DECIMAL(18,0)));
+
+    -- điểm đóng góp theo người: ưu tiên điểm tích luỹ KPI (HR_DIEMTHANG_DUAN) trong kỳ; kèm giờ công thực tế
+    SELECT g.TaiKhoanId, ISNULL(dd.Diem, 0) DiemTL, ISNULL(g.SoGio, 0) SoGio
+    INTO #p
+    FROM (SELECT TaiKhoanId, SUM(SoGio) SoGio FROM dbo.fn_DUAN_GioCong_ThongKe(@iTuNgay, @iDenNgay) WHERE DuAnId = @iDuAnId AND TaiKhoanId IS NOT NULL GROUP BY TaiKhoanId) g
+    LEFT JOIN (SELECT dt.TaiKhoanId, SUM(d2.DiemTichLuy) Diem
+               FROM dbo.HR_DIEMTHANG_DUAN d2 JOIN dbo.HR_DIEMTHANG dt ON dt.Id = d2.DiemThangId
+               WHERE d2.DuAnId = @iDuAnId AND DATEFROMPARTS(dt.Nam, dt.Thang, 1) BETWEEN DATEFROMPARTS(YEAR(@iTuNgay), MONTH(@iTuNgay), 1) AND @iDenNgay
+               GROUP BY dt.TaiKhoanId) dd ON dd.TaiKhoanId = g.TaiKhoanId;
+    -- cơ sở chia: điểm tích luỹ nếu có, không thì giờ công
+    DECLARE @tongDiem DECIMAL(18,4) = ISNULL((SELECT SUM(DiemTL) FROM #p), 0);
+    DECLARE @tongGio  DECIMAL(18,4) = ISNULL((SELECT SUM(SoGio) FROM #p), 0);
+    DECLARE @dungDiem BIT = CASE WHEN @tongDiem > 0 THEN 1 ELSE 0 END;
+
+    SELECT p.TaiKhoanId, LTRIM(CONCAT(t.HoLot, N' ', t.Ten)) HoTen, t.UserName,
+           p.DiemTL DiemDongGop, p.SoGio,
+           CAST(ROUND(CASE WHEN @dungDiem = 1 THEN (CASE WHEN @tongDiem=0 THEN 0 ELSE @A * p.DiemTL / @tongDiem END)
+                           ELSE (CASE WHEN @tongGio=0 THEN 0 ELSE @A * p.SoGio / @tongGio END) END, 0) AS DECIMAL(18,0)) SoTien
+    INTO #kq
+    FROM #p p LEFT JOIN dbo.TAIKHOAN t ON t.Id = p.TaiKhoanId;
+
+    IF @iGhi = 1 AND EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG WHERE Id = @ct AND TrangThai >= 1)
+        THROW 52931, N'Phân bổ thưởng đã chốt — ceo mở khoá (về nháp) trước khi điều phối lại.', 1;
+    IF @iGhi = 1
+    BEGIN
+        DECLARE @lan UNIQUEIDENTIFIER = NEWID();
+        BEGIN TRAN;
+        IF @ct IS NULL
+        BEGIN
+            SET @ct = NEWID();
+            INSERT dbo.DUAN_CHITHUONG (Id, DuAnId, QuyA, TyLeA, TrangThai, GhiChu, NguoiTao) VALUES (@ct, @iDuAnId, @A, @tlDA, 0, N'Điều phối theo điểm đóng góp', @iUserName);
+            INSERT dbo.DUAN_CHITHUONG_LS (LanId, ChiThuongId, DuAnId, Truong, GiaTriMoi, LyDo, NguoiSua) VALUES (@lan, @ct, @iDuAnId, '_TAO', N'Lập phân bổ (điểm đóng góp)', @iLyDo, @iUserName);
+        END
+        -- cập nhật người đã có
+        UPDATE n SET DiemDongGop = k.DiemDongGop, SoTien = k.SoTien, SoGio = COALESCE(n.SoGio, k.SoGio), NgaySua = GETDATE(), NguoiSua = @iUserName
+        FROM dbo.DUAN_CHITHUONG_NGUOI n JOIN #kq k ON k.TaiKhoanId = n.TaiKhoanId WHERE n.ChiThuongId = @ct AND n.IsDeleted = 0;
+        -- thêm người mới có đóng góp mà chưa có dòng
+        INSERT dbo.DUAN_CHITHUONG_NGUOI (Id, ChiThuongId, DuAnId, TaiKhoanId, HoTen, VaiTro, LaQuanLy, SoGio, DiemDongGop, SoTien, TrangThaiCK, ThuTu, NgayTao, NguoiTao, IsDeleted)
+        SELECT NEWID(), @ct, @iDuAnId, k.TaiKhoanId, k.HoTen, N'thực hiện', 0, k.SoGio, k.DiemDongGop, k.SoTien, 0,
+               100 + ROW_NUMBER() OVER (ORDER BY k.SoTien DESC), GETDATE(), @iUserName, 0
+        FROM #kq k WHERE NOT EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_NGUOI n WHERE n.ChiThuongId = @ct AND n.TaiKhoanId = k.TaiKhoanId AND n.IsDeleted = 0);
+        INSERT dbo.DUAN_CHITHUONG_LS (LanId, ChiThuongId, DuAnId, Truong, GiaTriMoi, LyDo, NguoiSua) VALUES (@lan, @ct, @iDuAnId, '_PHANBO', N'Điều phối theo điểm đóng góp (' + CAST((SELECT COUNT(*) FROM #kq) AS NVARCHAR(10)) + N' người)', @iLyDo, @iUserName);
+        COMMIT;
+    END
+    SELECT @ct ChiThuongId, @A QuyA, @tlDA TyLeA, @thucThu ThucThu, @dungDiem DungDiem, @tongDiem TongDiem, @tongGio TongGio FROM (SELECT 1 x) z;
+    SELECT * FROM #kq ORDER BY SoTien DESC;
+END
+
+GO
+/* ===== DANH SÁCH dự án (mẫu 1) ===== */
+/* 12/12/2026 cấu hình thưởng động đợt 3: đọc tham số qua dbo.fn_THUONG_* (nguồn chính giữ nguyên màn sửa cũ) */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_DUAN_ChiThuong_DanhSach
+    @iTuNgay DATE = '2025-01-01', @iDenNgay DATE = NULL, @iTaiKhoanId UNIQUEIDENTIFIER = NULL, @iChiDuAnDuocPhanCong BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @iDenNgay IS NULL SET @iDenNgay = CAST(GETDATE() AS DATE);
+    DECLARE @tlMd DECIMAL(9, 4) = dbo.fn_THUONG_So('QUY.TRICH_DUAN_PCT', @iDenNgay, NULL);
+    SELECT g.DuAnId, SUM(g.SoGio) SoGio, COUNT(DISTINCT g.TaiKhoanId) SoNguoi INTO #g
+    FROM dbo.fn_DUAN_GioCong_ThongKe(@iTuNgay, @iDenNgay) g WHERE g.DuAnId IS NOT NULL GROUP BY g.DuAnId;
+    SELECT da.Id DuAnId, da.MaDuAn, da.TenDuAn, ct.UserName Leader, LTRIM(CONCAT(ct.HoLot, N' ', ct.Ten)) TenLeader, CAST(ISNULL(da.GiaTriHD, 0) AS DECIMAL(18, 0)) GiaTriHD,
+           -- «chức năng» = việc chính, phân loại theo giờ dự kiến (≤ 8h đơn giản · ≤ 40h trung bình · > 40h phức tạp)
+           (SELECT COUNT(*) FROM dbo.DUAN_QUANLYCONGVIEC c WHERE c.DuAnId = da.Id AND ISNULL(c.IsDeleted, 0) = 0 AND ISNULL(c.GioCongDuKien, 0) <= 8) CNDonGian,
+           (SELECT COUNT(*) FROM dbo.DUAN_QUANLYCONGVIEC c WHERE c.DuAnId = da.Id AND ISNULL(c.IsDeleted, 0) = 0 AND c.GioCongDuKien > 8 AND c.GioCongDuKien <= 40) CNTrungBinh,
+           (SELECT COUNT(*) FROM dbo.DUAN_QUANLYCONGVIEC c WHERE c.DuAnId = da.Id AND ISNULL(c.IsDeleted, 0) = 0 AND c.GioCongDuKien > 40) CNPhucTap,
+           ISNULL(g.SoGio, 0) SoGio, ISNULL(g.SoNguoi, 0) SoNguoi, dbo.fn_DUAN_ThucThu(da.Id) ThucThu,
+           ch.Id ChiThuongId, ch.QuyA, ch.TyLeA, ISNULL(ch.TrangThai, 0) TrangThai,
+           COALESCE(ch.TyLeA, dbo.fn_THUONG_TyLeTrichRieng(da.Id, @iDenNgay), @tlMd) TyLe,
+           ISNULL((SELECT SUM(ISNULL(n.DaTamUng, 0)) FROM dbo.DUAN_CHITHUONG_NGUOI n WHERE n.ChiThuongId = ch.Id AND n.IsDeleted = 0),
+                  (SELECT SUM(ISNULL(x.SoTien, 0)) FROM dbo.HR_CHIPHI_DUAN_NHANSU x WHERE x.DuAnId = da.Id AND ISNULL(x.IsDeleted, 0) = 0)) DaTamUng
+    INTO #k
+    FROM dbo.DUAN_QUANLYDUAN da
+    LEFT JOIN #g g ON g.DuAnId = da.Id
+    LEFT JOIN dbo.TAIKHOAN ct ON ct.Id = da.NguoiChuTriId
+    OUTER APPLY (SELECT TOP 1 * FROM dbo.DUAN_CHITHUONG c WHERE c.DuAnId = da.Id AND c.IsDeleted = 0 ORDER BY c.NgayTao DESC) ch
+    WHERE ISNULL(da.IsDeleted, 0) = 0 AND (g.DuAnId IS NOT NULL OR ch.Id IS NOT NULL)
+      AND (@iChiDuAnDuocPhanCong = 0 OR da.NguoiChuTriId = @iTaiKhoanId
+           OR EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN_PHANCONGNHANSU p WHERE p.DuAnId = da.Id AND ISNULL(p.IsDeleted, 0) = 0 AND p.NhanSuId = @iTaiKhoanId));
+    SELECT k.*, k.CNDonGian + k.CNTrungBinh + k.CNPhucTap TongCN,
+           COALESCE(dbo.fn_THUONG_ChotQuyDuAn(k.ChiThuongId), k.QuyA, CAST(ROUND(k.ThucThu * k.TyLe / 100.0, 0) AS DECIMAL(18, 0))) SoTien,
+           COALESCE(dbo.fn_THUONG_ChotQuyDuAn(k.ChiThuongId), k.QuyA, CAST(ROUND(k.ThucThu * k.TyLe / 100.0, 0) AS DECIMAL(18, 0))) - ISNULL(k.DaTamUng, 0) ConLai
+    FROM #k k ORDER BY CASE WHEN k.ChiThuongId IS NULL THEN 1 ELSE 0 END, k.SoGio DESC;
+END
+GO
+/* 04/12/2026 — SỬA LỖI sp_TaiChinhCaNhan: dòng phân bổ chi thưởng để «số giờ tự động» (DUAN_CHITHUONG_NGUOI.SoGio NULL) bị tính 0 giờ
+   → thưởng cá nhân 0 trong Tài chính cá nhân, trong khi màn chi tiết (sp_DUAN_ChiThuong_ChiTiet) lấy giờ công thật.
+   Nay lấy giờ công cùng nguồn, cùng kỳ (fn_DUAN_GioCong_ThongKe 01/01/2025 → hôm nay) → hai màn ra cùng số. Dựa trên bản trong chithuong_tre_tru_04-12.sql.
+   ĐÃ CHẠY DEV + PROD 04/12/2026 (đối chiếu DEV 12/12 người khớp màn chi tiết; PROD chạy theo lời chủ dự án «Chạy lên PROD»). */
+/* 12/12/2026 cấu hình thưởng động đợt 3: đọc tham số qua dbo.fn_THUONG_* (nguồn chính giữ nguyên màn sửa cũ) */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_TaiChinhCaNhan
+    @iTaiKhoanId UNIQUEIDENTIFIER, @iNam INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ns UNIQUEIDENTIFIER = (SELECT TOP 1 NhanSuId FROM dbo.fn_DUAN_TaiKhoanNhanSu() WHERE TaiKhoanId = @iTaiKhoanId);
+    -- 12 tháng
+    ;WITH th AS (SELECT 1 Thang UNION ALL SELECT Thang + 1 FROM th WHERE Thang < 12)
+    SELECT th.Thang, b.TongThuNhap, b.ThucLinh, b.TamUng, b.TrangThaiDuyet,
+           CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.HR_TRALUONG_THANG r WHERE r.NhanSuId = @ns AND r.Nam = @iNam AND r.Thang = th.Thang AND ISNULL(r.IsDeleted, 0) = 0)
+                       OR ISNULL(b.TrangThaiDuyet, 0) >= 3 THEN 1 ELSE 0 END AS BIT) DaNhan
+    INTO #l
+    FROM th OUTER APPLY (SELECT TOP 1 * FROM dbo.HR_BANGLUONG_THANG x WHERE x.NhanSuId = @ns AND x.Nam = @iNam AND x.Thang = th.Thang AND ISNULL(x.IsDeleted, 0) = 0 ORDER BY x.NgayTao DESC) b;
+
+    -- thưởng dự án (phân bổ đã lập), tính lại như sp_DUAN_ChiThuong_ChiTiet cho đúng người
+    SELECT ch.Id ChiThuongId, ch.DuAnId, da.MaDuAn, da.TenDuAn, ch.TrangThai,
+           COALESCE(ch.QuyA, CAST(ROUND(dbo.fn_DUAN_ThucThu(ch.DuAnId) * COALESCE(ch.TyLeA,
+                dbo.fn_THUONG_TyLeTrichRieng(ch.DuAnId, CAST(GETDATE() AS date)),
+                dbo.fn_THUONG_So('QUY.TRICH_DUAN_PCT', CAST(GETDATE() AS date), NULL)) / 100.0, 0) AS DECIMAL(18, 0))) A
+    INTO #ch
+    FROM dbo.DUAN_CHITHUONG ch JOIN dbo.DUAN_QUANLYDUAN da ON da.Id = ch.DuAnId
+    WHERE ch.IsDeleted = 0 AND EXISTS (SELECT 1 FROM dbo.DUAN_CHITHUONG_NGUOI n WHERE n.ChiThuongId = ch.Id AND n.IsDeleted = 0 AND n.TaiKhoanId = @iTaiKhoanId);
+    -- 04/12 (sửa lỗi): dòng để «số giờ tự động» (SoGio NULL) lấy giờ công như sp_DUAN_ChiThuong_ChiTiet (fn_DUAN_GioCong_ThongKe 01/01/2025 → hôm nay), trước đây bị tính 0
+    SELECT g.DuAnId, g.TaiKhoanId, SUM(g.SoGio) SoGio INTO #gc
+    FROM dbo.fn_DUAN_GioCong_ThongKe('2025-01-01', CAST(GETDATE() AS DATE)) g
+    WHERE g.TaiKhoanId IS NOT NULL AND g.DuAnId IN (SELECT DuAnId FROM #ch) GROUP BY g.DuAnId, g.TaiKhoanId;
+    SELECT n.ChiThuongId, n.Id DongId, n.TaiKhoanId, n.VaiTro, n.LaQuanLy, n.TyLeQuanLy, COALESCE(n.SoGio, gc.SoGio, 0) SoGio, ISNULL(n.MucPhucTap, 0) MucPhucTap, ISNULL(n.DaTamUng, 0) DaTamUng, n.TyLeTre
+    INTO #n FROM dbo.DUAN_CHITHUONG_NGUOI n JOIN #ch c ON c.ChiThuongId = n.ChiThuongId LEFT JOIN #gc gc ON gc.DuAnId = c.DuAnId AND gc.TaiKhoanId = n.TaiKhoanId WHERE n.IsDeleted = 0;
+    SELECT c.*, x.DongId, x.VaiTro, x.LaQuanLy, x.DaTamUng,
+           CAST(ROUND(CASE WHEN x.LaQuanLy = 1 THEN c.A * ISNULL(x.TyLeQuanLy, 0) / 100.0
+                           WHEN s.DiemTH = 0 THEN 0 ELSE c.A * (1 - s.TlQL / 100.0) * x.SoGio * x.MucPhucTap / s.DiemTH END, 0) AS DECIMAL(18, 0)) ThanhTien,
+           COALESCE(x.TyLeTre, dbo.fn_DUAN_TyLeTreGoiY(c.DuAnId, @iTaiKhoanId), 0) TyLeTre
+    INTO #t
+    FROM #ch c JOIN #n x ON x.ChiThuongId = c.ChiThuongId AND x.TaiKhoanId = @iTaiKhoanId
+    CROSS APPLY (SELECT ISNULL(SUM(CASE WHEN LaQuanLy = 1 THEN ISNULL(TyLeQuanLy, 0) END), 0) TlQL, ISNULL(SUM(CASE WHEN LaQuanLy = 0 THEN SoGio * MucPhucTap END), 0) DiemTH
+                 FROM #n WHERE ChiThuongId = c.ChiThuongId) s;
+    -- 04/12: trừ trễ hạn như sp_DUAN_ChiThuong_ChiTiet (Thành tiền = Thưởng − Thưởng × % trễ)
+    UPDATE #t SET ThanhTien = ThanhTien - CAST(ROUND(ThanhTien * TyLeTre / 100.0, 0) AS DECIMAL(18, 0));
+    -- 12/12 đợt 4: phân bổ đã chốt → số đã chốt (ảnh chụp)
+    UPDATE t SET ThanhTien = a.ThanhTien FROM #t t CROSS APPLY (SELECT dbo.fn_THUONG_ChotTienDong(t.ChiThuongId, t.DongId) ThanhTien) a WHERE a.ThanhTien IS NOT NULL;
+
+    SELECT (SELECT SUM(ISNULL(TongThuNhap, 0)) FROM #l) LuongNam, (SELECT SUM(ISNULL(TongThuNhap, 0)) FROM #l WHERE DaNhan = 1) LuongDaNhan,
+           (SELECT SUM(ThanhTien) FROM #t) ThuongKeHoach,
+           (SELECT SUM(CASE WHEN TrangThai = 2 THEN ThanhTien ELSE DaTamUng END) FROM #t) ThuongDaNhan,
+           (SELECT SUM(DaTamUng) FROM #t) ThuongDaTamUng,
+           (SELECT SUM(ThanhTien) - SUM(CASE WHEN TrangThai = 2 THEN ThanhTien ELSE DaTamUng END) FROM #t) ThuongConLai,
+           (SELECT LTRIM(CONCAT(HoLot, N' ', Ten)) FROM dbo.TAIKHOAN WHERE Id = @iTaiKhoanId) HoTen, @iNam Nam;
+    SELECT * FROM #l ORDER BY Thang;
+    SELECT MaDuAn, TenDuAn, VaiTro, LaQuanLy, TrangThai, ThanhTien, DaTamUng, ThanhTien - DaTamUng ConLai, DuAnId FROM #t ORDER BY LaQuanLy, ThanhTien DESC;
+END
+
+GO
+
+/* ============================================================================
+   Tổng quan «Việc của dự án» — hình mẫu 1.1.2 «Tổng quan – Leader dự án» (Mô tả smartbee, 11/12/2026)
+   Chủ dự án 11/12: «thiết kế phải theo cấu trúc như link gửi» + «các thành phần của các màn hình phải đầy đủ như thiết kế».
+   Dashboard công việc › tab «Việc đơn vị» khi chọn MỘT dự án. CHỈ ĐỌC; người = token. Không tạo quyền mới.
+   Được xem: chủ trì / quản lý chấm công còn hiệu lực của dự án, hoặc @iToanCongTy = 1 (BE: CEO / toàn quyền Quản lý dự án; ceo tự bật).
+   Nguồn (dùng lại, không tính lại kiểu khác):
+     - hạng mục kế hoạch + khối lượng luỹ kế + chỉ tiêu tới hôm nay: fn_QCV_ChotKy_Tinh (cùng số tab Chốt định kỳ)
+     - giờ công = HAI nguồn cộng theo người (không trùng: một bên theo tài khoản, một bên theo hồ sơ người lao động):
+         · giờ ghi trong công việc của dự án DUAN_QUANLYCONGVIEC_CHITIET (trừ giờ bị trả lại), tăng thêm = giờ OT đã khai (cùng quy ước tab Của tôi)
+         · chấm công dự án (người lao động / thời vụ) CHAMCONGNHANSUCHINHLY_CONGVIEC: TGian = giờ thường, OT_TGian = giờ tăng thêm
+     - nhân sự kế hoạch: phân công DUAN_QUANLYDUAN_PHANCONGNHANSU (TAIKHOAN.Id) ∪ nhân sự dự án NHANSUCHINHLY (THONGTINNHANSU.Id); công chuẩn người = ngày T2–T6 trong kỳ × 8
+     - mốc: DUAN_QUANLYDUAN_DOTTHANHTOAN + ngày bàn giao; vướng mắc: DUAN_CONGVIEC_BAOCAO (VUONGMAC chưa trả lời)
+     - thưởng dự án: DUAN_CHITHUONG (QuyA hoặc thực thu × TyLeA) + công quy đổi = giờ × mức phức tạp (DUAN_CHITHUONG_NGUOI, thiếu → fn_DUAN_MucPhucTapMacDinh)
+     - chốt định kỳ: DUAN_CONGVIEC_CHOTKY (tuần / tháng / 6 tháng / năm)
+   Chốt định kỳ: DA_CHOT kỳ hiện tại đã chốt · CHUA_DEN kỳ trước đã chốt (hoặc dự án chưa bắt đầu) · TRE kỳ trước chưa chốt · KHONG chưa có hạng mục kế hoạch
+   Kết quả: 1 đầu trang + thẻ số · 2 hạng mục · 3 tình trạng việc · 4 giờ luỹ kế theo ngày · 5 hiệu suất nhân sự · 6 mốc · 7 thưởng · 8 chốt định kỳ
+   ĐÃ CHẠY: DEV 11/12/2026 ✓ · PROD 11/12/2026 ✓ (md5 khớp DEV)
+   Phục hồi: DROP PROCEDURE dbo.sp_QCV_TongQuan_DuAn;
+   Bản 5 (11/12 khuya, chủ dự án «kiểm tra lại dashboardcongviec: cách tính số liệu không đúng công thức kpi và file mô tả» → «Theo file mô tả»):
+     giờ chỉ tính VIỆC CẤP LÁ (việc chính có việc con không tính giờ — file mô tả mục 3, như sp_DIEMTHANG_Tinh $.laOnly);
+     ngày làm việc / giờ chuẩn theo lịch công ty dbo.fn_CC_CongTy_LichNgay (bỏ Thứ 7, CN, ngày lễ). Điểm / giờ KPI: FE gọi DtApi cua-toi (bộ tính KPI).
+     Bản 5: DEV ✓ · PROD ✓ 11/12 khuya (chủ dự án «Chạy PROD»)
+   Bản 6 (11/12 tối, «dashboardcongviec — kiểm tra lại … theo mô tả»): giờ THEO NGƯỜI = giờ tự làm + phần giờ duyệt chia đều (đặc tả mục 4, dbo.fn_QCV_GioDuyetChiaNgay
+     = cùng nguồn + trần ngày bộ tính KPI sp_DIEMTHANG_Tinh); tổng giờ thực hiện luỹ kế của nhóm vẫn là giờ làm thật. Tệp DOCUMENTS/CongViec/dashboard_giocong_duyetchia_11-12.sql
+   ============================================================================ */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_QCV_TongQuan_DuAn
+    @iUserName varchar(256), @iDuAnId uniqueidentifier, @iTuNgay date = NULL, @iDenNgay date = NULL, @iToanCongTy bit = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+    DECLARE @nay date = CAST(GETDATE() AS date);
+    DECLARE @tu date = ISNULL(@iTuNgay, DATEFROMPARTS(YEAR(@nay), MONTH(@nay), 1)), @den date = ISNULL(@iDenNgay, @nay);
+    IF @den < @tu THROW 50461, N'Khoảng ngày không hợp lệ.', 1;
+    IF DATEDIFF(DAY, @tu, @den) > 400 THROW 50462, N'Khoảng ngày tối đa 400 ngày.', 1;
+    DECLARE @me uniqueidentifier, @nsMe uniqueidentifier, @ten nvarchar(256), @pbMe uniqueidentifier, @cvTk uniqueidentifier, @anh nvarchar(500);
+    SELECT TOP 1 @me = Id, @nsMe = NhanSuId, @ten = Ten, @pbMe = PhongBanId, @cvTk = ChucVuID, @anh = NULLIF(AnhDaiDien, N'')
+    FROM dbo.TAIKHOAN WHERE UserName = @iUserName AND ISNULL(IsDeleted, 0) = 0;
+    IF @me IS NULL THROW 50463, N'Không tìm thấy tài khoản.', 1;
+    IF dbo.fn_HT_LaCeo(@iUserName) = 1 SET @iToanCongTy = 1; IF dbo.fn_QCV_LaBanGiamDoc(@iUserName) = 1 SET @iToanCongTy = 1;   -- 11/12 khuya: Ban Giám đốc = toàn công ty
+    DECLARE @chuTri bit = CASE WHEN EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN WHERE Id = @iDuAnId AND NguoiChuTriId = @me) THEN 1 ELSE 0 END;
+    DECLARE @qlcc bit = CASE WHEN @nsMe IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.CL_CHAMNHANH_QUANLY q WHERE q.DuAnId = @iDuAnId AND q.NhanSuId = @nsMe AND q.TrangThai = 1
+                              AND ISNULL(CAST(q.HieuLucTu AS date), '19000101') <= @den AND ISNULL(CAST(q.HetHan AS date), '99991231') >= @tu) THEN 1 ELSE 0 END;
+    IF NOT EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN WHERE Id = @iDuAnId AND ISNULL(IsDeleted, 0) = 0)
+       OR (@iToanCongTy = 0 AND @chuTri = 0 AND @qlcc = 0)
+        THROW 50464, N'Không tìm thấy dự án hoặc bạn không phụ trách dự án này.', 1;
+
+    SELECT TOP (DATEDIFF(DAY, @tu, @den) + 1) DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 1, @tu) Ngay INTO #ngay FROM sys.all_objects a CROSS JOIN sys.all_objects b;
+    DECLARE @ngayLam int = (SELECT COUNT(*) FROM #ngay WHERE NOT EXISTS (SELECT 1 FROM dbo.fn_CC_CongTy_LichNgay(Ngay) lch WHERE lch.HeSo = 0));
+
+    /* việc của dự án (mọi việc chưa xoá) */
+    SELECT c.Id, c.TrangThaiId, c.DuKienDenNgay, c.NgayHoanThanh, Nguoi = ISNULL(c.NguoiThucHienId, c.AssignTo)
+    INTO #v FROM dbo.DUAN_QUANLYCONGVIEC c WHERE c.DuAnId = @iDuAnId AND ISNULL(c.IsDeleted, 0) = 0;
+    /* giờ trong kỳ — nguồn 1: giờ ghi trong công việc của dự án (theo tài khoản) */
+    SELECT ct.CongViecId, ct.SoGioCong, ISNULL(ct.IsOT, 0) IsOT, ct.DuyetGio, ct.NguoiTao, CAST(ct.NgayHoanThanh AS date) Ngay
+    INTO #g FROM dbo.DUAN_QUANLYCONGVIEC_CHITIET ct JOIN #v v ON v.Id = ct.CongViecId
+    WHERE ISNULL(ct.IsDeleted, 0) = 0 AND ct.SoGioCong > 0 AND ISNULL(ct.DuyetGio, 0) <> 2 AND NOT EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYCONGVIEC k2 WHERE k2.ParentId = ct.CongViecId AND ISNULL(k2.IsDeleted, 0) = 0) AND CAST(ct.NgayHoanThanh AS date) BETWEEN @tu AND @den;
+    /* nguồn 2: chấm công dự án (theo hồ sơ người lao động) */
+    SELECT c.NhanSuId, CAST(c.NgayChamCong AS date) Ngay, SUM(ISNULL(x.TGian, 0)) Gio, SUM(ISNULL(x.OT_TGian, 0)) GioOT
+    INTO #gc FROM dbo.CHAMCONGNHANSUCHINHLY c JOIN dbo.CHAMCONGNHANSUCHINHLY_CONGVIEC x ON x.ChamCongId = c.Id AND ISNULL(x.IsDeleted, 0) = 0
+    WHERE c.DuAnId = @iDuAnId AND ISNULL(c.IsDeleted, 0) = 0 AND CAST(c.NgayChamCong AS date) BETWEEN @tu AND @den
+    GROUP BY c.NhanSuId, CAST(c.NgayChamCong AS date);
+    /* nhân sự: tài khoản (phân công / có giờ công việc) + hồ sơ người lao động (nhân sự dự án / có chấm công) — gộp khi tài khoản trỏ cùng hồ sơ */
+    CREATE TABLE #ns (TkId uniqueidentifier NULL, UserName varchar(256) NULL, NsId uniqueidentifier NULL, Ten nvarchar(256) NULL, CvId uniqueidentifier NULL, KeHoach bit NOT NULL);
+    INSERT #ns SELECT a.Id, a.UserName, a.NhanSuId, a.Ten, a.ChucVuID,
+           CASE WHEN EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN_PHANCONGNHANSU p WHERE p.DuAnId = @iDuAnId AND p.NhanSuId = a.Id AND ISNULL(p.IsDeleted, 0) = 0) THEN 1 ELSE 0 END
+    FROM dbo.TAIKHOAN a
+    WHERE ISNULL(a.IsDeleted, 0) = 0
+      AND (EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYDUAN_PHANCONGNHANSU p WHERE p.DuAnId = @iDuAnId AND p.NhanSuId = a.Id AND ISNULL(p.IsDeleted, 0) = 0)
+           OR EXISTS (SELECT 1 FROM #g g WHERE g.NguoiTao = a.UserName));
+    INSERT #ns SELECT NULL, NULL, t.Id, t.HoTen, t.ChucVuId,
+           CASE WHEN EXISTS (SELECT 1 FROM dbo.NHANSUCHINHLY n WHERE n.DuAnId = @iDuAnId AND n.NhanSuId = t.Id AND ISNULL(n.IsDeleted, 0) = 0) THEN 1 ELSE 0 END
+    FROM dbo.THONGTINNHANSU t
+    WHERE (EXISTS (SELECT 1 FROM dbo.NHANSUCHINHLY n WHERE n.DuAnId = @iDuAnId AND n.NhanSuId = t.Id AND ISNULL(n.IsDeleted, 0) = 0) OR EXISTS (SELECT 1 FROM #gc g WHERE g.NhanSuId = t.Id))
+      AND NOT EXISTS (SELECT 1 FROM #ns x WHERE x.NsId = t.Id);
+    UPDATE x SET KeHoach = 1 FROM #ns x WHERE x.TkId IS NOT NULL AND x.KeHoach = 0
+      AND EXISTS (SELECT 1 FROM dbo.NHANSUCHINHLY n WHERE n.DuAnId = @iDuAnId AND n.NhanSuId = x.NsId AND ISNULL(n.IsDeleted, 0) = 0);
+    SELECT n.TkId Id, n.UserName, n.NsId, ISNULL(NULLIF(n.Ten, N''), n.UserName) Ten, n.KeHoach, cv.TenChucVu ChucDanh,
+           @ngayLam * 8 GioChuan,
+           ISNULL((SELECT SUM(SoGioCong) FROM #g g WHERE g.NguoiTao = n.UserName AND g.IsOT = 0), 0) + ISNULL((SELECT SUM(Gio) FROM #gc g WHERE g.NhanSuId = n.NsId), 0)
+             + ISNULL((SELECT SUM(d.Gio) FROM dbo.fn_QCV_GioDuyetChiaNgay(@tu, @den) d WHERE n.TkId IS NOT NULL AND d.TaiKhoanId = n.TkId AND d.DuAnId = @iDuAnId), 0) GioDat,   -- bản 6: + giờ duyệt chia
+           ISNULL((SELECT SUM(SoGioCong) FROM #g g WHERE g.NguoiTao = n.UserName AND g.IsOT = 1), 0) + ISNULL((SELECT SUM(GioOT) FROM #gc g WHERE g.NhanSuId = n.NsId), 0) GioTang
+    INTO #hs FROM #ns n LEFT JOIN dbo.THONGTINNHANSU t ON t.Id = n.NsId LEFT JOIN dbo.DM_CHUCVU cv ON cv.Id = ISNULL(t.ChucVuId, n.CvId);
+
+    /* hạng mục kế hoạch (cùng nguồn Chốt định kỳ): kỳ = từ ngày bắt đầu dự án tới @den để có luỹ kế + chỉ tiêu luỹ kế tới @den */
+    SELECT * INTO #hm FROM dbo.fn_QCV_ChotKy_Tinh(@iDuAnId, @tu, @den);
+    DECLARE @tdThuc decimal(9,2) = (SELECT CAST(AVG(CASE WHEN KhoiLuongKH > 0 THEN CASE WHEN LuyKe >= KhoiLuongKH THEN 100.0 ELSE LuyKe * 100.0 / KhoiLuongKH END END) AS decimal(9,2)) FROM #hm);
+    DECLARE @tdKH decimal(9,2) = (SELECT CAST(AVG(CASE WHEN KhoiLuongKH > 0 THEN CASE WHEN ChiTieuLuyKe >= KhoiLuongKH THEN 100.0 ELSE ChiTieuLuyKe * 100.0 / KhoiLuongKH END END) AS decimal(9,2)) FROM #hm);
+
+    DECLARE @quaHan int = (SELECT COUNT(*) FROM #v WHERE ISNULL(TrangThaiId, 0) <> 6 AND CAST(DuKienDenNgay AS date) < @nay);
+    DECLARE @cho int = (SELECT COUNT(*) FROM #v WHERE TrangThaiId = 4), @loi int = (SELECT COUNT(*) FROM #v WHERE TrangThaiId = 5);
+    DECLARE @vm int = (SELECT COUNT(*) FROM dbo.DUAN_CONGVIEC_BAOCAO b JOIN #v v ON v.Id = b.CongViecId
+                       WHERE b.Loai = 'VUONGMAC' AND ISNULL(b.IsDeleted, 0) = 0 AND ISNULL(b.Nhap, 0) = 0 AND NULLIF(LTRIM(ISNULL(b.TraLoi, N'')), N'') IS NULL);
+
+    /* 1. đầu trang + thẻ số */
+    SELECT d.MaDuAn, d.TenDuAn, CAST(COALESCE(d.NgayBatDau, d.ThoiGianBatDau) AS date) BatDau, CAST(COALESCE(d.ThoiGianKetThuc, d.NgayBanGiao) AS date) KetThuc,
+           ld.TenGoi LoaiDuAn, d.TienDo TienDoNhap, @tu TuNgay, @den DenNgay,
+           @ten Ten, REPLACE(@anh, '\', '/') AnhDaiDien, (SELECT TenGoi FROM dbo.DM_PHONGBAN WHERE Id = @pbMe) PhongBan,
+           CASE WHEN @chuTri = 1 THEN N'Chủ trì dự án' WHEN @qlcc = 1 THEN N'Quản lý chấm công dự án' ELSE N'Lãnh đạo' END VaiTro,
+           (SELECT COUNT(*) FROM #hs WHERE KeHoach = 1) NhanSuKeHoach,
+           (SELECT COUNT(*) FROM #hs h WHERE h.KeHoach = 1 AND (h.GioDat + h.GioTang > 0 OR EXISTS (SELECT 1 FROM #v v WHERE v.Nguoi = h.Id AND ISNULL(v.TrangThaiId, 0) <> 6))) NhanSuHoatDong,
+           (SELECT COUNT(*) FROM #v) TongViec, (SELECT COUNT(*) FROM #v WHERE TrangThaiId = 6) HoanThanh,
+           @tdThuc TienDo, @tdKH TienDoKH, (SELECT COUNT(*) FROM #hm) SoHangMuc,
+           (SELECT SUM(GioDat) FROM #hs) GioDat, (SELECT COUNT(*) FROM #hs WHERE KeHoach = 1) * @ngayLam * 8 GioChuanKH,
+           (SELECT SUM(GioTang) FROM #hs) GioTang, ISNULL((SELECT SUM(SoGioCong) FROM #g WHERE IsOT = 1 AND DuyetGio = 1), 0) GioTangDaDuyet,   -- chỉ giờ OT khai trong công việc có duyệt
+           @quaHan QuaHan, @cho ChoXacNhan, @loi Loi, @vm VuongMac,
+           (SELECT SUM(CASE WHEN GioChuan > GioDat THEN GioChuan - GioDat ELSE 0 END) FROM #hs WHERE KeHoach = 1) GioThieu,
+           @ngayLam NgayLamKy,
+           (SELECT COUNT(*) FROM (SELECT TOP (CASE WHEN COALESCE(d.ThoiGianKetThuc, d.NgayBanGiao) > @nay THEN DATEDIFF(DAY, @nay, COALESCE(d.ThoiGianKetThuc, d.NgayBanGiao)) ELSE 0 END)
+                   DATEADD(DAY, ROW_NUMBER() OVER (ORDER BY (SELECT 1)), @nay) x FROM sys.all_objects a CROSS JOIN sys.all_objects b) z WHERE NOT EXISTS (SELECT 1 FROM dbo.fn_CC_CongTy_LichNgay(z.x) lch WHERE lch.HeSo = 0)) NgayLamConLai
+    FROM dbo.DUAN_QUANLYDUAN d LEFT JOIN dbo.DM_LOAIDUAN ld ON ld.Id = d.LoaiDuAnId
+    WHERE d.Id = @iDuAnId;
+
+    /* 2. hạng mục kế hoạch */
+    SELECT CAST(DmCongViecId AS varchar(36)) Id, Ma, TenGoi, DonVi, Nguon, KhoiLuongKH, ChiTieuLuyKe, LuyKe, Dat FROM #hm ORDER BY Ma, TenGoi;
+
+    /* 3. tình trạng công việc (quá hạn tách riêng, ưu tiên trước trạng thái) */
+    SELECT Nhom, COUNT(*) SoViec FROM (
+        SELECT CASE WHEN TrangThaiId = 6 THEN 'HT' WHEN CAST(DuKienDenNgay AS date) < @nay THEN 'QH' WHEN TrangThaiId = 3 THEN 'DL'
+                    WHEN TrangThaiId = 4 THEN 'CHO' WHEN TrangThaiId = 5 THEN 'LOI' ELSE 'GIAO' END Nhom FROM #v) x GROUP BY Nhom;
+
+    /* 4. giờ công luỹ kế theo ngày: kế hoạch = người phân công × 8 / ngày T2–T6, thực hiện = giờ ghi (gồm OT) */
+    DECLARE @nKH int = (SELECT COUNT(*) FROM #hs WHERE KeHoach = 1);
+    SELECT n.Ngay,
+           @nKH * 8 * (SELECT COUNT(*) FROM #ngay m WHERE m.Ngay <= n.Ngay AND NOT EXISTS (SELECT 1 FROM dbo.fn_CC_CongTy_LichNgay(m.Ngay) lch WHERE lch.HeSo = 0)) KeHoachLuyKe,
+           ISNULL((SELECT SUM(SoGioCong) FROM #g g WHERE g.Ngay <= n.Ngay), 0) + ISNULL((SELECT SUM(Gio + GioOT) FROM #gc g WHERE g.Ngay <= n.Ngay), 0) ThucHienLuyKe
+    FROM #ngay n ORDER BY n.Ngay;
+
+    /* 5. hiệu suất nhân sự dự án */
+    SELECT CAST(Id AS varchar(36)) TaiKhoanId, CAST(NsId AS varchar(36)) NhanSuId, UserName, Ten, ChucDanh, KeHoach, GioChuan, GioDat,
+           CASE WHEN GioChuan > GioDat THEN GioChuan - GioDat ELSE 0 END GioThieu, GioTang, GioDat + GioTang GioTong
+    FROM #hs ORDER BY KeHoach DESC, GioDat + GioTang DESC, Ten;
+
+    /* 6. mốc thực hiện: đợt thanh toán + bàn giao */
+    SELECT SoDot, ISNULL(NULLIF(TenDot, N''), N'Đợt ' + CAST(SoDot AS nvarchar(10))) TenDot, MocDieuKien, TyLePhanTram, CAST(NgayDuKien AS date) NgayDuKien,
+           CAST(COALESCE(NgayThucTe, NgayNghiemThu) AS date) NgayThucTe, CAST(ISNULL(DaThanhToan, 0) AS bit) DaThanhToan
+    FROM dbo.DUAN_QUANLYDUAN_DOTTHANHTOAN WHERE DuAnId = @iDuAnId AND ISNULL(IsDeleted, 0) = 0 ORDER BY SoDot, NgayDuKien;
+
+    /* 7. thưởng dự án (dự kiến): quỹ = phương án chi thưởng đã lập; công quy đổi = giờ (mọi thời điểm) × mức phức tạp */
+    DECLARE @quy decimal(18,0), @ctId uniqueidentifier, @ctTT int;
+    SELECT TOP 1 @ctId = Id, @ctTT = TrangThai, @quy = COALESCE(dbo.fn_THUONG_ChotQuyDuAn(Id), NULLIF(QuyA, 0), dbo.fn_DUAN_ThucThu(@iDuAnId) * TyLeA / 100.0)
+    FROM dbo.DUAN_CHITHUONG WHERE DuAnId = @iDuAnId AND ISNULL(IsDeleted, 0) = 0 ORDER BY NgayTao DESC;
+    SELECT ct.NguoiTao, SUM(ct.SoGioCong) Gio INTO #gAll FROM dbo.DUAN_QUANLYCONGVIEC_CHITIET ct JOIN #v v ON v.Id = ct.CongViecId
+    WHERE ISNULL(ct.IsDeleted, 0) = 0 AND ct.SoGioCong > 0 AND ISNULL(ct.DuyetGio, 0) <> 2 AND NOT EXISTS (SELECT 1 FROM dbo.DUAN_QUANLYCONGVIEC k2 WHERE k2.ParentId = ct.CongViecId AND ISNULL(k2.IsDeleted, 0) = 0) GROUP BY ct.NguoiTao;
+    SELECT g.NguoiTao, g.Gio * COALESCE(cn.MucPhucTap, dbo.fn_DUAN_MucPhucTapMacDinh(cv.TenChucVu)) QuyDoi INTO #qd
+    FROM #gAll g JOIN dbo.TAIKHOAN a ON a.UserName = g.NguoiTao AND ISNULL(a.IsDeleted, 0) = 0
+    LEFT JOIN dbo.THONGTINNHANSU t ON t.Id = a.NhanSuId LEFT JOIN dbo.DM_CHUCVU cv ON cv.Id = ISNULL(t.ChucVuId, a.ChucVuID)
+    OUTER APPLY (SELECT TOP 1 x.MucPhucTap FROM dbo.DUAN_CHITHUONG_NGUOI x WHERE x.ChiThuongId = @ctId AND x.TaiKhoanId = a.Id AND ISNULL(x.IsDeleted, 0) = 0) cn;
+    SELECT @quy QuyThuong, CASE WHEN @ctId IS NULL THEN 0 ELSE 1 END DaLapQuy, @ctTT TrangThaiQuy,
+           CAST(ISNULL((SELECT SUM(QuyDoi) FROM #qd), 0) AS decimal(18,2)) CongQuyDoiDuAn,
+           CAST(ISNULL((SELECT SUM(QuyDoi) FROM #qd WHERE NguoiTao = @iUserName), 0) AS decimal(18,2)) CongQuyDoiToi;
+
+    /* 8. chốt định kỳ: kỳ hiện tại đã chốt? / kỳ trước đã chốt? */
+    SELECT l.LoaiKy, l.Ten, k.KyTu, k.KyDen,
+           CASE WHEN EXISTS (SELECT 1 FROM dbo.DUAN_CONGVIEC_CHOTKY c WHERE c.DuAnId = @iDuAnId AND c.LoaiKy = l.LoaiKy AND c.KyTu = k.KyTu) THEN 'DA_CHOT'
+                WHEN NOT EXISTS (SELECT 1 FROM #hm) THEN 'KHONG'   -- dự án chưa có hạng mục kế hoạch → không có chỉ tiêu để chốt
+                WHEN p.TruocDen < (SELECT CAST(COALESCE(NgayBatDau, ThoiGianBatDau) AS date) FROM dbo.DUAN_QUANLYDUAN WHERE Id = @iDuAnId)
+                  OR EXISTS (SELECT 1 FROM dbo.DUAN_CONGVIEC_CHOTKY c WHERE c.DuAnId = @iDuAnId AND c.LoaiKy = l.LoaiKy AND c.KyTu = p.TruocTu) THEN 'CHUA_DEN'
+                ELSE 'TRE' END TrangThai
+    FROM (VALUES ('TUAN', N'Cuối tuần', 1), ('THANG', N'Cuối tháng', 2), ('6THANG', N'6 tháng', 3), ('NAM', N'Cuối năm', 4)) l(LoaiKy, Ten, TT)
+    CROSS APPLY (SELECT CASE l.LoaiKy WHEN 'TUAN' THEN DATEADD(DAY, -(DATEDIFF(DAY, '19000101', @nay) % 7), @nay)
+                                      WHEN 'THANG' THEN DATEFROMPARTS(YEAR(@nay), MONTH(@nay), 1)
+                                      WHEN '6THANG' THEN DATEFROMPARTS(YEAR(@nay), CASE WHEN MONTH(@nay) <= 6 THEN 1 ELSE 7 END, 1)
+                                      ELSE DATEFROMPARTS(YEAR(@nay), 1, 1) END KyTu) k0
+    CROSS APPLY (SELECT k0.KyTu, CASE l.LoaiKy WHEN 'TUAN' THEN DATEADD(DAY, 6, k0.KyTu) WHEN 'THANG' THEN EOMONTH(k0.KyTu)
+                                              WHEN '6THANG' THEN DATEADD(DAY, -1, DATEADD(MONTH, 6, k0.KyTu)) ELSE DATEFROMPARTS(YEAR(@nay), 12, 31) END KyDen) k
+    CROSS APPLY (SELECT CASE l.LoaiKy WHEN 'TUAN' THEN DATEADD(DAY, -7, k.KyTu) WHEN 'THANG' THEN DATEADD(MONTH, -1, k.KyTu)
+                                      WHEN '6THANG' THEN DATEADD(MONTH, -6, k.KyTu) ELSE DATEADD(YEAR, -1, k.KyTu) END TruocTu, DATEADD(DAY, -1, k.KyTu) TruocDen) p
+    ORDER BY l.TT;
+END
+
+GO
+
+/* ---------- 10. Thưởng cuối năm: @iLaiLoJson = [{"DuAnId":"…","LaiLo":123}] (BE lấy từ sp_DUAN_LaiLo_GetList cả năm) ---------- */
+/* 12/12/2026 cấu hình thưởng động đợt 3: đọc tham số qua dbo.fn_THUONG_* (nguồn chính giữ nguyên màn sửa cũ) */
+/* 12/12/2026 cấu hình thưởng động đợt 4 chốt bất biến: kỳ / phân bổ đã chốt đọc số từ ảnh chụp THUONG_CHOT, không tính lại */
+CREATE OR ALTER PROCEDURE dbo.sp_THUONGNAM_Tinh
+    @iNam int, @iLaiLoJson nvarchar(max), @iGhi bit = 0, @iUserName varchar(256) = NULL, @iChot bit = 0
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    IF EXISTS (SELECT 1 FROM dbo.HR_THUONGNAM_QUY WHERE Nam = @iNam AND TrangThai = 1) AND @iGhi = 1 THROW 52031, N'Thưởng năm này đã chốt.', 1;
+    DECLARE @js nvarchar(max) = (SELECT ThamSoJson FROM dbo.fn_DIEMTHANG_CauHinh(DATEFROMPARTS(@iNam, 12, 31)));
+    DECLARE @cach varchar(10) = ISNULL(dbo.fn_THUONG_Chuoi('QUY.CACH_CHIA_NAM', DATEFROMPARTS(@iNam, 12, 31), NULL),'DUAN'), @tlMd decimal(9,4) = dbo.fn_THUONG_So('QUY.TRICH_DUAN_PCT', DATEFROMPARTS(@iNam, 12, 31), NULL);
+    DECLARE @cuoi date = DATEFROMPARTS(@iNam, 12, 31);
+    DECLARE @daChot bit = CASE WHEN EXISTS (SELECT 1 FROM dbo.HR_THUONGNAM_QUY WHERE Nam = @iNam AND TrangThai = 1) THEN 1 ELSE 0 END;
+    CREATE TABLE #ll (DuAnId uniqueidentifier PRIMARY KEY, LaiLo decimal(18,0), TyLe decimal(9,4), Quy decimal(18,0));
+    INSERT INTO #ll (DuAnId, LaiLo)
+    SELECT DuAnId, SUM(ISNULL(LaiLo,0)) FROM OPENJSON(@iLaiLoJson) WITH (DuAnId uniqueidentifier, LaiLo decimal(18,0)) WHERE DuAnId IS NOT NULL GROUP BY DuAnId;
+    UPDATE l SET TyLe = ISNULL(dbo.fn_THUONG_TyLeTrichRieng(l.DuAnId, @cuoi), @tlMd)
+    FROM #ll l;
+    UPDATE #ll SET Quy = ROUND(CASE WHEN LaiLo > 0 THEN LaiLo * TyLe / 100.0 ELSE 0 END, 0);
+    -- điểm tích luỹ cả năm theo dự án (mọi tháng đã tính; tháng chưa chốt vẫn tính để xem trước)
+    CREATE TABLE #dd (TaiKhoanId uniqueidentifier, DuAnId uniqueidentifier, Diem decimal(16,2));
+    INSERT INTO #dd SELECT d.TaiKhoanId, x.DuAnId, SUM(x.DiemTichLuy) FROM dbo.HR_DIEMTHANG_DUAN x JOIN dbo.HR_DIEMTHANG d ON d.Id = x.DiemThangId WHERE d.Nam = @iNam GROUP BY d.TaiKhoanId, x.DuAnId;
+    -- 11/12/2026: người đã nghỉ (tài khoản khoá) không hiện / không chia quỹ thưởng năm; điểm tháng của họ vẫn giữ
+    DELETE d FROM #dd d JOIN dbo.TAIKHOAN t ON t.Id = d.TaiKhoanId WHERE ISNULL(t.IsActived, 1) = 0;
+    CREATE TABLE #q (QuyId uniqueidentifier, DuAnId uniqueidentifier NULL, LaiLo decimal(18,0), TyLe decimal(9,4), Quy decimal(18,0), TongDiem decimal(16,2));
+    CREATE TABLE #c (QuyId uniqueidentifier, TaiKhoanId uniqueidentifier, Diem decimal(16,2), TyLe decimal(9,6), SoTien decimal(18,0));
+    IF @cach = 'CHUNG'
+    BEGIN
+        DECLARE @qid uniqueidentifier = NEWID(), @tong decimal(16,2) = ISNULL((SELECT SUM(Diem) FROM #dd), 0);
+        INSERT INTO #q SELECT @qid, NULL, SUM(LaiLo), NULL, SUM(Quy), @tong FROM #ll;
+        INSERT INTO #c SELECT @qid, TaiKhoanId, SUM(Diem), CASE WHEN @tong > 0 THEN SUM(Diem) / @tong ELSE 0 END, 0 FROM #dd GROUP BY TaiKhoanId;
+        UPDATE c SET SoTien = ROUND(q.Quy * c.TyLe, 0) FROM #c c JOIN #q q ON q.QuyId = c.QuyId;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO #q SELECT NEWID(), l.DuAnId, l.LaiLo, l.TyLe, l.Quy, ISNULL((SELECT SUM(Diem) FROM #dd d WHERE d.DuAnId = l.DuAnId), 0) FROM #ll l;
+        INSERT INTO #c SELECT q.QuyId, d.TaiKhoanId, d.Diem, CASE WHEN q.TongDiem > 0 THEN d.Diem / q.TongDiem ELSE 0 END, 0 FROM #q q JOIN #dd d ON d.DuAnId = q.DuAnId;
+        UPDATE c SET SoTien = ROUND(q.Quy * c.TyLe, 0) FROM #c c JOIN #q q ON q.QuyId = c.QuyId;
+    END
+    /* 12/12/2026 đợt 4: năm đã chốt → đúng số đã chốt (HR_THUONGNAM_QUY / _CANHAN), không tính lại theo lãi lỗ / tham số hiện hành */
+    IF @daChot = 1
+    BEGIN
+        DELETE FROM #c; DELETE FROM #q;
+        INSERT INTO #q SELECT Id, DuAnId, LaiLo, CASE WHEN DuAnId IS NULL THEN NULL ELSE TyLeTrich END, SoTienQuy, TongDiem FROM dbo.HR_THUONGNAM_QUY WHERE Nam = @iNam AND TrangThai = 1;
+        INSERT INTO #c SELECT c.QuyId, c.TaiKhoanId, c.DiemTichLuy, c.TyLe, c.SoTien FROM dbo.HR_THUONGNAM_CANHAN c JOIN #q q ON q.QuyId = c.QuyId;
+        SET @cach = CASE WHEN EXISTS (SELECT 1 FROM #q WHERE DuAnId IS NULL) THEN 'CHUNG' ELSE 'DUAN' END;
+    END
+    /* 10/12/2026: truy thu cuối năm (ceo đã duyệt, HR_TRUYTHU_CUOINAM TrangThai = 2) trừ vào thưởng của chính người đó.
+       Chưa chốt: xem trước số sẽ trừ = MIN(thưởng, còn phải thu). Chốt: ghi DaThu theo tháng (tháng sớm trước), dòng đã trừ khoá.
+       Thưởng không đủ → «còn nợ» → khấu trừ kỳ lương sau (sp_HR_TruyThu_CuoiNam KHAUTRU). DaTruThuong = phần đã trừ vào thưởng. */
+    CREATE TABLE #tt (TaiKhoanId uniqueidentifier PRIMARY KEY, Duyet decimal(18,0), DaTru decimal(18,0), ConLai decimal(18,0), Thuong decimal(18,0), TruLanNay decimal(18,0));
+    INSERT INTO #tt (TaiKhoanId, Duyet, DaTru, ConLai)
+    SELECT TaiKhoanId, SUM(SoTienDuyet), SUM(ISNULL(DaTruThuong, 0)), SUM(SoTienDuyet - ISNULL(DaThu, 0))
+    FROM dbo.HR_TRUYTHU_CUOINAM WHERE Nam = @iNam AND TrangThai = 2 AND ISNULL(SoTienDuyet, 0) > 0 GROUP BY TaiKhoanId;
+    UPDATE x SET Thuong = ISNULL((SELECT SUM(c.SoTien) FROM #c c WHERE c.TaiKhoanId = x.TaiKhoanId), 0) FROM #tt x;
+    /* bản 7: thưởng chuyên cần cả năm */
+    DECLARE @cfgK nvarchar(max) = (SELECT TOP 1 GiaTri FROM dbo.HT_CAUHINH_CHUNG WHERE Khoa = 'TRUYTHU_CUOINAM');
+    IF ISJSON(@cfgK) = 0 SET @cfgK = N'{}';
+    DECLARE @ThuongCC decimal(18,0) = ISNULL(TRY_CAST(JSON_VALUE(@cfgK, '$.ThuongChuyenCan') AS decimal(18,0)), 0),
+            @MinThangCC int = ISNULL(TRY_CAST(JSON_VALUE(@cfgK, '$.ChuyenCanSoThangToiThieu') AS int), 6);
+    IF @MinThangCC < 1 OR @MinThangCC > 12 SET @MinThangCC = 6;
+    CREATE TABLE #ccn (TaiKhoanId uniqueidentifier PRIMARY KEY, SoThang int, SoTien decimal(18,0));
+    IF @daChot = 1
+        INSERT INTO #ccn SELECT TaiKhoanId, MAX(SoThang), SUM(SoTien) FROM dbo.HR_THUONGNAM_CHUYENCAN WHERE Nam = @iNam AND TrangThai = 1 GROUP BY TaiKhoanId;
+    ELSE IF @ThuongCC > 0
+    BEGIN
+        CREATE TABLE #cm (TaiKhoanId uniqueidentifier, Thang int, SoV int);
+        DECLARE @m int = 1;
+        WHILE @m <= 12
+        BEGIN
+            IF EOMONTH(DATEFROMPARTS(@iNam, @m, 1)) < CAST(GETDATE() AS date)
+                INSERT INTO #cm (TaiKhoanId, Thang, SoV)
+                SELECT c.TaiKhoanId, @m, ISNULL(MAX(v.SoV), 0)
+                FROM dbo.HR_CONG_THANG c
+                LEFT JOIN (SELECT TaiKhoanId, COUNT(*) SoV FROM dbo.fn_HR_ThieuChamCong_Ngay(@iNam, @m) WHERE Tinh = 1 AND Ma = 'V' GROUP BY TaiKhoanId) v ON v.TaiKhoanId = c.TaiKhoanId
+                WHERE c.Thang = DATEFROMPARTS(@iNam, @m, 1) AND c.TaiKhoanId IS NOT NULL GROUP BY c.TaiKhoanId;
+            SET @m += 1;
+        END;
+        DECLARE @thangCuoi int = (SELECT MAX(Thang) FROM #cm);
+        INSERT INTO #ccn (TaiKhoanId, SoThang, SoTien)
+        SELECT m.TaiKhoanId, COUNT(*), @ThuongCC FROM #cm m JOIN dbo.TAIKHOAN t ON t.Id = m.TaiKhoanId
+        WHERE ISNULL(dbo.fn_HT_LaCeo(t.UserName), 0) = 0
+        GROUP BY m.TaiKhoanId HAVING COUNT(*) >= @MinThangCC AND SUM(m.SoV) = 0 AND MAX(m.Thang) = @thangCuoi;
+    END
+    UPDATE #tt SET TruLanNay = CASE WHEN @daChot = 1 OR ConLai <= 0 OR Thuong <= 0 THEN 0 WHEN ConLai < Thuong THEN ConLai ELSE Thuong END;
+    IF @iGhi = 1
+    BEGIN
+        BEGIN TRAN;
+        DELETE FROM dbo.HR_THUONGNAM_QUY WHERE Nam = @iNam AND TrangThai = 0;
+        INSERT INTO dbo.HR_THUONGNAM_QUY (Id, Nam, DuAnId, LaiLo, TyLeTrich, SoTienQuy, TongDiem, TrangThai, NgayTinh, NguoiChot, NgayChot)
+        SELECT QuyId, @iNam, DuAnId, LaiLo, ISNULL(TyLe,0), Quy, TongDiem, CASE WHEN @iChot = 1 THEN 1 ELSE 0 END, GETDATE(), CASE WHEN @iChot = 1 THEN @iUserName END, CASE WHEN @iChot = 1 THEN GETDATE() END FROM #q;
+        INSERT INTO dbo.HR_THUONGNAM_CANHAN (Id, QuyId, Nam, TaiKhoanId, DiemTichLuy, TyLe, SoTien) SELECT NEWID(), QuyId, @iNam, TaiKhoanId, Diem, TyLe, SoTien FROM #c;
+        DELETE FROM dbo.HR_THUONGNAM_CHUYENCAN WHERE Nam = @iNam AND TrangThai = 0;   -- bản 7
+        INSERT INTO dbo.HR_THUONGNAM_CHUYENCAN (Nam, TaiKhoanId, SoThang, SoTien, TrangThai, NguoiTao)
+        SELECT @iNam, TaiKhoanId, SoThang, SoTien, CASE WHEN @iChot = 1 THEN 1 ELSE 0 END, @iUserName FROM #ccn;
+        IF @iChot = 1 AND EXISTS (SELECT 1 FROM #tt WHERE TruLanNay > 0)
+        BEGIN
+            DECLARE @lanTT uniqueidentifier = NEWID();
+            SELECT r.Id, r.SoTienDuyet - ISNULL(r.DaThu, 0) ConLai,
+                   SUM(r.SoTienDuyet - ISNULL(r.DaThu, 0)) OVER (PARTITION BY r.TaiKhoanId ORDER BY r.Thang ROWS UNBOUNDED PRECEDING) LuyKe, x.TruLanNay
+            INTO #pb FROM dbo.HR_TRUYTHU_CUOINAM r JOIN #tt x ON x.TaiKhoanId = r.TaiKhoanId
+            WHERE r.Nam = @iNam AND r.TrangThai = 2 AND r.SoTienDuyet - ISNULL(r.DaThu, 0) > 0 AND x.TruLanNay > 0;
+            UPDATE #pb SET TruLanNay = CASE WHEN TruLanNay - (LuyKe - ConLai) <= 0 THEN 0 WHEN TruLanNay - (LuyKe - ConLai) < ConLai THEN TruLanNay - (LuyKe - ConLai) ELSE ConLai END;
+            INSERT INTO dbo.HR_TRUYTHU_CUOINAM_LS (TruyThuId, Nam, Lan, HanhDong, TruocJson, SauJson, LyDo, Nguoi)
+            SELECT r.Id, r.Nam, @lanTT, 'TRU_THUONG', (SELECT r.TrangThai, r.SoTienDuyet, r.DaThu FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+                   (SELECT r.TrangThai, r.SoTienDuyet, DaThu = ISNULL(r.DaThu, 0) + p.TruLanNay, ThuQua = 'THUONGNAM' FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+                   N'Trừ vào thưởng cuối năm ' + CAST(@iNam AS varchar(4)) + N' khi chốt thưởng', @iUserName
+            FROM dbo.HR_TRUYTHU_CUOINAM r JOIN #pb p ON p.Id = r.Id WHERE p.TruLanNay > 0;
+            UPDATE r SET DaThu = ISNULL(r.DaThu, 0) + p.TruLanNay, DaTruThuong = ISNULL(r.DaTruThuong, 0) + p.TruLanNay, ThuQua = 'THUONGNAM', NgayThu = GETDATE(), NguoiThu = @iUserName, NgaySua = GETDATE(), NguoiSua = @iUserName
+            FROM dbo.HR_TRUYTHU_CUOINAM r JOIN #pb p ON p.Id = r.Id WHERE p.TruLanNay > 0;
+            UPDATE #tt SET DaTru = DaTru + TruLanNay, ConLai = ConLai - TruLanNay, TruLanNay = 0;
+        END
+        IF @iChot = 1   -- 12/12 đợt 4: ảnh chụp bất biến của lần chốt
+        BEGIN
+            DECLARE @anhJ nvarchar(max) = (SELECT 'THUONGNAM' Loai, @iNam Nam, CONVERT(varchar(10), DATEFROMPARTS(@iNam, 1, 1), 23) TuNgay,
+                       CONVERT(varchar(10), @cuoi, 23) DenNgay, CONVERT(varchar(10), @cuoi, 23) NgayTinh,
+                       JSON_QUERY(ISNULL((SELECT * FROM dbo.fn_THUONG_ThamSo_Bo(@cuoi, NULL) FOR JSON PATH), N'[]')) ThamSoJson,
+                       JSON_QUERY(ISNULL((SELECT * FROM (SELECT * FROM dbo.fn_THUONG_CongThuc('QUY_DUAN', @cuoi, NULL) UNION ALL SELECT * FROM dbo.fn_THUONG_CongThuc('CHIA_THUONGNAM', @cuoi, NULL)) x FOR JSON PATH), N'[]')) CongThucJson,
+                       JSON_QUERY((SELECT @cach CachChia, JSON_QUERY(ISNULL(@iLaiLoJson, N'[]')) LaiLo FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)) DauVaoJson,
+                       JSON_QUERY((SELECT JSON_QUERY(ISNULL((SELECT * FROM #q FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')) Quy,
+                                          JSON_QUERY(ISNULL((SELECT * FROM #c FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')) Nguoi,
+                                          JSON_QUERY(ISNULL((SELECT * FROM #ccn FOR JSON PATH), N'[]')) ChuyenCan,
+                                          JSON_QUERY(ISNULL((SELECT TaiKhoanId, DaTru FROM #tt FOR JSON PATH), N'[]')) TruyThu FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)) KetQuaJson,
+                       ISNULL((SELECT SUM(SoTien) FROM #c), 0) + ISNULL((SELECT SUM(SoTien) FROM #ccn), 0) TongTien
+                     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+            EXEC dbo.sp_THUONG_Chot_NoiBo 'GHI', @anhJ, @iUserName;
+        END
+        COMMIT;
+    END
+    -- 1) theo người · 2) theo quỹ
+    -- TruyThu = đã ceo duyệt · TruThuong = đã trừ + sẽ trừ khi chốt · ThucNhan = thưởng − trừ · ConNo = truy thu chưa trừ hết
+    SELECT p.TaiKhoanId, t.UserName, LTRIM(RTRIM(ISNULL(t.HoLot,'') + N' ' + ISNULL(t.Ten,''))) HoTen, p.DiemTichLuy, p.SoTien,
+           ISNULL(x.Duyet, 0) TruyThu, ISNULL(x.DaTru, 0) + ISNULL(x.TruLanNay, 0) TruThuong,
+           CASE WHEN p.SoTien - ISNULL(x.DaTru, 0) - ISNULL(x.TruLanNay, 0) > 0 THEN p.SoTien - ISNULL(x.DaTru, 0) - ISNULL(x.TruLanNay, 0) ELSE 0 END + ISNULL(cc.SoTien, 0) ThucNhan,
+           ISNULL(x.ConLai, 0) - ISNULL(x.TruLanNay, 0) ConNo,
+           ISNULL(cc.SoTien, 0) ThuongChuyenCan, cc.SoThang ThangChuyenCan   -- bản 7: ThucNhan đã gồm thưởng chuyên cần (cộng bên dưới)
+    FROM (SELECT u.TaiKhoanId, ISNULL(c.Diem, 0) DiemTichLuy, ISNULL(c.SoTien, 0) SoTien
+          FROM (SELECT TaiKhoanId FROM #c UNION SELECT TaiKhoanId FROM #tt UNION SELECT TaiKhoanId FROM #ccn) u
+          LEFT JOIN (SELECT TaiKhoanId, SUM(Diem) Diem, SUM(SoTien) SoTien FROM #c GROUP BY TaiKhoanId) c ON c.TaiKhoanId = u.TaiKhoanId) p
+    JOIN dbo.TAIKHOAN t ON t.Id = p.TaiKhoanId LEFT JOIN #tt x ON x.TaiKhoanId = p.TaiKhoanId LEFT JOIN #ccn cc ON cc.TaiKhoanId = p.TaiKhoanId
+    ORDER BY p.SoTien + ISNULL(cc.SoTien, 0) DESC, p.DiemTichLuy DESC;
+    SELECT q.DuAnId, d.MaDuAn, d.TenDuAn, q.LaiLo, q.TyLe TyLeTrich, q.Quy SoTienQuy, q.TongDiem, @cach CachChia
+    FROM #q q LEFT JOIN dbo.DUAN_QUANLYDUAN d ON d.Id = q.DuAnId ORDER BY q.Quy DESC;
+    -- 3) truy thu chưa ceo duyệt (cần duyệt ở Sổ lương › Truy thu trước khi chốt)
+    SELECT COUNT(*) SoDongCho, ISNULL(SUM(ISNULL(SoTienDuyet, SoTienGoiY)), 0) TienCho
+    FROM dbo.HR_TRUYTHU_CUOINAM WHERE Nam = @iNam AND TrangThai IN (0, 1);
+END
+
+GO
