@@ -1,0 +1,104 @@
+# Chỉ mục số liệu
+Vị trí theo dòng nguồn Markdown. Bảng kết quả dựng trực tiếp từ CSV hiển thị. TAP-S đối chiếu ví dụ ở du_lieu/tap_S/S1.csv, tham số tại src_nc/tap_S.py và cấu hình EXP-13, EXP-14.
+
+- chen.md:5 → TAP-S
+- chen.md:9 → TAP-S
+- chen.md:14 → BANG-07
+- chen.md:16 → BANG-07
+- chen.md:17 → BANG-07
+- chen.md:18 → BANG-07
+- chen.md:20 → BANG-08
+- chen.md:24 → HINH-07
+- chen.md:25 → HINH-08
+- chen.md:26 → BANG-09
+- chen.md:43 → BANG-04
+- chen.md:44 → BANG-04
+- chen.md:45 → BANG-04
+- chen.md:53 → BANG-04
+- chen.md:61 → BANG-10
+- chen.md:63 → BANG-11
+- chen.md:64 → BANG-12
+- 00_tom_tat.md:4 → BANG-07, BANG-08
+- 00_tom_tat.md:5 → BANG-04
+- 03_du_lieu.md:10 → BANG-01, TAP-S
+- 03_du_lieu.md:14 → BANG-01
+- 03_du_lieu.md:15 → BANG-01
+- 03_du_lieu.md:20 → TAP-S
+- 03_du_lieu.md:23 → TAP-S
+- 03_du_lieu.md:25 → TAP-S
+- 03_du_lieu.md:26 → TAP-S
+- 03_du_lieu.md:32 → BANG-12
+- 03_du_lieu.md:34 → BANG-12
+- 03_du_lieu.md:36 → BANG-12
+- 04_phuong_phap.md:87 → BANG-12
+- 04_phuong_phap.md:90 → BANG-12
+- 05_ket_qua.md:4 → BANG-02
+- 05_ket_qua.md:5 → BANG-02
+- 05_ket_qua.md:6 → BANG-02
+- 05_ket_qua.md:7 → BANG-02
+- 05_ket_qua.md:10 → HINH-01
+- 05_ket_qua.md:11 → HINH-01, BANG-02
+- 05_ket_qua.md:12 → BANG-02
+- 05_ket_qua.md:13 → BANG-02
+- 05_ket_qua.md:17 → BANG-03
+- 05_ket_qua.md:18 → BANG-03
+- 05_ket_qua.md:19 → BANG-03
+- 05_ket_qua.md:23 → HINH-02
+- 05_ket_qua.md:24 → HINH-02
+- 05_ket_qua.md:25 → BANG-03
+- 05_ket_qua.md:26 → HINH-03
+- 05_ket_qua.md:27 → HINH-03
+- 05_ket_qua.md:28 → BANG-03
+- 05_ket_qua.md:32 → BANG-04
+- 05_ket_qua.md:33 → BANG-04
+- 05_ket_qua.md:35 → BANG-04
+- 05_ket_qua.md:39 → BANG-04
+- 05_ket_qua.md:40 → BANG-04
+- 05_ket_qua.md:41 → HINH-04
+- 05_ket_qua.md:42 → HINH-04
+- 05_ket_qua.md:43 → BANG-04
+- 05_ket_qua.md:48 → BANG-05
+- 05_ket_qua.md:49 → BANG-05
+- 05_ket_qua.md:50 → HINH-05
+- 05_ket_qua.md:51 → HINH-05
+- 05_ket_qua.md:52 → BANG-05
+- 05_ket_qua.md:56 → BANG-06
+- 05_ket_qua.md:57 → BANG-06
+- 05_ket_qua.md:58 → HINH-06
+- 05_ket_qua.md:59 → HINH-06
+- 05_ket_qua.md:60 → BANG-06
+- 05_ket_qua.md:63 → BANG-07
+- 05_ket_qua.md:65 → BANG-07
+- 05_ket_qua.md:66 → BANG-07
+- 05_ket_qua.md:67 → BANG-07
+- 05_ket_qua.md:69 → BANG-07
+- 05_ket_qua.md:74 → BANG-08
+- 05_ket_qua.md:75 → BANG-08
+- 05_ket_qua.md:76 → BANG-08
+- 05_ket_qua.md:77 → BANG-08
+- 05_ket_qua.md:78 → BANG-08
+- 05_ket_qua.md:82 → HINH-09
+- 05_ket_qua.md:83 → BANG-07, BANG-08
+- 05_ket_qua.md:84 → BANG-07, BANG-08
+- 05_ket_qua.md:85 → BANG-04
+- 05_ket_qua.md:88 → HINH-07
+- 05_ket_qua.md:89 → BANG-09
+- 05_ket_qua.md:90 → BANG-09
+- 05_ket_qua.md:93 → HINH-08
+- 05_ket_qua.md:94 → BANG-09
+- 05_ket_qua.md:95 → BANG-09
+- 05_ket_qua.md:100 → BANG-10
+- 05_ket_qua.md:101 → BANG-10
+- 05_ket_qua.md:102 → BANG-10
+- 05_ket_qua.md:103 → BANG-10
+- 05_ket_qua.md:106 → HINH-10
+- 05_ket_qua.md:107 → BANG-12
+- 05_ket_qua.md:112 → BANG-11
+- 05_ket_qua.md:113 → BANG-11
+- 05_ket_qua.md:114 → BANG-11
+- 05_ket_qua.md:118 → BANG-11
+- 05_ket_qua.md:121 → BANG-12
+- 06_thao_luan.md:6 → BANG-04
+- 06_thao_luan.md:7 → BANG-04
+- 09_phu_luc.md:22 → BANG-07, BANG-08, BANG-09
+- 09_phu_luc.md:27 → BANG-10, BANG-12, HINH-10
