@@ -1,0 +1,5 @@
+# Chart.js 4.6.3 + chartjs-plugin-datalabels 2.2.0 — chép cục bộ 12/12/2026, bỏ CDN jsdelivr
+- `chart.umd.min.js`: npm `chart.js@4.6.3` `dist/chart.umd.min.js` (MIT — `LICENSE-chartjs.md`), integrity npm khớp `sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==`; trùng từng byte bản `cdn.jsdelivr.net/npm/chart.js` (không ghi số phiên bản = bản mới nhất lúc chép) mà 16 view đang dùng.
+- `chartjs-plugin-datalabels.min.js`: npm `chartjs-plugin-datalabels@2.2.0` (MIT — `LICENSE-datalabels.md`), integrity khớp `sha512-14ZU30lH7n89oq+A4bWaJPnAG8a7ZTk7dKf48YAzMvJjQtjrgg5Dpk9f+LbjCF6bpx3RAGTeL13IXpKQYyRvlw==`; trùng từng byte bản CDN (có số và không số).
+- Hai partial cũ ThongKeCaNhan / ThongKeCaNhan-v1 trước ghim chart.js 4.4.1 (chỉ còn được gọi từ «Index - Copy*», không dùng) → nay dùng chung bản 4.6.3.
+Dùng: `<script src="~/lib/chartjs/chart.umd.min.js" asp-append-version="true">` rồi (nếu cần) `<script src="~/lib/chartjs/chartjs-plugin-datalabels.min.js" asp-append-version="true">`.
